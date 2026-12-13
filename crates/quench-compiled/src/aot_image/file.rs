@@ -11,11 +11,12 @@ use super::{
     symbols::{HeapValueRecipe, ShapeRecipe},
 };
 use crate::compiled::ahead_build_id;
-use cranelift_codegen::binemit::Reloc;
 use quench_runtime::vm::engine_types::{
     ExitFact, ExitKind, ExitSig, ExitSite, ExitTable, LiveValue, Source, WasmRows,
 };
-use quench_runtime::vm::jit_backend::relocatable_code::{PATCHABLE, RelocatableCode, Relocation};
+use quench_runtime::vm::native_code::relocatable_code::{
+    PATCHABLE, RelocKind, RelocatableCode, Relocation,
+};
 
 const MAGIC: &[u8; 8] = b"QAOT\0\0\0\x09";
 /// The memory slot of Wasm rows whose entry reads no memory.
@@ -231,14 +232,14 @@ fn put_code(out: &mut Vec<u8>, code: &RelocatableCode) {
 }
 
 /// A relocation kind's tag: its index among the kinds the linker fills (`PATCHABLE`).
-fn reloc_tag(kind: Reloc) -> u8 {
+fn reloc_tag(kind: RelocKind) -> u8 {
     PATCHABLE
         .iter()
         .position(|patchable| *patchable == kind)
         .map_or(RELOC_UNPATCHABLE, |index| index as u8)
 }
 
-fn reloc_of(tag: u8) -> Result<Reloc, String> {
+fn reloc_of(tag: u8) -> Result<RelocKind, String> {
     PATCHABLE
         .get(usize::from(tag))
         .copied()

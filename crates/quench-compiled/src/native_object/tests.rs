@@ -19,7 +19,7 @@ use cranelift_codegen::ir::{AbiParam, InstBuilder};
 const PROGRAM_EXIT_STATUS: i64 = 42;
 
 fn signature() -> ir::Signature {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = crate::jit_backend::target_isa().unwrap();
     let mut signature = ir::Signature::new(isa.default_call_conv());
     signature.returns.push(AbiParam::new(types::I32));
     signature
@@ -41,7 +41,7 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
         builder.ins().iconst(types::I32, PROGRAM_EXIT_STATUS)
     };
     builder.ins().return_(&[result]);
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = crate::jit_backend::target_isa().unwrap();
     builder.finalize(isa.frontend_config());
     NativeFunction::Definition {
         name: name.into(),
@@ -111,7 +111,7 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
 
 #[test]
 fn object_links_and_loads_relocated_program_data() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = crate::jit_backend::target_isa().unwrap();
     let main = program_loading_function(&*isa);
     let object = emit_native_module(
         "native-data",

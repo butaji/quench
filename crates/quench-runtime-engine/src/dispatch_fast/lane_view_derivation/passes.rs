@@ -13,8 +13,8 @@ use hazards::{hazard, plain_served};
 use quench_runtime::bitset::BitSet;
 use state::{FunctionFacts, Specialized};
 use view_facts::{
-    has_operand_feedback_in, hinted_records, loop_backedge_index,
-    kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
+    has_operand_feedback_in, hinted_records, loop_backedge_index, osr_table,
+    plain_backward_jump_count, reads_through_this,
 };
 
 /// The farthest a fused record's reach may lie before a reader of the accumulator.
@@ -171,7 +171,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         )
     }
 
-    /// The script handlers of a JavaScript body, then its loop kernels.
+    /// The script handlers of a JavaScript body.
     pub(super) fn specialize_script_handlers(&mut self) {
         // The fused records are script handlers; Wasm bodies run none.
         if !self.facts.wasm {
@@ -183,32 +183,13 @@ impl<'a, 'live> Lane<'a, 'live> {
             );
             specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records);
         }
-        // Loop kernels take their test records last, keeping each record's final handler.
-        // Every mode runs them: a loop a kernel takes parks its tier site (`install_loop_sites`), since
-        // the compiled tiers project the interpreter's fastest form of the loop, its kernel; the kernel
-        // places the site where it stands down (`LoopKernel::stand_down`).
-        self.spec.loop_kernels = if self.facts.wasm {
-            Box::default()
-        } else {
-            let masks = live_masks(self.facts.live);
-            loop_kernel::install_loop_kernels(
-                &self.facts.decoded,
-                self.facts.constants,
-                self.facts.function,
-                &self.scanned.exits,
-                (&mut *self.scanned.records, &*self.spec.loops),
-                masks,
-            )
-        };
     }
 
     /// The int32 kinds of the registers and the operator records they prove.
     pub(super) fn specialize_operators(&mut self, function_id: u32) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
-        // A loop kernel or vector region writes its registers from its own code, under no kind.
-        self.spec.int_kinds = (!self.facts.wasm
-            && self.spec.loop_kernels.is_empty()
-            && self.spec.vector_regions.is_empty())
+        // A vector region writes its registers from its own code, under no kind.
+        self.spec.int_kinds = (!self.facts.wasm && self.spec.vector_regions.is_empty())
         .then(|| {
             int_kinds::analyze(
                 (self.facts.function, function_id),
@@ -224,7 +205,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         .flatten();
     }
 
-    /// The fusion passes, then the loop step and compare proofs. Returns the fused spans.
+    /// The fusion passes, then the compare proofs. Returns the fused spans.
     pub(super) fn fuse_records(&mut self) -> Vec<(usize, usize)> {
         // Adjacent generated rows the staged pair list names run as one generated record.
         // Wasm records fuse too (a bit-field extraction then its i32 operator).
@@ -234,28 +215,13 @@ impl<'a, 'live> Lane<'a, 'live> {
             fuse(
                 &mut self.scanned.records,
                 &self.facts.decoded,
-                self.facts.constants,
                 live_masks(self.facts.live),
                 !self.facts.wasm,
                 self.facts.function.handlers.is_empty(),
             )
         });
-        self.spec.proven_counters = self
-            .spec
-            .int_kinds
-            .as_ref()
-            .map(|kinds| {
-                int_steps::prove_loop_steps(
-                    &self.facts.decoded,
-                    self.facts.constants,
-                    &mut self.scanned.records,
-                    kinds,
-                    &mut self.spec.int_speculating,
-                )
-            })
-            .unwrap_or_default();
         if let Some(kinds) = self.spec.int_kinds.as_ref() {
-            prove_compare_jumps(
+            int_steps::prove_compare_jumps(
                 self.facts.constants,
                 &mut self.scanned.records,
                 kinds,
@@ -272,8 +238,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// accumulator reader within reach of a changed record reads its operand from the register.
     /// A fused record that ends at the reader's predecessor publishes that predecessor's carry-out
     /// (its last link's `Carried`, `fused_rows`, `chain_rows`), so it does not count as a change
-    /// there, as long as the link publishes the register the reader takes. A change that reports no
-    /// span (`fuse_target_backedges`) counts as one.
+    /// there, as long as the link publishes the register the reader takes.
     pub(super) fn fall_back_hazards(&mut self, fused: Vec<(usize, usize)>) {
         if self.facts.wasm {
             return;
@@ -366,24 +331,15 @@ impl<'a, 'live> Lane<'a, 'live> {
             && entry_run_returns(&self.facts.decoded, &self.scanned.exits);
     }
 
-    /// The records of the finished view, with their string filters specialized, their case chains
-    /// installed and their declared feedback seeded.
+    /// The records of the finished view, with their string filters specialized and their declared
+    /// feedback seeded.
     fn finish_records(
         &mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     ) -> (
         SpecializedRegion,
         Box<[quench_runtime::vm::engine_types::StringCaseFilter]>,
-        Vec<Box<case_chain::CaseChain>>,
     ) {
-        // Last, so each chain's head keeps its final row as its own (`install_case_chains`).
-        let facts = (
-            &self.facts.decoded[..],
-            self.facts.function,
-            &self.facts.entered,
-        );
-        let live = live_masks(self.facts.live);
-        let chains = case_chain::install_case_chains(facts, live, &mut self.scanned.records);
         let filters = string_case_filter::specialize(
             heap,
             self.facts.constants,
@@ -395,7 +351,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             has_operand_feedback_in(&self.facts.decoded),
         );
         seed_declared_feedback(self.facts.function, &records);
-        (records, filters, chains)
+        (records, filters)
     }
 
     /// The finished lane view: the records with their string filters and feedback, and the
@@ -406,7 +362,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         sites: &[quench_runtime::bytecode::FieldSite],
         tiers: &'static Tiers,
     ) -> LaneView {
-        let (records, string_case_filters, case_chains) = self.finish_records(heap);
+        let (records, string_case_filters) = self.finish_records(heap);
         LaneView {
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
@@ -426,10 +382,8 @@ impl<'a, 'live> Lane<'a, 'live> {
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
-            _loop_kernels: kernel_handles(self.spec.loop_kernels, case_chains),
             osr_rejections: osr_table(self.spec.osr_rejections),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
-            proven_counters: self.spec.proven_counters.into_boxed_slice(),
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,

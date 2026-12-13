@@ -9,7 +9,6 @@ use super::dispatch_frame::PendingGeneralCall;
 use super::engine_types::CallContext;
 use super::engine_types::*;
 use super::*;
-use cranelift_codegen::ir;
 
 crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_vm_nested_lane_run(
@@ -274,7 +273,7 @@ crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_fn_native_js_operation_entry_for(
         opcode: usize,
     ) -> Option<NativeJsOperationEntry>;
-    safe fn quench_engine_fn_declare_regions(function: &mut ir::Function) -> ();
+    safe fn quench_engine_fn_release_compile_context() -> ();
 }
 
 #[path = "engine_calls/engine_vm.rs"]
@@ -343,9 +342,11 @@ pub fn native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationE
     quench_engine_fn_native_js_operation_entry_for(opcode)
 }
 
+/// Drops the code generator's held compile context on its thread (`native_code::worker`), which the
+/// engine's build of the code generator releases.
 #[inline(always)]
-pub fn declare_regions(function: &mut ir::Function) {
-    quench_engine_fn_declare_regions(function)
+pub fn release_compile_context() {
+    quench_engine_fn_release_compile_context()
 }
 
 /// Defines the lane helpers' named entries (`quench_lane_helper_<Name>`) an ahead image's object

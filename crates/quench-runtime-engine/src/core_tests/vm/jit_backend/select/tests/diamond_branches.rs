@@ -367,7 +367,6 @@ fn predicated_integer_comparisons_preserve_canonical_results() {
         let memory = super::super::super::compile_function_reading(
             function,
             &*isa,
-            &PASSES,
             None,
             false,
             |compiled, _| {

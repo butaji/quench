@@ -197,7 +197,7 @@ pub type quench_engine_fn_native_js_lane_helpers = fn() -> *const ();
 pub type quench_engine_fn_native_js_operation_entry_for =
     fn(usize) -> Option<NativeJsOperationEntry>;
 #[allow(non_camel_case_types)]
-pub type quench_engine_fn_declare_regions = fn(&mut ir::Function) -> ();
+pub type quench_engine_fn_release_compile_context = fn() -> ();
 
 const _: signatures::quench_engine_vm_nested_lane_run = quench_engine_vm_nested_lane_run;
 const _: signatures::quench_engine_vm_restore_native_snapshot =
@@ -297,4 +297,5 @@ const _: signatures::quench_engine_fn_native_js_lane_helpers =
     quench_engine_fn_native_js_lane_helpers;
 const _: signatures::quench_engine_fn_native_js_operation_entry_for =
     quench_engine_fn_native_js_operation_entry_for;
-const _: signatures::quench_engine_fn_declare_regions = quench_engine_fn_declare_regions;
+const _: signatures::quench_engine_fn_release_compile_context =
+    quench_engine_fn_release_compile_context;

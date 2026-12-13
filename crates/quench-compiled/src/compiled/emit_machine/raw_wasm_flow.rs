@@ -4,7 +4,7 @@ use super::*;
 
 /// Enters the function's entry block, sealed, and returns its parameters.
 pub(crate) fn enter_sealed<'b>(b: &mut impl Builds<'b>) -> Vec<ir::Value> {
-    let (entry, parameters) = quench_runtime::vm::jit_backend::builder::enter(b.function_builder());
+    let (entry, parameters) = crate::jit_backend::builder::enter(b.function_builder());
     b.function_builder().seal_block(entry);
     parameters
 }

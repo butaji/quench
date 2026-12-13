@@ -15,6 +15,7 @@ use super::call_plan::inline::{Callee, Context, InlineSite};
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::*;
 use quench_runtime::bytecode::Function;
+use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::vm::pinned::Pinned;
@@ -97,7 +98,7 @@ fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> 
     let operand = |operand: quench_runtime::bytecode::Operand| {
         operand.constant_index().map(usize::from)
     };
-    let binary = super::super::meaning_compiled::is_binary_arithmetic(instruction)
+    let binary = RowFacts::of(instruction).binary_arithmetic
         || quench_runtime::staged::meaning_facts::is_compare_jump_operation(
             crate::compiled::decoded(instruction).as_ref(),
         );
@@ -195,8 +196,7 @@ pub fn chains(instruction: WideInstruction) -> bool {
 /// Whether `instruction` is a method call `o.m(args)`, whose callee its site's call feedback records and whose chain reads it
 /// (`call_plan::Method`).
 pub fn is_method_call(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::meaning_residual::is_method_call_opcode(instruction)
-        && CallForm::of(instruction) == Some(CallForm::Stepped)
+    RowFacts::of(instruction).method_call && CallForm::of(instruction) == Some(CallForm::Stepped)
 }
 
 /// The callee the call site `instruction` makes calls, if its body's call chain makes it: the
@@ -292,7 +292,7 @@ impl Callees {
             .zip(&self.at)
             .enumerate()
             .all(|(pc, (instruction, callee))| {
-                !crate::compiled::meaning_compiled::is_call(*instruction)
+                !RowFacts::of(*instruction).plain_call
                     || (callee.is_some() && !is_method_call(*instruction))
                     || unrun(pc)
             })

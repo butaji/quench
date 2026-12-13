@@ -47,9 +47,6 @@ pub struct LaneView {
     /// those records read them.
     #[cfg_attr(not(test), allow(dead_code))]
     pub vector_regions: Box<[VectorRegion]>,
-    /// The loop kernels whose test records name them (`loop_kernel`), and the case chains whose
-    /// head records do (`case_chain`).
-    pub _loop_kernels: Box<[Box<dyn std::any::Any>]>,
     /// The record an activation starts at (`LaneView::start`): its first, or `prologue`
     /// while the JavaScript tier may claim the function (`LaneView::claim_for_tier`).
     pub start: std::cell::Cell<Ip>,
@@ -80,21 +77,19 @@ pub struct LaneView {
     /// The operator records whose proven form reads a register whose int32 fact is Stable (`BindingTime::Stable`), each with that proven handler and its
     /// checked form: what `retire_int_speculation` restores once an update overflowed one.
     pub int_speculating: Box<[(u32, LaneRow, LaneRow)]>,
-    /// The held back edges' `IncDec` records whose counter the kinds prove, with it and whether it is speculative (`int_steps`).
-    pub proven_counters: Box<[(u32, u16, bool)]>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub speculative_registers: Box<[u16]>,
 }
 
 impl LaneView {
     /// Points the entry back at its tier prologue (`tier_prologue`): the specialized body it ran
-    /// retires, a rewrite of the runtime's own (`RUNTIME_REWRITES`).
+    /// retires, a rewrite of the runtime's own.
     ///
     /// # Safety
     /// As `claim_for_tier`: no lane body or handler of this entry runs.
     pub unsafe fn restore_prologue(&self, tier_prologue: *const ()) {
         // SAFETY: the function's contract.
-        unsafe { (*self.prologue.get()).set_detached_handler(tier_prologue, RUNTIME_REWRITES) };
+        unsafe { (*self.prologue.get()).set_detached_handler(tier_prologue) };
     }
 
     /// Admits every record as a lane entry: a body compiled ahead (`AheadImages`) leaves at any record it does not
@@ -159,7 +154,7 @@ impl LaneView {
     pub fn retire_int_speculation(&self) {
         for &(pc, proven, checked) in &self.int_speculating {
             if self.records.kind(pc as usize) == proven.kind() {
-                self.records.set_row(pc as usize, checked, RUNTIME_REWRITES);
+                self.records.set_row(pc as usize, checked);
             }
             for site in &self.loops {
                 if site.header == pc && site.header_row.get().kind() == proven.kind() {
@@ -174,7 +169,7 @@ impl LaneView {
     pub fn rewrite_rows(&self, map: &impl Fn(RowKind) -> Option<LaneRow>) {
         for pc in 0..self.records.len() {
             if let Some(checked) = map(self.records.kind(pc)) {
-                self.records.set_row(pc, checked, RUNTIME_REWRITES);
+                self.records.set_row(pc, checked);
             }
         }
         for site in &self.loops {

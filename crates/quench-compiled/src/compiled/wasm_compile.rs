@@ -117,7 +117,7 @@ fn compile_built(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     func: ir::Function,
 ) -> Option<(Vec<u8>, Vec<Call>)> {
-    quench_runtime::vm::jit_backend::compile_function(func, isa, &crate::compiled::emit_machine::PASSES, None, |compiled, function| {
+    crate::jit_backend::compile_function(func, isa, None, |compiled, function| {
         let code = compiled.code_buffer().to_vec();
         let names = function.params.user_named_funcs();
         let calls = compiled

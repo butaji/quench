@@ -71,7 +71,7 @@ fn loop_calls_inline(vm: &Vm, r: Registers, function: &Function, site: &LoopSite
     (site.header as usize..=site.backedge as usize)
         .filter(|pc| {
             function.code.get(*pc).is_some_and(|packed| {
-                crate::compiled::meaning_compiled::is_call(function.widened(*packed))
+                quench_runtime::staged::row_facts::RowFacts::of(function.widened(*packed)).plain_call
             })
         })
         .all(inline)

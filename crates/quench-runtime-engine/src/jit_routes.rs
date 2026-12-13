@@ -12,7 +12,6 @@ pub(crate) use crate::compiled::jit_route_table::{JIT, JitRoutes, jit};
 pub(crate) type LaneFusion = fn(
     &mut [crate::dispatch_fast::RecordDraft],
     &[quench_runtime::bytecode::WideInstruction],
-    &[quench_runtime::value::Value],
     Option<&quench_runtime::compile::liveness::RegisterMasks>,
     bool,
     bool,
@@ -135,19 +134,15 @@ pub fn install_all_lane_rows() {
     let _ = LANE_ROWS.set(&ALL_LANE_ROWS);
 }
 
-/// Installs the lane's superinstruction fusion pass (`fuse_chains`, `fuse_target_backedges`,
-/// `fuse_rows`); the first installation holds. `loop_sites` is whether the view installs loop
-/// sites (every JS view; no Wasm view).
+/// Installs the lane's superinstruction fusion pass (`fuse_chains`, `fuse_rows`); the first
+/// installation holds. `loop_sites` is whether the view installs loop sites (every JS view; no Wasm
+/// view).
 pub fn install_lane_fusion() {
     #[cfg(feature = "lane")]
-    let _ = LANE_FUSION.set(|records, decoded, constants, live, loop_sites, raw_results| {
-        use crate::dispatch_fast::{
-            fuse_target_backedges,
-            lane_frame::{fuse_chains, fuse_rows},
-        };
+    let _ = LANE_FUSION.set(|records, decoded, live, loop_sites, raw_results| {
+        use crate::dispatch_fast::lane_frame::{fuse_chains, fuse_rows};
         let mut fused = fuse_chains(records, decoded, live, raw_results);
-        fuse_target_backedges(records, loop_sites);
-        fused.extend(fuse_rows(records, decoded, constants, live, loop_sites, raw_results));
+        fused.extend(fuse_rows(records, decoded, live, loop_sites, raw_results));
         fused
     });
 }

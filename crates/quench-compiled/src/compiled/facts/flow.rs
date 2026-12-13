@@ -1,4 +1,5 @@
 use super::*;
+use quench_runtime::staged::row_facts::RowFacts;
 
 /// The flow of a constant load: it types its result register with the constant's type, and falls through.
 pub(super) fn constant_load_flow(
@@ -26,13 +27,14 @@ pub(super) fn transfer(
     if quench_runtime::staged::loads_constant(instruction.op()) {
         return constant_load_flow(types, instruction, constants);
     }
+    let row = RowFacts::of(instruction);
     // A comparison jump: a nullish test of it folds to its edge (`nullish_comparison`).
     let compares = quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation);
     if let Some(flow) = value_flow(types, instruction, operation) {
         return flow;
     }
     match operation {
-        _ if super::super::meaning_compiled::is_numeric_binary(instruction) => {
+        _ if row.numeric_binary => {
             binary::numeric_binary(types, instruction, constants, written)
         }
         _ if compares
@@ -175,6 +177,7 @@ pub(super) fn unary_transfer(
     operation: Option<&Operation<u64, ()>>,
 ) -> Option<Flow> {
     let op = instruction.op();
+    let row = RowFacts::of(instruction);
     match operation {
         // A Number is its own ToNumeric; an untyped operand is taken for an int32 and tested once.
         _ if quench_runtime::staged::meaning_facts::is_to_numeric_operation(operation)
@@ -182,10 +185,10 @@ pub(super) fn unary_transfer(
         {
             Some(to_numeric_transfer(types, instruction))
         }
-        _ if super::super::meaning_compiled::is_unary(instruction)
+        _ if row.unary
             && instruction.result_flags() == 0
             && !instruction.writes_current_this()
-            && super::super::meaning_compiled::is_numeric_unary(instruction)
+            && row.numeric_unary
             && quench_runtime::vm::operations::NumberUnary::from_js_instruction(
                 op,
                 instruction.unary_operator(),

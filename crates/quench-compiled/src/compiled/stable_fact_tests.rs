@@ -115,7 +115,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use crate::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;

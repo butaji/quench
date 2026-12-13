@@ -20,12 +20,33 @@ pub(super) const VALUE_NOT_EQUAL_SLOT: u8 = 11;
 /// The slot of comparison `operator` among `COMPARE_OPERATORS`; `None` for an arithmetic operator,
 /// which no comparison jump tests.
 pub(super) const fn compare_slot(operator: u32) -> Option<u8> {
-    ComparisonCode::operator_slot(operator)
+    use oxc_ast::ast::BinaryOperator as B;
+    use quench_runtime::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL};
+    if operator <= B::GreaterEqualThan as u32 {
+        Some(operator as u8)
+    } else if operator == B::In as u32 {
+        Some(IN_SLOT)
+    } else if operator == B::Instanceof as u32 {
+        Some(INSTANCEOF_SLOT)
+    } else if operator == BINARY_OP_VALUE_EQUAL {
+        Some(VALUE_EQUAL_SLOT)
+    } else if operator == BINARY_OP_VALUE_NOT_EQUAL {
+        Some(VALUE_NOT_EQUAL_SLOT)
+    } else {
+        None
+    }
 }
 
 /// `compare_slot`'s inverse.
 pub(super) const fn slot_operator(slot: u8) -> u32 {
-    ComparisonCode::slot_operator(slot)
+    use oxc_ast::ast::BinaryOperator as B;
+    match slot {
+        IN_SLOT => B::In as u32,
+        INSTANCEOF_SLOT => B::Instanceof as u32,
+        VALUE_EQUAL_SLOT => quench_runtime::vm::operations::BINARY_OP_VALUE_EQUAL,
+        VALUE_NOT_EQUAL_SLOT => quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL,
+        slot => slot as u32,
+    }
 }
 
 /// The comparisons whose jumps also have instances that fix their operand kinds (`FLAG_COMPARE_FORMED`):
@@ -89,9 +110,6 @@ pub(super) fn nullish_jump_row<const BACKWARD: bool>(
                 quench_runtime::staged::COMPARE_JUMP_ROW,
                 BACKWARD,
                 $flag,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK
             )
         };
     }
@@ -143,9 +161,6 @@ pub(super) fn boolean_jump_row<const BACKWARD: bool>(
                 quench_runtime::staged::COMPARE_JUMP_ROW,
                 BACKWARD,
                 $flag,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK
             )
         };
     }

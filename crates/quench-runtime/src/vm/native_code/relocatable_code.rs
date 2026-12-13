@@ -1,7 +1,6 @@
 //! Machine code with relocations: a function compiled with every run-time address a symbol,
 //! linked by patching. Ahead-of-time images (`aot_image`) and lane regions
 //! (`compiled::lane_region::relocs`) both link through `apply_relocation`.
-use cranelift_codegen::{CompiledCode, MachReloc, RelocTarget, binemit::Reloc, ir};
 
 /// AArch64 `b imm26`: the 26-bit word offset of a branch, which `arm64_call_reaches` checks
 /// (the patch itself is `quench_bjit::patch::patch_branch`).
@@ -27,30 +26,39 @@ const ARM64_ADD_IMM12_MASK: u32 = 0xFFF << ARM64_ADD_IMM12_SHIFT;
 const ARM64_ADD_OPCODE_MASK: u32 = 0x7F00_0000;
 const ARM64_ADD_OPCODE: u32 = 0x1100_0000;
 
-/// The relocation kinds `apply_relocation` fills, in the order an image file numbers them
-/// (`aot_image::file` writes a kind as its index here), so a new kind is appended.
-pub const PATCHABLE: [Reloc; 8] = [
-    Reloc::Abs8,
-    Reloc::X86PCRel4,
-    Reloc::X86CallPCRel4,
-    Reloc::X86CallPLTRel4,
-    Reloc::Arm64Call,
-    Reloc::Aarch64AdrPrelPgHi21,
-    Reloc::Aarch64AddAbsLo12Nc,
-    Reloc::Abs4,
-];
-
-/// Whether `apply_relocation` fills relocations of `kind`.
-pub(in crate::vm) fn patchable(kind: Reloc) -> bool {
-    PATCHABLE.contains(&kind)
+/// A relocation kind an image can patch: the kinds `apply_relocation` fills, in the order an image
+/// file numbers them (`PATCHABLE`), so a new kind is appended. The code generator maps its own
+/// relocation kinds onto these (`quench-compiled`, `jit_backend::relocatable_code`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RelocKind {
+    Abs8,
+    X86PCRel4,
+    X86CallPCRel4,
+    X86CallPLTRel4,
+    Arm64Call,
+    Aarch64AdrPrelPgHi21,
+    Aarch64AddAbsLo12Nc,
+    Abs4,
 }
+
+/// The relocation kinds `apply_relocation` fills, in the order an image file numbers them.
+pub const PATCHABLE: [RelocKind; 8] = [
+    RelocKind::Abs8,
+    RelocKind::X86PCRel4,
+    RelocKind::X86CallPCRel4,
+    RelocKind::X86CallPLTRel4,
+    RelocKind::Arm64Call,
+    RelocKind::Aarch64AdrPrelPgHi21,
+    RelocKind::Aarch64AddAbsLo12Nc,
+    RelocKind::Abs4,
+];
 
 /// One relocation of compiled code: the field at `offset` takes the address of symbol
 /// `(namespace, key)` plus `addend`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Relocation {
     pub offset: usize,
-    pub kind: Reloc,
+    pub kind: RelocKind,
     pub namespace: u32,
     pub key: u32,
     pub addend: i64,
@@ -64,30 +72,6 @@ pub struct RelocatableCode {
 }
 
 impl RelocatableCode {
-    /// The code `compiled` holds, each relocation resolved to its symbol; `None` where one
-    /// names anything but a user symbol or cannot be patched.
-    pub fn extract(compiled: &CompiledCode, function: &ir::Function) -> Option<Self> {
-        Self::extract_or_reason(compiled, function).ok()
-    }
-
-    /// `extract`, naming the first relocation it cannot carry: its target is no user symbol, the
-    /// function's table does not hold its name, or its kind is one an image cannot patch.
-    pub fn extract_or_reason(
-        compiled: &CompiledCode,
-        function: &ir::Function,
-    ) -> Result<Self, String> {
-        let relocations = compiled
-            .buffer
-            .relocs()
-            .iter()
-            .map(|relocation| image_relocation(relocation, function))
-            .collect::<Result<Box<[Relocation]>, String>>()?;
-        Ok(Self {
-            code: compiled.code_buffer().into(),
-            relocations,
-        })
-    }
-
     /// The code patched for `address`, each symbol resolved by `resolve`; an error names the
     /// first symbol it cannot resolve or relocation it cannot fill.
     pub fn link(
@@ -117,7 +101,7 @@ impl RelocatableCode {
             })?;
             // A branch into a code heap the loader placed away from the target takes its stub.
             let target = value.wrapping_add(relocation.addend as u64);
-            if relocation.kind == Reloc::Arm64Call
+            if relocation.kind == RelocKind::Arm64Call
                 && !arm64_call_reaches(address + relocation.offset as u64, target)
             {
                 value = veneer(target).wrapping_sub(relocation.addend as u64);
@@ -139,40 +123,6 @@ impl RelocatableCode {
     }
 }
 
-/// The relocation `relocation` of `function`'s compiled code, as an image carries it.
-fn image_relocation(relocation: &MachReloc, function: &ir::Function) -> Result<Relocation, String> {
-    let RelocTarget::ExternalName(ir::ExternalName::User(name)) = &relocation.target else {
-        return Err(format!(
-            "relocation {:#x} targets no user symbol ({:?})",
-            relocation.offset, relocation.target
-        ));
-    };
-    let name = function
-        .params
-        .user_named_funcs()
-        .get(*name)
-        .ok_or_else(|| {
-            format!(
-                "relocation {:#x} names a symbol the function does not hold",
-                relocation.offset
-            )
-        })?;
-    if !patchable(relocation.kind) {
-        return Err(format!(
-            "relocation {:#x} names {:?}, which an image cannot patch",
-            relocation.offset, relocation.kind
-        ));
-    }
-    Ok(Relocation {
-        offset: usize::try_from(relocation.offset)
-            .map_err(|_| format!("relocation {:#x} is out of range", relocation.offset))?,
-        kind: relocation.kind,
-        namespace: name.namespace,
-        key: name.index,
-        addend: relocation.addend,
-    })
-}
-
 /// Whether an `Arm64Call` at `from` reaches `to` directly: an aligned displacement inside the
 /// branch's signed immediate, which a 16-byte veneer stands in for beyond it.
 pub(crate) fn arm64_call_reaches(from: u64, to: u64) -> bool {
@@ -187,7 +137,7 @@ pub(crate) fn arm64_call_reaches(from: u64, to: u64) -> bool {
 pub(in crate::vm) fn apply_relocation(
     code: &mut [u8],
     address: u64,
-    (offset, kind, addend): (usize, Reloc, i64),
+    (offset, kind, addend): (usize, RelocKind, i64),
     value: u64,
 ) -> Result<(), String> {
     let site = address
@@ -199,23 +149,22 @@ pub(in crate::vm) fn apply_relocation(
         .ok_or("relocation is outside its code")?;
     let target = value.wrapping_add(addend as u64);
     match kind {
-        Reloc::Abs8 => write_field(bytes, &target.to_le_bytes()),
-        Reloc::Abs4 => write_field(
+        RelocKind::Abs8 => write_field(bytes, &target.to_le_bytes()),
+        RelocKind::Abs4 => write_field(
             bytes,
             &u32::try_from(target)
                 .map_err(|_| "relocation is out of 32-bit range")?
                 .to_le_bytes(),
         ),
-        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => write_field(
+        RelocKind::X86PCRel4 | RelocKind::X86CallPCRel4 | RelocKind::X86CallPLTRel4 => write_field(
             bytes,
             &i32::try_from(relative()?)
                 .map_err(|_| "relocation is out of rel32 range")?
                 .to_le_bytes(),
         ),
-        Reloc::Arm64Call => patch_arm64_call(bytes, relative),
-        Reloc::Aarch64AdrPrelPgHi21 => patch_arm64_adrp(bytes, target, site),
-        Reloc::Aarch64AddAbsLo12Nc => patch_arm64_add_low12(bytes, target),
-        _ => Err("relocation kind is not patchable".into()),
+        RelocKind::Arm64Call => patch_arm64_call(bytes, relative),
+        RelocKind::Aarch64AdrPrelPgHi21 => patch_arm64_adrp(bytes, target, site),
+        RelocKind::Aarch64AddAbsLo12Nc => patch_arm64_add_low12(bytes, target),
     }
 }
 

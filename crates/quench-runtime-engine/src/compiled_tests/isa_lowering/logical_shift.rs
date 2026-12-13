@@ -3,7 +3,7 @@ use super::*;
 #[cfg(target_arch = "aarch64")]
 #[test]
 fn aarch64_logical_right_shift_selection_preserves_all_integer_widths() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_compiled::jit_backend::target_isa().unwrap();
     for ty in [types::I8, types::I16, types::I32, types::I64] {
         let width = ty.bits();
         for operation in [NumberBitwise::And, NumberBitwise::Or, NumberBitwise::Xor] {

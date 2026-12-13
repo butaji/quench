@@ -1,6 +1,6 @@
 //! The branch shapes the staged code emits that the backend turns into straight-line code.
 
-use crate::compiled::emit_machine::convert;
+use quench_compiled::jit_backend::select::convert;
 use cranelift_codegen::ir::{self, InstBuilder, condcodes::IntCC, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 
@@ -47,7 +47,7 @@ fn opcodes(function: &ir::Function) -> Vec<ir::Opcode> {
 
 #[test]
 fn a_two_arm_minimum_is_one_select_and_no_branch() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_compiled::jit_backend::target_isa().unwrap();
     let mut function = minimum_diamond(&*isa);
     assert_eq!(convert(&mut function), 1);
     cranelift_codegen::verify_function(&function, &*isa).unwrap();

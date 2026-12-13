@@ -60,7 +60,7 @@ impl<'a> Analysis<'a> {
             UserFuncName::user(ENTRY_NAMESPACE, index as u32),
             signature,
         );
-        let mut builder_context = quench_runtime::vm::jit_backend::builder::take_context();
+        let mut builder_context = crate::jit_backend::builder::take_context();
         let mut builder = FunctionBuilder::new(&mut func, &mut builder_context);
         let parameters = enter_sealed(raw(&mut builder));
         let (context, base, length, args, out) = (
@@ -78,7 +78,7 @@ impl<'a> Analysis<'a> {
             (context, base, length, args, out),
         );
         builder.finalize(isa.frontend_config());
-        quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
+        crate::jit_backend::builder::keep_context(builder_context);
         func
     }
 }

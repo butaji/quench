@@ -4,7 +4,7 @@
 
 use cranelift_codegen::ir;
 use cranelift_module::ModuleReloc;
-use quench_runtime::vm::jit_backend::code_sites::CodeSites;
+use crate::jit_backend::code_sites::CodeSites;
 use std::sync::Mutex;
 
 /// A defined function to compile: its declaration index, name, symbol and IR.
@@ -71,7 +71,7 @@ fn compile(
     name: String,
     function: ir::Function,
 ) -> Result<Compiled, String> {
-    quench_runtime::vm::jit_backend::compile_function(function, isa, &crate::compiled::emit_machine::PASSES, None, |code, function| {
+    crate::jit_backend::compile_function(function, isa, None, |code, function| {
         let relocations = code
             .buffer
             .relocs()

@@ -2,22 +2,22 @@
 //!
 //! Frontends retain their own bytecode semantics, but all tiers request a
 //! target ISA from this cache and publish code through the same W^X memory
-//! implementation in `compiled.rs`.
+//! implementation in `compiled.rs`. The plain data it reads and builds (the CPU baselines,
+//! the code generator's thread, relocatable code) is the runtime's (`quench_runtime::vm::native_code`).
 
 use cranelift_codegen::settings::{self, Configurable};
+use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 
+pub mod builder;
 pub mod code_sites;
 mod isa;
 pub mod relocatable_code;
-pub mod site_layout;
-mod worker;
-pub use isa::{IsaBaseline, NativeTarget};
-pub mod builder;
-#[allow(unused_imports)]
-pub use worker::{OffThread, run_in_background};
+#[quench_macros::test_visible]
+#[cfg(feature = "jit")]
+mod select;
 
 type TargetIsa = dyn cranelift_codegen::isa::TargetIsa;
 
@@ -241,7 +241,7 @@ fn build_isa_verified(
         let value = if verify { "true" } else { "false" };
         flags.set(check, value).map_err(|error| error.to_string())?;
     }
-    target.isa(settings::Flags::new(flags))
+    isa::isa_of(target, settings::Flags::new(flags))
 }
 
 /// Compilation failures shared by the native publishers. Relocation admission
@@ -256,7 +256,6 @@ pub enum NativeCompileRejection {
 }
 
 impl NativeCompileRejection {
-
     pub const fn reason(self) -> &'static str {
         match self {
             Self::Cranelift => "cranelift-compile-error",
@@ -268,13 +267,6 @@ impl NativeCompileRejection {
     }
 }
 
-/// The branch passes a compile step runs around Cranelift's compile: `before` on the function's IR, and
-/// `after_branches`, Cranelift's hook after it folds known branches (`Context::after_branches`).
-pub struct BranchPasses {
-    pub before: fn(&mut cranelift_codegen::ir::Function),
-    pub after_branches: fn(&mut cranelift_codegen::ir::Function) -> bool,
-}
-
 /// Lower once, retaining relocations and their symbolic name table until the
 /// consumer has linked or published the artifact. This avoids an extra code copy.
 /// A missing size limit preserves the Wasm compiler's existing admission policy.
@@ -283,14 +275,13 @@ pub struct BranchPasses {
 pub fn compile_function<T>(
     function: cranelift_codegen::ir::Function,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
-    passes: &BranchPasses,
     max_code_bytes: Option<usize>,
     consume: impl FnOnce(
         &cranelift_codegen::CompiledCode,
         &cranelift_codegen::ir::Function,
     ) -> Result<T, NativeCompileRejection>,
 ) -> Result<T, NativeCompileRejection> {
-    compile_function_reading(function, isa, passes, max_code_bytes, true, consume)
+    compile_function_reading(function, isa, max_code_bytes, true, consume)
 }
 
 /// `compile_function` for a consumer that reads the compiled function's instructions too
@@ -298,7 +289,6 @@ pub fn compile_function<T>(
 pub fn compile_function_reading<T>(
     mut function: cranelift_codegen::ir::Function,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
-    passes: &BranchPasses,
     max_code_bytes: Option<usize>,
     release_ir: bool,
     consume: impl FnOnce(
@@ -311,8 +301,9 @@ pub fn compile_function_reading<T>(
     if !cfg!(feature = "jit") {
         return Err(NativeCompileRejection::Cranelift);
     }
-    crate::vm::engine_calls::declare_regions(&mut function);
-    (passes.before)(&mut function);
+    crate::compiled::regions::declare_regions(&mut function);
+    #[cfg(feature = "jit")]
+    select::convert(&mut function);
     let mut context = COMPILE_CONTEXT
         .with(|held| held.take())
         .unwrap_or_else(cranelift_codegen::Context::new);
@@ -321,7 +312,7 @@ pub fn compile_function_reading<T>(
     context.release_ir = release_ir;
     #[cfg(feature = "jit")]
     {
-        context.after_branches = Some(passes.after_branches);
+        context.after_branches = Some(select::after_branches);
     }
     let outcome = compile_held_context(&mut context, isa, max_code_bytes, consume);
     // One context per compiling thread keeps its scratch for the next compile, as Cranelift
@@ -372,21 +363,4 @@ thread_local! {
 /// period. The thread calls this when its queue drains, so the next burst allocates them anew.
 pub fn release_compile_context() {
     drop(COMPILE_CONTEXT.with(std::cell::Cell::take));
-}
-
-#[cfg(all(test, feature = "jit", target_arch = "x86_64"))]
-mod vendor_patch_tests;
-
-#[cfg(all(test, feature = "jit"))]
-#[path = "jit_backend/tests.rs"]
-mod tests;
-
-#[cfg(all(test, not(feature = "jit")))]
-mod execution_only_tests {
-    #[test]
-    fn executable_code_publication_is_unavailable_without_jit() {
-        for level in ["none", "speed", "speed_and_size"] {
-            assert!(super::target_isa_at(level).is_none());
-        }
-    }
 }

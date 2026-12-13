@@ -142,7 +142,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use crate::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
@@ -489,7 +489,7 @@ fn compiled(
     builder.ins().trap(ir::TrapCode::unwrap_user(LEAVE_TRAP));
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
-    quench_runtime::vm::jit_backend::compile_function(native, isa, &crate::compiled::emit_machine::PASSES, None, |compiled, _| {
+    crate::jit_backend::compile_function(native, isa, None, |compiled, _| {
         Ok(compiled.code_buffer().to_vec())
     })
     .map_err(|rejection| format!("{rejection:?}"))
@@ -576,7 +576,7 @@ fn named_rows(text: &str) -> BTreeSet<&str> {
 /// host of other CPU features prints the difference and keeps the file: the counts are that ISA's).
 #[test]
 fn ir_predict_number_rows_are_predicted_from_their_emit_projection() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = crate::jit_backend::target_isa().unwrap();
     let text = render(&*isa);
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let rows = std::fs::read_to_string(directory.join(ROWS)).unwrap();

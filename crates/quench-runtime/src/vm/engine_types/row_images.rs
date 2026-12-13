@@ -1,0 +1,179 @@
+//! Row kinds as combinator images (`quench_rows::RowImage`): a row's kind word packs what it composes. A row of an
+//! opcode's family is a `Leaf` of its opcode and form, a fused pair a `Pair`, a fused run a `Chain`, a row that
+//! proves a guard's fact an `Edge`; any other row is `Named` by a digest of its
+//! definition. The families are the engine's row macros (`lane_row!`), named here once.
+
+use crate::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
+use quench_rows::image::{
+    CHAIN_LINKS, CHAIN_SETTINGS_BITS, LEAF_FORM_BITS, NO_OP, PAIR_SETTINGS_BITS,
+};
+use quench_rows::{RowImage, Shape};
+
+/// The families whose instances are one opcode's row: the first const parameter is the opcode.
+const LEAF_FAMILIES: [&[u8]; 4] = [
+    b"generated_row",
+    b"protocol_row",
+    b"returning_row",
+    b"row_jump",
+];
+/// The family of two rows as one record (`fused_rows`): opcodes `A`, `B`, then its settings.
+const PAIR_FAMILY: &[u8] = b"fused_rows";
+/// The family of a fused run (`chain_rows`): its links, then its settings.
+const CHAIN_FAMILY: &[u8] = b"chain_rows";
+/// The suffixes of a guard's edge rows: a miss, a first run, a refresh.
+const EDGE_SUFFIXES: [&[u8]; 3] = [b"_miss", b"_refresh", b"_first"];
+/// The family whose form is its accumulator field and site flag, packed exactly (`ACC`, `FLAG`: one byte each).
+const GENERATED_FAMILY: u8 = 0;
+/// The jump family (`row_jump`): its form is its direction, then its flag.
+const JUMP_FAMILY: u8 = 3;
+const FLAG_BITS: u32 = u8::BITS;
+const FLAG_MASK: u64 = u8::MAX as u64;
+/// Where a jump's flag sits in its form: past its direction bit.
+const JUMP_FLAG_SHIFT: u32 = 1;
+/// A chain link that is absent (`staged::NO_LINK`).
+const NO_LINK: u64 = crate::staged::NO_LINK as u64;
+
+const _: () = assert!(
+    crate::bytecode::Op::COUNT < NO_OP as usize,
+    "an opcode fits a row image's 9 bits"
+);
+
+const fn same(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut k = 0;
+    while k < a.len() {
+        if a[k] != b[k] {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+const fn ends_with(name: &[u8], suffix: &[u8]) -> bool {
+    name.len() >= suffix.len() && same(name.split_at(name.len() - suffix.len()).1, suffix)
+}
+
+/// Whether row `name` is a guard's edge (`EDGE_SUFFIXES`).
+const fn is_edge(name: &[u8]) -> bool {
+    let mut k = 0;
+    while k < EDGE_SUFFIXES.len() {
+        if ends_with(name, EDGE_SUFFIXES[k]) {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+const fn position(names: &[&[u8]], name: &[u8]) -> Option<usize> {
+    let mut k = 0;
+    while k < names.len() {
+        if same(names[k], name) {
+            return Some(k);
+        }
+        k += 1;
+    }
+    None
+}
+
+/// The high `bits` of `hash`: a digest that fits a field of the image.
+const fn fit(hash: u64, bits: u32) -> u64 {
+    hash >> (u64::BITS - bits)
+}
+
+/// FNV-1a of `params` from `seed`.
+const fn digest(seed: u64, params: &[u64]) -> u64 {
+    let mut hash = seed;
+    let mut p = 0;
+    while p < params.len() {
+        hash = fnv_bytes(hash, &params[p].to_le_bytes());
+        p += 1;
+    }
+    hash
+}
+
+/// The form of leaf family `family`'s instance at `rest` (its parameters after the opcode).
+const fn leaf_form(family: u8, rest: &[u64]) -> u64 {
+    if family == GENERATED_FAMILY {
+        rest[0] << FLAG_BITS | rest[1]
+    } else if family == JUMP_FAMILY {
+        rest[0] | rest[1] << JUMP_FLAG_SHIFT
+    } else {
+        fit(digest(FNV_OFFSET_BASIS, rest), LEAF_FORM_BITS)
+    }
+}
+
+const fn chain_image(params: &[u64]) -> RowImage {
+    let mut links = [NO_OP; CHAIN_LINKS];
+    let mut k = 0;
+    while k < CHAIN_LINKS {
+        if params[k] != NO_LINK {
+            links[k] = params[k] as u16;
+        }
+        k += 1;
+    }
+    RowImage::chain(
+        links,
+        fit(
+            digest(FNV_OFFSET_BASIS, params.split_at(CHAIN_LINKS).1),
+            CHAIN_SETTINGS_BITS,
+        ),
+    )
+}
+
+/// The image of row `name` at `params`: the word its kind is (`RowKind::of`).
+pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
+    if let (Some(family), [op, rest @ ..]) = (position(&LEAF_FAMILIES, name), params) {
+        return RowImage::leaf(family as u8, *op as u16, leaf_form(family as u8, rest));
+    }
+    if let (true, [a, b, settings @ ..]) = (same(name, PAIR_FAMILY), params) {
+        let settings = fit(digest(FNV_OFFSET_BASIS, settings), PAIR_SETTINGS_BITS);
+        return RowImage::pair(*a as u16, *b as u16, settings);
+    }
+    if same(name, CHAIN_FAMILY) {
+        return chain_image(params);
+    }
+    let named = digest(fnv_bytes(FNV_OFFSET_BASIS, name), params);
+    let shape = if is_edge(name) {
+        Shape::Edge
+    } else {
+        Shape::Named
+    };
+    RowImage::named(shape, named)
+}
+
+/// What a leaf row is, read from its image: the queries a rewrite decides by (`RowKind::leaf`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeafRow {
+    /// Opcode `op`'s generated row at accumulator field `acc` and site flag `flag`.
+    Generated { op: u16, acc: u8, flag: u8 },
+    /// Opcode `op`'s jump row: its direction and its flag.
+    Jump { op: u16, backward: bool, flag: u8 },
+    /// Opcode `op`'s row of another family (a protocol or returning row).
+    Other { op: u16 },
+}
+
+impl super::RowKind {
+    /// The leaf this row is, where it is one opcode's row.
+    pub const fn leaf(self) -> Option<LeafRow> {
+        let Some((family, op, form)) = self.image().as_leaf() else {
+            return None;
+        };
+        Some(match family {
+            GENERATED_FAMILY => LeafRow::Generated {
+                op,
+                acc: (form >> FLAG_BITS) as u8,
+                flag: (form & FLAG_MASK) as u8,
+            },
+            JUMP_FAMILY => LeafRow::Jump {
+                op,
+                backward: form & 1 != 0,
+                flag: ((form >> JUMP_FLAG_SHIFT) & FLAG_MASK) as u8,
+            },
+            _ => LeafRow::Other { op },
+        })
+    }
+}

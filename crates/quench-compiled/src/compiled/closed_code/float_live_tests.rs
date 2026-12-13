@@ -32,7 +32,7 @@ fn function(other_outlives: bool) -> (ir::Function, ir::FuncRef, Vec<ir::Inst>) 
     builder.ins().return_(&[zero]);
     builder.seal_all_blocks();
     builder.finalize(
-        quench_runtime::vm::jit_backend::target_isa()
+        crate::jit_backend::target_isa()
             .unwrap()
             .frontend_config(),
     );

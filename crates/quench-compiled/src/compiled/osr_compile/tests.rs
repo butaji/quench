@@ -1,5 +1,5 @@
 use crate::compiled::diagnostics::{DumpSite, dump_native_code, native_dump_directory};
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use crate::jit_backend::NativeCompileRejection;
 use crate::compiled::lane_method_ext::publish_body;
 use quench_runtime::vm::program_store;
 use crate::compiled_ext_traits::*;

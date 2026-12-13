@@ -31,7 +31,7 @@ fn assert_polls_stay_separate(native: &ir::Function, header: ir::Block, owners: 
 
 #[test]
 fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_compiled::jit_backend::target_isa().unwrap();
     let signature = native_entry_signature(isa.pointer_type(), isa.default_call_conv());
     let mut native =
         ir::Function::with_name_signature(UserFuncName::testcase("bound_poll"), signature);

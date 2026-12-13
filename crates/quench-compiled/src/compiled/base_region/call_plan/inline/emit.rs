@@ -130,7 +130,7 @@ impl Emitter<'_> {
     /// register or Number-constant right one, its miss the leave at the callee's instruction (`Step::Guard`), which the
     /// interpreter resumes in the materialized frame. No helper runs behind it, so it names no caller record.
     fn compare_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !quench_runtime::staged::meaning_facts::is_binary_instruction(renamed)
+        if !quench_runtime::staged::row_facts::RowFacts::of(renamed).binary_meaning
             || renamed.result_flags() != 0
         {
             return None;

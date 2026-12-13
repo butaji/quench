@@ -2,15 +2,14 @@
 //! Memory, calls, traps and conversions with observable failure remain control flow.
 
 use cranelift_codegen::{flowgraph::ControlFlowGraph, ir};
-use quench_runtime::vm::jit_backend::BranchPasses;
 
-#[path = "branch_select/cost.rs"]
+#[path = "select/cost.rs"]
 mod cost;
-#[path = "branch_select/diamonds.rs"]
+#[path = "select/diamonds.rs"]
 mod diamonds;
-#[path = "branch_select/merge.rs"]
+#[path = "select/merge.rs"]
 mod merge;
-#[path = "branch_select/paths.rs"]
+#[path = "select/paths.rs"]
 mod paths;
 
 use cost::used_values;
@@ -65,7 +64,7 @@ fn branches(function: &ir::Function, head: ir::Block) -> bool {
 /// alone). Each round therefore merges and predicates a copy, and the heads that still branch there are skipped in
 /// the next round; the first round with none left is kept. The skipped heads only grow, so the rounds end.
 #[quench_macros::test_visible]
-pub(crate) fn after_branches(function: &mut ir::Function) -> bool {
+pub(super) fn after_branches(function: &mut ir::Function) -> bool {
     let mut skipped = Vec::new();
     loop {
         let mut trial = function.clone();
@@ -82,9 +81,11 @@ pub(crate) fn after_branches(function: &mut ir::Function) -> bool {
         }
     }
 }
-
+// HAND-WRITTEN [emits machine code by hand]
+// Why: rewrites branch arms into a single head edge by hand, emitting the control flow itself.
+// Delete by: a row's Emit projection through the emit driver (compiled/emit_machine) should own the branch layout.
 #[quench_macros::test_visible]
-pub(crate) fn convert(function: &mut ir::Function) -> usize {
+pub(super) fn convert(function: &mut ir::Function) -> usize {
     // Replacing two arm edges by one head edge only reduces join indegrees.
     // The original CFG therefore remains conservative for single-entry tests.
     let used = used_values(function);
@@ -98,15 +99,3 @@ pub(crate) fn convert(function: &mut ir::Function) -> usize {
     }
     converted
 }
-
-fn before(function: &mut ir::Function) {
-    convert(function);
-}
-
-/// The branch passes the compile step runs (`jit_backend::compile_function`): `convert` before Cranelift
-/// compiles, `after_branches` after it folds known branches.
-#[quench_macros::test_visible]
-pub(crate) const PASSES: BranchPasses = BranchPasses {
-    before,
-    after_branches,
-};

@@ -24,7 +24,7 @@ impl Vm {
         let entered = branch_targets(code);
         (0..code.len())
             .map(|call| {
-                if !crate::compiled::meaning_compiled::is_call(code[call]) {
+                if !quench_runtime::staged::row_facts::RowFacts::of(code[call]).plain_call {
                     return None;
                 }
                 let member = straight_definition(code, &entered, call)?;

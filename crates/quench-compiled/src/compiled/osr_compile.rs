@@ -35,7 +35,7 @@ pub use quench_runtime::vm::engine_types::OsrFacts;
 pub struct PendingOsrRegion {
     /// Its lowering and code on the code generator's thread; a drop waits for the lowering,
     /// which reads `directs` by pointer. First, so it drops before them.
-    pub code: quench_runtime::vm::jit_backend::OffThread<Option<LoopLowered>>,
+    pub code: quench_runtime::vm::native_code::OffThread<Option<LoopLowered>>,
     pub watch: Rc<quench_runtime::code_dependencies::PublishedCode<()>>,
     pub header: u32,
     pub facts: OsrFacts,

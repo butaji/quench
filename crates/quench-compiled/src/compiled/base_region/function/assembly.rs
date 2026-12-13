@@ -4,8 +4,8 @@
 use super::*;
 use quench_runtime::vm::pinned::Pinned;
 
-/// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, the kernel
-/// heads, and the scratch register the rows write past the function's own.
+/// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, and the
+/// scratch register the rows write past the function's own.
 struct Rows {
     frames: Vec<InlinedCall>,
     facts: Vec<GlobalFact>,
@@ -13,7 +13,6 @@ struct Rows {
     kinds: Vec<Option<OperandKinds>>,
     reprs: Reprs,
     reached: Bits,
-    heads: Vec<u32>,
     scratch: usize,
 }
 
@@ -86,7 +85,7 @@ fn prepare<'a, 'b: 'a>(
     sites: &mut Sites<'b>,
     helpers: LaneHelpers,
 ) -> Result<(Stitched, Rows, Inputs<'a>), Refusal> {
-    let (mut stitched, heads) = stitch_sites(region, spec, sites, helpers);
+    let mut stitched = stitch_sites(region, spec, sites, helpers);
     let scratch = scratch(&stitched.rows, spec.registers);
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
     let (rows, reached) = reached_rows(&mut stitched.rows, &span, sites.ending, helpers)?;
@@ -101,7 +100,6 @@ fn prepare<'a, 'b: 'a>(
         kinds: proof.kinds,
         reprs: proof.reprs,
         reached,
-        heads,
         scratch,
     };
     let inputs = Inputs {
@@ -119,29 +117,20 @@ fn prepare<'a, 'b: 'a>(
     Ok((stitched, rows, inputs))
 }
 
-/// The stitched program of the body's parts, with the kernel heads its loops enter at (`kernel_heads`).
+/// The stitched program of the body's parts.
 fn stitch_sites(
     region: &LoopRegion,
     spec: &BodySpec,
     sites: &mut Sites,
     helpers: LaneHelpers,
-) -> (Stitched, Vec<u32>) {
-    let ending = sites.ending;
-    let mut stitched = stitch(
+) -> Stitched {
+    stitch(
         region,
         parts(region, sites, helpers),
         spec.registers,
         spec.known.invalidation,
-        ending,
-    );
-    let heads = kernel_heads(
-        (ending, region.header),
-        sites.function,
-        spec.known.constants,
-        spec.known.program.register_root_masks(spec.function),
-        &mut stitched.entries,
-    );
-    (stitched, heads)
+        sites.ending,
+    )
 }
 
 /// The proof context of the body's rows over the span and the rows it reaches.
@@ -191,7 +180,7 @@ fn argument_proofs<'a>(
     )
 }
 
-/// Plans the body's rows (`plan_row`, `kernel_entries`, `tile`), then links and counts them (`place_rows`).
+/// Plans the body's rows (`plan_row`, `tile`), then links and counts them (`place_rows`).
 fn place_rows(
     layout: &Layout,
     rows: &Rows,
@@ -218,25 +207,17 @@ fn place_rows(
     })
 }
 
-/// The rows planned, each on its own or as a tile's kernel (`plan_singles`, `kernel_entries`).
+/// The rows planned, each on its own or as a tile (`plan_singles`, `tile`).
 fn plan_rows(
     layout: &Layout,
     rows: &Rows,
     helpers: LaneHelpers,
 ) -> Result<Vec<Planned>, Refusal> {
     let decoded = &rows.decoded[..];
-    let mut singles = plan_singles(
+    let singles = plan_singles(
         layout,
         (decoded, &rows.reprs, &rows.kinds[..]),
         &rows.reached,
-        helpers,
-    )?;
-    kernel_entries(
-        layout,
-        &rows.heads,
-        decoded,
-        &rows.reached,
-        &mut singles,
         helpers,
     )?;
     let mut planned = tile::tiled(layout, decoded, singles);

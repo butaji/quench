@@ -1,9 +1,8 @@
-//! The CPU baselines of AOT images and the Cranelift ISA each one names. A baseline is a fixed
+//! The CPU baselines of AOT images and the target each one names. A baseline is a fixed
 //! set of ISA flags on a target triple, never the build host's CPU; host detection stays with
-//! the live JIT (`IsaBaseline::Native`, reached only by name).
+//! the live JIT (`IsaBaseline::Native`, reached only by name). The code generator turns a target
+//! into its ISA (`quench-compiled`, `jit_backend::isa`).
 
-use cranelift_codegen::isa::{self, OwnedTargetIsa};
-use cranelift_codegen::settings::{self, Configurable};
 use std::str::FromStr;
 use target_lexicon::{Architecture, Triple};
 
@@ -69,7 +68,8 @@ impl IsaBaseline {
 
     /// The Cranelift ISA flags this baseline enables: x86-64-v3's are x86-64-v2's and those of the
     /// level's features Cranelift has a flag for (`quench_bjit::X86_64_V3_FEATURES`).
-    fn flags(self) -> Vec<&'static str> {
+    /// The ISA flags this baseline enables on its triple (the code generator enables them).
+    pub fn flags(self) -> Vec<&'static str> {
         match self {
             Self::X86V2 => X86_V2_FLAGS.to_vec(),
             Self::X86V3 => X86_V2_FLAGS
@@ -189,31 +189,4 @@ impl NativeTarget {
         }
         Ok(())
     }
-
-    /// The Cranelift ISA of this target under the shared `flags` of a publication and level.
-    pub(super) fn isa(&self, flags: settings::Flags) -> Result<OwnedTargetIsa, String> {
-        self.builder()?
-            .finish(flags)
-            .map_err(|error| error.to_string())
-    }
-
-    /// The ISA builder for the triple, with the baseline's flags enabled. `Native` is the
-    /// host's own detection.
-    fn builder(&self) -> Result<isa::Builder, String> {
-        if self.baseline == IsaBaseline::Native {
-            return host_builder();
-        }
-        let mut builder = isa::lookup(self.triple.clone())
-            .map_err(|error| format!("{}: {error}", self.triple))?;
-        for flag in self.baseline.flags() {
-            builder
-                .enable(flag)
-                .map_err(|error| format!("{flag}: {error}"))?;
-        }
-        Ok(builder)
-    }
-}
-
-fn host_builder() -> Result<isa::Builder, String> {
-    cranelift_native::builder().map_err(|error| error.to_string())
 }

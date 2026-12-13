@@ -23,7 +23,7 @@ use quench_runtime::staged::{meaning_facts::reads_int32_facts, region_facts::Reg
 use quench_runtime::typed_ir::BindingTime;
 use quench_runtime::value::Value;
 
-pub(crate) use crate::compiled::lane_words::{note_retired, speculation_allowed};
+pub(crate) use crate::compiled::lane_words::note_retired;
 
 /// The largest solve a view pays for: pcs times the registers the solve's frame carries. The
 /// solve's work grows with both (every block entry and edge holds a whole frame), while the facts
