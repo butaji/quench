@@ -20,8 +20,6 @@ impl Traits {
     pub const RETURNING_LITERAL: Self = Self(1 << 13, 0);
     /// An op an inlined OSR callee may hold.
     pub const INLINABLE: Self = Self(1 << 14, 0);
-    /// An op a call's argument setup may run with no repeatable effect.
-    pub const PURE_SETUP: Self = Self(1 << 15, 0);
     /// A Wasm memory access through the function's memory register.
     pub(crate) const WASM_MEMORY: Self = Self(1 << 16, 0);
     /// An op reading nothing of its activation (environment, `this`, captures, names), making no closure or call.

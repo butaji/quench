@@ -88,7 +88,7 @@ impl EntryCell {
 
 pub(crate) use quench_bjit::shared_words::CAPTURE_ADDRESS_BITS;
 /// The bit of the address a store tag takes: slots are aligned past it (`CAPTURE_STORES`).
-const CAPTURE_STORES_BIT: u64 = crate::dispatch_fast::CAPTURE_STORES as u64;
+const CAPTURE_STORES_BIT: u64 = crate::compiled::lane_interface::CAPTURE_STORES as u64;
 
 /// The one word a body's entry takes its captures in: the dense slots' address and count, and
 /// whether they admit every direct store (`dispatch_fast::capture_stores`).

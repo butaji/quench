@@ -60,7 +60,7 @@ fn calls_itself(direct: &[DirectCallee], function: u32) -> bool {
 /// optimizing compile now that it has run `entries` times (`tier_model::optimizes`).
 pub(crate) fn optimizes_quick_body(
     tiers: &Tiers,
-    caller: &crate::dispatch_fast::LaneView,
+    caller: &crate::compiled::lane_interface::LaneView,
     length: u64,
     entries: u32,
     ir: usize,
@@ -79,7 +79,7 @@ pub(crate) fn optimizes_quick_body(
 /// The calls a plan keeps are its caller's facts and the demand for their callees' bodies: a
 /// declined short callee warms again while the caller publishes at once, calling it through
 /// its entry cell. A callee the plan inlines has no call of it to bind.
-pub(crate) fn bind_callees(direct: &[DirectCallee], caller: &crate::dispatch_fast::LaneView) {
+pub(crate) fn bind_callees(direct: &[DirectCallee], caller: &crate::compiled::lane_interface::LaneView) {
     for callee in direct {
         // SAFETY: a resolved target's view outlives its program.
         if let Some(view) = unsafe { callee.target.view.as_ref() } {

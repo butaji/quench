@@ -1,6 +1,6 @@
 use super::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::{EXIT_STUB_LEN, Reloc};
 
 /// The machine code of a bare return on the host architecture.

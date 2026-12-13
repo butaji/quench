@@ -1,4 +1,4 @@
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use crate::test_oracle::{Expect, Run, Tier, assert_tier_agrees_after};
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::Event;

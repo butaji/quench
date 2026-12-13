@@ -13,7 +13,7 @@ pub(crate) mod image;
 /// predecessor's leaves (`generic`) and compile its code.
 pub(crate) struct LaneBodyStart<'a> {
     pub(crate) generic: &'a [LaneExit],
-    pub(crate) caller: &'a crate::dispatch_fast::LaneView,
+    pub(crate) caller: &'a crate::compiled::lane_interface::LaneView,
 }
 
 /// What the VM did for it.

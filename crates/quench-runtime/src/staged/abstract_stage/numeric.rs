@@ -5,7 +5,7 @@
 use super::super::Concrete;
 use super::super::numeric::{Domain, NumericStage};
 use super::{AbstractCond, AbstractValue, AbstractWord};
-use crate::typed_ir::{IntRange, Reals};
+use crate::typed_ir::{ExactRanges, IntRange, Reals};
 use crate::vm::operations::{
     NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberRelation, NumberRelationStage,
 };
@@ -129,13 +129,13 @@ impl NumberRelationStage<IntRange> for Intervals {
 impl NumberArithmeticStage<IntRange> for Intervals {
     type Output = Option<IntRange>;
     fn add(&mut self, a: IntRange, b: IntRange) -> Option<IntRange> {
-        a.checked_add(b).filter(IntRange::fits_int32)
+        ExactRanges.add(a, b).filter(IntRange::fits_int32)
     }
     fn subtract(&mut self, a: IntRange, b: IntRange) -> Option<IntRange> {
-        a.subtract(b).filter(IntRange::fits_int32)
+        ExactRanges.subtract(a, b).filter(IntRange::fits_int32)
     }
     fn multiply(&mut self, a: IntRange, b: IntRange) -> Option<IntRange> {
-        a.multiply(b).filter(IntRange::fits_int32)
+        ExactRanges.multiply(a, b).filter(IntRange::fits_int32)
     }
     fn divide(&mut self, _: IntRange, _: IntRange) -> Option<IntRange> {
         unreachable!("division has a binary64 result")

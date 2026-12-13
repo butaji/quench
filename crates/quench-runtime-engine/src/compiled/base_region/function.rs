@@ -260,7 +260,7 @@ unsafe fn build(
 /// `registers` overwrote the environment word (JetStream earley-boyer's "invalid local environment").
 fn inline_base(function: &quench_runtime::bytecode::Function, registers: u16) -> u16 {
     registers
-        .saturating_add(crate::dispatch_fast::WINDOW_LOCALS)
+        .saturating_add(crate::compiled::lane_interface::WINDOW_LOCALS)
         .saturating_add(function.locals)
 }
 
@@ -456,7 +456,7 @@ fn feedback_admits(
 ) {
     for (row, site) in decoded.iter_mut().zip(kinds) {
         if let Some(words) = row.packed
-            && !crate::dispatch_fast::family_helpers::admits(words, *site, fields)
+            && !crate::compiled::lane_interface::family_admits(words, *site, fields)
         {
             row.packed = None;
         }
