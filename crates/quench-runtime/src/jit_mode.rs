@@ -108,6 +108,12 @@ impl JitMode {
         }
     }
 
+    /// Install the process tier policy and derive the engine mode from the same selection.
+    pub fn activate(self) -> ExecutionMode {
+        self.set_process_mode();
+        self.execution_mode()
+    }
+
     /// Makes this the process's mode.
     pub fn set_process_mode(self) {
         PROCESS_MODE.store(self as u8, std::sync::atomic::Ordering::Relaxed);

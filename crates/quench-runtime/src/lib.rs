@@ -98,6 +98,8 @@ pub mod library_surface;
 pub mod tier_surface;
 #[doc(hidden)]
 pub mod webs;
+mod entry_runtime;
+pub use entry_runtime::{EntryRuntime, Teardown};
 pub use jit_mode::JitMode;
 pub mod clock;
 mod const_text;

@@ -8,7 +8,7 @@ pub mod lexer;
 pub mod parser;
 pub mod stdlib;
 
-use quench_runtime::{JitMode, Runtime};
+use quench_runtime::{EntryRuntime, ExecutionMode, JitMode, Runtime, Teardown};
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -33,22 +33,28 @@ pub fn execute_bytes(
     script_args: Vec<String>,
     mode: JitMode,
 ) -> Result<(), String> {
-    mode.set_process_mode();
-    let program = compiler::compile_chunk(input, source_name)?;
-    let mut runtime = std::mem::ManuallyDrop::new(Runtime::new_bare(stdlib::LuaHost::new(
+    execute_chunk(
+        input,
         source_name,
         script_args,
-    )));
-    runtime.set_execution_mode(mode.execution_mode());
-    runtime.set_memory_policy(LUA_MEMORY_POLICY);
-    let result = runtime
+        mode.activate(),
+        Teardown::Free,
+    )
+}
+
+fn execute_chunk(
+    input: &[u8],
+    source_name: &str,
+    script_args: Vec<String>,
+    mode: ExecutionMode,
+    teardown: Teardown,
+) -> Result<(), String> {
+    let program = compiler::compile_chunk(input, source_name)?;
+    let host = stdlib::LuaHost::new(source_name, script_args);
+    let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, LUA_MEMORY_POLICY, teardown);
+    runtime
         .execute_bare(&program)
-        .map_err(|err| format!("{err}"));
-    // A chunk's heap lives until the process exits, which reclaims it without a walk of the
-    // heap; only the host ends here.
-    // SAFETY: `runtime` is ended once, here, and never used again.
-    unsafe { Runtime::end_for_process_exit(&mut runtime) };
-    result
+        .map_err(|err| format!("{err}"))
 }
 
 /// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.
@@ -57,14 +63,21 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     };
+    let mode = mode.activate();
     let entry = remaining.split_first();
     let script_args = entry.map_or(&[][..], |(_, tail)| tail);
-    for code in &evals {
-        execute_bytes(
+    for (index, code) in evals.iter().enumerate() {
+        let teardown = if entry.is_none() && index + 1 == evals.len() {
+            Teardown::ProcessExit
+        } else {
+            Teardown::Free
+        };
+        execute_chunk(
             code.as_bytes(),
             "=(command line)",
             script_args.to_vec(),
             mode,
+            teardown,
         )?;
     }
     if entry.is_some() || evals.is_empty() {
@@ -75,7 +88,13 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         } else {
             format!("@{path}")
         };
-        execute_bytes(&bytes, &source_name, script_args.to_vec(), mode)?;
+        execute_chunk(
+            &bytes,
+            &source_name,
+            script_args.to_vec(),
+            mode,
+            Teardown::ProcessExit,
+        )?;
     }
     Ok(ExitCode::SUCCESS)
 }

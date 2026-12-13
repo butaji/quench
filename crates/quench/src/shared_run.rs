@@ -178,56 +178,8 @@ pub fn execute_shared_with_execution_mode(
     execute_shared_with_teardown(input, argv, mode, Teardown::Free)
 }
 
-/// What becomes of an entry's runtime once the entry finishes.
-#[derive(Clone, Copy)]
-pub(crate) enum Teardown {
-    /// Dropped: an embedding or a Worker's thread goes on after the entry.
-    Free,
-    /// Ended for the exit that follows (`Runtime::end_for_process_exit`): the CLI's process
-    /// exits once its entry finishes.
-    ProcessExit,
-}
-
-/// An entry's runtime, ended by its `Teardown` on every path out of the entry.
-pub(crate) struct EntryRuntime {
-    runtime: std::mem::ManuallyDrop<Runtime<NodeHost>>,
-    teardown: Teardown,
-}
-
-impl EntryRuntime {
-    pub(crate) fn new(runtime: Runtime<NodeHost>, teardown: Teardown) -> Self {
-        Self {
-            runtime: std::mem::ManuallyDrop::new(runtime),
-            teardown,
-        }
-    }
-}
-
-impl std::ops::Deref for EntryRuntime {
-    type Target = Runtime<NodeHost>;
-    fn deref(&self) -> &Self::Target {
-        &self.runtime
-    }
-}
-
-impl std::ops::DerefMut for EntryRuntime {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.runtime
-    }
-}
-
-impl Drop for EntryRuntime {
-    fn drop(&mut self) {
-        match self.teardown {
-            // SAFETY: `runtime` is dropped once, here, and never used again.
-            Teardown::Free => unsafe { std::mem::ManuallyDrop::drop(&mut self.runtime) },
-            // SAFETY: `runtime` is ended once, here, and never used again.
-            Teardown::ProcessExit => unsafe {
-                quench_runtime::Runtime::end_for_process_exit(&mut self.runtime)
-            },
-        }
-    }
-}
+pub(crate) use quench_runtime::Teardown;
+pub(crate) type EntryRuntime = quench_runtime::EntryRuntime<NodeHost>;
 
 fn execute_shared_with_teardown(
     input: SharedInput,

@@ -190,9 +190,12 @@ fn execute_native_with_teardown(
     bootstrap: Option<&'static [u8]>,
 ) -> Result<crate::shared_run::SharedCompletion, String> {
     let bootstrap = bootstrap.filter(|_| host.accepts_native_bootstrap());
-    let mut runtime = crate::shared_run::EntryRuntime::new(Runtime::new(host), teardown);
-    runtime.set_execution_mode(support.execution_mode());
-    runtime.set_memory_policy(crate::shared_run::select_memory_policy());
+    let mut runtime = crate::shared_run::EntryRuntime::new(
+        Runtime::new(host),
+        support.execution_mode(),
+        crate::shared_run::select_memory_policy(),
+        teardown,
+    );
     let execution = match bootstrap {
         Some(bytes) => runtime.execute_native_from_snapshot(
             std::rc::Rc::new(bytes),

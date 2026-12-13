@@ -203,15 +203,11 @@ impl Boot<'_> {
         // Start-up runs no compilation boundary before the bootstrap's first module: the host's
         // and the realm's set-up code leave here.
         crate::host::resident_pages::release_read_only_pages();
-        let mut runtime = Box::new(EntryRuntime::new(Runtime::new(host), teardown));
-        self.configure(&mut runtime);
+        let runtime = Box::new(EntryRuntime::new(
+            Runtime::new(host), self.mode, self.memory_policy, teardown,
+        ));
         crate::host::resident_pages::release_read_only_pages();
         runtime
-    }
-
-    fn configure(&self, runtime: &mut EntryRuntime) {
-        runtime.set_execution_mode(self.mode);
-        runtime.set_memory_policy(self.memory_policy);
     }
 
     fn compile(
