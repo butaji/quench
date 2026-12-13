@@ -54,7 +54,7 @@ pub(crate) use quench_runtime::vm::engine_types::{
     JsImportPlan, KIND_OFFSET, LaneInstruction, LaneNativeCall, LaneRecoverySpace, LaneStack,
     LaneView, LoopSite, PlainFrames, PreparedLaneCallback, RegionDecline, ScriptCallTarget,
     SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS, WINDOW_LOCALS, WINDOW_STORAGE,
-    LaneRow, RecordDraft, RowKind, record_kind, record_row, set_record_row,
+    LaneRow, RecordDraft, RowKind, SpecializedRegion, record_kind, record_row, set_record_row,
 };
 use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "lane")]
@@ -71,7 +71,7 @@ pub(crate) mod native_frames;
 use quench_runtime::vm::lane_activations::LaneActivations;
 use quench_runtime::vm::lane_values::{self, HEAP_WINDOW};
 pub(crate) mod this_binding;
-use this_binding::{LeafReadClass, TargetBinding, ThisBinding};
+use this_binding::{LeafReadClass, ThisBinding};
 pub(crate) mod loop_fields;
 use loop_fields::loop_field_stores;
 pub(crate) mod construct_plan;
@@ -117,7 +117,7 @@ pub(crate) mod lane_leaves;
 pub(crate) mod operand_feedback;
 use operand_feedback::note_operands;
 #[cfg(feature = "lane")]
-use operand_feedback::{Records, has_operand_feedback, seed_declared_feedback};
+use operand_feedback::{has_operand_feedback, seed_declared_feedback};
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
 #[path = "loop_tier.rs"]
@@ -173,7 +173,7 @@ use wasm_instance::lane_instance_binding_memory;
 pub(crate) mod inlined_views;
 pub(crate) mod leaf_calls;
 use leaf_calls::{
-    AdmittedWindow, complete_leaf_in_lane, lane_enter_leaf, leaf_call_handler,
+    AdmittedWindow, complete_leaf_in_lane, lane_enter_leaf, leaf_arm,
     materialize_running_leaf_in_lane,
 };
 pub(crate) mod named_keys;

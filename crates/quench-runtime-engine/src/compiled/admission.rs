@@ -6,7 +6,7 @@ mod refusals;
 pub(crate) use refusals::*;
 
 use super::lane_unit::CalleeBinding;
-use crate::dispatch_fast::lane_body_stats::{Miss, miss};
+use crate::compiled::lane_interface::{Miss, miss};
 use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::vm::Vm;
 
@@ -222,7 +222,7 @@ pub(crate) struct RecordPlan {
 pub(crate) fn record_plan(tiers_run: bool) -> RecordPlan {
     RecordPlan {
         loop_sites: tiers_run,
-        speculates: crate::dispatch_fast::int_kinds::speculation_allowed(),
+        speculates: crate::compiled::lane_interface::speculation_allowed(),
     }
 }
 
@@ -232,7 +232,7 @@ pub(crate) fn record_plan(tiers_run: bool) -> RecordPlan {
 /// retirement (a widened stencil row, a Cranelift float increment), so the records reading it take their checked forms first.
 #[inline(always)]
 pub(crate) fn retire_after_native(vm: &quench_runtime::vm::Vm, handed: impl FnOnce() -> bool) {
-    if crate::dispatch_fast::int_kinds::speculation_allowed() && handed() {
+    if crate::compiled::lane_interface::speculation_allowed() && handed() {
         vm.retire_int_speculation();
     }
 }

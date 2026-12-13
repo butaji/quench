@@ -66,7 +66,7 @@ impl Inline {
             .or_else(|| scalar_native(native).then_some(Self::Scalar))
             .or_else(|| DataViewCall::of(native).map(Self::DataView))
             .or_else(|| LOOKUPS.contains(&native).then_some(Self::Lookup))
-            .or_else(|| crate::dispatch_fast::in_place_in_loop(native).then_some(Self::InPlace))
+            .or_else(|| crate::compiled::lane_interface::in_place_in_loop(native).then_some(Self::InPlace))
     }
 
     /// The arguments the inline operation reads; a call passing another count takes the native.

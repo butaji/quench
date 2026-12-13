@@ -6,7 +6,7 @@ use super::super::base_region::RealmProof;
 use super::super::base_region::callees::Callees;
 use super::super::lane_facts::bind_callees;
 use super::super::*;
-use crate::dispatch_fast::LaneRecoverySpace;
+use crate::compiled::lane_interface::LaneRecoverySpace;
 use quench_bjit::call_record::CallRecord;
 use quench_runtime::bytecode::{ResidualProgram, WideInstruction};
 use quench_runtime::code_dependencies::Invalidation;
@@ -43,7 +43,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         function: u32,
-        own: &crate::dispatch_fast::LaneView,
+        own: &crate::compiled::lane_interface::LaneView,
         candidates: &[DirectCandidates],
     ) -> RegionCalls {
         let code: Vec<WideInstruction> = program

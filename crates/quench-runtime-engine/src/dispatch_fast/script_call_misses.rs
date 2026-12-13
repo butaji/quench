@@ -5,11 +5,14 @@ use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_activation::step_entry_of;
 
-/// The call form a site calls a linked target whose entry is not a plain activation with, from now on:
-/// an environment or keeping activation its own handler, a leaf its leaf form, and any other entry the
-/// out-of-line form, which sorts them out.
-fn entry_call_form(entry: CallEntry, i: &LaneInstruction) -> LaneRow {
-    match entry {
+/// Select a dedicated row when the linked entry needs one. Otherwise the site
+/// can prove an ordinary register activation.
+fn entry_call_form(entry: CallEntry, argc: u16, returns: bool) -> Option<LaneRow> {
+    // A returning call needs the caller's continuation. A leaf can use its ordinary
+    // register activation here, just like any other target admitted by the plain row.
+    Some(match entry {
+        CallEntry::Activates => return None,
+        entry if returns && entry.activates() => return None,
         CallEntry::Environment => call_row::<
             { protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 },
         >(),
@@ -21,12 +24,8 @@ fn entry_call_form(entry: CallEntry, i: &LaneInstruction) -> LaneRow {
             ACC_NONE,
             { protocol_family::ENTRY | protocol_misses::entry::SCRIPT_CALL_KEEPING as u16 },
         >(),
-        entry if entry.leaf_form() != NOT_LEAF => leaf_call_handler(entry, i),
-        _ => {
-            call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(
-            )
-        }
-    }
+        _ => leaf_arm(entry.leaf_form(), argc),
+    })
 }
 
 script_handler! {
@@ -52,16 +51,15 @@ script_handler! {
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
-        if target.entry != CallEntry::Activates {
-            let form = entry_call_form(target.entry, i);
+        let argc = call_argument_count::<ARGC>(i);
+        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        if let Some(form) = entry_call_form(target.entry, argc, returns) {
             requicken(cx, ip, form);
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         }
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         if returns && !returning_call_admitted(cx) {
             return exit(ip);
         }
-        let argc = call_argument_count::<ARGC>(i);
         if argc > FIXED_ARGUMENT_COPIES || !quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
@@ -94,6 +92,29 @@ script_handler! {
 
 /// The `script_call_prove_miss` argument count of a record its view did not resolve.
 pub(super) const ANY_ARGC: u16 = u16::MAX;
+
+/// A forwarding read can bypass the body only when its method has a primary
+/// field hit. Once the site is polymorphic, run the body's own quickened lookup.
+/// This folds no method value: replacement and accessors still run at the original PC.
+fn simplify_forwarding_call(
+    vm: &mut Vm,
+    target: &ScriptCallTarget,
+    call: &LaneInstruction,
+    argc: u16,
+    returns: bool,
+) -> Option<LaneRow> {
+    // SAFETY: a forwarding body starts with the receiver read and its method read.
+    let method = unsafe { &*(*target.view).records().add(1) };
+    if !matches!(vm.field_site_tier(method.c), FieldSiteTier::Polymorphic) {
+        return None;
+    }
+    // The link still names this target: a failed read cannot resolve or collect.
+    let linked =
+        &mut vm.lane_stack.resolved.script_targets.entries[link_index(call.call_link.get())];
+    debug_assert_eq!(linked.callee, target.callee);
+    linked.entry = CallEntry::Activates;
+    Some(script_call_row(argc, false, returns))
+}
 
 script_handler! {
     /// The out-of-line form of a call row, so the plain call keeps its registers: a receiver
@@ -142,11 +163,12 @@ script_handler! {
         let arguments = ImmediateLayout::call_window_base(i.imm());
         let argc = ImmediateLayout::argument_count(i.imm());
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        if returns && !returning_call_admitted(cx) {
+            sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
+        }
         // Past the forwards, settling, frame and environment tests above, `activation_form` holds
         // exactly when the entry activates (its plain or keeping form), so this is the same test.
-        let value = if body_calls::activation_form(target, argc).is_some()
-            || returns && !returning_call_admitted(cx)
-        {
+        let value = if body_calls::activation_form(target, argc).is_some() {
             None
         } else {
             let passed = ReadArguments { registers: r, base: arguments, passed: argc };
@@ -159,10 +181,14 @@ script_handler! {
             // the values past its parameters is passed those alone, as `activate_in_lane` passes them.
             if (argc > target.params && !target.drops_extra_arguments())
                 || !activation_room_in_lane(vm, target)
-                || (returns && !returning_call_admitted(cx))
                 || vm.scope.with_entered
             {
                 sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
+            }
+            if target.entry == CallEntry::ForwardsRead
+                && let Some(row) = simplify_forwarding_call(vm, target, i, argc, returns)
+            {
+                requicken(cx, ip, row);
             }
             // SAFETY: the call's window of `r` holds its `argc` values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };

@@ -9,7 +9,7 @@
 use super::link::Target;
 use super::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::HOLES;
 
 pub(crate) use quench_runtime::vm::engine_types::ResumeTable;

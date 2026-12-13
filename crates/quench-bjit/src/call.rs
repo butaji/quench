@@ -13,10 +13,8 @@ pub enum CallRow {
     /// The helper call: value holes 0 (the call pc) and 1 (the helper's address); successors
     /// NEXT (completed), TAKEN (a step that branched), EXIT0 (missed: leave at the pc, no spill),
     /// EXIT1 (leave with (status, word) in the first two pinned ints: `LEAVE_STATUS`).
-    Helper,
-    /// `Helper` with the instruction the planner decoded in value holes 2 and 3 (`WideInstruction::from_words`),
-    /// for the helper that runs it without decoding the record again (`call_helper_packed`).
-    HelperPacked,
+    /// Packed rows receive the decoded instruction. Linked rows call a symbol in an image.
+    Helper { packed: bool, linked: bool },
     /// The direct call of `argc` arguments (at most `MAX_DIRECT_ARGC`) through an entry cell:
     /// value hole 0 is the `CallRecord`'s address; successors NEXT (refused: the helper row),
     /// TAKEN (completed), EXIT0 (a leave inside the callee, `LEAVE_STATUS`). `checked` compares the
@@ -51,11 +49,22 @@ pub enum ThisRow {
 pub const LEAVE_STATUS: &str = "leave_status";
 
 impl CallRow {
+    /// Only Apple arm64 images require a branch relocation for the helper address.
+    pub fn helper(packed: bool, symbolic: bool) -> Self {
+        Self::Helper {
+            packed,
+            linked: symbolic && cfg!(all(target_arch = "aarch64", target_vendor = "apple")),
+        }
+    }
+
     /// The row's symbol in the stencil object, or why no such row exists.
     pub fn name(self) -> Result<String, String> {
         match self {
-            CallRow::Helper => Ok("call_helper".to_string()),
-            CallRow::HelperPacked => Ok("call_helper_packed".to_string()),
+            CallRow::Helper { packed, linked } => {
+                let words = if packed { "_packed" } else { "" };
+                let binding = if linked { "_linked" } else { "" };
+                Ok(format!("call_helper{words}{binding}"))
+            }
             CallRow::Here => Ok("exit_here".to_string()),
             CallRow::Direct {
                 argc,
@@ -94,6 +103,7 @@ pub fn stencil(row: CallRow) -> Result<&'static Stencil, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::call_record::{DirectHole, HelperHole};
     use crate::{EXIT, NEXT, TAKEN};
 
     fn rows() -> Vec<CallRow> {
@@ -115,14 +125,18 @@ mod tests {
             .map(Place::Pin)
             .chain((0..crate::PINNED_F as u8).map(Place::PinF))
             .map(CallRow::Reload);
-        [CallRow::Helper, CallRow::HelperPacked, CallRow::Here]
-            .into_iter()
-            .chain(direct)
-            .chain(pins)
-            .collect()
+        [
+            CallRow::helper(false, false),
+            CallRow::helper(true, false),
+            CallRow::Here,
+        ]
+        .into_iter()
+        .chain(direct)
+        .chain(pins)
+        .collect()
     }
 
-    /// The successor edges and the value-hole indices of a stencil, in relocation order.
+    /// A hole can be encoded as a relocation or an immediate.
     fn edges_and_holes(stencil: &Stencil) -> (Vec<u32>, Vec<u32>) {
         let (successors, values): (Vec<_>, Vec<_>) = stencil
             .relocs
@@ -130,21 +144,32 @@ mod tests {
             .partition(|r| crate::class::is_successor(r.class));
         (
             successors.iter().map(|r| r.index).collect(),
-            values.iter().map(|r| r.index).collect(),
+            values
+                .iter()
+                .map(|r| r.index)
+                .chain(stencil.imm32.iter().map(|field| field.index))
+                .collect(),
         )
     }
 
     /// The helper rows: successors NEXT, TAKEN, EXIT and EXIT + 1; holes 0 and 1, and 2 and 3 when packed.
-    fn assert_helper_contract(row: CallRow, successors: &[u32], values: &[u32]) {
+    fn assert_helper_contract(packed: bool, successors: &[u32], values: &[u32]) {
         assert!(
             [NEXT, TAKEN, EXIT, EXIT + 1]
                 .iter()
                 .all(|s| successors.contains(s)),
             "{successors:?}"
         );
-        assert!(values.contains(&0) && values.contains(&1), "{values:?}");
-        if row == CallRow::HelperPacked {
-            assert!(values.contains(&2) && values.contains(&3), "{values:?}");
+        let has = |hole: HelperHole| values.contains(&(hole as u32));
+        assert!(
+            has(HelperHole::CallPc) && has(HelperHole::Helper),
+            "{values:?}"
+        );
+        if packed {
+            assert!(
+                has(HelperHole::PackedFirst) && has(HelperHole::PackedImm),
+                "{values:?}"
+            );
         }
     }
 
@@ -155,7 +180,8 @@ mod tests {
             "{successors:?}"
         );
         assert!(
-            values.contains(&0) && values.iter().all(|v| *v <= 1),
+            values.contains(&(DirectHole::Record as u32))
+                && values.iter().all(|v| *v <= DirectHole::CallPc as u32),
             "the record address and the call pc are the value holes: {values:?}"
         );
     }
@@ -167,24 +193,48 @@ mod tests {
             let stencil = stencil(row).unwrap_or_else(|e| panic!("{row:?}: {e}"));
             let (successors, values) = edges_and_holes(stencil);
             match row {
-                CallRow::Helper | CallRow::HelperPacked => {
-                    assert_helper_contract(row, &successors, &values);
+                CallRow::Helper { packed, .. } => {
+                    assert_helper_contract(packed, &successors, &values);
                 }
                 CallRow::Here => {
                     assert_eq!(successors, [EXIT]);
-                    assert!(values.is_empty() && stencil.imm32.is_empty());
+                    assert!(values.is_empty());
                 }
                 CallRow::Direct { .. } => assert_direct_contract(&successors, &values),
                 CallRow::Reload(_) => {
                     assert!(successors.iter().all(|s| *s == NEXT), "{successors:?}");
-                    assert!(
-                        stencil.imm32.iter().any(|field| field.index == 0),
-                        "the slot offset is hole 0"
-                    );
+                    assert!(values.contains(&0), "the slot offset is hole 0");
                 }
             }
         }
         assert!(crate::rustc::stencil(LEAVE_STATUS).is_some());
+    }
+
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    #[test]
+    fn helper_symbol_never_replaces_the_taken_edge() {
+        for packed in [false, true] {
+            let stencil = stencil(CallRow::helper(packed, true)).unwrap();
+            let (edges, holes) = edges_and_holes(stencil);
+            assert_helper_contract(packed, &edges, &holes);
+            let row = crate::Row {
+                stencil,
+                hole: &[0; crate::HOLES],
+                taken: None,
+                cold: false,
+            };
+            let fields =
+                crate::symbolic_fields(&[row], |_, index| index == HelperHole::Helper as u32);
+            assert_eq!(fields.len(), 1);
+            assert_eq!(fields[0].class, crate::BRANCH26);
+            assert!(
+                stencil
+                    .relocs
+                    .iter()
+                    .any(|r| r.class == crate::class::CALL26
+                        && r.offset as usize == fields[0].offset)
+            );
+        }
     }
 
     #[test]

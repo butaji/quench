@@ -65,75 +65,39 @@ pub(super) fn heap_unit(kind: u8) -> usize {
     }
 }
 
-/// The number rows of the library, each with its weight and unit.
-fn number_row_entries() -> impl Iterator<Item = (String, (usize, usize))> {
-    library::library().into_iter().map(|c| {
-        (
-            format!(
-                "number_row!({}, {}, {}, {}, {}, {});\n",
-                library::name(c),
-                c.0,
-                c.1,
-                c.2,
-                c.3,
-                c.4
-            ),
-            (number_weight(c.0), shards::UNIT_NUMBER),
-        )
-    })
+/// A composition costs the sum of its constituent rows to compile. Its holes
+/// and places were selected by the same library that supplies single rows.
+fn stencil(nodes: &[supernode_rules::Node]) -> (String, (usize, usize)) {
+    use supernode_rules::{Node, constituent, name};
+    let mut weight = 0;
+    let mut units = 0;
+    for node in nodes {
+        let (w, u) = match node {
+            Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER),
+            Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0)),
+        };
+        weight += w;
+        units += u;
+    }
+    let steps = nodes.iter().map(constituent).collect::<Vec<_>>().join(", ");
+    (
+        format!("stencil_row!({}, {steps});\n", name(nodes)),
+        (weight, units),
+    )
 }
 
-/// The heap rows of the library, each with its weight and unit.
-fn heap_row_entries() -> impl Iterator<Item = (String, (usize, usize))> {
-    library::heap_library().into_iter().map(|c| {
-        (
-            format!(
-                "heap_row!({}, {}, {}, {}, {}, {});\n",
-                library::heap_name(c),
-                c.0,
-                c.1,
-                c.2,
-                c.3,
-                c.4
-            ),
-            (heap_weight(c.0), heap_unit(c.0)),
-        )
-    })
-}
-
-/// The supernode rows: each inlines its rows, so it weighs what they weigh together.
-fn supernode_row_entries(
-    listed: &supernodes::Listed,
-) -> impl Iterator<Item = (String, (usize, usize))> {
-    let node_weight = |node: &supernode_rules::Node| match node {
-        supernode_rules::Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER),
-        supernode_rules::Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0)),
-    };
-    supernodes::instances(listed).into_iter().map(move |nodes| {
-        let weights = nodes
-            .iter()
-            .map(node_weight)
-            .fold((0, 0), |(weight, unit), (w, u)| (weight + w, unit + u));
-        (
-            format!(
-                "supernode_row!({}, {});\n",
-                supernode_rules::name(&nodes),
-                supernode_rules::macro_args(&nodes)
-            ),
-            weights,
-        )
-    })
-}
-
-/// The numeric, heap and supernode rows of the base tier, with their weights (`number_weight`, `heap_weight`).
+/// Preserve library order so sharding and patch identities stay stable.
 pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String, (usize, usize))> {
-    // The base tier's rows are built for both hosted targets (an AOT image stencils them).
+    use supernode_rules::Node;
     if !matches!(arch, Arch::X86_64 | Arch::Aarch64) {
         return Vec::new();
     }
-    number_row_entries()
-        .chain(heap_row_entries())
-        .chain(supernode_row_entries(listed))
+    library::library()
+        .into_iter()
+        .map(Node::Number)
+        .chain(library::heap_library().into_iter().map(Node::Heap))
+        .map(|row| stencil(&[row]))
+        .chain(listed.variants.iter().map(|nodes| stencil(nodes)))
         .collect()
 }
 

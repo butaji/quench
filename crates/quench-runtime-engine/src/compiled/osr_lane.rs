@@ -81,12 +81,12 @@ pub(crate) unsafe fn bind_captures(
     let stores = !region.stored_captures.is_empty();
     let live = (calls || stores)
         // SAFETY: the caller's contract.
-        .then(|| unsafe { super::dispatch_fast::context_captures(lane_context, stores) })
+        .then(|| unsafe { crate::compiled::lane_interface::context_captures(lane_context, stores) })
         .flatten();
     if let Some(((values, len), stores)) = live {
         // SAFETY: as the caller promises.
         unsafe {
-            super::dispatch_fast::set_frame_word(
+            crate::compiled::lane_interface::set_frame_word(
                 registers,
                 quench_runtime::staged::frame::CONTEXT_BODY,
                 super::entry_cell::capture_word(values, len, stores),
@@ -112,7 +112,7 @@ unsafe fn bind_dense_captures(
     dense_captures(region, entry, captures);
     // SAFETY: as the caller promises.
     unsafe {
-        super::dispatch_fast::set_frame_word(
+        crate::compiled::lane_interface::set_frame_word(
             registers,
             quench_runtime::staged::frame::CONTEXT_BODY,
             super::entry_cell::capture_word(captures.as_ptr(), captures.len(), false),
@@ -140,10 +140,10 @@ pub(crate) unsafe fn bind_frame(
         dispatch.register_count = usize::from(body.registers);
         // SAFETY: as the caller promises; the run's registers are the window's.
         dispatch.native_locals = unsafe {
-            super::dispatch_fast::body_locals(
+            crate::compiled::lane_interface::body_locals(
                 lane_context as *mut (),
                 registers,
-                super::dispatch_fast::LocalsOf::Osr,
+                crate::compiled::lane_interface::LocalsOf::Osr,
             )
         }
         .locals;
@@ -221,13 +221,13 @@ pub(crate) unsafe fn enter(
     // The region's call rows reload its payload's heap bases after the callee ran (`region_call_in_lane`).
     // SAFETY: `lane_context` is the running lane's.
     let outer =
-        unsafe { super::dispatch_fast::region_payload_in_lane(lane_context, payload.addr()) };
+        unsafe { crate::compiled::lane_interface::region_payload_in_lane(lane_context, payload.addr()) };
     let descriptor = region_entry_descriptor(receiver, resume, registers, code);
     // SAFETY: as the caller promises; the code reads the register file and returns
     // its status and result word.
     let returned = unsafe { super::entry_protocol::enter(&mut context, &descriptor) };
     // SAFETY: as above.
-    unsafe { super::dispatch_fast::region_payload_in_lane(lane_context, outer) };
+    unsafe { crate::compiled::lane_interface::region_payload_in_lane(lane_context, outer) };
     // SAFETY: as `reclaim_lent`.
     unsafe { reclaim_lent(dispatch, lend) };
     finish_run(vm, dispatch, &mut context, &descriptor, returned)
@@ -269,9 +269,9 @@ unsafe fn bind_region_receiver(
     // receiver word; the window's header holds the same word for the helpers that read `this`
     // there (`this_in_lane`), so it is written once per run, here.
     // SAFETY: as the caller promises.
-    let receiver = unsafe { super::dispatch_fast::context_this_in_lane(lane_context).to_bits() };
+    let receiver = unsafe { crate::compiled::lane_interface::context_this_in_lane(lane_context).to_bits() };
     unsafe {
-        super::dispatch_fast::set_frame_word(
+        crate::compiled::lane_interface::set_frame_word(
             registers,
             quench_runtime::staged::frame::CONTEXT_THIS,
             receiver,
@@ -300,7 +300,7 @@ fn refuse_leaf_calls(
     // A region's direct calls push their callees' frames over the running activation, which a leaf has not made yet:
     // they refuse there, once the lent payload's words (which set the limit) are bound.
     if lend.is_some() {
-        super::dispatch_fast::refuse_direct_calls_in_leaf(lane_context as *mut (), registers);
+        crate::compiled::lane_interface::refuse_direct_calls_in_leaf(lane_context as *mut (), registers);
     }
 }
 

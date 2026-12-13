@@ -118,10 +118,10 @@ const JIT_PAIRS: usize = 2;
 /// k): op(n) is the window after the first mark, op(2n) the window after the third.
 const SHORT_WINDOW: usize = 1;
 const LONG_WINDOW: usize = 3;
-/// Columns of a budget row after the op's name: the C twin's count, the budget, the ceiling.
+/// Columns of a budget row after the op's name: the C twin's count and the ceiling. The budget
+/// is derived from the C count (`cost_law::parity`), never stored.
 const C_COLUMN: usize = 1;
-const BUDGET_COLUMN: usize = 2;
-const CEILING_COLUMN: usize = 3;
+const CEILING_COLUMN: usize = 2;
 /// Fields of a recorded split line: op, share, handler.
 const SPLIT_FIELDS: usize = 3;
 /// The scale a ratcheted ceiling rounds up to: one decimal place.
@@ -133,23 +133,19 @@ const TOP_HANDLERS: usize = 3;
 /// The tiers an op is measured under: no-jit, b-jit, default.
 const TIER_COUNT: usize = 3;
 const LINE_PREFIX: &str = "IRBUDGET ";
-/// A count within this many instructions per iteration of its ceiling is the same count...
-pub(crate) const SAME_COUNT: f64 = 0.5;
-/// ...or within this fraction of it: ops that run library code (`parseInt`, string builders)
-/// drift by an instruction or so with code layout, which is not a regression.
-pub(crate) const SAME_FRACTION: f64 = 0.001;
-
-/// The count difference that still counts as the same at `ceiling`.
-pub(crate) fn tolerance(ceiling: f64) -> f64 {
-    SAME_COUNT.max(ceiling * SAME_FRACTION)
-}
+pub(crate) use quench_tier_corpus::ladder::{SAME_COUNT, above, tolerance};
 
 /// One op's row in the budget file.
 #[derive(Clone, Copy)]
 struct Row {
     c: f64,
-    budget: f64,
     ceiling: Option<f64>,
+}
+
+impl Row {
+    fn budget(self) -> f64 {
+        crate::cost_law::parity(self.c)
+    }
 }
 
 fn parse(text: &str) -> BTreeMap<String, Row> {
@@ -167,7 +163,6 @@ fn parse(text: &str) -> BTreeMap<String, Row> {
             (*fields.first()?).to_owned(),
             Row {
                 c: number(C_COLUMN)?,
-                budget: number(BUDGET_COLUMN)?,
                 ceiling: number(CEILING_COLUMN),
             },
         ))
@@ -186,8 +181,8 @@ fn render(header: &str, rows: &BTreeMap<String, Row>) -> String {
     let body: String = rows
         .iter()
         .map(|(name, row)| match row.ceiling {
-            Some(ceiling) => format!("{name} {} {} {}\n", row.c, row.budget, ceiling),
-            None => format!("{name} {} {}\n", row.c, row.budget),
+            Some(ceiling) => format!("{name} {} {ceiling}\n", row.c),
+            None => format!("{name} {}\n", row.c),
         })
         .collect();
     format!("{header}{body}")
@@ -213,7 +208,7 @@ fn ratchet(
         };
         let floor = (count * CEILING_SCALE).ceil() / CEILING_SCALE;
         match row.ceiling {
-            Some(ceiling) if *count > ceiling + tolerance(ceiling) => grown.push(format!(
+            Some(ceiling) if above(ceiling, *count) => grown.push(format!(
                 "{name}: {count:.1} Ir/iter, ceiling {ceiling}; {} -> {}",
                 grown_handlers(split, recorded.get(name)),
                 ir_floor::owner(&most_grown(split, recorded.get(name)))
@@ -221,10 +216,10 @@ fn ratchet(
             // Only a run of every op lowers a ceiling: an op measured alone can run other handler
             // forms (a call site's binding is resolved differently) and count fewer.
             Some(ceiling) if *count + SAME_COUNT < ceiling && every_op => {
-                row.ceiling = Some(floor.max(row.budget.min(ceiling)))
+                row.ceiling = Some(floor.max(row.budget().min(ceiling)))
             }
             Some(_) => {}
-            None if config.record => row.ceiling = Some(floor.max(row.budget)),
+            None if config.record => row.ceiling = Some(floor.max(row.budget())),
             None => grown.push(format!(
                 "{name}: {count:.1} Ir/iter, no ceiling recorded (--record)"
             )),
@@ -292,7 +287,7 @@ fn c_floor(
 /// Each row's budget by its name.
 fn budgets_of(rows: &BTreeMap<String, Row>) -> BTreeMap<String, f64> {
     rows.iter()
-        .map(|(name, row)| (name.clone(), row.budget))
+        .map(|(name, row)| (name.clone(), row.budget()))
         .collect()
 }
 

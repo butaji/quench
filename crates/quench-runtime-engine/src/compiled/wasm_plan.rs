@@ -130,7 +130,7 @@ pub(super) fn admitted(
     step: Step,
     memory_register: Option<u16>,
 ) -> Option<()> {
-    let fits = crate::dispatch_fast::fields_fit_in_lane(instruction, function);
+    let fits = crate::compiled::lane_interface::fields_fit_in_lane(instruction, function);
     let leaves = instruction.returns_from_frame() && !step.returns();
     let reads = memory_register.is_some_and(|register| {
         !step.reads_memory() && reads_register(instruction, register, step)

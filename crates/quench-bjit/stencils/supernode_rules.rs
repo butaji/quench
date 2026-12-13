@@ -3,7 +3,7 @@
 //! path both by `build.rs` (`build/supernodes.rs` generates the list from it) and by
 //! `supernodes.rs` (the library the planner reads). The list itself is data: `supernodes.txt`.
 //! The short dataflow trees of existing rows that one stencil computes, the value between them
-//! never touching memory (`supernode_rows.rs`).
+//! never touching memory (`stencil_row!`).
 //!
 //! A supernode is named by the miner's own pattern text (`quench-stencil-mine`,
 //! `Pattern::render`: opcode names with the binary operator symbol, then the producer>consumer
@@ -264,12 +264,8 @@ pub fn feeds_of(text: &str) -> Option<Vec<Operand>> {
     (!feeds.is_empty()).then_some(feeds)
 }
 
-/// A pattern as the stitcher matches it: the key of each node and the producer>consumer links.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Shape {
-    pub keys: Vec<Key>,
-    pub links: Vec<(usize, usize)>,
-}
+/// A validated chain. Its links are implicit in row order.
+pub type Shape = [Key; NODES];
 
 fn kind_of(operator: &str) -> Option<u8> {
     operator_kinds()
@@ -326,7 +322,10 @@ pub fn parse(pattern: &str, families: &[(&str, Family)]) -> Option<Shape> {
         .iter()
         .enumerate()
         .all(|(at, link)| *link == (at, at + 1));
-    (chain && keys.len() == NODES && links.len() + 1 == NODES).then_some(Shape { keys, links })
+    if !chain || links.len() + 1 != NODES {
+        return None;
+    }
+    keys.try_into().ok()
 }
 
 /// The hole roles a row reads through, as a bit mask: a place below `PIN` is a frame slot, an
@@ -370,11 +369,11 @@ fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[
     let &[between, a, b, other, dst] = choice else {
         return None;
     };
-    let (Key::Number(kind), false) = (*shape.keys.last()?, [a, b, other, dst].contains(&between))
+    let (Key::Number(kind), false) = (shape[NODES - 1], [a, b, other, dst].contains(&between))
     else {
         return None;
     };
-    let first = match *shape.keys.first()? {
+    let first = match shape[0] {
         Key::Number(kind) => Node::Number(canonical((kind, between, a, b, true))),
         Key::Heap(heap) => Node::Heap(heap_canonical((heap, entry, between, a, b))),
     };
@@ -388,9 +387,7 @@ fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[
 }
 
 /// Every row pair a supernode instantiates.
-pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<[Node; NODES]> {
-    let shape =
-        parse(supernode.pattern, families).expect("a supernode pattern in the miner's format");
+pub fn variants(supernode: &Supernode, shape: &Shape) -> BTreeSet<[Node; NODES]> {
     let [first, second] = &supernode.places;
     let mut found = BTreeSet::new();
     for &feed in supernode.feeds {
@@ -404,7 +401,7 @@ pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<
             .filter(|&entry| first.entry & entry_bit(entry) != 0)
         {
             for choice in product(&[first.dst, first.a, first.b, other, second.dst]) {
-                found.extend(rows_of(&shape, feed, entry, &choice));
+                found.extend(rows_of(shape, feed, entry, &choice));
             }
         }
     }
@@ -412,10 +409,10 @@ pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<
 }
 
 /// Every supernode stencil the list holds, once.
-pub fn instances(supernodes: &[Supernode], families: &[(&str, Family)]) -> Vec<[Node; NODES]> {
-    supernodes
+pub fn instances(entries: &[(Supernode, Shape)]) -> Vec<[Node; NODES]> {
+    entries
         .iter()
-        .flat_map(|supernode| variants(supernode, families))
+        .flat_map(|(supernode, shape)| variants(supernode, shape))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
@@ -428,31 +425,25 @@ fn node_name(node: &Node) -> String {
     }
 }
 
-/// The name of a supernode's stencil symbol.
-pub fn name(nodes: &[Node; NODES]) -> String {
+/// Single rows keep their library symbol. Compositions name the ordered rows.
+pub fn name(nodes: &[Node]) -> String {
+    if let [only] = nodes {
+        return node_name(only);
+    }
     format!(
         "s__{}",
         nodes.iter().map(node_name).collect::<Vec<_>>().join("__")
     )
 }
 
-/// The type of one constituent row of a supernode (`supernode_rows.rs`): its kind and places as const arguments.
-fn constituent(node: Node) -> String {
+/// A staged row specialized to its operation, places and entry facts.
+pub fn constituent(node: &Node) -> String {
     match node {
         Node::Number((kind, dst, a, b, spec)) => {
-            format!("supernode_rows::NumberRow<{kind}, {dst}, {a}, {b}, {spec}>")
+            format!("numeric::run::<{kind}, {dst}, {a}, {b}, {spec}>")
         }
         Node::Heap((heap, entry, dst, a, b)) => {
-            format!("supernode_rows::HeapRow<{heap}, {entry}, {dst}, {a}, {b}>")
+            format!("heap_rows::run::<{heap}, {entry}, {dst}, {a}, {b}>")
         }
     }
-}
-
-/// The arguments of `supernode_row!` (`rows.rs`): the types of the first row, then the second, which is a Number row.
-pub fn macro_args(nodes: &[Node; NODES]) -> String {
-    assert!(
-        matches!(nodes[1], Node::Number(_)),
-        "the second row of a supernode is a Number row"
-    );
-    format!("{}, {}", constituent(nodes[0]), constituent(nodes[1]))
 }
