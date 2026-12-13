@@ -2,7 +2,7 @@
 //! the representation an operand is read in.
 use super::super::homes::{self, Registers, Reps};
 use super::{Definer, int32_operation};
-use quench_layers::engine::closed::Rep;
+use quench_layers::engine::closed::{Homes, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 

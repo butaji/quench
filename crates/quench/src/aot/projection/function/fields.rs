@@ -3,7 +3,7 @@
 use super::super::homes::{self, Registers};
 use super::super::module::Edge;
 use super::{Definer, solved};
-use quench_layers::engine::closed::{FieldAt, Rep, StoreAt};
+use quench_layers::engine::closed::{FieldAt, Homes, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor};
 use quench_runtime::staged::abstract_frame::AbstractFrame;
@@ -19,7 +19,7 @@ impl Definer<'_, '_, '_> {
         instruction: WideInstruction,
         before: &AbstractFrame,
     ) -> Result<Option<Result<(Option<FieldAt>, Option<StoreAt>), bool>>, String> {
-        use super::objects::{Access, access, base_slot};
+        use super::super::objects::{Access, access, base_slot};
         let Some(access) = access(instruction, self.module.context) else {
             return Ok(None);
         };
