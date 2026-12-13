@@ -94,7 +94,7 @@ impl Definer<'_, '_, '_> {
             }
         }
         if site.returns {
-            self.ret(site.result, before)?;
+            self.ret(site.result, super::flow::ReturnSource::Written)?;
             return Ok(false);
         }
         Ok(true)
@@ -117,7 +117,7 @@ impl Definer<'_, '_, '_> {
         let time = self.edge(Edge::TimeValue, &[])[0];
         self.write(site.result, time, Rep::Float64, before)?;
         if site.returns {
-            self.ret(site.result, before)?;
+            self.ret(site.result, super::flow::ReturnSource::Written)?;
             return Ok(Some(false));
         }
         Ok(Some(true))

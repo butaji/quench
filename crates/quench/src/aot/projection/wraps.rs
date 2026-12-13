@@ -2,6 +2,7 @@
 //! in `(a + b) | 0`) is the wrapping int32 sum. The exact sum of two int32s lies within 2^32, where binary64 holds it
 //! exactly, so its ToInt32 is its low 32 bits: the sum's register holds that int32 (`Overflow::Wrap`) for its reader,
 //! with no binary64 between them.
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::unfold::read_registers;
 use quench_runtime::bytecode::{ImmediateRole, Operand, Register, WideInstruction, for_each_instruction_successor};
 use quench_runtime::staged::NumberOperation;
@@ -12,10 +13,10 @@ use quench_runtime::vm::operations::NumberArithmetic;
 /// is whether the instruction at `pc` is a Number `+` or `-` (`sum`) of operands the solve proves int32.
 pub(super) fn wraps(
     code: &[WideInstruction],
-    (registers, leaders): (usize, &[bool]),
+    (registers, leaders): (usize, &BitSet),
     sums: impl Fn(usize) -> bool,
 ) -> Vec<Option<Register>> {
-    let live = live(code, registers);
+    let live = live_out(code, registers);
     let mut wrapped = vec![None; code.len() + 1];
     for pc in 1..code.len() {
         let (sum, reader) = (code[pc - 1], code[pc]);
@@ -23,12 +24,9 @@ pub(super) fn wraps(
             continue;
         };
         let reads = [reader.operand_b(), reader.operand_c()].contains(&Operand::register(register));
-        let mut after = false;
-        for_each_instruction_successor(pc, reader, |successor| {
-            after |= live.get(successor).is_some_and(|live| live[usize::from(register)]);
-        });
+        let after = live[pc].contains(usize::from(register));
         let dead = !after || reader.defined_register() == Some(register);
-        if !leaders[pc] && !sum.split_return().1 && truncates(reader) && reads && dead && sums(pc - 1) {
+        if !leaders.contains(pc) && !sum.split_return().1 && truncates(reader) && reads && dead && sums(pc - 1) {
             wrapped[pc] = Some(register);
         }
     }
@@ -59,38 +57,32 @@ fn truncates(instruction: WideInstruction) -> bool {
     matches!(operation, Some(NumberOperation::Bitwise(_)))
 }
 
-/// The registers live into each pc: read on some path from it before any write. An instruction whose reads the
-/// renamer cannot name reads every register.
-fn live(code: &[WideInstruction], registers: usize) -> Vec<Vec<bool>> {
-    let mut live = vec![vec![false; registers]; code.len() + 1];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for pc in (0..code.len()).rev() {
-            let instruction = code[pc];
-            let mut now = vec![false; registers];
-            for_each_instruction_successor(pc, instruction, |successor| {
-                for (now, &after) in now.iter_mut().zip(live.get(successor).into_iter().flatten()) {
-                    *now |= after;
-                }
-            });
-            if let Some(defined) = instruction.defined_register() {
-                now[usize::from(defined)] = false;
+/// Registers read after each instruction before a write. Unknown reads conservatively need every register.
+fn live_out(code: &[WideInstruction], registers: usize) -> Vec<BitSet> {
+    let mut predecessors = vec![Vec::new(); code.len()];
+    for (pc, &instruction) in code.iter().enumerate() {
+        for_each_instruction_successor(pc, instruction, |next| {
+            if let Some(edges) = predecessors.get_mut(next) {
+                edges.push(pc);
             }
-            if instruction.split_return().1 {
-                now[usize::from(instruction.result_register())] = true;
-            }
-            match reads(instruction) {
-                Ok(read) => read.into_iter().for_each(|register| now[usize::from(register)] = true),
-                Err(_) => now.fill(true),
-            }
-            if now != live[pc] {
-                live[pc] = now;
-                changed = true;
-            }
-        }
+        });
     }
-    live
+    quench_runtime::dataflow::live_out(predecessors, registers, |pc, mut live| {
+        let instruction = code[pc];
+        let Ok(read) = reads(instruction) else {
+            return BitSet::from_fn(registers, |_| true);
+        };
+        if let Some(defined) = instruction.defined_register() {
+            live.remove(usize::from(defined));
+        }
+        if instruction.split_return().1 {
+            live.insert(usize::from(instruction.result_register()));
+        }
+        for register in read {
+            live.insert(usize::from(register));
+        }
+        live
+    })
 }
 
 /// The registers `instruction` reads: a binary operator's operands, else what the renamer names

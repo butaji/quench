@@ -111,17 +111,27 @@ pub(super) fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String
 /// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte. A register
 /// the bytecode reuses for an int32 here and a binary64 there keeps both Number homes, so each read takes the one its
 /// slot proves and an int32 never travels through a binary64 it must convert back.
-const CLASSES: usize = 4;
+const CLASSES: usize = BYTE + 1;
 /// The classes of the two Number homes, each written beside the other (`Registers::write`).
 const INT32: usize = 0;
 const FLOAT64: usize = 1;
+const WORD: usize = 2;
+const BYTE: usize = 3;
+
+fn other_number<T: Copy>(homes: &[Option<T>; CLASSES], at: usize) -> Option<T> {
+    match at {
+        INT32 => homes[FLOAT64],
+        FLOAT64 => homes[INT32],
+        _ => None,
+    }
+}
 
 fn class(rep: Rep) -> Option<usize> {
     match rep {
         Rep::Int32 => Some(INT32),
         Rep::Float64 => Some(FLOAT64),
-        Rep::Word | Rep::Optional => Some(2),
-        Rep::Byte => Some(3),
+        Rep::Word | Rep::Optional => Some(WORD),
+        Rep::Byte => Some(BYTE),
         Rep::Static => None,
     }
 }
@@ -140,9 +150,9 @@ fn class_of_slot(slot: Slot) -> usize {
     } else if number {
         FLOAT64
     } else if slot.ty == Type::language(quench_runtime::ValueType::Boolean) {
-        3
+        BYTE
     } else {
-        2
+        WORD
     }
 }
 
@@ -180,17 +190,13 @@ impl Reps {
     /// home of its own class for is in its other Number home, which every Number definition writes too.
     pub(super) fn at(&self, slot: Slot) -> Option<Rep> {
         let at = class_of_slot(slot);
-        let other = match at {
-            INT32 => self.classes[FLOAT64],
-            FLOAT64 => self.classes[INT32],
-            _ => None,
-        };
+        let other = other_number(&self.classes, at);
         self.one().or_else(|| self.classes[at].or(other)).or_else(|| self.number())
     }
 
     /// The binary64 home of a register that keeps only Number homes, which holds every value it is defined with.
     fn number(&self) -> Option<Rep> {
-        let numbers = self.classes[2..].iter().all(Option::is_none) && !self.held;
+        let numbers = self.classes[WORD..].iter().all(Option::is_none) && !self.held;
         numbers.then_some(self.classes[FLOAT64]).flatten()
     }
 
@@ -214,12 +220,7 @@ pub(super) fn declare(builder: &mut FunctionBuilder<'_>, reps: Reps) -> Vars {
 /// The variable of `vars` that keeps a value of representation `rep`: its class's, a Number's other Number home, or
 /// the register's only one.
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    let other = match rep {
-        Rep::Int32 => vars[FLOAT64],
-        Rep::Float64 => vars[INT32],
-        _ => None,
-    };
-    class(rep).and_then(|at| vars[at]).or(other).or_else(|| {
+    class(rep).and_then(|at| vars[at].or_else(|| other_number(vars, at))).or_else(|| {
         let mut kept = vars.iter().flatten();
         match (kept.next(), kept.next()) {
             (Some(&only), None) => Some(only),
@@ -244,11 +245,7 @@ pub(super) fn define(builder: &mut FunctionBuilder<'_>, vars: &Vars, value: ir::
     };
     let first = converted(builder, home)?;
     builder.def_var(variable, first);
-    let beside = match home {
-        Rep::Int32 => vars[FLOAT64],
-        Rep::Float64 => vars[INT32],
-        _ => None,
-    };
+    let beside = class(home).and_then(|at| other_number(vars, at));
     if let Some((variable, home)) = beside {
         let second = converted(builder, home)?;
         builder.def_var(variable, second);

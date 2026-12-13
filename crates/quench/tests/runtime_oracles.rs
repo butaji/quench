@@ -35,3 +35,8 @@ fn options_do_not_execute_the_entry_during_residual_selection() {
 fn indexed_strings_do_not_supply_dense_array_views_to_hot_loops() {
     node_both_modes::matches_node("string_index.cjs", &[]);
 }
+
+#[test]
+fn fused_return_reads_the_new_result_across_integer_overflow() {
+    node_both_modes::matches_node("fused_return.cjs", &[]);
+}

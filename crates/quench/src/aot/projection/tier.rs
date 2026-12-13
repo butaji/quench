@@ -83,7 +83,7 @@ fn regions(program: &ResidualProgram) -> Program {
 fn region(program: &ResidualProgram, index: usize) -> Region {
     let code: Vec<WideInstruction> = program.function(index).instructions().collect();
     let leaders = super::function::leaders(&code);
-    let starts: Vec<usize> = (0..code.len()).filter(|&pc| leaders[pc]).collect();
+    let starts: Vec<usize> = leaders.iter().take_while(|&pc| pc < code.len()).collect();
     let block_of = |pc: usize| BlockId(starts.partition_point(|&start| start <= pc).saturating_sub(1) as u32);
     let mut region = Region { blocks: Vec::new(), edges: Vec::new() };
     for (at, &start) in starts.iter().enumerate() {

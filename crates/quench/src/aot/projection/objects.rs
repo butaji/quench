@@ -8,12 +8,9 @@ use quench_layers::engine::closed::Rep;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::Site;
-use quench_runtime::staged::sealed::{Held, Place};
+use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
 use quench_runtime::staged::{self, DecodeContext};
 use std::collections::HashMap;
-
-/// Bytes of one field's word.
-const FIELD_BYTES: usize = 8;
 
 /// The fields of each site's records, in their record order, with their representations.
 #[derive(Default)]

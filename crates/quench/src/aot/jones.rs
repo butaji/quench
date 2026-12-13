@@ -61,7 +61,7 @@ fn speculate(
     std::thread::Builder::new()
         .name("quench-residual".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(move || residual::program_object(&entry, &target, false))
+        .spawn(move || residual::program_object(&entry, &target, residual::ProjectionScope::Offline))
         .map_err(|error| error.to_string())
 }
 

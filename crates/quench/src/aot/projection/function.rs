@@ -21,6 +21,7 @@ use quench_layers::engine::closed_code::frontend::{
 };
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{
     Op, Operand, Register, WideInstruction, falls_into_next, for_each_instruction_successor,
 };
@@ -64,13 +65,15 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Regist
         if solved.before.get(pc).is_none_or(Option::is_none) {
             continue;
         }
-        let Some(register) = instruction.defined_register() else {
+        // Emission splits a fused return into a definition followed by a read of its result.
+        let (operation, returning) = instruction.split_return();
+        let Some(register) = operation.defined_register() else {
             continue;
         };
         if hosts[pc].is_some() {
             continue;
         }
-        let mut defined = instruction.split_return().1.then_some(solved.returned);
+        let mut defined = returning.then_some(solved.returned);
         for_each_instruction_successor(pc, *instruction, |successor| {
             if let Some(Some(after)) = solved.before.get(successor) {
                 defined = Some(after.slots[usize::from(register)]);
@@ -195,21 +198,21 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
 
 /// The first pc of each block: the function's start, every jump's target, and the pc after any instruction
 /// that does not only fall into it.
-pub(super) fn leaders(code: &[WideInstruction]) -> Vec<bool> {
-    let mut leaders = vec![false; code.len() + 1];
-    leaders[0] = true;
+pub(super) fn leaders(code: &[WideInstruction]) -> BitSet {
+    let mut leaders = BitSet::new(code.len() + 1);
+    leaders.insert(0);
     for (pc, instruction) in code.iter().enumerate() {
         let mut only_next = true;
         for_each_instruction_successor(pc, *instruction, |successor| {
             if successor != pc + 1 {
                 only_next = false;
-                if let Some(leader) = leaders.get_mut(successor) {
-                    *leader = true;
+                if successor <= code.len() {
+                    leaders.insert(successor);
                 }
             }
         });
         if !only_next || !falls_into_next(pc, *instruction) {
-            leaders[pc + 1] = true;
+            leaders.insert(pc + 1);
         }
     }
     leaders
@@ -249,10 +252,10 @@ pub(super) fn define(
         .instructions()
         .collect();
     let leaders = leaders(&code);
-    let blocks = leaders
-        .iter()
-        .map(|&leader| leader.then(|| builder.create_block()))
-        .collect();
+    let mut blocks = vec![None; code.len() + 1];
+    for pc in leaders.iter() {
+        blocks[pc] = Some(builder.create_block());
+    }
     let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
     let mut definer = Definer {
         module,
@@ -332,7 +335,7 @@ impl Definer<'_, '_, '_> {
         let (instruction, returning) = instruction.split_return();
         let falls = self.step(pc, instruction, before)?;
         if returning {
-            self.ret(instruction.result_register(), before)?;
+            self.ret(instruction.result_register(), flow::ReturnSource::Written)?;
             return Ok(false);
         }
         Ok(falls)

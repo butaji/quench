@@ -37,16 +37,30 @@ pub(super) const BARE: bool = cfg!(all(
 /// The projection's object of a program, or why it refuses it.
 pub(super) type Built = Result<Vec<u8>, String>;
 
+/// Online projections charge work to startup. Explicit compilation can solve the entire program.
+pub(super) enum ProjectionScope {
+    Online,
+    Offline,
+}
+
 /// The object of the script `entry` lowered for `target`.
 pub(super) fn program_object(
     entry: &Path,
     target: &quench_runtime::vm::jit_backend::NativeTarget,
-    _stdin_alone: bool,
+    scope: ProjectionScope,
 ) -> Built {
     if !BARE {
         return Err("no bare support object on this target".into());
     }
     let program = specialized(entry)?;
+    if matches!(scope, ProjectionScope::Online)
+        && (0..program.function_count())
+            .flat_map(|index| program.function(index).instructions())
+            .nth(quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS)
+            .is_some()
+    {
+        return Err("program exceeds the online projection budget".into());
+    }
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
     tier::project_closed(&program, target, &path.to_string_lossy())
 }
@@ -82,7 +96,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     let object = std::thread::Builder::new()
         .name("quench-residual".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(move || program_object(&owned, &at, false))
+        .spawn(move || program_object(&owned, &at, ProjectionScope::Online))
         .ok()?
         .join()
         .ok()?
