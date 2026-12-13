@@ -416,7 +416,7 @@ view_handler! {
                 // leaves a tracked or narrow record to its own site). An instance whose hint a VM store moved retires.
                 if const { FLAG == FLAG_UNREAD } {
                     let layout = frame.stored.map_or_else(|| i.field_hint().receiver, |hint| hint.receiver);
-                    crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout);
+                    crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout, frame.stored.is_none());
                 }
                 if const { crate::dispatch_fast::store_formed_site(FLAG) } && frame.stored.is_some() {
                     requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD));

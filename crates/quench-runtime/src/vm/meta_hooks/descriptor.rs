@@ -148,7 +148,8 @@ impl Vm {
         let current = self
             .object_data(target)
             .map_or(Value::NULL, Object::proto);
-        if self.same_value(current, proto) {
+        // A prototype is an object or null, whose identity is its bits.
+        if current.to_bits() == proto.to_bits() {
             return;
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
@@ -252,10 +253,7 @@ impl Vm {
 
     /// Removes a typed-value named property, preserving cursor identity for `next_entry`.
     pub(in crate::vm) fn delete_typed_named_property(&mut self, object: Value, atom: Atom) {
-        let Some(slot) = self
-            .object_data(object)
-            .and_then(|data| self.property_shape_slot(data.shape(), PropertyKey::string(atom)))
-        else {
+        let Some(slot) = self.own_shape_slot(object, atom) else {
             return;
         };
         let key = PropertyKey::string(atom);
@@ -284,6 +282,22 @@ impl Vm {
     }
 
     /// Handles `NewIndex` interception and `undefined` retention/deletion on named writes under `KeyRule::TypedValue`.
+    /// Whether a typed store of `value` to `atom` on `receiver` (`handle_typed_named_write`)
+    /// writes nothing: `nil` to a table's absent key that no `__newindex` hook sees and that
+    /// names no metatable field.
+    pub fn typed_nil_store_writes_nothing(
+        &self,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
+        value.is_undefined()
+            && !self.is_meta_hook_write_atom(atom)
+            && self.object_data(receiver).is_some()
+            && self.own_shape_slot(receiver, atom).is_none()
+            && self.raw_meta_hook(receiver, MetaHook::NewIndex).is_none()
+    }
+
     pub(in crate::vm) fn handle_typed_named_write(
         &mut self,
         p: &ResidualProgram,
@@ -292,9 +306,7 @@ impl Vm {
         value: Value,
     ) -> Result<bool, JsError> {
         let key = PropertyKey::string(atom);
-        let own_slot = self
-            .object_data(receiver)
-            .and_then(|data| self.property_shape_slot(data.shape(), key));
+        let own_slot = self.own_shape_slot(receiver, atom);
         let own_live = own_slot.is_some_and(|slot| {
             self.object_data(receiver)
                 .and_then(|data| self.slot_data_value(data, slot))

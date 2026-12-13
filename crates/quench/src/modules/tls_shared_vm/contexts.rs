@@ -28,16 +28,23 @@ pub(crate) struct Announcements {
 
 pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
 
-pub(crate) fn announcements_index()
--> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack> {
-    static INDEX: OnceLock<
-        Result<openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>,
-    > = OnceLock::new();
-    INDEX
-        .get_or_init(Ssl::new_ex_index::<SharedAnnouncements>)
-        .as_ref()
-        .map_err(Clone::clone)
+/// `fn $name()`: the process's one OpenSSL ex-data index for `$ty` on an `Ssl`, made on first use.
+macro_rules! ssl_ex_index {
+    ($name:ident, $ty:ty) => {
+        pub(crate) fn $name()
+        -> Result<&'static openssl::ex_data::Index<Ssl, $ty>, openssl::error::ErrorStack> {
+            static INDEX: OnceLock<
+                Result<openssl::ex_data::Index<Ssl, $ty>, openssl::error::ErrorStack>,
+            > = OnceLock::new();
+            INDEX
+                .get_or_init(Ssl::new_ex_index::<$ty>)
+                .as_ref()
+                .map_err(Clone::clone)
+        }
+    };
 }
+
+ssl_ex_index!(announcements_index, SharedAnnouncements);
 
 /// `ssl`'s announcements, for a callback to record into or the event loop to drain.
 pub(crate) fn with_announcements<T>(
@@ -53,38 +60,11 @@ pub(crate) fn with_announcements<T>(
     ))
 }
 
-pub(crate) fn alpn_protocols_index()
--> Result<&'static openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack> {
-    static INDEX: OnceLock<
-        Result<openssl::ex_data::Index<Ssl, AlpnProtocols>, openssl::error::ErrorStack>,
-    > = OnceLock::new();
-    INDEX
-        .get_or_init(Ssl::new_ex_index::<AlpnProtocols>)
-        .as_ref()
-        .map_err(Clone::clone)
-}
+ssl_ex_index!(alpn_protocols_index, AlpnProtocols);
 
-pub(crate) fn server_names_index()
--> Result<&'static openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack> {
-    static INDEX: OnceLock<
-        Result<openssl::ex_data::Index<Ssl, ServerNames>, openssl::error::ErrorStack>,
-    > = OnceLock::new();
-    INDEX
-        .get_or_init(Ssl::new_ex_index::<ServerNames>)
-        .as_ref()
-        .map_err(Clone::clone)
-}
+ssl_ex_index!(server_names_index, ServerNames);
 
-pub(crate) fn peer_servername_index()
--> Result<&'static openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack> {
-    static INDEX: OnceLock<
-        Result<openssl::ex_data::Index<Ssl, String>, openssl::error::ErrorStack>,
-    > = OnceLock::new();
-    INDEX
-        .get_or_init(Ssl::new_ex_index::<String>)
-        .as_ref()
-        .map_err(Clone::clone)
-}
+ssl_ex_index!(peer_servername_index, String);
 
 fn hostname_matches(pattern: &str, hostname: &str) -> bool {
     if let Some(suffix) = pattern.strip_prefix("*.") {

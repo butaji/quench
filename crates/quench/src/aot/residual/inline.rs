@@ -11,6 +11,7 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning;
+use quench_runtime::staged::meaning_facts;
 use quench_runtime::vm::tier_policy;
 
 /// The longest callee inlined, in bytecodes: the accessors and predicates whose call costs more than their work.
@@ -185,18 +186,12 @@ fn local_move(instruction: WideInstruction, registers: u16) -> Option<(WideInstr
     if quench_runtime::staged::window_base(instruction.imm()) != 0 {
         return None;
     }
-    match Operation::<u64, ()>::decode_local(instruction)? {
-        Operation::LoadLocalPlain { destination, slot } => Some((
-            meaning::move_instruction(destination, registers + slot),
-            slot,
-        )),
-        Operation::StoreLocalPlain {
-            source,
-            slot,
-            result: None,
-        } => Some((meaning::move_instruction(registers + slot, source), slot)),
-        _ => None,
+    let operation = Operation::<u64, ()>::decode_local(instruction);
+    if let Some((destination, slot)) = meaning_facts::loaded_plain_local(operation.as_ref()) {
+        return Some((meaning::move_instruction(destination, registers + slot), slot));
     }
+    let (source, slot) = meaning_facts::stored_plain_local(operation.as_ref())?;
+    Some((meaning::move_instruction(registers + slot, source), slot))
 }
 
 /// `callee`'s code with each capture read at the depth `caller` reads the same binding by, for its unfolding into

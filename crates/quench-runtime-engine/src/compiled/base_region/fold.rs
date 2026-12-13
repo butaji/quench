@@ -65,10 +65,7 @@ fn fold_at(
     let code = region.instructions();
     let read = code[k];
     let pc = region.header + k as u32;
-    (!lands.contains(k)
-        && crate::compiled::meaning_compiled::is_get_field(read)
-        && read.result_flags() == 0)
-        .then_some(())?;
+    (!lands.contains(k) && read.result_flags() == 0).then_some(())?;
     let member = known.globals?.get(&(pc as usize))?;
     let &GlobalRead::NativeMember { native, .. } = member else {
         return None;
@@ -77,7 +74,9 @@ fn fold_at(
         || math_kind(native).is_some())
     .then_some(())?;
     let callee = read.result_register();
-    let Some(FieldLookup::Atom { base, .. }) = read.field_lookup() else {
+    let Some(FieldLookup::Atom { base, .. }) = quench_runtime::staged::meaning_facts::read_field_lookup(
+        quench_runtime::staged::meaning::performed(read).as_ref(),
+    ) else {
         return None;
     };
     let receiver = base.register_index()?;
