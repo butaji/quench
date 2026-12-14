@@ -129,6 +129,20 @@ pub(super) fn result_register_in_bounds(
     }
 }
 
+/// Whether an `IteratorCall`'s window lies in the frame: its iterator, state and control at `A` to `A + 2`, and
+/// its `b` results from `A + 4` on, which the operand fields do not name.
+pub(super) fn iterator_call_window_in_bounds(
+    instruction: super::super::WideInstruction,
+    bounds: ValidationBounds,
+) -> bool {
+    instruction.op() != crate::bytecode::Op::IteratorCall
+        || register_window_in_bounds(
+            instruction.register_a(),
+            4 + u32::from(instruction.element_count()),
+            bounds.registers,
+        )
+}
+
 pub(super) fn optional_register_in_bounds(
     instruction: super::super::WideInstruction,
     bounds: ValidationBounds,

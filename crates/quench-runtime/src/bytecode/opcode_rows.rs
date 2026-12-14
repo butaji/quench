@@ -132,7 +132,7 @@ opcodes!($;
     CallSpread => CALL_EFFECT.union(Effects::MAY_ALLOC); layout SingleArgumentCallWindowWithEvalFlags; flow Call; class CallSpread; staged Names; traits CALL_LINK SPREAD_CALL MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Register),
     // `a` = the iterator's `next` in register A (state at A+1, control at A+2); `b` results are
     // written to registers A+4 onward, missing ones nil. Multi-result return of the call machinery.
-    IteratorCall => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; flow Call; class IteratorCall; staged Call; traits MAKES_CALL, @ Register, @ fields(Register, ElementCount, Unused),
+    IteratorCall => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; flow Call; class IteratorCall; staged Names; traits MAKES_CALL, @ Register, @ fields(Register, ElementCount, Unused),
     // Calls `__close(value, err)` for the registers of the window `c` from `b` (`c` registers), in reverse
     // order, with `err` in register `a` (nil on normal scope exit). Replaces one close call per slot.
     CloseScope => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class CloseScope; staged Names; step Body; traits MAKES_CALL, @ Register, @ fields(Register, RegisterWindowBase, RegisterCount),

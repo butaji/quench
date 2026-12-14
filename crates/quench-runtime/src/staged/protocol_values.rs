@@ -32,6 +32,12 @@ pub(crate) enum ValueStep {
     StringConcat { window: RegisterWindow },
     /// The case among `count` string constants from `start` the second operand selects (`StringCaseIndex`).
     StringCaseIndex { start: usize, count: u16 },
+    /// Call the `next` in register `base` with the state and control in `base + 1` and `base + 2`, then write
+    /// its results from `base + 4` onward, `count` of them, nil past the last (`IteratorCall`); defines nothing.
+    IteratorCall { base: Register, count: u16 },
+    /// Call `__close(value, err)` on the window's values in reverse, `err` the first operand, skipping nil and
+    /// false (`CloseScope`); defines nothing.
+    CloseScope { window: RegisterWindow },
 }
 
 impl ValueStep {
