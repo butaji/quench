@@ -373,7 +373,7 @@ fn propagate(
             stage,
             context,
             (source, entry),
-            Some((program, index as u32, &mut calls)),
+            (program, index as u32, &mut calls),
         );
         calls.returns(stage, index, &function);
         solved.resize_with(calls.entries.len(), || None);
