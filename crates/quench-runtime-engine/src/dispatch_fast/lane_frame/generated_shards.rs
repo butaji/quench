@@ -4,7 +4,7 @@ use super::*;
 
 /// Whether a view can select accumulator field `acc` for opcode `op`'s record
 /// (`accumulator_field`): a register field it reads, or the first register of its register pair.
-pub(super) const fn accumulator_readable(op: Op, acc: u8) -> bool {
+const fn accumulator_readable(op: Op, acc: u8) -> bool {
     let fields = quench_runtime::bytecode::InstructionField::ALL;
     let mut at = 0;
     while at < fields.len() {
@@ -38,6 +38,11 @@ macro_rules! untrusted_row_shards {
         /// modules, a run of them per staged step family (`row_shard`). Only constant evaluation may call this
         /// (`generated_row!`): a compiled call would name every shard's instance.
         pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8>() -> Handler {
+            // LaneRow keeps the requested RowKind. Select only the code that can run:
+            // an unread accumulator used to instantiate a handler that just jumped here.
+            if ACC != ACC_NONE && !accumulator_readable(LaneFields::<OP, FLAG>::OPCODE, ACC) {
+                return generated_row_handler::<OP, ACC_NONE, FLAG>();
+            }
             select_handler!(crate::dispatch_fast::row_shard(&[OP], &[OP as u64, FLAG as u64, ACC as u64]),
                 [$($key $shard)*], [] generated_row [OP, ACC, FLAG])
         }

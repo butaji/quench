@@ -9,12 +9,6 @@ view_handler! {
     /// row to the residual a hand-written handler would be (Futamura's first projection).
     pub(crate) fn generated_row<OP: u16, ACC: u8, FLAG: u8>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
-        // An accumulator field the opcode reads no register at: the view never selects this
-        // instance, which every table and handler set still names. It continues as the row that
-        // reads none, so its code is this one jump rather than another copy of the row.
-        if const { ACC != ACC_NONE && !accumulator_readable(LaneFields::<OP, FLAG>::OPCODE, ACC) } {
-            sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG).dispatch(), r, ip, view)
-        }
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
             requicken(cx, ip, flagged);
