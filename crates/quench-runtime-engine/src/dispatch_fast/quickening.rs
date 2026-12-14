@@ -15,8 +15,8 @@ use std::cell::RefCell;
 
 /// What a fact read from the program text rests on: it never changes.
 pub(super) const PROGRAM_TEXT: Dep = Dep::global(Global::ProgramText);
-/// What a form the solver's speculative operand kinds chose rests on (`IntKinds`, `BindingTime::Stable`).
-pub(super) const OPERAND_KINDS: Dep = Dep::global(Global::OperandKinds);
+/// What a form the solver's speculative operand kinds chose rests on (`IntKinds`, a `Stable` int32 fact).
+pub(super) const OPERAND_KINDS: Dep = quench_runtime::staged::region_facts::OPERAND_KINDS;
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
 pub(super) const LAYOUT_FORMS: Dep = Dep::global(Global::LayoutForms);
 /// What a site's operand feedback (the kinds its int32 row declined) rests on: the feedback byte, which only gains bits.

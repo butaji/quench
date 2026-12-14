@@ -413,11 +413,9 @@ fn speculative_register(
     pc: usize,
     operand: quench_runtime::bytecode::Operand,
 ) -> bool {
-    operand.register_index().is_some_and(|register| {
-        kinds.is_some_and(|kinds| {
-            kinds.of(pc, register) == quench_runtime::typed_ir::BindingTime::Stable
-        })
-    })
+    operand
+        .register_index()
+        .is_some_and(|register| kinds.is_some_and(|kinds| kinds.speculating_at(pc, register)))
 }
 
 /// The guarded form of a register pair's operator record (`OPERANDS_GUARDED`): the same operator's
