@@ -54,6 +54,7 @@ pub mod abstract_program;
 #[cfg(not(stencil_build))]
 pub mod abstract_host;
 pub mod abstract_realm;
+pub mod program_set;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).

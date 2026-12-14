@@ -1,6 +1,7 @@
 //! The abstract object store. Reads, escape and representation proofs
 //! follow the same cells. A growing cell wakes the site's readers.
 use super::*;
+use crate::staged::program_set::ProgramSet;
 
 impl Objects {
     /// Unknown-key reads and escape follow just this record's outgoing edges.
@@ -17,8 +18,8 @@ impl Objects {
     /// The objects of `program`, none stored yet.
     #[cold]
     pub fn of(program: &ResidualProgram) -> Self {
-        let mut names: Vec<std::rc::Rc<str>> =
-            program.atoms.iter().map(std::rc::Rc::from).collect();
+        let set = ProgramSet::single(program);
+        let mut names: Vec<std::rc::Rc<str>> = set.names().to_vec();
         // The realm's own atoms a solve reads by itself: past the program's where it names none.
         let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {
             Some(at) => at as u32,
@@ -35,7 +36,7 @@ impl Objects {
             key_rule: program.key_rule,
             literals: (&program.object_sites)
                 .into_iter()
-                .map(|site| site.atoms.to_vec())
+                .map(|site| site.atoms.iter().map(|&local| set.atom(0, local)).collect())
                 .collect(),
             prototype,
             proto_atom,
