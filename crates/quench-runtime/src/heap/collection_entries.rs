@@ -25,10 +25,12 @@ fn slot_count(count: usize) -> u32 {
 /// The key a deleted slot holds; no JavaScript value is the deleted sentinel.
 const HOLE: Value = Value::DELETED;
 
+mod arena_table;
 mod index;
 mod lazy;
 mod table;
 mod weak;
+pub(crate) use arena_table::CollectionArenas;
 pub(crate) use lazy::Entries;
 pub(crate) use weak::{WeakMapEntries, WeakSetEntries};
 

@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use std::ptr::NonNull;
 
 /// The fewest slots a table allocates when it first grows (a table grows only when full).
-const TABLE_MINIMUM_CAPACITY: usize = 2;
+pub(super) const TABLE_MINIMUM_CAPACITY: usize = 2;
 
 pub(super) struct Table<T> {
     block: NonNull<u8>,

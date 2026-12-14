@@ -1,6 +1,7 @@
 //! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
 use super::*;
+use super::collection_entries::CollectionArenas;
 
 #[derive(Default)]
 pub struct Heap {
@@ -13,6 +14,9 @@ pub struct Heap {
     pub(super) iterator_records: IteratorRecordSpace,
     /// Maps and Sets: an object and its entries, with no legacy-slot form (`alloc_map`).
     pub(super) collection_records: CollectionRecordSpace,
+    /// The side arenas the Map and Set entries' runs live in (`CollectionArenas`). Built by
+    /// `Heap::default`, which `Heap::new` takes.
+    pub(super) collection_arenas: CollectionArenas,
     /// Strings: immutable leaves, never prototypes, with no legacy-slot form.
     pub(super) string_records: StringRecordSpace,
     /// Small strings (`small_strings`): ids of the string records' hole, and the texts read.
