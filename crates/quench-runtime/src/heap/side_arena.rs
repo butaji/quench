@@ -28,6 +28,10 @@ unsafe impl Relocatable for u16 {}
 unsafe impl Relocatable for u32 {}
 // SAFETY: plain integers hold no address.
 unsafe impl Relocatable for u64 {}
+// SAFETY: `Value` is one `u64` NaN-box word. Numbers are their own bits, and every heap reference
+// is a `TAG_HEAP` word whose payload is a `u32` index into a heap table (`Value::heap`,
+// `Value::direct_object`, ...), never a pointer. Every bit pattern is a valid `Value`.
+unsafe impl Relocatable for crate::value::Value {}
 
 /// The id that stands for "no part": arenas never hand it out.
 pub(crate) const NO_PART: u32 = 0;

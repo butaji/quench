@@ -197,6 +197,8 @@ pub use promise_record::{
     PromiseRejectionState, PromiseState, StoredHostContext,
 };
 mod budget;
+mod image_pages;
+pub(crate) mod side_arena;
 mod native_layout;
 mod rc_drop;
 mod record_layouts;
