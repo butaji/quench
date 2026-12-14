@@ -272,10 +272,25 @@ impl Vm {
     #[inline]
     pub(in crate::vm) fn record_meta_hooks_installed(&mut self, hooks: HookSet) {
         let state = &mut self.atom.meta_hooks;
-        state.installed = state.installed.union(hooks);
+        let grown = state.installed.union(hooks);
+        if grown != state.installed {
+            state.installed = grown;
+            self.retire_meta_hooks();
+        }
         if hooks.contains(MetaHook::NewIndex) {
             self.clear_meta_assumptions();
         }
+    }
+
+    /// The mutation edge of the installed-hooks fact: every specialization a hook's absence decided
+    /// (`Global::MetaHooks`) retires in the one registry.
+    #[cold]
+    #[inline(never)]
+    fn retire_meta_hooks(&mut self) {
+        let change = quench_rows::lifecycle::Change {
+            dependency: quench_rows::Dep::global(quench_rows::Global::MetaHooks),
+        };
+        self.specializations.borrow_mut().retire(&change);
     }
 
     #[cold]
