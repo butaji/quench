@@ -3,8 +3,8 @@
 # experiment build links with: every function the layout corpus executes under --no-jit and
 # in default mode (so the compiler's code is packed too),
 # ordered by how many corpus programs execute it, then by exactly which, then first
-# appearance (symbol-order --sets), after the block a warm file entry executes
-# (between quench_start_text_begin and quench_start_text_end). Each program is profiled twice, with an empty compile
+# appearance (symbol-order --sets), after the block a cold or warm start
+# executes (between quench_start_text_begin and quench_start_text_end). Each program is profiled twice, with an empty compile
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
@@ -22,8 +22,10 @@ root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
 start_only=0
 [ "${1:-}" = --start-only ] && { start_only=1; shift; }
-binary="$(realpath "${1:-target/experiment/quench}")"
-work="${CARGO_TARGET_DIR:-$root_dir/target}/link-order"
+target="${CARGO_TARGET_DIR:-$root_dir/target}"
+binary="$(realpath "${1:-$target/experiment/quench}")"
+symbols="$target/experiment/symbol-order"
+work="$target/link-order"
 order=crates/quench/link/x86_64-linux.order
 corpus="$work/corpus"
 profiles="$work/profiles"
@@ -76,40 +78,47 @@ profile_one() {
 export -f profile_one
 { (cd "$corpus" && ls -- *.js *.cjs); echo wasm-kernels; } | xargs -P "$(nproc)" -I{} bash -c 'profile_one {}'
 
-target/experiment/symbol-order "$binary" "$work/hashed.order" --sets "$profiles"/*.out
+"$symbols" "$binary" "$work/hashed.order" --sets "$profiles"/*.out
 fi
 
-# The start's block, first and between two marks (`host::start_text`), packed so the start
-# touches few code pages: the functions a warm file entry executes in either mode.
+# Pack the interpreter, the closed-program compiler and its image-cache path
+# into the startup block between the marks in host::start_text.
 start="$work/start"
 rm -rf "$start"
 mkdir -p "$start/bin" "$start/home" "$start/profiles"
 cp "$binary" "$start/bin/quench"
-# Both module systems: a CommonJS entry and an ES module entry start through different loaders.
-# Keep the default run in the VM. A constant print projects to a standalone
-# image and exec replaces Cachegrind before it can write the CLI profile.
-for entry in hello.cjs hello.mjs; do printf "console.log(JSON.parse('1'))\n" >"$start/$entry"; done
+# Keep the ambiguous .js entry independent of the build directory's package
+# scope. It exercises syntax detection alongside the two explicit loaders.
+printf '{}\n' >"$start/package.json"
 start_run() { local entry=$1; shift; env -i PATH="$PATH" HOME="$start/home" "$@" "$start/$entry" >/dev/null; }
-for entry in hello.cjs hello.mjs; do
-    for mode in no-jit default; do
-        flags=(--no-jit)
-        [ "$mode" = default ] && flags=()
-        start_run "$entry" "$start/bin/quench" "${flags[@]}"
-        start_run "$entry" valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
-            --cachegrind-out-file="$start/profiles/$mode-$entry.out" "$start/bin/quench" "${flags[@]}" 2>/dev/null
-        test -s "$start/profiles/$mode-$entry.out" || {
-            echo "missing startup profile for $mode $entry" >&2
-            exit 1
-        }
-    done
+# A closed program replaces the process with its image. Cachegrind never
+# flushes on exec, so dump the compiler's work at the handoff. If the engine
+# runs the program itself, Callgrind writes the profile at normal exit.
+profile_default_start() {
+    local entry=$1 state=$2 profile="$start/profiles/$2-$1.out"
+    start_run "$entry" env XDG_CACHE_HOME="$start/cache-$entry" \
+        valgrind --tool=callgrind --dump-before=execve --demangle=no --smc-check=all \
+        --callgrind-out-file="$profile" "$start/bin/quench" 2>/dev/null
+    if [ -s "$profile.1" ]; then mv "$profile.1" "$profile"; fi
+    [ -s "$profile" ] || { echo "missing $state startup profile for $entry" >&2; exit 1; }
+}
+for entry in hello.cjs hello.mjs hello.js; do
+    printf 'console.log(1, "ready")\n' >"$start/$entry"
+    profile_default_start "$entry" cold
+    profile_default_start "$entry" warm
+    start_run "$entry" "$start/bin/quench" --no-jit
+    profile="$start/profiles/no-jit-$entry.out"
+    start_run "$entry" valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
+        --cachegrind-out-file="$profile" "$start/bin/quench" --no-jit 2>/dev/null
+    [ -s "$profile" ] || { echo "missing startup profile: $profile" >&2; exit 1; }
 done
-target/experiment/symbol-order "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
-target/experiment/symbol-order "$start/bin/quench" "$work/interpreter.order" --sets "$start/profiles"/no-jit-*.out
+"$symbols" "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
+"$symbols" "$start/bin/quench" "$work/interpreter.order" --sets "$start/profiles"/no-jit-*.out
 # The Lua start's code (between the Lua marks): every function a Lua start executes under --no-jit.
 printf 'print(1)\n' >"$start/hello.lua"
 start_run hello.lua valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
     --cachegrind-out-file="$start/lua.out" "$start/bin/quench" --no-jit 2>/dev/null
-target/experiment/symbol-order "$start/bin/quench" "$work/lua.order" --sets "$start/lua.out"
+"$symbols" "$start/bin/quench" "$work/lua.order" --sets "$start/lua.out"
 # A Lua program's run-time code (tools/layout-corpus/rt-*.lua) under --no-jit, packed after the
 # Lua start's span: the Lua frontend's interpreter paths, which the JavaScript corpus orders apart.
 for program in tools/layout-corpus/rt-*.lua; do
@@ -117,7 +126,7 @@ for program in tools/layout-corpus/rt-*.lua; do
         --smc-check=all --cachegrind-out-file="$start/lua-run-$(basename "$program" .lua).out" \
         "$start/bin/quench" --no-jit "$program" >/dev/null 2>&1
 done
-target/experiment/symbol-order "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
+"$symbols" "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/ld.lld resolves them in each link).
 unhash() { sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }

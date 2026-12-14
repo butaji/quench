@@ -181,16 +181,19 @@ impl<'edge> Edge<'edge> {
     pub fn scope<R>(body: impl for<'e> FnOnce(&Edge<'e>) -> R) -> R {
         body(&Edge { _scope: PhantomData })
     }
-    /// Check and promote the same input. Keep the proof for the snapshot at this edge.
+    /// Promote exactly the subject checked at this edge. The proof can also
+    /// enter a snapshot, but cannot be reused to promote a different value.
     pub fn promote<F: Fact, D: Dependency>(
         &self,
         fact: F,
         value: Dyn<F::Subject>,
         dependency: D,
         generation: Generation,
-    ) -> Option<(Stable<F::Subject, D>, Proven<'edge, F>)> {
-        let proof = self.check(fact, value.get())?;
-        Some((Stable { value: value.0, dependency, generation }, proof))
+    ) -> Result<(Stable<F::Subject, D>, Proven<'edge, F>), Dyn<F::Subject>> {
+        let Some(proof) = self.check(fact, value.get()) else {
+            return Err(value);
+        };
+        Ok((Stable { value: value.0, dependency, generation }, proof))
     }
 
     /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
@@ -229,13 +232,13 @@ mod tests {
     fn promotion_needs_an_edge_proof() {
         Edge::scope(|edge| {
             let value = Dyn::new(3.0);
-            let (stable, _) = edge
-                .promote(Int32, value, Dep::owner(7), Generation::INITIAL)
+            let (stable, _) = edge.promote(Int32, value, Dep::owner(7), Generation::INITIAL)
                 .expect("3 is an int32");
             assert_eq!(*stable.get(), 3.0);
             assert_eq!(stable.dependency(), Dep::owner(7));
             assert_eq!(stable.generation(), Generation::INITIAL);
-            assert!(edge.promote(Int32, Dyn::new(0.5), Dep::owner(7), Generation::INITIAL).is_none());
+            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(7), Generation::INITIAL);
+            assert_eq!(*rejected.err().expect("fraction").get(), 0.5);
         });
     }
 }

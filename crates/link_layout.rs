@@ -109,7 +109,8 @@ fn on_path(program: &str) -> bool {
 /// Rust ships an LLD driver for GCC alongside the host libraries. Keep the
 /// system linker choice on cross builds and toolchains without that driver.
 fn bundled_linker() -> Option<std::path::PathBuf> {
-    if env::var_os("HOST")? != env::var_os("TARGET")? {
+    let target = env::var("TARGET").ok()?;
+    if target != "x86_64-unknown-linux-gnu" || target != env::var("HOST").ok()? {
         return None;
     }
     let output = std::process::Command::new(env::var_os("RUSTC")?)
