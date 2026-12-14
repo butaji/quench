@@ -190,8 +190,8 @@ fn assert_unary_loop_compiled(vm: &Vm, function_id: usize) {
     assert_eq!(
         osr.admitted_sites,
         1,
-        "OSR analysis rejected the unary loop ({} rejection sites)",
-        osr.analysis_rejections.len()
+        "OSR analysis rejected the unary loop: {:?}",
+        osr.sites
     );
     assert_eq!(
         osr.currently_compiled_sites, 1,
@@ -212,7 +212,7 @@ fn assert_comparison_region_ran_natively(vm: &Vm, function_id: usize) {
         .unwrap()
         .osr_diagnostics(&vm.specializations().borrow());
     assert!(
-        diagnostics.native_region_runs > 0,
+        diagnostics.runs > 0,
         "comparison results must run natively: {diagnostics:?}"
     );
 }
@@ -229,7 +229,7 @@ fn assert_remainder_ran_natively(vm: &Vm, function_id: usize) {
         .unwrap()
         .osr_diagnostics(&vm.specializations().borrow());
     assert!(
-        diagnostics.native_region_runs > 0,
+        diagnostics.runs > 0,
         "remainder must run natively: {diagnostics:?}"
     );
 }

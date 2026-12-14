@@ -99,8 +99,8 @@ fn loop_tier_ready_in_lane(
     Ok(())
 }
 
-/// Runs the published `code` of `region` from `from` on the lane's activation, diagnosing the run
-/// under `site.diagnostics`. Where the lane admits no run, the continuation the interpreter takes.
+/// Runs the published `code` of `region` from `from` on the lane's activation. Where the lane admits
+/// no run, the continuation the interpreter takes.
 pub(super) fn loop_native_run_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -112,7 +112,7 @@ pub(super) fn loop_native_run_in_lane(
 ) -> crate::compiled::RegionRun {
     let (machine, program, interrupt) = region_probe_pointers(cx);
     // SAFETY: `r` and `machine` are the running lane activation's storage and VM; the callback executes no guest code.
-    let run = unsafe {
+    unsafe {
         region_run_in_lane(
             cx,
             r,
@@ -121,11 +121,7 @@ pub(super) fn loop_native_run_in_lane(
             (site.function, from),
             (machine, program, interrupt),
         )
-    };
-    if site.diagnostics {
-        loop_diagnose_in_lane(cx, site, region, run);
     }
-    run
 }
 
 /// The raw pointers a native run of the lane's region takes: its VM, program and execution interrupt.
@@ -212,40 +208,6 @@ fn loop_exit_in_lane(
         LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
             unreachable!("handled before the run paid")
         }
-    }
-}
-
-/// The diagnostics of a loop site's native attempt that ended in `run`, under its `site.diagnostics`.
-pub(super) fn loop_diagnose_in_lane(
-    cx: *mut LaneContext,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    run: crate::compiled::RegionRun,
-) {
-    use crate::compiled::LaneExit;
-    let bump = |count: &std::cell::Cell<u64>| count.set(count.get().saturating_add(1));
-    bump(&site.counters.native_entry_attempts);
-    if run.nested {
-        bump(&site.counters.native_region_runs);
-        return;
-    }
-    match run.exit {
-        LaneExit::Entry | LaneExit::Stub => {
-            bump(&site.counters.entry_guard_misses);
-        }
-        LaneExit::Terminated => {}
-        LaneExit::Inlined { .. } => {
-            bump(&site.counters.native_region_runs);
-            bump(&site.counters.native_exits);
-        }
-        // A guard's exit inside the loop; the poll's leave for a published body is a handover, not one.
-        LaneExit::At(pc)
-            if region.holds_exit(run.exit) && !loop_body::left_for_tier_up(cx, site, pc as u32) =>
-        {
-            bump(&site.counters.native_region_runs);
-            bump(&site.counters.native_exits);
-        }
-        _ => bump(&site.counters.native_region_runs),
     }
 }
 

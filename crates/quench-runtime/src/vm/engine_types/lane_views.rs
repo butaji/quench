@@ -68,7 +68,6 @@ pub struct LaneView {
     /// with that register carried, as falling through from its producer would.
     pub accumulator_registers: Box<[u16]>,
     pub plain_backward_jump_sites: usize,
-    pub osr_rejections: Option<Box<[(RegionRejection, usize)]>>,
     /// The `GetField`, `SetField` and `LoadCapture` records past its sites' loop headers, whose own-field hints a shape compaction clears.
     pub field_records: Box<[u32]>,
     /// The by-name records past its sites' loop headers, whose global-object hints (`name_row`, `global_name_store`) a shape
@@ -207,25 +206,15 @@ impl LaneView {
             plain_backward_jump_sites: self.plain_backward_jump_sites,
             admitted_sites: self.loops.iter().filter(|site| site.is_admitted()).count(),
             promotion_only_sites: self.loops.iter().filter(|site| site.promotion_only).count(),
-            compile_attempts: self.loop_total(|site| site.counters.compile_attempts.get()),
-            compile_successes: self.loop_total(|site| site.counters.compile_successes.get()),
             currently_compiled_sites: self
                 .loops
                 .iter()
                 .filter(|site| site.tier.borrow().is_published())
                 .count(),
-            native_entry_attempts: self
-                .loop_total(|site| site.counters.native_entry_attempts.get()),
-            native_region_runs: self.loop_total(|site| site.counters.native_region_runs.get()),
-            entry_guard_misses: self.loop_total(|site| site.counters.entry_guard_misses.get()),
-            tier_ups: self.loop_total(|site| site.counters.tier_ups.get()),
-            body_runs: self.loop_total(|site| site.counters.body_runs.get()),
-            exits: self.loop_total(|site| site.counters.native_exits.get()),
-            widenings: self.loop_total(|site| site.counters.widenings.get()),
+            runs: self.loop_total(|site| site.tier.borrow().runs as u64),
             declines: std::array::from_fn(|index| {
                 self.loop_total(|site| site.declines[index].get())
             }),
-            analysis_rejections: self.osr_rejections.as_deref().unwrap_or_default().to_vec(),
             sites,
         }
     }
@@ -236,7 +225,7 @@ impl LaneView {
     }
 }
 
-/// One loop site's OSR diagnostics: its region, status, and counters.
+/// One loop site's OSR diagnostics: its region, status, and run facts.
 fn osr_site_diagnostics(
     site: &LoopSite,
     specializations: &crate::vm::specializations::Specializations,
@@ -246,6 +235,7 @@ fn osr_site_diagnostics(
         |region| region.call_boundary_pcs(),
     );
     let deferred_call = !call_boundary_pcs.is_empty();
+    let tier = site.tier.borrow();
     OsrSiteDiagnostics {
         header_pc: site.header,
         backedge_pc: site.backedge,
@@ -266,15 +256,9 @@ fn osr_site_diagnostics(
         admitted: site.is_admitted(),
         deferred_call,
         tier_threshold_reached: site.is_hot(),
-        lane_backedge_count: site.counters.lane_backedge_count.get(),
+        iterations: tier.iterations,
+        runs: tier.runs as u64,
         analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
-        compile_attempts: site.counters.compile_attempts.get(),
-        compile_successes: site.counters.compile_successes.get(),
-        native_entry_attempts: site.counters.native_entry_attempts.get(),
-        native_region_runs: site.counters.native_region_runs.get(),
-        entry_guard_misses: site.counters.entry_guard_misses.get(),
-        exits: site.counters.native_exits.get(),
-        widenings: site.counters.widenings.get(),
         declines: std::array::from_fn(|index| site.declines[index].get()),
     }
 }

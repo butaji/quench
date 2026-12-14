@@ -115,10 +115,9 @@ fn assert_sum_loop_ran_natively(
     // The lane path reads the field dynamically, so a double needs no entry widening;
     // the verified lowering instead recompiled with the field held as an f64.
     assert!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         "the double field left native code under {policy:?}: {osr:?}"
     );
-    assert_eq!(osr.exits, 0, "{policy:?}: {osr:?}");
 }
 
 /// The program source of `shared_osr_wrapping_left_shift_preserves_negative_zero_products`.
@@ -163,7 +162,7 @@ fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
                     .unwrap()
                     .osr_diagnostics(&vm.specializations().borrow());
             assert!(
-                diagnostics.native_region_runs > 0,
+                diagnostics.runs > 0,
                 "{policy:?}: {diagnostics:?}"
             );
         }

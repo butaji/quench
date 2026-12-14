@@ -14,11 +14,6 @@ pub(crate) fn resolve_loop_jump_miss(
     view: Carried,
 ) -> RowOutcome {
     let site = i.loop_site();
-    if site.diagnostics {
-        site.counters
-            .lane_backedge_count
-            .set(site.counters.lane_backedge_count.get().saturating_add(1));
-    }
     let header = jump_header(ip, site);
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Jump(site));
     if loop_edge_step(&mut frame) {

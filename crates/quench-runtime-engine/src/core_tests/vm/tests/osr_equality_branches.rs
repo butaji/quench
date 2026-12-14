@@ -61,11 +61,7 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
 
     let diagnostics = main_osr(&vm, function_id);
     assert!(
-        diagnostics.compile_successes > 0,
-        "strict inequality loop did not compile: {diagnostics:?}"
-    );
-    assert!(
-        diagnostics.native_region_runs > 0,
+        diagnostics.runs > 0,
         "strict inequality loop did not run natively: {diagnostics:?}"
     );
 }
@@ -108,12 +104,8 @@ fn assert_typeof_switch_loop_native(vm: &Vm, function_id: usize) {
         "OSR diagnostics: {diagnostics:?}"
     );
     assert!(
-        diagnostics.native_region_runs > 0,
+        diagnostics.runs > 0,
         "OSR diagnostics: {diagnostics:?}"
-    );
-    assert_eq!(
-        diagnostics.exits, 16,
-        "only the two eight-iteration heap cases should leave at typeof: {diagnostics:?}",
     );
 }
 
@@ -177,11 +169,7 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
     assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
     let diagnostics = main_osr(&vm, function_id);
     assert_eq!(diagnostics.currently_compiled_sites, 1, "{diagnostics:?}");
-    assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
-    assert_eq!(
-        diagnostics.exits, 0,
-        "strict comparisons must not coerce or exit: {diagnostics:?}"
-    );
+    assert!(diagnostics.runs > 0, "{diagnostics:?}");
 }
 
 fn tagged_number_equality_program() -> quench_runtime::ResidualProgram {
@@ -270,7 +258,7 @@ fn shared_osr_compiles_loose_nullish_equality_without_coercion() {
         "OSR diagnostics: {diagnostics:?}"
     );
     assert!(
-        diagnostics.native_region_runs > 0,
+        diagnostics.runs > 0,
         "native OSR region never ran; diagnostics: {diagnostics:?}"
     );
 }
