@@ -13,6 +13,8 @@ pub struct LaneMethodFacts {
     pub direct: Box<[DirectCallee]>,
     pub closed: bool,
     pub function: u32,
+    /// Whether the function's records address a local (`CallPlan::addresses_locals`).
+    pub addresses_locals: bool,
     pub invalidation: quench_runtime::code_dependencies::Invalidation,
     pub tiers: &'static Tiers,
     pub fault_poll: bool,
@@ -103,6 +105,7 @@ fn lane_method_of(code: LaneCode, facts: LaneMethodFacts) -> LaneMethod {
     let (dependencies, recovery_space) = lane_dependencies(&facts);
     LaneMethod {
         dependencies,
+        entry_facts: quench_runtime::vm::engine_types::EntryFacts::of(facts.addresses_locals),
         stable: facts.stable,
         invalidation: facts.invalidation,
         _code: Some(code.memory),

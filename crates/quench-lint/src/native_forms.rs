@@ -7,7 +7,7 @@
 //!   (`Decoder::X`), so a family with a row of such a decoder is lowered. Wasm families belong
 //!   to the Wasm lane.
 //!   The families the catalog gives a generic value step (`step LaneResult`, read from the same
-//!   catalog rows as the census, `catalog::table`) need no lowering of their own. A lowering
+//!   catalog rows, `catalog::table`) need no lowering of their own. A lowering
 //!   that dispatches on a row's denotation (`JsDenotation::X`, the `js` column) names every
 //!   family that row gives it, and a row of a lane decoder (`staged Flow|Value|Local`) or one
 //!   `staged/allocation.rs` decodes is lowered through its staged operation. A family whose

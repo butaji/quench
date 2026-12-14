@@ -88,7 +88,7 @@ pub trait NumberArithmeticStage<T>: crate::projection::Sealed {
 }
 
 macro_rules! number_arithmetic {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
+    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
         pub enum NumberArithmetic { $($operation),+ }
 
@@ -133,10 +133,10 @@ macro_rules! number_arithmetic {
 #[doc(hidden)]
 macro_rules! number_arithmetic_rows {
     ($consumer:ident) => { $consumer! {
-        Add => Addition, add, NumericAdd, +, fadd, checked_add, sadd_overflow;
-        Subtract => Subtraction, subtract, None, -, fsub, checked_sub, ssub_overflow;
-        Multiply => Multiplication, multiply, NumericMultiply, *, fmul, checked_mul, smul_overflow;
-        Divide => Division, divide, None, /, fdiv, None, None;
+        Add => Addition, add, +, fadd, checked_add, sadd_overflow;
+        Subtract => Subtraction, subtract, -, fsub, checked_sub, ssub_overflow;
+        Multiply => Multiplication, multiply, *, fmul, checked_mul, smul_overflow;
+        Divide => Division, divide, /, fdiv, None, None;
     }};
 }
 pub(crate) use number_arithmetic_rows;

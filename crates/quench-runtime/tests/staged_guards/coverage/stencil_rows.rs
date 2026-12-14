@@ -1,8 +1,8 @@
 //! Which functions run a staged step: the lane handlers of a tier file and the rows of the b-jit's
 //! stencils files, directly or through functions of their own file.
 
-use super::scan::{ident_at, ident_char, src_root};
-use super::*;
+use super::scan::{ident_at, ident_char};
+use std::collections::BTreeSet;
 
 /// The staged Wasm operators a stencil row runs as its opcode's step (`staged::wasm`,
 /// `wasm_float`, `wasm_memory`, `wasm_call`): the Wasm rows have no `step_*_of` family step.
@@ -73,24 +73,13 @@ pub(super) fn lane_handlers_staged<'a>(bodies: &[(&'a str, &'a str)]) -> Vec<(&'
         .collect()
 }
 
-/// The functions of `code` that run a staged step themselves (`runs_staged_step`): the step wrappers
-/// a lane handler of the same module family may call.
-pub(super) fn staged_wrappers(code: &str) -> Vec<String> {
-    named_function_bodies(code)
-        .into_iter()
-        .filter(|(name, body)| !name.is_empty() && runs_staged_step(body))
-        .map(|(name, _)| name.to_owned())
-        .collect()
-}
-
 /// The calls by which a lane handler continues the threaded dispatch: its successor (`next!`), a
 /// resumed activation (`resume!`) or another handler of the same record (`sibling!`).
 const LANE_DISPATCH: &[&str] = &["next!(", "resume!(", "sibling!("];
 
 /// The functions of `code` that continue the threaded dispatch (`LANE_DISPATCH`) without running a
 /// staged step (`lane_handlers_staged`), itself or through a step wrapper of `family`: the module
-/// files `code`'s file was split from or into (`staged_wrappers` of each), so a split never moves a
-/// handler from its wrapper.
+/// files `code`'s file was split from or into, so a split never moves a handler from its wrapper.
 pub(super) fn unstaged_lane_handlers<'a>(code: &'a str, family: &[String]) -> Vec<&'a str> {
     let bodies = named_function_bodies(code);
     lane_handlers_staged(&bodies)
@@ -214,7 +203,7 @@ pub(super) fn named_function_bodies(code: &str) -> Vec<(&str, &str)> {
 /// own file. A function that calls one such function runs that step; a dispatcher (one that calls
 /// more than one function of the file) runs staged steps only where every function it calls does, so
 /// one staged route does not clear a router that also reaches a hand-written row.
-/// A call of a function another stencils file defines and stages (`staged_stencil_functions`) is that
+/// A call of a function another stencils file defines and stages (`elsewhere`) is that
 /// staged step too: a row that runs its step through a shared wrapper of another file is no shortcut.
 pub(super) fn stencil_functions_staged(code: &str, elsewhere: &BTreeSet<String>) -> Vec<Reach> {
     let functions = named_function_bodies(code);
@@ -279,29 +268,6 @@ fn grow_staged_once(staged: &mut [Reach], callees: &[Vec<usize>]) -> bool {
         }
     }
     grew
-}
-
-/// The functions of the b-jit's stencils files that run a staged step within their own file
-/// (`stencil_functions_staged` with nothing outside it), read once.
-pub(super) fn staged_stencil_functions() -> &'static BTreeSet<String> {
-    static STAGED: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
-    STAGED.get_or_init(|| {
-        let none = BTreeSet::new();
-        let directory = src_root().join("../../quench-bjit/stencils");
-        let mut staged = BTreeSet::new();
-        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
-            let Ok(code) = std::fs::read_to_string(entry.path()) else {
-                continue;
-            };
-            let functions = named_function_bodies(&code);
-            for ((name, _), reach) in functions.iter().zip(stencil_functions_staged(&code, &none)) {
-                if reach == Reach::Staged {
-                    staged.insert((*name).to_owned());
-                }
-            }
-        }
-        staged
-    })
 }
 
 #[test]

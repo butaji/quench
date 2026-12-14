@@ -83,9 +83,7 @@ impl Suspender {
             Completion::AsyncRequest => Some(Self::Request),
             Completion::SettlesPromise => {
                 // SAFETY: the call record belongs to the caller's live view.
-                let returns = unsafe { (*activation.call).a }
-                    & quench_runtime::bytecode::RETURN_REGISTER
-                    != 0;
+                let returns = unsafe { (*activation.call).returns_from_frame() };
                 (!script.forwards && !returns).then_some(Self::Settling)
             }
             Completion::ResumesJob => match unsafe { (*cx).root } {

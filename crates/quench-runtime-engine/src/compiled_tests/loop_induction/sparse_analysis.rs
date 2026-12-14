@@ -1,4 +1,5 @@
 use super::*;
+use quench_emit::types::Kind;
 
 /// Every three-register dense state over a spread of slot kinds, including the conflict fact.
 fn sparse_test_states() -> Vec<Vec<Slot>> {

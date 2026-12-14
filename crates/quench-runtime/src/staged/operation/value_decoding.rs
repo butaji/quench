@@ -43,12 +43,16 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_b(),
             })),
             Op::IncDec => Self::decode_inc_dec(instruction)?,
-            Op::LoadCapture if instruction.result_flags() == 0 => Self::LoadCapture {
-                destination: instruction.result_register(),
-                depth: instruction.capture_depth(),
-                slot: instruction.capture_slot(),
-                root: false,
-            },
+            _ if instruction.op().traits().has(crate::bytecode::Traits::CAPTURE_LOAD)
+                && instruction.result_flags() == 0 =>
+            {
+                Self::LoadCapture {
+                    destination: instruction.result_register(),
+                    depth: instruction.capture_depth(),
+                    slot: instruction.capture_slot(),
+                    root: false,
+                }
+            }
             _ => return None,
         })
     }

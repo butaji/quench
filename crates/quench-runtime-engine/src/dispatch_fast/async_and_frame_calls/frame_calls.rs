@@ -17,7 +17,7 @@ struct FrameCall<'a> {
 impl FrameCall<'_> {
     /// Whether the call's result completes its caller (`RETURN_REGISTER`).
     fn returns(&self) -> bool {
-        self.i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
+        self.i.returns_from_frame()
     }
 }
 
@@ -129,7 +129,7 @@ pub(in crate::dispatch_fast) fn frame_call_row(
     i: &LaneInstruction,
 ) -> Option<LaneRow> {
     use protocol_misses::script_call::{FRAME, RETURNS};
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+    if !i.returns_from_frame() {
         return Some(call_row::<{ protocol_family::SCRIPT_CALL | FRAME as u16 }>());
     }
     returning_call_admitted(cx)

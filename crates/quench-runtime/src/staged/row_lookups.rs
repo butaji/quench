@@ -95,14 +95,9 @@ pub const fn checked_local(op: Op) -> bool {
 /// store has no result register, and answers the source word it stored; a store's result is its
 /// `b` register and an InitializeTdz has none.
 pub const fn row_writes_result(op: Op) -> bool {
-    // A Wasm row writes the result register its record names, if any. A store, a global store and
-    // a fill name none: the lane must not write the answered word into their record's `a`, which
-    // a fill leaves at register 0 (`wasm_emit`'s fill emission).
-    if matches!(op.staged(), Some(Decoder::WasmState | Decoder::WasmMemory)) {
-        return true;
-    }
     // An opcode whose A field is no result register defines none, so there is nothing for the lane
-    // to write: its row's value (a cleanup pop's 0, a store's source) must not land in register A.
+    // to write: its row's value (a cleanup pop's 0, a store's source, a Wasm store's or fill's `a`)
+    // must not land in register A.
     if !matches!(
         op.field_layout(crate::bytecode::InstructionField::A),
         crate::bytecode::FieldLayout::ResultRegister
@@ -110,7 +105,8 @@ pub const fn row_writes_result(op: Op) -> bool {
         return true;
     }
     // A keyed read's answer is written by the lane (its record's result register, as every
-    // producer writes it beside the carried value).
+    // producer writes it beside the carried value). A Wasm state or memory row with a result
+    // register writes it itself and carries no `LANE_WRITES_RESULT`, so it lands here as true.
     !op.traits().has(Traits::LANE_WRITES_RESULT)
 }
 

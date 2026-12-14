@@ -367,7 +367,7 @@ fn conditional_increment_function(
     signature.returns.push(ir::AbiParam::new(ir::types::I64));
     let mut function = ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut function, &mut context);
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let entry = builder.create_block();
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);
@@ -390,7 +390,7 @@ fn conditional_increment_function(
 /// The select of the two arms on `condition`, widened to i64 when `ty` is narrower.
 #[cfg(all(feature = "jit", target_arch = "aarch64"))]
 fn select_increment_result(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     ty: ir::Type,
     swapped: bool,
     condition: ir::Value,
@@ -412,7 +412,7 @@ fn select_increment_result(
 /// The two arms of `case`: the value taken when the condition holds, and the other one.
 #[cfg(all(feature = "jit", target_arch = "aarch64"))]
 fn increment_arms(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     case: Arm,
     operands: [ir::Value; 2],
     one: ir::Value,

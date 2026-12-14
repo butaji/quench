@@ -12,10 +12,9 @@ macro_rules! pairs {
         [$((
             $mode,
             // Both rows are Number operators: a raw `A` result is then only a Number's operand.
-            const { quench_runtime::staged::number_operator($a)
-                && quench_runtime::staged::number_operator($b) },
+            const { $a.keeps_raw_number() && $b.keeps_raw_number() },
             // `B` is a Number operator, so its result may be a raw-out (`MODE_RAW_OUT`) producer.
-            const { quench_runtime::staged::number_operator($b) },
+            const { $b.keeps_raw_number() },
             [fused_row::<{ $a as u16 }, { $b as u16 }, { $mode }>(false),
                 fused_row::<{ $a as u16 }, { $b as u16 }, { $mode }>(true)],
         )),*]

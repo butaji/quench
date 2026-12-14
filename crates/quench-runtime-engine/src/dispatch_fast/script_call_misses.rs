@@ -52,7 +52,7 @@ script_handler! {
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         let argc = call_argument_count::<ARGC>(i);
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = i.returns_from_frame();
         if let Some(form) = entry_call_form(target.entry, argc, returns) {
             requicken(cx, ip, form);
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
@@ -162,7 +162,7 @@ script_handler! {
         };
         let arguments = ImmediateLayout::call_window_base(i.imm());
         let argc = ImmediateLayout::argument_count(i.imm());
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = i.returns_from_frame();
         if returns && !returning_call_admitted(cx) {
             sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
         }
@@ -296,7 +296,7 @@ script_handler! {
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = i.returns_from_frame();
         // A returning call of a body that may suspend takes the general path, as
         // `Vm::try_settling_call` declines it: the general loop's `Await` makes the
         // continuation only for a call whose caller keeps its result, and a caller that returns

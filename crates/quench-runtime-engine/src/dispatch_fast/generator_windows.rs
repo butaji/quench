@@ -150,7 +150,7 @@ pub(crate) fn start_called_generator(
     callee: Value,
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     if !unsafe { (*cx).script_calls }
         || returns && !returning_call_admitted(cx)
     {

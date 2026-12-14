@@ -25,7 +25,7 @@ script_handler! {
     pub(super) fn native_construct_miss<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = i.returns_from_frame();
         match vm.function_record(callee) {
             Some(FunctionRecord { kind: FunctionKind::User(..), .. }) => {
                 if let Some(parent) = super_forwarded_parent_in_lane(vm, callee) {
@@ -189,7 +189,7 @@ fn walked_callee_in_lane<'w>(
         note_forwarded_in_lane(vm, i, r.get(i.b), callee);
     }
     if let Some(FunctionKind::Native(native)) = kind {
-        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
+        if i.returns_from_frame() && !returning_call_admitted(cx) {
             return Err(Resumed::Exit(exit(ip)));
         }
         let value = native_value_in_lane(cx, ip, i, native, callee, receiver, args);

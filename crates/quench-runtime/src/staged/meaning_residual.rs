@@ -111,11 +111,6 @@ pub fn is_argument_get_opcode(instruction: WideInstruction) -> bool {
     super::meaning::means(instruction, super::meaning::Meaning::ArgumentGet)
 }
 
-/// Whether `instruction` is a `Return` record.
-pub(crate) fn is_return_opcode(instruction: WideInstruction) -> bool {
-    instruction.op().is_return()
-}
-
 /// Whether `instruction` is a `DefineArrayElement` record.
 pub fn is_define_array_element_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_define_array_element()

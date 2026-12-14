@@ -78,10 +78,7 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     fn decode_numeric_arithmetic(instruction: WideInstruction) -> Option<Self> {
-        let own = match instruction.op() {
-            Op::NumericAdd => oxc_ast::ast::BinaryOperator::Addition,
-            _ => oxc_ast::ast::BinaryOperator::Multiplication,
-        } as u32;
+        let own = crate::bytecode::role_operator(instruction.op().immediate_role())?;
         Self::decode_binary_of(instruction, own)
     }
 

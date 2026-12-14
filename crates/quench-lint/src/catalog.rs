@@ -1,7 +1,6 @@
 //! The opcode catalog as the lint reads it: the rows of the `opcodes!` table (`bytecode/opcode_rows.rs`),
-//! each opcode with the columns it declares (`class`, `staged`, `step`, ...). The census and
-//! the native-form measure count from the same rows, so a question about the catalog has one
-//! answer.
+//! each opcode with the columns it declares (`class`, `staged`, `step`, ...). The native-form
+//! measure reads the same rows, so a question about the catalog has one answer.
 
 use std::collections::BTreeMap;
 
@@ -37,11 +36,6 @@ pub struct Row {
 }
 
 impl Row {
-    /// Whether the row declares `column`.
-    pub fn declares(&self, column: &str) -> bool {
-        self.columns.contains_key(column)
-    }
-
     /// Whether `column` declares `value` among its values.
     pub fn holds(&self, column: &str, value: &str) -> bool {
         self.columns
@@ -142,7 +136,7 @@ mod tests {
             (found[0].value(CLASS), found[0].value(STEP)),
             (Some("Nop"), Some("Lane"))
         );
-        assert!(!found[0].declares(STAGED) && found[1].declares(STAGED));
+        assert!(found[0].value(STAGED).is_none() && found[1].value(STAGED).is_some());
         assert_eq!(found[1].value(STEP), Some(RESULT_STEP));
         assert_eq!(found[1].columns["traits"], ["A", "B"]);
     }

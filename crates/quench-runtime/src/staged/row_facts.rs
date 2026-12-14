@@ -79,7 +79,7 @@ impl RowFacts {
             receiverless_load_name: meaning_facts::is_receiverless_load_name(instruction),
             load_this: meaning::is_load_this(instruction),
             load_constant: meaning_residual::is_load_const_opcode(instruction),
-            return_record: meaning_residual::is_return_opcode(instruction),
+            return_record: instruction.op().is_return(),
             get_field: meaning::is_get_field(instruction),
         }
     }
