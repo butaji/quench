@@ -29,9 +29,6 @@ use quench_runtime::vm::Vm;
 use quench_runtime::vm::native_code::relocatable_code::RelocatableCode;
 use std::cell::UnsafeCell;
 
-/// Every body starts at this alignment in the block.
-const CODE_ALIGNMENT: usize = 16;
-
 #[path = "live/lane.rs"]
 mod lane;
 #[path = "live/values.rs"]
@@ -329,7 +326,7 @@ fn layout(image: &AotImage) -> Layout {
     let mut length = 0;
     let mut reserve = |code: &RelocatableCode| {
         let at = length;
-        length = (at + code.code.len()).next_multiple_of(CODE_ALIGNMENT);
+        length = (at + code.code.len()).next_multiple_of(super::CODE_ALIGNMENT as usize);
         at
     };
     let bases = image

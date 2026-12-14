@@ -272,6 +272,8 @@ fn build_replay_support() {
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/value_encoding.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/float_layout.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_radix.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/number_shortest.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/line_terminators.rs");

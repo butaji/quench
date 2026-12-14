@@ -8,7 +8,12 @@ const SUPPORT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/replay_support.
 
 /// Links `object`, whose entry is `main`, with the support object this compiler carries at
 /// `output`, stripped of symbols unless `QUENCH_KEEP_SYMBOLS` keeps them, and without sections no call reaches.
-pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(), String> {
+pub(super) fn link_object(
+    plan: &super::projection::Pending,
+    output: &Path,
+    work: &Path,
+) -> Result<(), String> {
+    let object = plan.object();
     let (entry, support) = (work.join("image.o"), work.join("replay_support.o"));
     fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
     fs::write(&support, SUPPORT).map_err(|error| format!("{}: {error}", support.display()))?;

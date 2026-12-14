@@ -18,8 +18,8 @@ impl Definer<'_, '_, '_> {
         use quench_runtime::bytecode::ImmediateRole;
         use quench_runtime::staged::numeric::{binary_operation, int32_binary_operation};
         use quench_runtime::staged::{NumberOperation, Operation, numeric::Overflow};
-        // A wrapping int32 sum (`wraps`) keeps the low 32 bits its one ToInt32 reader reads.
-        if self.signature.wraps[pc + 1].is_some() {
+        // A wrapping int32 sum (`staged::demand`) keeps the low 32 bits its readers read.
+        if self.signature.wraps.wrapping.get(pc).copied().unwrap_or(false) {
             return match int32_operation(self.module, instruction) {
                 Some(NumberOperation::Arithmetic(mut sum)) => {
                     sum.overflow = Overflow::Wrap;
@@ -80,7 +80,7 @@ impl Definer<'_, '_, '_> {
             before,
             refused: None,
             this: self.this,
-            wrapped: None,
+            wrapped: &[],
         };
         let (value, held) = homes
             .read(self.builder, operand)

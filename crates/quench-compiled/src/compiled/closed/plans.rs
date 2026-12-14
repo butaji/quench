@@ -214,7 +214,7 @@ pub struct ClosedPlans {
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
-/// `null` as `closed_code::NULL_NUMBER`, an int32-or-absent word as `ABSENT_INT32` and `NULL_INT32`.
+/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Absence {
     /// As NaN, which no number equals: an operator with no absent operand, or an equality with one.

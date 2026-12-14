@@ -25,6 +25,11 @@ pub fn narrow(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::narrow(builder, number)
 }
 
+/// The word of an absent value (`staged::closed_numbers::absent_word`).
+pub fn absent(builder: &mut Builder<'_>, absent: staged::Absent) -> ir::Value {
+    staged::absent_word(builder, absent)
+}
+
 /// `builder` as the scalar machine the staged rows are written over (`staged::machine`), so a
 /// code generator outside the engine runs a staged row (`staged::value::exact_int32`) rather
 /// than a copy of it.
@@ -40,19 +45,19 @@ pub fn present(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::present(builder, number)
 }
 
-/// The Number a relation or arithmetic reads an int32-or-absent word as: its int32, 0 for `null` (`NULL_INT32`, whose
+/// The Number a relation or arithmetic reads an int32-or-absent word as: its int32, 0 for `null` (`ValueLayout::NULL_INT32`, whose
 /// low half is 0), NaN for `undefined`.
 pub fn optional_null_zero(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
     staged::optional_null_zero(builder, word)
 }
 
 /// The Number a relation or arithmetic reads a Number-or-absent binary64 `number` as: 0 where it holds `null`
-/// (`NULL_NUMBER`), else itself (`undefined`'s NaN stays NaN).
+/// (`ValueLayout::NULL_NUMBER`), else itself (`undefined`'s NaN stays NaN).
 pub fn null_as_zero(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::null_as_zero(builder, number)
 }
 
-/// Whether an int32-or-absent word (`ABSENT_INT32`) holds an int32.
+/// Whether an int32-or-absent word (`ValueLayout::ABSENT_INT32`) holds an int32.
 pub fn optional_present(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
     staged::optional_present(builder, word)
 }
@@ -64,17 +69,17 @@ pub fn optional_number(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value 
 }
 
 /// A binary64 that holds an int32 or NaN for an absent value as the int32-or-absent word: `null`'s NaN
-/// (`NULL_NUMBER`) as `NULL_INT32`, any other NaN as `undefined`'s `ABSENT_INT32`.
+/// (`ValueLayout::NULL_NUMBER`) as `ValueLayout::NULL_INT32`, any other NaN as `undefined`'s `ValueLayout::ABSENT_INT32`.
 pub fn optional_of_number(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::optional_of_number(builder, number)
 }
 
-/// The IEEE bits of the binary64 `number`, which tell `undefined`'s NaN from `null`'s (`NULL_NUMBER`).
+/// The IEEE bits of the binary64 `number`, which tell `undefined`'s NaN from `null`'s (`ValueLayout::NULL_NUMBER`).
 pub fn number_bits(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::number_bits(builder, number)
 }
 
-/// Whether the Number-or-absent binary64 `number` is `null` (`NULL_NUMBER`).
+/// Whether the Number-or-absent binary64 `number` is `null` (`ValueLayout::NULL_NUMBER`).
 pub fn null_number(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::null_number(builder, number)
 }

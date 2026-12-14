@@ -36,6 +36,9 @@ mod page;
 #[path = "aot_image/symbols.rs"]
 pub mod symbols;
 
+/// Every body starts at this alignment in the block or the object (`live` and `object` both align by it).
+const CODE_ALIGNMENT: u64 = 16;
+
 use quench_runtime::bytecode::ResidualProgram;
 use quench_runtime::compile::aot_facts::AotFacts;
 pub use symbols::Symbol;
