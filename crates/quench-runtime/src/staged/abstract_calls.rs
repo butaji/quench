@@ -112,7 +112,7 @@ fn enter(
         stage.entered_again(source);
         let mut entry = entered(stage, program, (this, passed), source);
         entry.stored.extend_from_slice(stored);
-        calls.enter(stage, callee, entry);
+        calls.enter(stage, program, callee, entry);
         calls.pass_extras(stage, program, callee, passed);
         let callers = &mut calls.callers[callee as usize];
         if !callers.contains(&caller) {

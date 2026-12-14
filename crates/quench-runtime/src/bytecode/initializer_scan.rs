@@ -44,6 +44,25 @@ impl<'a> ScanCursor<'a> {
         (register < self.params).then_some(register)
     }
 
+    /// A receiver temporary, its private brand check and the matching field write.
+    fn private_assignment(self) -> Option<(Register, &'a WideInstruction)> {
+        let [load, check, set] = self.window::<PRIVATE_STORE_RECORDS>()?;
+        let register = load.result_register();
+        if !load.op().traits().has(Traits::THIS_LEAF)
+            || load.result_flags() != 0
+            || register < self.params
+            || !check.op().checks_private_brand()
+            || check.register_in(InstructionField::A) != Some(register)
+            || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
+            || set.register_b() != register
+            || set.imm() != check.imm()
+            || set.register_a() == register
+        {
+            return None;
+        }
+        Some((register, set))
+    }
+
     /// The number a primitive `LoadConst` loads.
     #[inline]
     pub(super) fn number(self, load: &WideInstruction) -> Option<f64> {
@@ -56,6 +75,9 @@ impl<'a> ScanCursor<'a> {
         }
     }
 }
+
+/// Receiver load, brand check, store.
+const PRIVATE_STORE_RECORDS: usize = 3;
 
 /// Records of a base class constructor's skip over the constant fields its receiver may hold
 /// (`compile::class::emit_instance_fields`): the `ConstantFieldsHeld` test and its jump.
@@ -162,20 +184,7 @@ impl InitializerScan {
     /// `this.#f = v` of a private field the body defined: the receiver's load, the brand check
     /// it passes (the receiver holds the field) and the store, of a parameter or a temporary.
     pub(super) fn private_field_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
-        let [load, check, set] = cursor.window::<3>()?;
-        let register = load.result_register();
-        if !load.op().traits().has(Traits::THIS_LEAF)
-            || load.result_flags() != 0
-            || register < cursor.params
-            || !check.op().checks_private_brand()
-            || check.register_in(InstructionField::A) != Some(register)
-            || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
-            || set.register_b() != register
-            || set.imm() != check.imm()
-            || set.register_a() == register
-        {
-            return None;
-        }
+        let (register, set) = cursor.private_assignment()?;
         let atom = set.imm();
         let home = self
             .stores
@@ -201,7 +210,7 @@ impl InitializerScan {
             value,
             home,
         });
-        Some(3)
+        Some(PRIVATE_STORE_RECORDS)
     }
 
     /// A base class constructor's load of its receiver, before any store, which its field

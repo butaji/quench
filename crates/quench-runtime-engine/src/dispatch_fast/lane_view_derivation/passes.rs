@@ -146,6 +146,10 @@ impl<'a, 'live> Lane<'a, 'live> {
             self.loop_sites(function_id, sites, diagnostics);
     }
 
+    fn native_sites(&self) -> bool {
+        matches!(self.facts.plan.loops, crate::compiled::admission::LoopPlacement::NativeSites)
+    }
+
     /// The loop sites the loop tier installs in a JavaScript body, with the loops it rejects.
     fn loop_sites(
         &mut self,
@@ -156,7 +160,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         Box<[LoopSite]>,
         Vec<(crate::compiled::RegionRejection, usize)>,
     ) {
-        if self.facts.wasm || !self.facts.plan.loop_sites {
+        if !self.native_sites() {
             return Default::default();
         }
         install_loop_sites(
@@ -209,12 +213,13 @@ impl<'a, 'live> Lane<'a, 'live> {
         // Wasm records fuse too (a bit-field extraction then its i32 operator).
         // Records that read the accumulator wait for the pass at the end, past the
         // accumulator hazard check, which recognizes only generated rows.
+        let native_sites = self.native_sites();
         let fused = crate::jit_routes::lane_fusion().map_or_else(Vec::new, |fuse| {
             fuse(
                 &mut self.scanned.records,
                 &self.facts.decoded,
                 live_masks(self.facts.live),
-                !self.facts.wasm,
+                native_sites,
                 self.facts.function.handlers.is_empty(),
             )
         });

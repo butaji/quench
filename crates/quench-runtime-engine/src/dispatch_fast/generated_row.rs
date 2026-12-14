@@ -9,12 +9,6 @@ view_handler! {
     /// row to the residual a hand-written handler would be (Futamura's first projection).
     pub(crate) fn generated_row<OP: u16, ACC: u8, FLAG: u8>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
-        // An accumulator field the opcode reads no register at: the view never selects this
-        // instance, which every table and handler set still names. It continues as the row that
-        // reads none, so its code is this one jump rather than another copy of the row.
-        if const { ACC != ACC_NONE && !accumulator_readable(LaneFields::<OP, FLAG>::OPCODE, ACC) } {
-            sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG).dispatch(), r, ip, view)
-        }
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
             requicken(cx, ip, flagged);
@@ -110,7 +104,7 @@ view_handler! {
         let decoded = (if const { quench_runtime::staged::super_const_array_family(LaneFields::<OP, FLAG>::OPCODE) } {
             Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, ())
         } else {
-            row_step!(decode OP, FLAG, fields)
+            fields.decode()
         })
         .map(|operation| if const { FLAG == FLAG_ROOT } { operation.rooted() } else { operation });
         let Some(operation) = decoded else { sibling!(general_step_in_lane, r, ip, view) };
@@ -391,7 +385,7 @@ view_handler! {
         if notes && arithmetic { frame.feedback = Some((cx, ip)); }
         let step = if const { literal_row(LaneFields::<OP, FLAG>::OPCODE) } { literal_step::<OP, ACC, FLAG>(cx, r, ip, view, operation) }
             else if const { operator_frame_row(LaneFields::<OP, FLAG>::OPCODE) } { operator_frame::<OP, ACC>(cx, r, ip, view, notes && arithmetic).step::<OP>(operation) }
-            else { row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation) };
+            else { step_row::<OP, _>(&mut stage, &mut frame, operation) };
         if notes && !arithmetic && let Step::Value(value) = step {
             // SAFETY: the record is this arithmetic record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, Value::from_bits(value)) };

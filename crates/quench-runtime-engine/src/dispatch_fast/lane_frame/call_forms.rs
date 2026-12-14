@@ -359,7 +359,7 @@ sharded_handler! { script_handler, returning_row_shards, returning_row_handler, 
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
-        match row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation) {
+        match step_row::<OP, _>(&mut stage, &mut frame, operation) {
             Step::Value(value) => {
                 lane_return_value!(cx, ip, Value::from_bits(value), LEAF)
             }

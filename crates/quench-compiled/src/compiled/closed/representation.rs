@@ -12,8 +12,7 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     if slot == Slot::UNSET {
         return Ok(None);
     }
-    if closure(stage, slot).is_some() || stage.host_value(slot).is_some() || stage.realm_held(slot)
-    {
+    if held(stage, slot) || stage.prototype_held(slot, static_field) {
         return Ok(Some(Rep::Static));
     }
     if let Some(rep) = scalar(slot) {
@@ -21,14 +20,8 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     }
     let objects = Type::language(ValueType::Object).join(Type::NULLISH);
     if slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
-        // A host reference is held by its proof alone. A join that loses
-        // that proof cannot read a residual address from another path.
-        if stage
-            .sites(slot.value)
-            .iter()
-            .any(|&site| stage.host(site).is_some())
-        {
-            return Err("a host reference joined with another value".into());
+        if stage.may_lack_address(slot) && !stage.prototype_object(slot) {
+            return Err("a static reference joined with another value".into());
         }
         return Ok(Some(Rep::Word));
     }
@@ -36,6 +29,15 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
         return Ok(Some(Rep::Word));
     }
     Err(format!("a value of type {:?} no one word holds", slot.ty))
+}
+
+fn held(stage: &Abstract, slot: Slot) -> bool {
+    closure(stage, slot).is_some() || stage.host_value(slot).is_some() || stage.realm_held(slot)
+}
+
+/// Leaves of the prototype proof. The runtime visits prototype edges itself.
+fn static_field(stage: &Abstract, slot: Slot) -> bool {
+    slot == Slot::UNSET || held(stage, slot) || scalar(slot) == Some(Rep::Static)
 }
 
 /// A dynamic number or absence. Its number side must separately fit i32.

@@ -4,6 +4,9 @@
 //! Test files are left out: cargo reruns the build on a change to a watched directory's files, so
 //! directories are expanded to their files rather than watched whole.
 
+#[path = "../../build_input.rs"]
+mod build_input;
+use build_input::BuildInput;
 use std::{
     collections::BTreeSet,
     fs,
@@ -20,26 +23,14 @@ pub fn watched(crate_dir: &Path) -> BTreeSet<PathBuf> {
     let mut seen = BTreeSet::new();
     let mut pending: Vec<PathBuf> = ROOTS.iter().map(|root| crate_dir.join(root)).collect();
     while let Some(path) = pending.pop() {
-        if is_test(crate_dir, &path) || !seen.insert(path.clone()) {
+        let relative = path.strip_prefix(crate_dir).unwrap_or(&path);
+        if BuildInput::of(relative) == BuildInput::Test || !seen.insert(path.clone()) {
             continue;
         }
         pending.extend(members(&path));
         pending.extend(owned_directory(&path));
     }
     seen.into_iter().filter(|path| !path.is_dir()).collect()
-}
-
-/// Whether a path is a test: a `tests.rs` or `*_tests.rs` file, or anything under a `tests/`
-/// or `*_tests/` directory below `crate_dir`.
-fn is_test(crate_dir: &Path, path: &Path) -> bool {
-    path.strip_prefix(crate_dir)
-        .unwrap_or(path)
-        .components()
-        .any(|part| {
-            let part = part.as_os_str().to_string_lossy();
-            let stem = part.strip_suffix(".rs").unwrap_or(&part);
-            stem == "tests" || stem.ends_with("_tests")
-        })
 }
 
 /// The directory a module file owns: the one named as the file without its extension.

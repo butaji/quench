@@ -6,7 +6,7 @@
 //! The rules (`stencils/supernode_rules.rs`) decide what a pattern means; this file only reads the
 //! data and writes the list's Rust text.
 
-use crate::supernode_rules::{
+use super::supernode_rules::{
     self as rules, Family, MAX_SUPERNODES, MAX_VARIANTS, NODES, Node, Shape, Supernode,
 };
 use std::{fs, path::Path};
@@ -14,7 +14,7 @@ use std::{fs, path::Path};
 /// The checked-in list.
 const LIST: &str = include_str!("../supernodes.txt");
 /// The runtime's opcode table, relative to the crate directory.
-const OPCODE_TABLE: &str = "../quench-runtime/src/bytecode/opcode_rows.rs";
+pub(crate) const OPCODE_TABLE: &str = "../quench-runtime/src/bytecode/opcode_rows.rs";
 /// The line that opens the table's `opcodes!` invocation, and the line that closes it.
 const TABLE_START: &str = "opcodes!($;";
 const TABLE_END: &str = ");";
@@ -24,16 +24,12 @@ const TABLE_ARROW: &str = " => ";
 /// The prefix of a family line, and the separator of an entry's fields.
 const FAMILY_PREFIX: &str = "opcode ";
 const FIELD_SEPARATOR: char = '|';
-use crate::supernode_rules::{LABEL_SEPARATOR, LINKS_OPEN};
+use super::supernode_rules::{LABEL_SEPARATOR, LINKS_OPEN};
 
-/// The list as the build reads it.
-pub struct Listed {
-    pub variants: Vec<[Node; NODES]>,
-    pub text: String,
-}
+pub type Variant = [Node; NODES];
 
 /// Reads and validates the list; `manifest` is the crate directory, where the opcode table is.
-pub fn load(manifest: &Path) -> Listed {
+pub fn load(manifest: &Path) -> (Vec<Variant>, String) {
     let table =
         fs::read_to_string(manifest.join(OPCODE_TABLE)).expect("read the runtime's opcode table");
     let opcodes = opcode_names(&table);
@@ -57,10 +53,7 @@ pub fn load(manifest: &Path) -> Listed {
         "supernodes.txt builds {} variants, over the budget of {MAX_VARIANTS}",
         variants.len()
     );
-    Listed {
-        text: render(&families, &lines) + &matcher(&supernodes),
-        variants,
-    }
+    (variants, render(&families, &lines) + &matcher(&supernodes))
 }
 
 /// The list's family lines, read as families, and its other lines, as the entries to read.

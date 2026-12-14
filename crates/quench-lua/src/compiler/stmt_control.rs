@@ -81,30 +81,23 @@ impl Compiler {
         if slots.is_empty() {
             return;
         }
-        let saved = self.fn_mut().next_reg;
-        let undef = self.fn_mut().alloc_reg();
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(undef, cu);
+        let nil = self.fn_mut().undefined_register();
         for &slot in slots {
-            self.emit_close_var_call(slot, undef);
+            self.emit_close_var_call(slot, nil);
         }
-        self.fn_mut().next_reg = saved;
     }
 
     fn emit_close_var_call(&mut self, slot: u16, err_reg: Register) {
         let saved = self.fn_mut().next_reg;
         let helper = self.fn_mut().alloc_reg();
-        let undef = self.fn_mut().alloc_reg();
         let args = self.fn_mut().alloc_regs(CLOSE_VAR_ARG_COUNT);
         let out = self.fn_mut().alloc_reg();
         self.emit_load_helper(HELPER_CLOSE_VAR, helper);
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(undef, cu);
         self.fn_mut()
             .code
             .emit_load_local(args, 0, 0, u32::from(slot));
         self.fn_mut().code.emit_move(args + 1, err_reg);
-        self.emit_direct_call(helper, undef, args, CLOSE_VAR_ARG_COUNT, out, false);
+        self.emit_direct_call(helper, args, CLOSE_VAR_ARG_COUNT, out, false);
         self.fn_mut().next_reg = saved;
     }
 

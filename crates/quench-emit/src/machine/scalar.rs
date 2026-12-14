@@ -375,4 +375,3 @@ impl<'b> MachineScalar for Builder<'b> {
         unary(self.function_builder(), operation, a)
     }
 }
-

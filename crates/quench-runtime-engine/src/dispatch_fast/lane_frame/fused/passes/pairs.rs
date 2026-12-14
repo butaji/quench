@@ -247,7 +247,7 @@ fn pair_stays_unfused(
 /// The `mode` word of a fused pair record: its backward direction and the settings its table `mode` admits:
 /// `FUSED_DEAD_FIRST` skips `A`'s write where `dead_first`, `FUSED_RAW` keeps `A`'s result raw where `raw`, and
 /// `out` is the raw-out bit of `B`. Each is clear where its table mode does not hold.
-fn pair_word(mode: u8, direction: usize, dead_first: bool, raw: bool, out: bool) -> u64 {
+const fn pair_word(mode: u8, direction: usize, dead_first: bool, raw: bool, out: bool) -> u64 {
     let mut word = if direction == 1 {
         quench_runtime::staged::MODE_BACKWARD
     } else {

@@ -195,6 +195,9 @@ script_handler! {
             if const { form_facts(FORM).left_register } {
                 std::hint::assert_unchecked(Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
             }
+            if const { form_facts(FORM).left_constant } {
+                std::hint::assert_unchecked(Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Constant));
+            }
             if const { form_facts(FORM).right_register } {
                 std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
             }
@@ -261,11 +264,14 @@ script_handler! {
                     {
                         const NOTED_REGISTERS: u8 = OPERANDS_REGISTERS | OPERANDS_NOTED;
                         const NOTED_REGISTER_CONSTANT: u8 = OPERANDS_REGISTER_CONSTANT | OPERANDS_NOTED;
+                        const NOTED_CONSTANT_REGISTER: u8 = OPERANDS_CONSTANT_REGISTER | OPERANDS_NOTED;
                         const NOTED_ANY: u8 = OPERANDS_ANY | OPERANDS_NOTED;
                         let twin: LaneRow = if const { form_facts(FORM).twin == NOTED_REGISTERS } {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTERS>; OP, ACC, OPERATOR, NOTED_REGISTERS)
                         } else if const { form_facts(FORM).twin == NOTED_REGISTER_CONSTANT } {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT>; OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT)
+                        } else if const { form_facts(FORM).twin == NOTED_CONSTANT_REGISTER } {
+                            lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER>; OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER)
                         } else {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_ANY>; OP, ACC, OPERATOR, NOTED_ANY)
                         };

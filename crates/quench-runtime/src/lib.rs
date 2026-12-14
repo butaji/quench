@@ -78,12 +78,12 @@ pub mod compile;
 pub mod dataflow;
 #[doc(hidden)]
 pub mod dense_map;
+pub mod fibonacci;
 #[doc(hidden)]
 pub mod float_layout;
+pub mod fnv;
 #[doc(hidden)]
 pub mod folded_roots;
-pub mod fibonacci;
-pub mod fnv;
 #[doc(hidden)]
 #[cfg(feature = "test-support")]
 pub mod heap;
@@ -98,6 +98,8 @@ pub mod library_surface;
 pub mod tier_surface;
 #[doc(hidden)]
 pub mod webs;
+mod entry_runtime;
+pub use entry_runtime::{EntryRuntime, Teardown};
 pub use jit_mode::JitMode;
 pub mod clock;
 mod const_text;
@@ -149,8 +151,8 @@ pub use wasm::{
 };
 
 pub use bytecode::{
-    KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram,
-    set_record_built, set_record_read,
+    KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram, set_record_built,
+    set_record_read,
 };
 /// Lets this binary compile source after load (`compile::source_routes`).
 pub use compile::source_routes::enable as enable_dynamic_source;
@@ -159,8 +161,8 @@ pub use compile::{CompilePhase, Diagnostic, Engine, set_compile_phase_boundary};
 pub use heap::layouts::fixed_table_range as fixed_layout_table_range;
 pub use heap::{HeapMemoryComposition, MemoryPolicy, RootId, double_word};
 pub use host::{
-    CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal, HostIntrinsic,
-    ModuleLoadError, ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend,
+    CallbackSurface, CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal,
+    HostIntrinsic, ModuleLoadError, ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend,
     WasmHostFunctionId, WasmHostValue,
 };
 pub use module_identity::normalized_text as normalized_module_name;
@@ -188,12 +190,12 @@ pub mod api;
 pub use api::{
     ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
     CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
-    DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest, HostCallback, HostFunction,
-    HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin, META_HOOK_COUNT, MetaHook,
-    ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
-    PromiseRejectionEvent, PromiseSnapshot, RootScopeMark, RootedError, RootedIterator, Runtime,
-    RuntimeError, SerializerDelegate, SourceKind, SourceStackFrame, SynchronousModule,
-    UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType, wrapper_origin,
+    DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest, HostCallback,
+    HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,
+    META_HOOK_COUNT, MetaHook, ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic,
+    NativeContext, PreparedScript, PromiseRejectionEvent, PromiseSnapshot, RootScopeMark,
+    RootedError, RootedIterator, Runtime, RuntimeError, SerializerDelegate, SourceKind,
+    SourceStackFrame, SynchronousModule, UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType, wrapper_origin,
 };
 
 #[cfg(test)]

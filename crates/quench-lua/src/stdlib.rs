@@ -100,6 +100,10 @@ pub(crate) fn elapsed_secs(cx: &mut NativeContext<'_>) -> f64 {
 }
 
 impl Host for LuaHost {
+    fn callback_surface() -> quench_runtime::CallbackSurface {
+        quench_runtime::CallbackSurface::Opaque
+    }
+
     fn write_line(&mut self, text: &str) {
         println!("{text}");
     }

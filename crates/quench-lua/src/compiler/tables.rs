@@ -201,7 +201,6 @@ impl Compiler {
     fn append_multival_tail(&mut self, tbl: Register, start_idx: i64, expr: &Expr) {
         let saved = self.fn_mut().next_reg;
         let helper_reg = self.fn_mut().alloc_reg();
-        let undef_reg = self.fn_mut().alloc_reg();
         let tbl_arg = self.fn_mut().alloc_reg();
         let start_arg = self.fn_mut().alloc_reg();
         let first_arg = self.fn_mut().alloc_reg();
@@ -212,8 +211,6 @@ impl Compiler {
             HELPER_APPEND_TAIL
         };
         self.emit_load_helper(helper_name, helper_reg);
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(undef_reg, cu);
         self.fn_mut().code.emit_move(tbl_arg, tbl);
         let c_start = self.prog.const_exact_int(start_idx);
         self.fn_mut().code.emit_load_const(start_arg, c_start);
@@ -222,14 +219,7 @@ impl Compiler {
             Expr::Vararg(_) => self.emit_load_vararg_slot(first_arg),
             _ => unreachable!("is_multival checked"),
         }
-        self.emit_direct_call(
-            helper_reg,
-            undef_reg,
-            tbl_arg,
-            APPEND_HELPER_ARG_COUNT,
-            out_reg,
-            false,
-        );
+        self.emit_direct_call(helper_reg, tbl_arg, APPEND_HELPER_ARG_COUNT, out_reg, false);
         self.fn_mut().next_reg = saved;
     }
 }

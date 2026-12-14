@@ -450,5 +450,5 @@ fn counter_step(operation: NumberArithmetic, left: AbstractValue, right: Abstrac
             .as_constant()
             .is_some_and(|word| matches!(word as u32 as i32, 1 | -1))
     };
-    operation.additive() && (unit(left) || unit(right))
+    operation.is_additive() && (unit(left) || unit(right))
 }

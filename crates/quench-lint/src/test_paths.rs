@@ -11,12 +11,11 @@ use std::{
     sync::OnceLock,
 };
 
-const TESTS: &str = "tests";
-const TESTS_SUFFIX: &str = "_tests";
-const BENCHMARK: &str = "primitive_bench";
-/// Crates that exist only to test or measure Quench.
-const TEST_CRATES: &[&str] = &["quench-test262", "quench-node-test", "quench-wasm-test"];
-const RUST_SUFFIX: &str = ".rs";
+#[path = "../../test_path.rs"]
+mod test_path;
+use test_path::RUST_SUFFIX;
+pub use test_path::named_as_test;
+
 const RUST_EXTENSION: &str = "rs";
 const MODULE_FILE: &str = "mod.rs";
 /// File stems whose modules live beside the file, not in a directory named for it.
@@ -52,19 +51,6 @@ pub fn in_test_path(subject: &str) -> bool {
         || DECLARED
             .get()
             .is_some_and(|declared| declared_below(declared, file))
-}
-
-/// Whether a file's own path says it holds only tests or benchmarks.
-pub fn named_as_test(file: &Path) -> bool {
-    file.components()
-        .filter_map(|part| part.as_os_str().to_str())
-        .map(|part| part.strip_suffix(RUST_SUFFIX).unwrap_or(part))
-        .any(|part| {
-            part == TESTS
-                || part == BENCHMARK
-                || part.ends_with(TESTS_SUFFIX)
-                || TEST_CRATES.contains(&part)
-        })
 }
 
 /// Whether `file` is a declared test module or lies below one.

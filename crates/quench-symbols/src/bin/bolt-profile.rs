@@ -35,16 +35,11 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
-use quench_symbols::RUST_SYMBOL_PREFIX;
-
-use quench_symbols::CODE_KINDS;
+use quench_symbols::{CodeTable, RUST_SYMBOL_PREFIX};
 
 #[path = "bolt-profile/counts.rs"]
 mod counts;
 use counts::counts_of;
-
-/// The `nm` kind of local code, whose BOLT name carries a disambiguating count.
-const LOCAL_CODE_KIND: &str = "t";
 
 /// The header of a basic-sample (no-LBR) BOLT profile.
 const NO_LBR_HEADER: &str = "no_lbr";
@@ -71,30 +66,21 @@ struct Symbol {
 
 /// The binary's code symbols in symbol-table order (`nm -p`), with BOLT's names.
 fn code_symbols(binary: &str) -> Result<Vec<Symbol>, String> {
-    let output = Command::new("nm")
-        .args(["-p", "-S", "--defined-only", binary])
-        .output()
-        .map_err(|error| format!("nm: {error}"))?;
-    let text = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
-    let mut locals: HashMap<String, usize> = HashMap::new();
+    let mut locals: HashMap<&str, usize> = HashMap::new();
     let mut symbols = Vec::new();
-    for line in text.lines() {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let [address, size, kind, name] = fields[..] else {
-            continue;
-        };
-        if !CODE_KINDS.contains(&kind) {
-            continue;
-        }
-        let bolt_name = if kind == LOCAL_CODE_KIND {
-            let count = locals.entry(name.to_owned()).or_default();
+    let table = CodeTable::read(binary)?;
+    for symbol in table.code() {
+        let Some(size) = symbol.size else { continue };
+        let name = symbol.name;
+        let bolt_name = if symbol.local {
+            let count = locals.entry(name).or_default();
             *count += 1;
             format!("{name}/{count}")
         } else {
             name.to_owned()
         };
         let (Ok(address), Ok(size)) = (
-            u64::from_str_radix(address, HEX_RADIX),
+            u64::from_str_radix(symbol.address, HEX_RADIX),
             u64::from_str_radix(size, HEX_RADIX),
         ) else {
             continue;

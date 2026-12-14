@@ -63,28 +63,25 @@ impl Compiler {
     ) {
         let saved = self.fn_mut().next_reg;
         let callee = self.load_storage_to_reg(state.0);
-        let undef = self.fn_mut().alloc_reg();
         let args = self.fn_mut().alloc_regs(FOR_IN_ARG_COUNT);
         let first = match var_storages[0] {
             VarStorage::Reg(r) => r,
             VarStorage::Slot(_) => self.fn_mut().alloc_reg(),
         };
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(undef, cu);
         self.move_storage_into(args, state.1);
         self.move_storage_into(args + 1, state.2);
-        self.emit_direct_call(callee, undef, args, FOR_IN_ARG_COUNT, first, false);
+        self.emit_direct_call(callee, args, FOR_IN_ARG_COUNT, first, false);
         self.store_reg_to_storage(var_storages[0], first);
-        self.unpack_for_in_tail(undef, &var_storages[1..]);
+        self.unpack_for_in_tail(&var_storages[1..]);
         self.fn_mut().next_reg = saved;
     }
 
-    fn unpack_for_in_tail(&mut self, undef: Register, tail: &[VarStorage]) {
+    fn unpack_for_in_tail(&mut self, tail: &[VarStorage]) {
         let take_h = self.fn_mut().alloc_reg();
         let extra = self.fn_mut().alloc_reg();
         if tail.is_empty() {
             self.emit_load_helper(HELPER_TAKE_EXTRA1, take_h);
-            self.emit_direct_call(take_h, undef, 0, 0, extra, false);
+            self.emit_direct_call(take_h, 0, 0, extra, false);
             return;
         }
         if tail.len() == 1 {
@@ -93,20 +90,16 @@ impl Compiler {
                 VarStorage::Reg(r) => r,
                 VarStorage::Slot(_) => extra,
             };
-            self.emit_direct_call(take_h, undef, 0, 0, dst, false);
+            self.emit_direct_call(take_h, 0, 0, dst, false);
             self.store_reg_to_storage(tail[0], dst);
             return;
         }
         self.emit_load_helper(HELPER_TAKE_EXTRA, take_h);
-        self.emit_direct_call(take_h, undef, 0, 0, extra, false);
+        self.emit_direct_call(take_h, 0, 0, extra, false);
         self.unpack_for_in_extra(extra, tail);
     }
 
-    fn unpack_for_in_extra(
-        &mut self,
-        extra: quench_runtime::bytecode::Register,
-        tail: &[VarStorage],
-    ) {
+    fn unpack_for_in_extra(&mut self, extra: Register, tail: &[VarStorage]) {
         if tail.is_empty() {
             return;
         }

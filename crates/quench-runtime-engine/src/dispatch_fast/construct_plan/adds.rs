@@ -39,17 +39,11 @@ pub(crate) fn add_stores_in_lane(
     mut nested: impl FnMut(&mut Vm, &quench_runtime::bytecode::NestedConstruct) -> Option<Value>,
     mut each: impl FnMut(&quench_runtime::bytecode::InitializerStore, Value),
 ) -> bool {
-    // A body's private field stores (`InitializerStore::home`) add all or none
-    // (`Vm::define_private_fields`): the body, activated after a partial add, would define an
-    // added field again and throw. The home and every value are found before the first add.
     if let Some(capture) = stores.first().and_then(|store| store.home) {
-        let home = super::nested::capture_value(vm, env, capture);
-        let fields: Option<smallvec::SmallVec<[_; CONSTRUCT_PLAN_FIELDS]>> =
-            stores.iter().map(|store| Some((store.atom, initializer_store_value(vm, store, &argument)?))).collect();
-        let (Some(home), Some(fields)) = (home, fields) else { return false };
-        let added = vm.define_private_fields(this, home, &fields);
-        stores.iter().zip(fields).filter(|_| added).for_each(|(store, (_, value))| each(store, value));
-        return added;
+        let Some(home) = super::nested::capture_value(vm, env, capture) else {
+            return false;
+        };
+        return define_private_stores(vm, this, home, stores, argument, each);
     }
     for store in stores {
         let value = match &store.value {
@@ -66,6 +60,32 @@ pub(crate) fn add_stores_in_lane(
         if !added && !vm.held_field_write(this, store.atom, value) {
             return false;
         }
+        each(store, value);
+    }
+    true
+}
+
+/// Private definitions must commit together. Replaying a partial definition in
+/// the fallback activation would throw on the second definition of a field.
+fn define_private_stores(
+    vm: &mut Vm,
+    this: Value,
+    home: Value,
+    stores: &[quench_runtime::bytecode::InitializerStore],
+    argument: impl Fn(u16) -> Value,
+    mut each: impl FnMut(&quench_runtime::bytecode::InitializerStore, Value),
+) -> bool {
+    let mut fields = smallvec::SmallVec::<[_; CONSTRUCT_PLAN_FIELDS]>::new();
+    for store in stores {
+        let Some(value) = initializer_store_value(vm, store, &argument) else {
+            return false;
+        };
+        fields.push((store.atom, value));
+    }
+    if !vm.define_private_fields(this, home, &fields) {
+        return false;
+    }
+    for (store, (_, value)) in stores.iter().zip(fields) {
         each(store, value);
     }
     true

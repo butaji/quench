@@ -10,9 +10,11 @@ license = "MIT"
 doctest = false
 
 [dependencies]
-quench-wasm = { path = "../quench-wasm" }
-quench-runtime = { path = "../quench-runtime" }
-quench-layers = { path = "../quench-layers" }
+# Match the CLI's runtime features even when built alone. The layers enable
+# their core features transitively. A separate default marker splits the cache.
+quench-wasm = { path = "../quench-wasm", default-features = false, features = ["jit"] }
+quench-runtime = { path = "../quench-runtime", default-features = false, features = ["source"] }
+quench-layers = { path = "../quench-layers", default-features = false, features = ["jit", "native-execution", "intl", "wasm"] }
 wasmparser = "0.247"
 wast = "247"
 quench-stack = { path = "../quench-stack" }

@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Observable properties of a host's plain, unnamed callbacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallbackSurface {
+    /// Install the standard own name and length properties.
+    JavaScript,
+    /// The guest can call the value but cannot inspect its properties.
+    Opaque,
+}
+
 /// Language-neutral runtime intrinsics that a `Host` may map specific host function indices onto
 /// for direct VM execution without host-callback boxing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +164,15 @@ pub trait Host: core::any::Any {
     /// state belongs in `Self`; operation indices must never be reassigned.
     fn functions(&self) -> &[crate::HostFunction] {
         &[]
+    }
+
+    /// Whether plain callbacks expose JavaScript's own `name` and `length`
+    /// properties. An opaque callable needs only its operation and environment.
+    fn callback_surface() -> CallbackSurface
+    where
+        Self: Sized,
+    {
+        CallbackSurface::JavaScript
     }
 
     /// Metadata and callback projections share stable indices. Every index below

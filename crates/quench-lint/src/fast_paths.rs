@@ -15,7 +15,7 @@ use crate::shape::Measures;
 
 /// Above this, an always-inlined body is a slow path pasted into its callers.
 pub const MAX_INLINE_ALWAYS_LINES: usize = 40;
-const TOTAL: &str = "inline_always_count total";
+pub const TOTAL: &str = "inline_always_count total";
 
 /// Whether `attrs` hold `#[inline(always)]`.
 pub fn always_inlined(attrs: &[syn::Attribute]) -> bool {

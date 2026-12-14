@@ -2,6 +2,7 @@
 //!
 //! - `specialize(program, snapshot, target)` projects the program on the target tier and mints a `Plan<Pending, _>`;
 //! - `install(plan, admitted, registry)` checks every generation the plan rests on and mints an `Entry<Live, _>`, or `Stale`;
+//! - `publish(residual, stamps, registry)` does the same for code a compiler published with its stamps, and no plan;
 //! - `invalidate(change, registry)` bumps a dependency and reports the frames that rested on it.
 //!
 //! Plans and entries have private fields and no public constructor, so these functions are the only way to make
@@ -72,6 +73,10 @@ impl<R> Entry<Live, R> {
     }
     pub fn stamps(&self) -> &[Stamp] {
         &self.stamps
+    }
+    /// The residual, once the entry is no longer live (evicted by its memo, which hands the residual back).
+    pub fn into_residual(self) -> R {
+        self.residual
     }
 }
 
@@ -164,12 +169,18 @@ pub fn install<R>(
     registry: &mut impl Registry,
 ) -> Result<Entry<Live, R>, Stale> {
     let _ = admitted;
-    let changed: Vec<Changed> = plan.stamps.iter().filter_map(|stamp| changed(stamp, &*registry)).collect();
+    publish(plan.residual, &plan.stamps, registry)
+}
+
+/// Makes `residual` live, resting on `stamps`, if every generation they name still holds: the one frame of the
+/// entry enrolls on all of them. For code a compiler published with the stamps it observed, which has no plan.
+pub fn publish<R>(residual: R, stamps: &[Stamp], registry: &mut impl Registry) -> Result<Entry<Live, R>, Stale> {
+    let changed: Vec<Changed> = stamps.iter().filter_map(|stamp| changed(stamp, &*registry)).collect();
     if !changed.is_empty() {
         return Err(Stale { changed });
     }
-    let frame = registry.enroll(&plan.stamps);
-    Ok(Entry { frame, residual: plan.residual, stamps: plan.stamps, _state: PhantomData })
+    let frame = registry.enroll(stamps);
+    Ok(Entry { frame, residual, stamps: stamps.to_vec(), _state: PhantomData })
 }
 
 fn changed(stamp: &Stamp, registry: &impl Registry) -> Option<Changed> {
@@ -227,6 +238,19 @@ mod tests {
             let affected = invalidate(Change { dependency: DEP }, &mut registry);
             assert_eq!(affected.frames, vec![entry.frame()]);
         });
+    }
+
+    #[test]
+    fn publish_enrolls_one_frame_for_its_stamps_and_refuses_stale_ones() {
+        let mut registry = Dependencies::new();
+        let current = Stamp { dependency: DEP, generation: Generation::INITIAL };
+        let entry = publish(7u32, &[current], &mut registry).expect("the generation holds");
+        assert_eq!(*entry.residual(), 7);
+        assert_eq!(registry.mentions(DEP), 1, "one frame, however many stamps");
+        assert_eq!(invalidate(Change { dependency: DEP }, &mut registry).frames, vec![entry.frame()]);
+        let stale = publish(8u32, &[current], &mut registry).expect_err("the dependency moved on");
+        assert_eq!(stale.changed[0].current, Generation(2));
+        assert_eq!(registry.capacity(), 1, "a refused publication enrolls nothing");
     }
 
     #[test]

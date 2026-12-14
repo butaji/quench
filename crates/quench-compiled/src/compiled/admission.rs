@@ -22,11 +22,15 @@ pub enum Refusal {
     Region(super::osr_loop::RegionRejection),
 }
 
-/// The kinds of unit whose tier gate `may_compile` decides.
+/// A snapshot of the process decision, captured once at the lane entry.
+#[derive(Clone, Copy)]
+pub struct BodyPolicy(bool);
+
+/// The kinds of unit the specializer decides.
 #[derive(Clone, Copy)]
 pub enum UnitKind {
     /// A function's lane body: u-jit under the Cranelift tiers, or b-jit stencils under `--b-jit`.
-    Body,
+    Body(BodyPolicy),
     /// A loop region, under its memory policy's loop tier.
     Region(quench_runtime::MemoryPolicy),
     /// An ahead image's body, lowered at build time or installed at run time: the one AOT kind. No JIT
@@ -71,18 +75,10 @@ pub struct UnitFacts {
     pub base_lane_allowed: bool,
 }
 
-/// Whether a unit of `kind` may compile at all, under the process's JIT mode and, for a loop
-/// region, its memory policy. Only `specialize` asks this.
-fn may_compile(kind: UnitKind) -> bool {
-    match kind {
-        UnitKind::Body => tier_runs(&[Tier::Base]),
-        UnitKind::Region(policy) => {
-            quench_runtime::vm::tier_policy::by_policy(policy).loop_tier && tier_runs(Tier::ANY)
-        }
-        UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp | UnitKind::Ahead => true,
-        UnitKind::WasmEager | UnitKind::WasmModule | UnitKind::Claim => {
-            unreachable!("facts decide these kinds, in `specialize`")
-        }
+impl UnitKind {
+    /// The imperative edge. The request that crosses it contains only data.
+    pub fn body() -> Self {
+        Self::Body(BodyPolicy(tier_runs(&[Tier::Base])))
     }
 }
 
@@ -138,7 +134,7 @@ impl CompiledUnit {
 
 /// The code-size policy of a unit of `kind`: a regexp program's search, or a lane body or region
 /// (every other kind).
-fn code_ceiling(kind: UnitKind) -> usize {
+const fn code_ceiling(kind: UnitKind) -> usize {
     use quench_runtime::vm::tier_policy::{
         AHEAD_BODY_MAX_CODE_BYTES, LANE_BODY_MAX_CODE_BYTES, REGEXP_NATIVE_MAX_CODE_BYTES,
     };
@@ -150,49 +146,39 @@ fn code_ceiling(kind: UnitKind) -> usize {
     }
 }
 
-/// Whether the gates of `kind` clear it, each in the order its entry always ran them. A base
-/// unit the base gates refuse early is `Err` with that refusal.
-fn gates_clear(kind: UnitKind, facts: &UnitFacts) -> Result<bool, Decision<CompiledUnit>> {
-    Ok(match kind {
-        UnitKind::Base => base_gates(facts)?,
-        UnitKind::WasmEager => facts.wasm_first_entry,
-        UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
-        UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
-        UnitKind::Body
-        | UnitKind::Region(_)
-        | UnitKind::Ahead
-        | UnitKind::Wasm
-        | UnitKind::Regexp => may_compile(kind),
-    })
-}
-
-/// The base unit's gates: a function it does not cover is declined, one too short to amortize
-/// its compile is short, and the rest clear unless their typed indexes refuse.
-fn base_gates(facts: &UnitFacts) -> Result<bool, Decision<CompiledUnit>> {
+/// Base stencils distinguish an uncovered body from one whose entry cost is too high.
+const fn base_decision(facts: UnitFacts) -> Decision<CompiledUnit> {
     if !facts.covers {
-        return Err(Decision::Declined);
+        return Decision::Declined;
     }
     if !facts.amortizes && !facts.called_by_bodies {
-        return Err(Decision::Short);
+        return Decision::Short;
     }
-    Ok(!facts.indexes_typed)
+    decide(UnitKind::Base, !facts.indexes_typed)
 }
 
-/// The one specializer entry: whether the request's unit may compile, under the process's JIT
-/// mode and memory policy. Every compile entry obtains its unit here.
-pub fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
-    let UnitRequest { kind, facts } = request;
-    let cleared = match gates_clear(kind, &facts) {
-        Ok(cleared) => cleared,
-        Err(refusal) => return refusal,
-    };
+const fn decide(kind: UnitKind, cleared: bool) -> Decision<CompiledUnit> {
     if cleared {
-        Decision::Compile(CompiledUnit {
-            ceiling: code_ceiling(kind),
-        })
+        Decision::Compile(CompiledUnit { ceiling: code_ceiling(kind) })
     } else {
         Decision::Declined
     }
+}
+
+/// The one specializer for every language and tier. Const evaluation forbids consulting the
+/// running process, mutating the VM or installing code while deciding the request.
+pub const fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
+    let UnitRequest { kind, facts } = request;
+    let cleared = match kind {
+        UnitKind::Base => return base_decision(facts),
+        UnitKind::WasmEager => facts.wasm_first_entry,
+        UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
+        UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
+        UnitKind::Body(BodyPolicy(allowed)) => allowed,
+        UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
+        UnitKind::Ahead | UnitKind::Wasm | UnitKind::Regexp => true,
+    };
+    decide(kind, cleared)
 }
 
 /// The tiers of the JIT mode, as the specializer names them.
@@ -209,19 +195,31 @@ pub fn tier_runs(tiers: &[Tier]) -> bool {
 /// interpreter's own projection of the function, decided here as every compiled unit is.
 #[derive(Clone, Copy)]
 pub struct RecordPlan {
-    /// Only a runtime that can tier up needs counters and entry records at backward jumps.
-    pub loop_sites: bool,
     /// The int32 kinds may speculate: the interpreter retires a speculation whose `IncDec`
     /// overflows, and the lane retires them once native code, whose updates retire nothing,
     /// hands it an activation (`retire_after_native`).
     pub speculates: bool,
+    /// Only a VM that permits online compilation can install native loop entries.
+    pub loops: LoopPlacement,
 }
 
-/// Resolve the VM's tier eligibility once, before analyzing any loops in a view.
-pub fn record_plan(vm: &Vm) -> RecordPlan {
+#[derive(Clone, Copy)]
+pub enum LoopPlacement {
+    Rows,
+    NativeSites,
+}
+
+/// Capture mode and program kind before the lane is derived. Fusion and loop
+/// installation must agree on whether to reserve a standalone back edge.
+pub fn record_plan(vm: &Vm, kind: quench_runtime::bytecode::ProgramKind) -> RecordPlan {
     use super::CompiledJsTierInline;
+    let loops = if vm.tier_may_run(Tier::ANY) && kind != quench_runtime::bytecode::ProgramKind::Wasm {
+        LoopPlacement::NativeSites
+    } else {
+        LoopPlacement::Rows
+    };
     RecordPlan {
-        loop_sites: vm.tier_may_run(Tier::ANY),
+        loops,
         speculates: crate::compiled::lane_words::speculation_allowed(),
     }
 }

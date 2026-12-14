@@ -1,12 +1,10 @@
 //! The key of a shard's object: its rows' unoptimized LLVM IR (`--emit=llvm-ir -C opt-level=0 -C
 //! no-prepopulate-passes`, where every source function a row runs is still its own `define` and every use a
 //! `@name`), walked from the rows to every definition they reach, each with the attribute groups and metadata it
-//! names written out in place of their module-wide numbers. A row has no call (`checks`), so the optimized object's
-//! rows are made of exactly these definitions and the shard's arguments: two builds whose closures are the same text
-//! make the same rows, whatever else of the staged source changed, and an edit changes the key of exactly the shards
-//! whose rows reach what it changed.
+//! names written out in place of their module-wide numbers. Only diagnostic source offsets are discarded.
+//! A row has no call (`checks`), so its object depends on these definitions and the shard's arguments.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 /// Whether `b` may be part of an unquoted LLVM name.
 fn is_name_byte(b: u8) -> bool {
@@ -63,6 +61,14 @@ fn metadata_node(rest: &str) -> Option<(&str, &str)> {
         .then_some((number, node))
 }
 
+/// LLVM's trailing `!srcloc` attachment holds inline assembly diagnostic offsets.
+/// Normalize this use alone. The same node may carry semantic data elsewhere.
+fn diagnostic_location(text: &str, start: usize, end: usize) -> bool {
+    text.as_bytes()[start] == b'!'
+        && text[..start].ends_with(", !srcloc ")
+        && text.as_bytes().get(end) == Some(&b'\n')
+}
+
 impl<'a> Module<'a> {
     fn read(ll: &'a str) -> Self {
         let (mut items, mut attributes, mut metadata) =
@@ -95,7 +101,7 @@ impl<'a> Module<'a> {
 
     /// `text` with every `#N` attribute group and `!N` metadata node it names written out (a node inside itself as
     /// `!^`), so the text does not depend on how the rest of the module numbered them.
-    fn expand(&self, text: &str, open: &mut Vec<&'a str>, into: &mut String) {
+    fn expand(&self, text: &'a str, open: &mut Vec<&'a str>, into: &mut Vec<&'a str>) {
         let b = text.as_bytes();
         let mut at = 0;
         while at < b.len() {
@@ -108,7 +114,7 @@ impl<'a> Module<'a> {
                 .iter()
                 .position(|&x| x == b'#' || x == b'!')
                 .map_or(b.len(), |p| at + 1 + p);
-            into.push_str(&text[at..next]);
+            into.push(&text[at..next]);
             at = next;
         }
     }
@@ -119,26 +125,33 @@ impl<'a> Module<'a> {
         text: &str,
         at: usize,
         open: &mut Vec<&'a str>,
-        into: &mut String,
+        into: &mut Vec<&'a str>,
     ) -> Option<usize> {
         let b = text.as_bytes();
         let c = b[at];
+        if !matches!(c, b'#' | b'!') || (at > 0 && is_name_byte(b[at - 1])) {
+            return None;
+        }
         let digits = b[at + 1..]
             .iter()
             .take_while(|x| x.is_ascii_digit())
             .count();
-        let follows_name = at > 0 && is_name_byte(b[at - 1]);
-        if !((c == b'#' || c == b'!') && digits > 0 && !follows_name) {
+        if digits == 0 {
             return None;
         }
-        let number = &text[at + 1..at + 1 + digits];
+        let end = at + 1 + digits;
+        let number = &text[at + 1..end];
         let table = if c == b'#' {
             &self.attributes
         } else {
             &self.metadata
         };
         let (&key, &body) = table.get_key_value(number)?;
-        self.write_body(c, key, body, open, into);
+        if diagnostic_location(text, at, end) {
+            into.push("!<location>");
+        } else {
+            self.write_body(c, key, body, open, into);
+        }
         Some(1 + digits)
     }
 
@@ -149,14 +162,13 @@ impl<'a> Module<'a> {
         key: &'a str,
         body: &'a str,
         open: &mut Vec<&'a str>,
-        into: &mut String,
+        into: &mut Vec<&'a str>,
     ) {
         if c == b'!' && open.contains(&key) {
-            into.push_str("!^");
+            into.push("!^");
             return;
         }
-        into.push(c as char);
-        into.push('{');
+        into.push(if c == b'!' { "!{" } else { "#{" });
         if c == b'!' {
             open.push(key);
         }
@@ -164,35 +176,38 @@ impl<'a> Module<'a> {
         if c == b'!' {
             open.pop();
         }
-        into.push('}');
+        into.push("}");
     }
 }
 
 /// The definitions the rows (`is_row`) of the module `ll` reach through uses, by name, each written out
-/// (`Module::expand`), as one text: what the key hashes. Two modules give the same text exactly when the rows and
-/// everything they reach are the same IR.
-pub fn closure(ll: &str, is_row: impl Fn(&str) -> bool) -> String {
-    let module = Module::read(ll);
-    let mut seen: BTreeSet<&str> = module
+/// (`Module::expand`), as borrowed fragments. The key hashes their concatenation without copying the IR.
+/// Only the rows and their reachable definitions contribute to the key.
+pub fn closure(ll: &str, is_row: impl Fn(&str) -> bool) -> Vec<&str> {
+    let mut module = Module::read(ll);
+    // The map contains only unreached definitions. Taking an entry claims
+    // it once even when several paths reach it or the graph contains cycles.
+    let mut reached: Vec<_> = module
         .items
-        .keys()
-        .copied()
-        .filter(|name| is_row(name) && module.items[name].starts_with("define "))
+        .extract_if(|name, body| is_row(name) && body.starts_with("define "))
         .collect();
-    let mut queue: Vec<&str> = seen.iter().copied().collect();
-    while let Some(name) = queue.pop() {
-        for used in uses(module.items[name]) {
-            if module.items.contains_key(used) && seen.insert(used) {
-                queue.push(used);
+    let mut next = 0;
+    while let Some(&(_, body)) = reached.get(next) {
+        for used in uses(body) {
+            if let Some(item) = module.items.remove_entry(used) {
+                reached.push(item);
             }
         }
+        next += 1;
     }
-    let mut text = String::new();
-    for name in seen {
-        text.push_str(name);
-        text.push('\n');
-        module.expand(module.items[name], &mut Vec::new(), &mut text);
-        text.push('\n');
+    reached.sort_unstable_by_key(|&(name, _)| name);
+    let mut text = Vec::new();
+    let mut open = Vec::new();
+    for (name, body) in reached {
+        text.push(name);
+        text.push("\n");
+        module.expand(body, &mut open, &mut text);
+        text.push("\n");
     }
     text
 }
@@ -209,11 +224,33 @@ mod tests {
                   define void @_RNvCs1a_5crate4step() {\n  ret void\n}\n\
                   define void @_RNvCs1a_5crate8identity() {\n  ret void\n}\n\
                   attributes #0 = { nounwind }\n";
-        let text = closure(ll, ROW);
+        let text = closure(ll, ROW).concat();
         assert!(
             text.contains("@n_1") && text.contains("4step") && text.contains("#{{ nounwind }}")
         );
         assert!(!text.contains("identity"));
+    }
+
+    #[test]
+    fn cyclic_and_shared_definitions_appear_once_in_name_order() {
+        let ll = "define void @z() {\n  call void @_Rhelper()\n}\n\
+                  define void @_Rhelper() {\n  call void @z()\n}\n\
+                  define void @a() {\n  call void @_Rhelper()\n}\n";
+        let text = closure(ll, ROW).concat();
+        assert_eq!(text.matches("define void").count(), 3);
+        assert!(text.starts_with("_Rhelper\n"));
+        assert!(text.find("\na\n").unwrap() < text.find("\nz\n").unwrap());
+    }
+
+    #[test]
+    fn only_the_diagnostic_use_of_an_asm_location_is_ignored() {
+        let ll = "define void @row() {\n  call void asm \"nop\", \"\"(), !srcloc !2\n  ret void\n}\n!2 = !{i64 123}\n";
+        let key = |s: &str| closure(s, ROW).concat();
+        let moved = ll.replace("123", "456");
+        assert_eq!(key(ll), key(&moved));
+        assert_ne!(key(ll), key(&ll.replace("nop", "pause")));
+        let shared = |s: &str| s.replace("ret void", "ret void, !other !2");
+        assert_ne!(key(&shared(ll)), key(&shared(&moved)));
     }
 
     #[test]

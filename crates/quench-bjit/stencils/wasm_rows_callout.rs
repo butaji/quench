@@ -41,12 +41,10 @@
 use crate::staged::wasm_call::{allocate_step, call_table_op};
 use crate::wasm_kinds::{CALLOUT_RESULT, CALLOUT_WRAP};
 use crate::wasm_layout::FRAME_HEADER_WORDS;
-use crate::words::{
-    FIELD_MASK, FIELD_SHIFT, HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, WORD_BYTES, hole64,
-};
+use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, WORD_BYTES, hole64};
 
 use super::wasm_call_stage::{CallStage, leave_with};
-use super::wasm_frame::{high, low, operand};
+use super::wasm_frame::{high, low, operand, register_lane};
 
 /// The callout's frame operands, read by the holes of the row: `a`, `b`, `c` and the reference,
 /// each the frame word its offset names (`operand`).
@@ -119,9 +117,7 @@ pub(crate) unsafe fn gc_allocate(mut s: S) -> Out {
         let frame = s.frame;
         let destination = ((meta >> RESULT_BIT) & 1 != 0).then(|| {
             frame
-                + WORD_BYTES
-                    * (FRAME_HEADER_WORDS as usize
-                        + ((packed >> FIELD_SHIFT) & FIELD_MASK) as usize)
+                + WORD_BYTES * (FRAME_HEADER_WORDS as usize + usize::from(register_lane(packed, 1)))
         });
         let mut word = 0u64;
         let out = core::ptr::addr_of_mut!(word) as usize;

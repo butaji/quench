@@ -202,12 +202,7 @@ macro_rules! layout_operand_accessors {
             #[allow(dead_code)]
             #[inline]
             pub fn binary_operator(self) -> u32 {
-                debug_assert!(matches!(
-                    self.op().immediate_role(),
-                    ImmediateRole::BinaryOperator
-                        | ImmediateRole::AdditionOperator
-                        | ImmediateRole::MultiplicationOperator
-                ));
+                debug_assert!(self.op().immediate_role().is_binary_operator());
                 self.imm()
             }
 

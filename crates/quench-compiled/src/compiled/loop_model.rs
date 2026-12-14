@@ -3,15 +3,15 @@
 //! the credible lower bound of the iterations to come, and the site stops entering native code
 //! where its entries cost more than the iterations they ran save.
 //!
-//! One iteration of a loop `span` bytecodes long saves `span x interpreter_ns x (1 - body_share)`
-//! (`saved_per_iteration`); one entry costs `region_entry_ns`. The compile costs the learned
+//! One iteration of a loop `span` bytecodes long saves `span x interpreter_ns x (1 - base_body_share)`
+//! (`BaseIteration`); one entry costs `region_entry_ns`. The compile costs the learned
 //! nanoseconds per IR instruction (`tier_model`) over the `ir_per_bytecode` of the span, at the
 //! wall share of its time. The iterations to come are `taken / remaining_divisor` (Lindy).
 
 use super::tier_model::{compile_wall_permille, interpreted_ns};
 use super::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
 
-/// What one iteration of a loop `span` bytecodes long saves, in ns, over the interpreter.
+/// Savings for a specialized body over the interpreter, before subtracting the running tier.
 #[quench_macros::test_visible]
 fn saved_per_iteration(priors: &Priors, span: u64) -> u64 {
     interpreted_ns(priors.interpreter_ns, span, priors.body_share)
@@ -42,7 +42,7 @@ fn required_taken(
 ) -> u32 {
     let outlay = outlay_ns(priors, loops, span, compile_ns_per_ir, wall_permille);
     let future = outlay
-        .checked_div(saved_per_iteration(priors, span))
+        .checked_div(BaseIteration::of(priors, span).0)
         .map_or(u64::MAX, |paid| paid + 1);
     let taken = future.saturating_mul(priors.remaining_divisor);
     u32::try_from(taken)
@@ -72,19 +72,14 @@ pub fn admission_taken(tiers: &Tiers, span: u64) -> u32 {
 fn spare_ns(priors: &Priors, loops: &Loops, span: u64, entries: u64, iterations: u64) -> i128 {
     let entry_ns = i128::from(entry_ns(priors));
     let credit = i128::from(loops.prior_runs) * entry_ns;
-    i128::from(iterations) * i128::from(saved_per_iteration(priors, span)) + credit
+    i128::from(iterations) * i128::from(BaseIteration::of(priors, span).0) + credit
         - i128::from(entries) * entry_ns
 }
 
 /// The further entries the loop's native code repays after `entries` and `iterations`, each
 /// costing one region entry from the spare (`spare_ns`), or `None` where the entries already cost
 /// more. Iterations only add, so until the entries pass this count the site keeps entering.
-pub fn repaid_entries(
-    tiers: &Tiers,
-    span: u64,
-    entries: u64,
-    iterations: u64,
-) -> Option<u64> {
+pub fn repaid_entries(tiers: &Tiers, span: u64, entries: u64, iterations: u64) -> Option<u64> {
     let spare = u64::try_from(spare_ns(
         &tiers.priors,
         &tiers.loops,
@@ -107,9 +102,9 @@ pub fn entry_ns(priors: &Priors) -> u64 {
 }
 
 /// Whether a loop `span` bytecodes long whose runs take `trip` iterations each repays a region's entry within one run:
-/// its b-jit saving per iteration (`base_saved_per_iteration`) over them, against the measured entry (`entry_ns`).
+/// its b-jit saving per iteration (`BaseIteration`) over them, against the measured entry (`entry_ns`).
 pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {
-    trip.saturating_mul(base_saved_per_iteration(&tiers.priors, span)) >= entry_ns(&tiers.priors)
+    trip.saturating_mul(BaseIteration::of(&tiers.priors, span).0) >= entry_ns(&tiers.priors)
 }
 
 /// The iterations after which a loop body whose iterations work through `work` bytecodes pays
@@ -141,14 +136,14 @@ pub fn body_taken(tiers: &Tiers, span: u64, ir: usize, unplanned: bool) -> u64 {
     }
     let priors = &tiers.priors;
     let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
-    // The compile charged whole, as `promotion_taken`'s, against what an iteration saves over the tier below: the
+    // The compile charged whole against what an iteration saves over the tier below: the
     // b-jit region where the default mode runs one, the interpreter otherwise (TOD-2194).
     let outlay = priors.region_entry_ns
         + super::tier_model::outlay_ns(ir, plan, priors.compile_ns_per_ir, PER_MILLE);
     let work = body_work(&tiers.loops, span, ir);
     let below = if crate::compiled::admission::tier_runs(&[crate::compiled::admission::Tier::Base])
     {
-        base_saved_per_iteration(priors, work)
+        BaseIteration::of(priors, work).0
     } else {
         0
     };
@@ -159,38 +154,16 @@ pub fn body_taken(tiers: &Tiers, span: u64, ir: usize, unplanned: bool) -> u64 {
     )
 }
 
-/// What one iteration of a loop `span` bytecodes long saves, in ns, in stencil code (b-jit).
-fn base_saved_per_iteration(priors: &Priors, span: u64) -> u64 {
-    interpreted_ns(priors.interpreter_ns, span, priors.base_body_share)
-}
+/// Savings in ns from one stencil iteration. Admission, entry and retirement
+/// must charge the same code. A specialized body's extra gain is separate.
+struct BaseIteration(u64);
 
-/// Whether a loop `span` bytecodes long whose regions took `native` iterations compiles to a b-jit
-/// region (stencils) rather than a u-jit one: under `--b-jit` always, under
-/// `--u-jit`/`--q-jit` never. In the default mode the b-jit region is the loop's first tier, by
-/// construction, so the default never costs more than b-jit: the loop takes u-jit only once its
-/// native iterations reach the point where the u-jit compile is repaid over the stencil region
-/// (`promotion_taken`), counted in compiled code, not guessed from the interpreter's jumps.
-pub fn base_region(tiers: &Tiers, span: u64, native: u64) -> bool {
-    let _ = (tiers, span, native);
-    true
-}
-
-/// The fewest iterations in all after which a u-jit region of a loop `span` bytecodes long is
-/// ahead of its b-jit region (`ultra_ahead_of_base`), or `None` where it never is.
-pub fn promotion_taken(tiers: &Tiers, span: u64) -> Option<u64> {
-    let priors = &tiers.priors;
-    let gain = saved_per_iteration(priors, span)
-        .checked_sub(base_saved_per_iteration(priors, span))
-        .filter(|gain| *gain > 0)?;
-    // The b-jit region already runs, so the u-jit compile is all extra work, charged whole whichever thread runs it
-    // (TOD-2194: savings over the remaining runs against the whole compile), not at the second core's wall share.
-    // Its IR is the region compiles' measured ratio over the span (`lane_facts::measured_ir_per_bytecode`).
-    let outlay = span
-        .saturating_mul(super::lane_facts::measured_ir_per_bytecode(
-            &tiers.loops,
-            super::lane_facts::Lowers::Region,
+impl BaseIteration {
+    fn of(priors: &Priors, span: u64) -> Self {
+        Self(interpreted_ns(
+            priors.interpreter_ns,
+            span,
+            priors.base_body_share,
         ))
-        .saturating_mul(priors.compile_ns_per_ir);
-    Some((outlay / gain + 1).saturating_mul(priors.remaining_divisor))
+    }
 }
-

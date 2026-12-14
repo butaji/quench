@@ -127,42 +127,44 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
     })
 }
 
-fn beside(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
+/// Fallback read order is also the order of secondary writes. Every
+/// numeric definition must populate every declared numeric home.
+fn numeric_homes(rep: Rep) -> &'static [usize] {
     match rep {
-        Rep::Int32 => vars[FLOAT64].or(vars[OPTIONAL]),
-        Rep::Float64 => vars[INT32].or(vars[OPTIONAL]),
-        Rep::Optional => vars[INT32].or(vars[FLOAT64]),
-        Rep::Word => vars[OPTIONAL],
-        _ => None,
+        Rep::Int32 | Rep::Float64 | Rep::Optional => &[INT32, FLOAT64, OPTIONAL],
+        Rep::Word | Rep::Byte | Rep::Static => &[],
     }
 }
 
-/// Number definitions and absent words may share the optional integer home.
-/// A register reused for a static value must leave unrelated variables alone.
+/// Absent words may share the optional integer home. Other nonnumeric
+/// definitions never touch a register's numeric variables.
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    class(rep).and_then(|at| vars[at]).or_else(|| beside(vars, rep))
+    vars[class(rep)?].or_else(|| match rep {
+        Rep::Word => vars[OPTIONAL],
+        _ => numeric_homes(rep).iter().find_map(|&at| vars[at]),
+    })
 }
 
-
-/// Defines a register's homes `vars` with `value` of representation `rep`: its class's home, and the other Number
-/// home beside it (an int32 widened, a binary64 narrowed), so whichever home a later read's slot names holds the value.
-/// A narrowed binary64 is read only where the solve proves the value an int32, so the truncation is exact; a copy no
-/// read takes is dead code. `Err` names the home a value of another class reaches.
-pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, rep: Rep) -> Result<(), Rep> {
+/// Return the primary variable, if present, or the first incompatible home.
+pub(super) fn define(
+    builder: &mut Builder<'_>,
+    vars: &Vars,
+    value: ir::Value,
+    rep: Rep,
+) -> Result<Option<Variable>, Rep> {
     let Some((variable, home)) = var_for(vars, rep) else {
-        return Ok(());
+        return Ok(None);
     };
     let first = convert(builder, value, rep, home)?;
     builder.def_var(variable, first);
-    // An absent word has no numeric payload. Only a number can feed another numeric home.
-    if matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional) {
-        let numbers = [INT32, FLOAT64, OPTIONAL].into_iter().filter_map(|at| vars[at]);
-        for (other, target) in numbers.filter(|(other, _)| *other != variable) {
-            let second = convert(builder, value, rep, target)?;
-            builder.def_var(other, second);
+    // An absent word has no numeric payload to propagate.
+    for &at in numeric_homes(rep) {
+        if let Some((other, target)) = vars[at].filter(|&(other, _)| other != variable) {
+            let converted = convert(builder, value, rep, target)?;
+            builder.def_var(other, converted);
         }
     }
-    Ok(())
+    Ok(Some(variable))
 }
 
 /// The machine type of a register of representation `rep` (`None`: no word).
@@ -202,14 +204,14 @@ pub(super) struct Registers<'a> {
     pub(super) refused: Option<Missing>,
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
-    /// The registers this step reads as a wrapping int32 sum's int32 (`staged::demand::Wraps::low`).
-    pub(super) wrapped: &'a [bool],
+    /// The function's low-bit proof at this step, absent on edges.
+    pub(super) wrapped: Option<(&'a quench_runtime::staged::demand::Wraps, usize)>,
 }
 
 impl Registers<'_> {
     /// Whether this step reads `register` as a wrapping sum's int32.
     fn wraps(&self, register: Register) -> bool {
-        self.wrapped.get(usize::from(register)).copied().unwrap_or(false)
+        self.wrapped.is_some_and(|(proof, pc)| proof.reads_low(pc, register))
     }
 
     /// The home holding `register`'s value before the step: the one its slot's class names.
@@ -218,7 +220,14 @@ impl Registers<'_> {
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
-        let rep = self.reps.get(at)?.at(*self.before.slots.get(at)?)?;
+        let slot = *self.before.slots.get(at)?;
+        let rep = self.reps.get(at)?.at(slot)?;
+        if rep == Rep::Word {
+            let stage = self.module.stage();
+            if stage.may_lack_address(slot) && !matches!(rep_of(&stage, slot), Ok(Some(Rep::Word))) {
+                return None;
+            }
+        }
         var_for(self.vars.get(at)?, rep)
     }
 
@@ -335,15 +344,12 @@ impl Homes for Registers<'_> {
         if rep == Rep::Static {
             return;
         }
-        let Some(vars) = self.vars.get(at).filter(|vars| var_for(vars, rep).is_some()) else {
+        match self.vars.get(at).map_or(Ok(None), |vars| define(builder, vars, value, rep)) {
+            Ok(Some(_)) => {}
             // Constants without a residual home are rematerialized by `held`.
-            if !self.reps.get(at).is_some_and(|reps| reps.held) {
-                self.refused = Some(Missing::NoHome { register, rep });
-            }
-            return;
-        };
-        if let Err(held) = define(builder, vars, value, rep) {
-            self.refused = Some(Missing::HomeClash { register, held, rep });
+            Ok(None) if self.reps.get(at).is_some_and(|reps| reps.held) => {}
+            Ok(None) => self.refused = Some(Missing::NoHome { register, rep }),
+            Err(held) => self.refused = Some(Missing::HomeClash { register, held, rep }),
         }
     }
 
@@ -385,10 +391,10 @@ impl Homes for Registers<'_> {
     }
 }
 
-/// Whether the program's constant `operand` is an int32 (not `-0`).
+/// Whether the program's constant `operand` has int32 storage.
 pub(super) fn constant_is_int32(program: &ResidualProgram, operand: Operand) -> bool {
     operand.constant_index()
         .and_then(|index| quench_runtime::staged::Constant::from_pool(program, usize::from(index)))
-        .and_then(|constant| constant.immediate()?.number_int32())
+        .and_then(|constant| constant.immediate()?.as_int())
         .is_some()
 }

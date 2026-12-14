@@ -3,22 +3,17 @@
 
 use super::*;
 
-/// Compiles every shard of `jobs` for `cpu` whose object is not cached (at most `shards::workers` rustc processes at
+/// Compiles every shard of this CPU variant whose object is not cached (at most `shards::workers` rustc processes at
 /// once), reads each object's rows, and merges them into the sorted library with its counts.
-pub(super) fn compile_shards(
-    jobs: &[Shard],
-    (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRow>),
-    cpu: Option<&str>,
-) -> (Rows, Counts) {
-    let jobs: Vec<&Shard> = jobs.iter().filter(|job| job.cpu == cpu).collect();
+pub(super) fn compile_shards(jobs: &[Shard], (arch, read): StencilTarget) -> (Rows, Counts) {
     // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
     let parallelism = worker_count();
     // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
     // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
     // check beside the last compiles rather than ahead of them.
-    let order = compile_order(&jobs);
-    let built = compile_in_workers(&jobs, &order, parallelism, arch, read);
+    let order = compile_order(jobs);
+    let built = compile_in_workers(jobs, &order, parallelism, arch, read);
     // Every shard is checked before the build fails, so one run names every row that breaks a check.
     assert_rows_pass();
     let counts = total_counts(&built);
@@ -31,11 +26,11 @@ pub(super) fn compile_shards(
 /// Compiles the shards of `jobs` in `order` on `parallelism` workers, each reading its object's rows
 /// as `read` decodes them, and returns every worker's rows and counts.
 fn compile_in_workers(
-    jobs: &[&Shard],
+    jobs: &[Shard],
     order: &[usize],
     parallelism: usize,
     arch: Arch,
-    read: fn(&[u8]) -> Vec<ObjectRow>,
+    read: RowReader,
 ) -> Vec<(Rows, Counts)> {
     let next = AtomicUsize::new(0);
     thread::scope(|scope| {
@@ -47,10 +42,10 @@ fn compile_in_workers(
                         let Some(&shard) = order.get(next.fetch_add(1, Ordering::Relaxed)) else {
                             return done;
                         };
-                        let object = fs::read(compile(jobs[shard], shard)).unwrap();
+                        let object = fs::read(compile(&jobs[shard], shard)).unwrap();
                         done.push(stencil_rows(
                             arch,
-                            shards::unpack(&object).into_iter().flat_map(read).collect(),
+                            shards::unpack(&object).into_iter().flat_map(read),
                         ));
                     }
                 })
@@ -78,9 +73,9 @@ fn worker_count() -> usize {
 
 /// The order the shards compile in: indices into `jobs`, those without an object under their key
 /// first, and heaviest first within each group.
-fn compile_order(jobs: &[&Shard]) -> Vec<usize> {
+fn compile_order(jobs: &[Shard]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_key(|&shard| {
+    order.sort_by_cached_key(|&shard| {
         (
             jobs[shard].was_built(),
             std::cmp::Reverse(jobs[shard].weight),
@@ -116,7 +111,6 @@ fn total_counts(built: &[(Rows, Counts)]) -> Counts {
 /// run once more holding it for writing, alone, once the shards in flight are done.
 pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
     let key = job.key(shard);
-    let _ = fs::write(job.stem.with_extension("key"), &key);
     let out = job.stem.parent().expect("OUT_DIR");
     let object = object(out, &key);
     if object.is_file() {
@@ -133,7 +127,7 @@ pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
     let peak_file = job.stem.with_extension("peak");
     let need = shard_memory_need(&peak_file);
     let peak = AtomicU64::new(0);
-    let run = || compile_once(job, &units, &peak);
+    let run = |permit| compile_once(job, &units, &peak, permit);
     let output = run_with_retries(shard, need, &run, &peak);
     assert!(
         output.status.success(),
@@ -167,19 +161,33 @@ pub(super) fn copy_from_cache(shared: Option<&PathBuf>, building: &Path, object:
 }
 
 /// One rustc run of a shard into `units` (its codegen units' objects), with its peak resident memory sampled into `peak`.
-pub(super) fn compile_once(job: &Shard, units: &Path, peak: &AtomicU64) -> std::process::Output {
+pub(super) fn compile_once(
+    job: &Shard,
+    units: &Path,
+    peak: &AtomicU64,
+    permit: Admission,
+) -> std::process::Output {
     let _ = fs::remove_dir_all(units);
     fs::create_dir_all(units).unwrap();
     let mut command = shard_command();
-    command.args(&job.args).arg("--out-dir").arg(units).arg(SOURCE);
-    run_yielding(job, command, peak)
+    command
+        .args(&job.args)
+        .arg("--out-dir")
+        .arg(units)
+        .arg(SOURCE);
+    run_yielding(job, command, peak, permit)
 }
 
 /// Runs a shard's rustc `command` (its unoptimized IR or its optimized compile) as the kernel's first out-of-memory
-/// victim (`yield_to_oom_killer`), with its peak resident memory sampled into `peak`. Every shard rustc runs so: one
+/// victim (`Admission::started`), with its peak resident memory sampled into `peak`. Every shard rustc runs so: one
 /// beside the runtime crates at the default `oom_score_adj` let the kernel kill quench-runtime-engine instead
 /// (2026-12-11: four IR emits of a hot edit beside the engine's 8-11 GB failed the build at -j4).
-pub(super) fn run_yielding(job: &Shard, mut command: Command, peak: &AtomicU64) -> std::process::Output {
+pub(super) fn run_yielding(
+    job: &Shard,
+    mut command: Command,
+    peak: &AtomicU64,
+    permit: Admission,
+) -> std::process::Output {
     let child = command
         .envs(job.envs.iter().map(|(name, path)| (*name, path)))
         .stdout(std::process::Stdio::null())
@@ -187,24 +195,20 @@ pub(super) fn run_yielding(job: &Shard, mut command: Command, peak: &AtomicU64) 
         .spawn()
         .expect("run rustc");
     let pid = child.id();
-    yield_to_oom_killer(pid);
+    let _flight = permit.started(pid);
     let done = std::sync::atomic::AtomicBool::new(false);
-    let output = thread::scope(|scope| {
-        scope.spawn(|| {
+    thread::scope(|scope| {
+        let sampler = scope.spawn(|| {
             while !done.load(Ordering::Relaxed) {
-                peak.fetch_max(high_water(pid), Ordering::Relaxed);
-                thread::sleep(std::time::Duration::from_millis(PEAK_SAMPLE_MS));
+                peak.fetch_max(resident(pid, "VmHWM:"), Ordering::Relaxed);
+                thread::park_timeout(std::time::Duration::from_millis(PEAK_SAMPLE_MS));
             }
         });
         let output = child.wait_with_output().expect("run rustc");
         done.store(true, Ordering::Relaxed);
+        sampler.thread().unpark();
         output
-    });
-    OOM_ORDER
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .retain(|running| *running != pid);
-    output
+    })
 }
 
 /// Runs a shard's compile `run`: beside the others once the box has `need`, and again if the kernel killed it, beside
@@ -212,15 +216,14 @@ pub(super) fn run_yielding(job: &Shard, mut command: Command, peak: &AtomicU64) 
 pub(super) fn run_with_retries(
     shard: usize,
     need: u64,
-    run: &impl Fn() -> std::process::Output,
+    run: &impl Fn(Admission) -> std::process::Output,
     peak: &AtomicU64,
 ) -> std::process::Output {
     let mut output = {
         let _shared = MEMORY
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _flight = wait_for_memory(need);
-        run()
+        run(wait_for_memory(need))
     };
     // A killed shard runs again beside the others once the box has room for it twice over, rather than after every
     // other shard: alone, it was the build's tail. Killed once more, it runs alone, once the box has room for it
@@ -233,8 +236,7 @@ pub(super) fn run_with_retries(
             let _shared = MEMORY
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _flight = wait_for_memory(RETRY_MEMORY_FACTOR * need);
-            run()
+            run(wait_for_memory(RETRY_MEMORY_FACTOR * need))
         };
     }
     if killed(&output.status) {
@@ -243,7 +245,7 @@ pub(super) fn run_with_retries(
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         wait_for_free_memory(need.max(peak.load(Ordering::Relaxed)));
-        output = run();
+        output = run(wait_for_memory(need));
     }
     output
 }

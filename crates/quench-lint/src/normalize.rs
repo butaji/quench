@@ -6,9 +6,9 @@
 //! formats only the files that changed.
 
 use std::{
+    borrow::Cow,
     hash::{DefaultHasher, Hash, Hasher},
     io::Write,
-    path::PathBuf,
     process::{Command, Stdio},
     thread,
 };
@@ -20,44 +20,53 @@ const SKIP_ATTRIBUTES: &[&str] = &["#![rustfmt::skip]", "#[rustfmt::skip]"];
 /// Where laid-out sources are kept between runs.
 const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/quench-lint-fmt");
 
-/// Each file read and laid out by rustfmt, in order; formatted on all cores.
-pub fn sources(paths: &[PathBuf]) -> Result<Vec<String>, String> {
-    let version = rustfmt_version()?;
-    let version = version.as_str();
-    let _ = std::fs::create_dir_all(CACHE);
-    let workers = thread::available_parallelism().map_or(1, usize::from);
-    let chunk = paths.len().div_ceil(workers).max(1);
-    thread::scope(|scope| {
-        let jobs: Vec<_> = paths
-            .chunks(chunk)
-            .map(|part| {
-                scope.spawn(move || {
-                    part.iter()
-                        .map(|path| read(path, version))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        jobs.into_iter()
-            .flat_map(|job| {
-                job.join()
-                    .unwrap_or_else(|_| vec![Err("rustfmt worker panicked".to_owned())])
-            })
-            .collect()
-    })
+pub struct Layout(String);
+
+/// One file's syntax. Rustfmt may introduce tokens, so rules over original
+/// text reuse the formatted tree only when the two spellings agree.
+pub struct Source {
+    raw: String,
+    pub text: String,
+    pub syntax: syn::File,
 }
 
-/// One file, read and laid out, from the cache when its text was laid out before.
-fn read(path: &PathBuf, version: &str) -> Result<String, String> {
-    let file = path.display();
-    let raw = std::fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))?;
-    let cached = format!("{CACHE}/{:016x}.rs", key(version, &raw));
-    if let Ok(laid_out) = std::fs::read_to_string(&cached) {
-        return Ok(laid_out);
+impl Source {
+    pub fn original(&self) -> Option<Cow<'_, syn::File>> {
+        if self.raw == self.text {
+            Some(Cow::Borrowed(&self.syntax))
+        } else {
+            syn::parse_file(&self.raw).ok().map(Cow::Owned)
+        }
     }
-    let laid_out = layout(&unskipped(&raw)).map_err(|error| format!("{file}: rustfmt: {error}"))?;
-    let _ = std::fs::write(&cached, &laid_out);
-    Ok(laid_out)
+}
+
+impl Layout {
+    pub fn new() -> Result<Self, String> {
+        let _ = std::fs::create_dir_all(CACHE);
+        rustfmt_version().map(Self)
+    }
+
+    pub fn read(&self, path: &std::path::Path) -> Result<Source, String> {
+        let file = path.display();
+        let raw = std::fs::read_to_string(path).map_err(|error| format!("{file}: {error}"))?;
+        let cached = format!("{CACHE}/{:016x}.rs", key(&self.0, &raw));
+        let laid_out = match std::fs::read_to_string(&cached) {
+            Ok(text) => text,
+            Err(_) => {
+                let text = layout(&unskipped(&raw))
+                    .map_err(|error| format!("{file}: rustfmt: {error}"))?;
+                let _ = std::fs::write(&cached, &text);
+                text
+            }
+        };
+        let syntax = syn::parse_file(&laid_out)
+            .map_err(|error| format!("{file}:{}: {error}", error.span().start().line))?;
+        Ok(Source {
+            raw,
+            text: laid_out,
+            syntax,
+        })
+    }
 }
 
 /// The rustfmt version, part of every cache key: another rustfmt may lay code out differently.
@@ -113,4 +122,21 @@ fn layout(source: &str) -> Result<String, String> {
             .to_owned());
     }
     String::from_utf8(output.stdout).map_err(|error| error.to_string())
+}
+
+#[test]
+fn original_tokens_survive_layout_changes() {
+    let text = "fn f() { call(a, b,); }";
+    let mut source = Source {
+        raw: text.into(),
+        text: text.into(),
+        syntax: syn::parse_file(text).unwrap(),
+    };
+    assert!(matches!(source.original(), Some(Cow::Borrowed(_))));
+    source.raw = "fn f() { call(a, b); }".into();
+    let original = source.original().unwrap();
+    assert_ne!(
+        crate::token_text::compact(&*original),
+        crate::token_text::compact(&source.syntax)
+    );
 }

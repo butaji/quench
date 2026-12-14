@@ -21,8 +21,6 @@ impl Compiler {
     pub(super) fn compile_call_expr(&mut self, call: &CallExpr, dst: Register, tail: bool) {
         let saved = self.fn_mut().next_reg;
         let (callee, this, args) = self.call_target(call);
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(this, cu);
         let result = call_result(dst, tail);
         let pc = if has_trailing_multival(&call.args) {
             let array = self.fn_mut().alloc_reg();
@@ -46,7 +44,7 @@ impl Compiler {
             self.compile_literal_chunk(call);
             self.compile_expr_to_reg(&call.callee)
         };
-        let this = self.fn_mut().alloc_reg();
+        let this = self.fn_mut().undefined_register();
         let args = self.argument_window(call.args.len() + usize::from(call.method.is_some()));
         if let Some(method) = &call.method {
             self.compile_expr_single(&call.callee, args.base);
@@ -128,9 +126,7 @@ impl Compiler {
     /// Evaluate each result before closing locals. Fixed results already occupy
     /// their final window. Only an open tail needs packing across the close calls.
     fn compile_multi_return(&mut self, values: &[Expr], close: &[u16]) {
-        let this = self.fn_mut().alloc_reg();
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(this, cu);
+        let this = self.fn_mut().undefined_register();
         if values.is_empty() {
             self.emit_close_list(close);
             self.fn_mut().code.emit_return(this, RETURN_NO_VALUES);
@@ -160,12 +156,12 @@ impl Compiler {
     pub(super) fn emit_direct_call(
         &mut self,
         callee_reg: Register,
-        this_reg: Register,
         base: Register,
         count: u16,
         dst: Register,
         tail: bool,
     ) -> usize {
+        let this_reg = self.fn_mut().undefined_register();
         self.fn_mut().code.call(
             call_result(dst, tail),
             callee_reg,

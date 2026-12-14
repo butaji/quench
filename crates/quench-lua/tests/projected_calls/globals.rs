@@ -1,8 +1,6 @@
 //! Check the negative lookup proof against a freshly initialized bare realm.
-use super::{LuaHost, compiler, project};
-use quench_runtime::{Runtime, ValueType, typed_ir::Type};
-
-const NIL: Type = Type::language(ValueType::Undefined);
+use super::{LuaHost, NIL, compiler, project};
+use quench_runtime::{Runtime, typed_ir::Type};
 
 fn result(source: &str) -> Type {
     project(source)[0].as_ref().unwrap().returned.ty

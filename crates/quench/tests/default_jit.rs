@@ -44,7 +44,6 @@ fn a_hot_loop_compiles_by_default_and_not_under_no_jit() {
         "no flag: the hot loop must run compiled code"
     );
     assert_eq!(compiles(&["--no-jit"]), 0, "--no-jit: nothing compiles");
-    assert_eq!(function_attempts_and_region_runs("--no-jit"), (0, 0));
 }
 
 /// Run `quench` with the flags and a trivial program; the exit status and stderr.
@@ -86,7 +85,8 @@ fn the_jit_mode_flags_select_one_mode_and_the_old_flag_is_gone() {
             "--b-jit: the hot number loop runs from stencils"
         );
     }
-    assert!(!run_flags(&["--q-jit"]).0, "--q-jit is removed");
+    let (ok, stderr) = run_flags(&["--q-jit"]);
+    assert!(!ok && stderr.contains("unknown JIT flag --q-jit"));
     assert!(
         compiles(&["--u-jit"]) > 0,
         "--u-jit: the hot loop runs compiled code"
@@ -165,12 +165,10 @@ fn b_jit_compiles_no_function_and_runs_base_regions() {
     }
 }
 
-/// Runs the fixture under `flag` with the JIT statistics on; the loop counters named by `keys`,
-/// summed over the run's `osr` totals (before each record's per-site list).
-fn fixture_osr_counts(flag: &str, fixture: &str, keys: [&str; 3]) -> [u64; 3] {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(fixture);
+/// Only count events from this run, including stores that report separately.
+fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/osr_transitions.js");
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg(flag)
         .arg(path)
@@ -178,52 +176,38 @@ fn fixture_osr_counts(flag: &str, fixture: &str, keys: [&str; 3]) -> [u64; 3] {
         .env_remove("NODE_OPTIONS")
         .output()
         .expect("run quench");
-    let mut counts = [0; 3];
-    for json in String::from_utf8_lossy(&output.stderr)
+    let trace = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{flag}: {trace}");
+    let mut counts = [0; 4];
+    let keys = ["published", "entered", "osr_entered", "osr_left"];
+    for json in trace
         .lines()
-        .filter_map(|line| line.strip_prefix("QUENCH_JS_JIT_STATS "))
+        .filter_map(|line| line.strip_prefix("QUENCH_TIER_EVENTS "))
     {
-        let osr = json.split_once("\"osr\"").map_or("", |(_, osr)| osr);
-        let totals = osr
-            .split_once("\"sites\"")
-            .map_or(osr, |(totals, _)| totals);
         for (count, key) in counts.iter_mut().zip(keys) {
-            *count += count_after(totals, &format!("\"{key}\":"));
+            *count += count_after(json, &format!("\"{key}\":"));
         }
     }
-    counts
+    (output.stdout, counts)
 }
 
-/// A hot loop that enters and leaves native regions must preserve the
-/// interpreter's state. The closed projection runs before the engine starts.
+/// Stencil regions and published function bodies must preserve the interpreter's
+/// output across native exits. A closed image is ineligible for this open program.
 #[test]
 fn osr_transitions_between_tiers_keep_the_output() {
-    let expected = run_fixture("--no-jit", "osr_transitions.js");
-    assert!(
-        expected.0 && expected.1.lines().count() == 6,
-        "--no-jit: {}",
-        expected.1
-    );
-    // `--` ends the options: the default mode, every tier on.
+    let (expected, interpreted) = fixture_events("--no-jit");
+    assert_eq!(expected.iter().filter(|&&byte| byte == b'\n').count(), 6);
+    assert_eq!(interpreted, [0; 4], "no native code under --no-jit");
     for flag in ["--b-jit", "--u-jit", "--"] {
-        assert_eq!(
-            run_fixture(flag, "osr_transitions.js"),
-            expected,
-            "osr_transitions.js under {flag}"
-        );
-    }
-    if cfg!(target_arch = "x86_64") {
-        let keys = ["native_region_runs", "exits", "tier_ups"];
-        for flag in ["--", "--u-jit", "--b-jit"] {
-            let [runs, exits, published] = fixture_osr_counts(flag, "osr_transitions.js", keys);
+        let (actual, events) = fixture_events(flag);
+        assert_eq!(actual, expected, "osr_transitions.js under {flag}");
+        if cfg!(target_arch = "x86_64") {
+            let [published, entered, regions, exits] = events;
             assert!(
-                runs > exits && exits > 0,
-                "{flag}: {runs} runs, {exits} exits"
+                published > 0 && entered > 0,
+                "{flag} body events {events:?}"
             );
-            assert_eq!(
-                published, 0,
-                "{flag}: only stencil regions run at backedges"
-            );
+            assert!(regions > 0 && exits > 0, "{flag} region events {events:?}");
         }
     }
 }

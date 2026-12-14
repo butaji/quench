@@ -23,9 +23,6 @@ pub(super) fn loop_run_in_lane(
     if let Err(continuation) = loop_tier_ready_in_lane(cx, r, site, region, &mut tier) {
         return continuation;
     }
-    if let Some(budget) = tier.backedge_budget(site.tiers) {
-        entry.set_backedge_budget(budget);
-    }
     // The code alone is held for the run (its publication is the tier's): one count, not two.
     let code = tier
         .code
@@ -40,8 +37,8 @@ pub(super) fn loop_run_in_lane(
     loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
 }
 
-/// Compiles the region of `site` into `tier` while it has no published code, and again when its
-/// promotion is due; `Compiling` where the code it starts has not published yet.
+/// Compiles the region of `site` into `tier` when it has no published code.
+/// Returns `Compiling` where the code it starts has not published yet.
 fn loop_tier_ready_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -57,16 +54,6 @@ fn loop_tier_ready_in_lane(
         loop_compile_in_lane(cx, r, site, region, tier);
         if !tier.is_published() {
             site.count_decline(RegionDecline::Compiling);
-            return Err(LoopContinuation::Compiling);
-        }
-    }
-    // A b-jit region due to move to u-jit starts the u-jit compile and runs on meanwhile
-    // (`LoopTier::promote`); one not yet due runs until the u-jit region would be ahead.
-    if tier.promotion_due()
-        && tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy())
-    {
-        loop_compile_in_lane(cx, r, site, region, tier);
-        if !tier.is_published() {
             return Err(LoopContinuation::Compiling);
         }
     }
@@ -99,7 +86,7 @@ fn loop_native_run_in_lane(
         Ok(run) => run,
         // The lane admitted no run, so the region's code entered nothing and the interpreter takes the jump.
         // The entry was paid for no iteration: it weighs as a declined one, as a native run's checked
-        // entry does (`loop_native_runs`), which backs off and demotes a promoted region (`weigh_declines`).
+        // entry does (`loop_native_runs`), which backs off (`weigh_declines`).
         Err(decline) => {
             site.note_decline();
             return Err(site.declined(decline));

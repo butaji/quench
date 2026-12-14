@@ -52,7 +52,7 @@ use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled::numeric_runs::*;
 use crate::compiled::object_slots::NativeFieldLoad;
 use crate::compiled::osr_compile::{
-        CallCode, LoopCompile, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart,
+        CallCode, LoopCompile, OsrCompile, PendingOsrRegion, RegionCalls, RegionStart,
         start_osr_region,
     };
 use crate::compiled::osr_entry_points::*;

@@ -228,6 +228,19 @@ impl AbstractFrame {
 
     /// The pointwise join with `other`: the registers and receiver either path reaches.
     pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
+        self.merge(stage, other, false)
+    }
+
+    /// A call entry can be recursive. Only backedges can cycle within a body.
+    /// Count actual growth on every edge, including forward edges.
+    pub(super) fn join_round(&mut self, stage: &mut Abstract, incoming: &Self, cyclic: bool) -> bool {
+        let widen = cyclic && crate::dataflow::widens_at(self.rounds + 1);
+        let grew = self.merge(stage, incoming, widen);
+        self.rounds += u32::from(grew);
+        grew
+    }
+
+    fn merge(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
         let this = self.this.join(stage, other.this);
         let mut grew = this != self.this;
         self.this = this;
@@ -236,13 +249,8 @@ impl AbstractFrame {
         self.stored.retain(|binding| other.stored.contains(binding));
         grew |= self.stored.len() != before;
         grew |= self.copies.intersect(&other.copies);
-        grew |= self.slots.merge(&other.slots, |old, incoming| old.join(stage, incoming));
+        grew |= self.slots.join(stage, &other.slots, widen);
         grew
-    }
-
-    /// Widen only changed registers.
-    pub fn widen(&mut self, before: &Registers) {
-        self.slots.merge(before, Slot::widened);
     }
 
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
@@ -298,6 +306,20 @@ impl Frame<Abstract> for AbstractFrame {
         self.tagged = Some(slot);
         slot.value
     }
+    /// Function naming changes only the closure's metadata. Its name
+    /// remains unknown to reads, and the closure has no residual storage.
+    fn set_function_name(
+        &mut self,
+        stage: &mut Abstract,
+        function: AbstractValue,
+        _name: u32,
+        _site: u16,
+    ) -> Option<()> {
+        let slot = self.tagged_slot(function);
+        super::abstract_program::closure(stage, slot)?;
+        self.effect = Some(Effect::Virtual);
+        Some(())
+    }
     fn capture_slot(
         &mut self,
         stage: &mut Abstract,
@@ -348,17 +370,23 @@ impl Frame<Abstract> for AbstractFrame {
             Some(_) => int_type(value),
             None => fact,
         };
-        let Some(slot) = self.slots.get_mut(usize::from(register)) else {
+        let at = usize::from(register);
+        let Some(&slot) = self.slots.get(at) else {
             return;
         };
         self.copies.forget(register);
-        *slot = match stage.undecided() {
+        let written = match stage.undecided() {
             false => Slot { value, ty },
             true => Slot {
                 value: stage.join(slot.value, value),
                 ty: slot.ty.join(ty),
             },
         };
+        // Even an equal write killed the copy relation, but changing no
+        // facts need not detach a page shared with the entry snapshot.
+        if written != slot {
+            self.slots[at] = written;
+        }
     }
     fn move_register(&mut self, stage: &mut Abstract, to: Register, from: Register) -> AbstractValue {
         let slot = self.slot(from);

@@ -152,7 +152,6 @@ fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, Strin
         return Ok(status);
     }
     let mode = scan.jit_mode.unwrap_or_default();
-    mode.set_process_mode();
-    execute_shared_with_teardown(input, argv, mode.execution_mode(), Teardown::ProcessExit)
+    execute_shared_with_teardown(input, argv, mode.install_process_mode(), Teardown::ProcessExit)
         .map(SharedCompletion::exit_code)
 }

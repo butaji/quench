@@ -4,7 +4,7 @@
 
 use crate::checks::{CALL_ROW_PREFIX, ENTRY_PREFIX, LEAVE_PREFIX};
 use crate::class::{ABS64, BRANCH14, BRANCH19, BRANCH26, MOVW, REL32_BYTES};
-use iced_x86::{Code, Decoder, DecoderOptions, Instruction};
+use iced_x86::{Code, Instruction};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Arch {
@@ -20,27 +20,35 @@ pub fn may_return(row: &str) -> bool {
     row.starts_with(LEAVE_PREFIX) || may_call(row)
 }
 
-const X86_BITNESS: u32 = 64;
 /// Bytes of a `movabs` immediate, the field a 64-bit value hole sits on.
 const IMM64_BYTES: usize = 8;
 
-/// The instructions of an x86-64 row, decoded from its first byte (a row is whole instructions).
-fn x86_instructions(code: &[u8]) -> Vec<Instruction> {
-    let mut decoder = Decoder::with_ip(X86_BITNESS, code, 0, DecoderOptions::NONE);
-    let mut instructions = Vec::new();
-    while decoder.can_decode() {
-        instructions.push(decoder.decode());
-    }
-    instructions
+/// One decode per row for all transfer and value checks. Fixed-width AArch64
+/// instructions can be addressed directly in the original byte slice.
+pub(super) enum Instructions<'a> {
+    X86(Vec<Instruction>),
+    Arm(&'a [u8]),
 }
 
-/// The instruction holding byte `at` whose last `width` bytes start at `at`: the rel32 field of a near
-/// branch (`width` is `REL32_BYTES`) or the immediate of a `movabs` (`IMM64_BYTES`).
-fn ends_at(code: &[u8], at: usize, width: usize) -> Option<Instruction> {
-    x86_instructions(code).into_iter().find(|instr| {
-        let start = instr.ip() as usize;
-        (start..start + instr.len()).contains(&at) && at + width == start + instr.len()
-    })
+impl<'a> Instructions<'a> {
+    pub(super) fn read(arch: Arch, code: &'a [u8]) -> Self {
+        match arch {
+            Arch::X86_64 => Self::X86(crate::layout::decode(code)),
+            Arch::Aarch64 => Self::Arm(code),
+        }
+    }
+}
+
+/// Instructions are contiguous and ordered by their exclusive end address.
+/// The field must fit within the instruction ending at `at + width`.
+fn ends_at(instructions: &[Instruction], at: usize, width: usize) -> Option<&Instruction> {
+    let field = instructions.first()?.ip().checked_add(at as u64)?;
+    let end = field.checked_add(width as u64)?;
+    let index = instructions
+        .binary_search_by_key(&end, Instruction::next_ip)
+        .ok()?;
+    let instr = &instructions[index];
+    (instr.ip() <= field).then_some(instr)
 }
 
 /// `blr xN`.
@@ -66,14 +74,22 @@ fn word_at(code: &[u8], at: usize) -> u32 {
 }
 
 /// A row transfers only through `jmp`/`jcc` (x86-64), `b`/`b.cond`/`cbz`/`tbz` (AArch64) holes.
-pub fn check_transfer(arch: Arch, row: &str, code: &[u8], at: usize, class: u8) {
-    let ok = match arch {
-        Arch::X86_64 => ends_at(code, at, REL32_BYTES).is_some_and(|instr| {
-            instr.is_jmp_short_or_near()
-                || instr.is_jcc_short_or_near()
-                || may_call(row) && instr.is_call_near()
-        }),
-        Arch::Aarch64 => {
+pub(super) fn check_transfer(
+    decoded: &Instructions,
+    source: &crate::bytes::ObjectRow,
+    at: usize,
+    class: u8,
+) {
+    let row = &source.name;
+    let ok = match decoded {
+        Instructions::X86(instructions) => {
+            ends_at(instructions, at, REL32_BYTES).is_some_and(|instr| {
+                instr.is_jmp_short_or_near()
+                    || instr.is_jcc_short_or_near()
+                    || may_call(row) && instr.is_call_near()
+            })
+        }
+        Instructions::Arm(code) => {
             let word = word_at(code, at);
             let matches_form =
                 |(c, mask, pattern): (u8, u32, u32)| c == class && word & mask == pattern;
@@ -86,37 +102,37 @@ pub fn check_transfer(arch: Arch, row: &str, code: &[u8], at: usize, class: u8) 
     assert!(
         ok,
         "stencil {row}: relocation at {at} is not a jump or conditional branch (a call?): class {class} word {:08x} preceding bytes {:02x?}",
-        word_at(code, at),
-        &code[at.saturating_sub(3)..at]
+        word_at(source.code, at),
+        &source.code[at.saturating_sub(3)..at]
     );
 }
 
 /// A `call_*` row calls: indirectly (`call r64`, `call [r64]`, `blr`) everywhere but Apple AArch64,
 /// where Mach-O forbids an absolute word in text and the helper site is a direct branch to the
 /// hole's symbol (`bl`); any other row has no call.
-pub fn check_call(arch: Arch, row: &str, code: &[u8]) {
-    let calls = match arch {
-        Arch::X86_64 => x86_instructions(code)
+pub(super) fn check_call(decoded: &Instructions, row: &str) {
+    if !row.starts_with(CALL_ROW_PREFIX) {
+        return;
+    }
+    let calls = match decoded {
+        Instructions::X86(instructions) => instructions
             .iter()
             .any(|instr| instr.code() == Code::Call_rm64),
-        Arch::Aarch64 => code.as_chunks::<A64_WORD>().0.iter().any(|word| {
+        Instructions::Arm(code) => code.as_chunks::<A64_WORD>().0.iter().any(|word| {
             let word = word_at(word, 0);
             word & A64_CALL_REG.0 == A64_CALL_REG.1 || word & A64_CALL.1 == A64_CALL.2
         }),
     };
-    assert!(
-        calls || !row.starts_with(CALL_ROW_PREFIX),
-        "stencil {row}: a call row with no indirect call"
-    );
+    assert!(calls, "stencil {row}: a call row with no indirect call");
 }
 
 /// A row that is not a returning routine contains no return.
-pub fn check_no_return(arch: Arch, row: &str, code: &[u8]) {
-    let returns = match arch {
-        Arch::X86_64 => x86_instructions(code)
+pub(super) fn check_no_return(decoded: &Instructions, row: &str) {
+    let returns = match decoded {
+        Instructions::X86(instructions) => instructions
             .last()
             .is_some_and(|instr| instr.code() == Code::Retnq),
-        Arch::Aarch64 => code
+        Instructions::Arm(code) => code
             .as_chunks::<A64_WORD>()
             .0
             .iter()
@@ -130,17 +146,17 @@ pub fn check_no_return(arch: Arch, row: &str, code: &[u8]) {
 
 /// A 64-bit value hole sits on the instruction the patcher rewrites: a `movabs` immediate
 /// (x86-64) or a move-wide (`MOVW`, AArch64).
-pub fn check_value_field(arch: Arch, row: &str, code: &[u8], at: usize, class: u8) {
-    match arch {
-        Arch::X86_64 if class == ABS64 => {
-            let movabs = ends_at(code, at, IMM64_BYTES)
+pub(super) fn check_value_field(decoded: &Instructions, row: &str, at: usize, class: u8) {
+    match decoded {
+        Instructions::X86(instructions) if class == ABS64 => {
+            let movabs = ends_at(instructions, at, IMM64_BYTES)
                 .is_some_and(|instr| instr.code() == Code::Mov_r64_imm64);
             assert!(
                 movabs,
                 "stencil {row}: the 64-bit hole at {at} is not a movabs immediate"
             );
         }
-        Arch::Aarch64 if class >= MOVW => {
+        Instructions::Arm(code) if class >= MOVW => {
             let (mask, pattern) = A64_MOVE_WIDE;
             assert!(
                 word_at(code, at) & mask == pattern,
@@ -148,5 +164,34 @@ pub fn check_value_field(arch: Arch, row: &str, code: &[u8], at: usize, class: u
             );
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fields_must_end_at_an_instruction_and_fit_inside_it() {
+        let bytes = [0x90, 0xe9, 0, 0, 0, 0, 0x90];
+        let Instructions::X86(decoded) = Instructions::read(Arch::X86_64, &bytes) else {
+            unreachable!()
+        };
+        assert!(
+            ends_at(&decoded, 2, REL32_BYTES)
+                .unwrap()
+                .is_jmp_short_or_near()
+        );
+        assert!(ends_at(&decoded, 1, REL32_BYTES).is_none());
+        assert!(ends_at(&decoded, 3, REL32_BYTES).is_none());
+        assert!(ends_at(&decoded, usize::MAX, REL32_BYTES).is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "not a movabs")]
+    fn reject_value_field_across_instructions() {
+        let bytes = [0x90; IMM64_BYTES];
+        let decoded = Instructions::read(Arch::X86_64, &bytes);
+        check_value_field(&decoded, "invalid", 0, ABS64);
     }
 }

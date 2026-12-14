@@ -176,7 +176,7 @@ macro_rules! row_jump_body {
                 },
             )
         } else {
-            row_step!(decode OP, FLAG_UNREAD, fields)
+            fields.decode()
         };
         let Some(operation) = decoded else {
             sibling!(general_step_in_lane, r, ip, view)
@@ -217,7 +217,7 @@ macro_rules! row_jump_body {
         } else {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);
-            row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation)
+            step_row::<OP, _>(&mut stage, &mut frame, operation)
         };
         match step {
             Step::Control(LaneControl::Edge(Edge::Target)) => {

@@ -52,7 +52,7 @@ impl Compiler {
         match target {
             LValue::Name { name, .. } => {
                 if let VarLookup::Reg { reg, is_const } =
-                    resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog)
+                    resolve_var(&mut self.fn_stack, name, &mut self.prog)
                 {
                     if is_const {
                         return Err(format!("attempt to assign to const variable '{name}'"));
@@ -125,7 +125,7 @@ impl Compiler {
     }
 
     pub(super) fn store_named_var(&mut self, name: &str, val_reg: Register) -> Result<(), String> {
-        let loc = resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog);
+        let loc = resolve_var(&mut self.fn_stack, name, &mut self.prog);
         match loc {
             VarLookup::Reg { is_const: true, .. }
             | VarLookup::Local { is_const: true, .. }
@@ -220,19 +220,16 @@ impl Compiler {
             Expr::Call(call) => {
                 let saved = self.fn_mut().next_reg;
                 let helper = self.fn_mut().alloc_reg();
-                let undef = self.fn_mut().alloc_reg();
-                let cu = self.prog.const_undefined();
-                self.fn_mut().code.emit_load_const(undef, cu);
                 const SINGLE_EXTRA_TARGET_COUNT: usize = 2;
                 if regs.len() == SINGLE_EXTRA_TARGET_COUNT {
                     self.emit_load_helper(HELPER_TAKE_EXTRA1, helper);
                     self.compile_call_expr(call, regs[0], false);
-                    self.emit_direct_call(helper, undef, 0, 0, regs[1], false);
+                    self.emit_direct_call(helper, 0, 0, regs[1], false);
                 } else {
                     let extra = self.fn_mut().alloc_reg();
                     self.emit_load_helper(HELPER_TAKE_EXTRA, helper);
                     self.compile_call_expr(call, regs[0], false);
-                    self.emit_direct_call(helper, undef, 0, 0, extra, false);
+                    self.emit_direct_call(helper, 0, 0, extra, false);
                     let idx_r = self.fn_mut().alloc_reg();
                     for (offset, &r) in regs[1..].iter().enumerate() {
                         let ci = self.prog.const_exact_int(offset as i64);

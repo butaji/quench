@@ -164,6 +164,8 @@ pub enum Rule {
     RegionAlone,
     /// The program's world is open, so it is no closed program.
     OpenWorld,
+    /// The program is larger than an online projection may take.
+    OverOnlineBudget,
     /// The program constructs code at run time, named by its construct.
     DynamicCode(String),
     /// The target's instruction set, as the emitter reports it.
@@ -184,6 +186,7 @@ impl fmt::Display for Rule {
             Self::CombinatorAlone => f.write_str("a combinator alone is no closed program"),
             Self::RegionAlone => f.write_str("a region alone is no closed program"),
             Self::OpenWorld => f.write_str("an open world"),
+            Self::OverOnlineBudget => f.write_str("program exceeds the online projection budget"),
             Self::DynamicCode(construct) => {
                 write!(f, "{construct} constructs code at run time: outside the image contract")
             }

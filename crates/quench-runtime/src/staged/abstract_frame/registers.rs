@@ -1,7 +1,7 @@
 //! Persistent register files. Neighboring program points share their directory
 //! and unchanged pages. Copying a page detaches only the registers it covers.
 
-use super::{Effect, Slot};
+use super::{Abstract, Effect, Slot};
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 
@@ -77,11 +77,9 @@ impl Registers {
     }
 
     /// Leave unchanged pages shared, including when two paths meet again.
-    pub(super) fn merge(
-        &mut self,
-        other: &Self,
-        mut combine: impl FnMut(Slot, Slot) -> Slot,
-    ) -> bool {
+    /// Widen a growing slot while its previous value is still available.
+    /// Keeping a snapshot here would force copy-on-write on every changed page.
+    pub(super) fn join(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
         debug_assert_eq!(self.len, other.len);
         if Rc::ptr_eq(&self.pages, &other.pages) {
             return false;
@@ -95,9 +93,9 @@ impl Registers {
                 let at = index * PAGE + offset;
                 let old = self[at];
                 if old != incoming {
-                    let new = combine(old, incoming);
+                    let new = old.join(stage, incoming);
                     if new != old {
-                        self[at] = new;
+                        self[at] = if widen { new.widened(old) } else { new };
                         changed = true;
                     }
                 }

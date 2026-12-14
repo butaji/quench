@@ -6,7 +6,7 @@
 /// dispatch, so an edit to a JS staged file leaves the Wasm shards cached and one to a Wasm rule the JS shards.
 /// The number, heap and supernode rows stay one family: every one of them runs the staged `step` over the whole
 /// `Operation`, whose variants name every JS staged module, so their source sets are the same.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Family {
     /// The fixed rows (`FIXED_ROWS_SHARD`): every module, no family cfg.
     Fixed,
@@ -21,14 +21,6 @@ pub(super) enum Family {
 }
 
 impl Family {
-    pub(super) const ALL: [Family; 5] = [
-        Family::Fixed,
-        Family::Js,
-        Family::Wasm,
-        Family::Regexp,
-        Family::Call,
-    ];
-
     /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`: the fixed
     /// rows' own cfg, or the family's name as `stencil_family`.
     pub(super) fn args(self) -> Vec<String> {

@@ -8,13 +8,13 @@
 mod scalarize;
 
 use super::DecodeContext;
+use super::abstract_bindings::Stored;
 use super::abstract_calls::{Passed, entered};
 use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
-use crate::dataflow::widens_at;
 use std::collections::HashMap;
 
 use crate::typed_ir::Type;
@@ -129,6 +129,8 @@ pub struct Calls {
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
     pub(super) counts: Vec<Count>,
+    /// Program-wide cells initialized on every normal exit. None until a return is reachable.
+    normal: Vec<Option<Vec<Stored>>>,
     rounds: crate::dataflow::Widening<usize>,
     pub(super) callers: Vec<Vec<u32>>,
     /// What each function's calls pass past its parameters, which its `arguments` holds.
@@ -152,6 +154,7 @@ impl Calls {
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
             counts: vec![Count::Pending; functions],
+            normal: vec![None; functions],
             rounds: crate::dataflow::Widening::default(),
             callers: vec![Vec::new(); functions],
             extras: vec![Slot::UNSET; functions],
@@ -211,6 +214,7 @@ impl Calls {
         self.entries.push(None);
         self.returned.push(Slot::UNSET);
         self.counts.push(Count::Pending);
+        self.normal.push(None);
         self.callers.push(Vec::new());
         self.extras.push(Slot::UNSET);
         self.dirty.grow(self.origins.len());
@@ -246,18 +250,25 @@ impl Calls {
     /// Joins `frame` into the frame function `callee` is entered with; its next solve starts there
     /// where that grew.
     #[cold]
-    pub(super) fn enter(&mut self, stage: &mut Abstract, callee: u32, frame: AbstractFrame) {
+    pub(super) fn enter(
+        &mut self,
+        stage: &mut Abstract,
+        program: &ResidualProgram,
+        callee: u32,
+        mut frame: AbstractFrame,
+    ) {
+        // Frame entry initializes the reserved plain-call receiver even in a
+        // reused register file. Other scratch registers can still be stale.
+        let function = program.function(self.source(callee) as usize);
+        if function.initial_register == crate::bytecode::InitialRegister::Undefined
+            && let Some(register) = function.undefined_register
+            && let Some(slot) = frame.slots.get_mut(usize::from(register))
+        {
+            *slot = super::abstract_objects::undefined();
+        }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
-            Some(known) => {
-                let before = known.slots.clone();
-                let grew = known.join(stage, &frame);
-                known.rounds += u32::from(grew);
-                if widens_at(known.rounds) {
-                    known.widen(&before);
-                }
-                grew
-            }
+            Some(known) => known.join_round(stage, &frame, true),
             slot => {
                 *slot = Some(frame);
                 true
@@ -282,6 +293,40 @@ impl Calls {
             joined = joined.widened(before);
         }
         self.returned[index] = joined;
+        self.wake_callers(index);
+    }
+
+    /// Every new path can only remove guarantees. Activation-local and
+    /// captured slots can denote different instances back in the caller.
+    #[cold]
+    pub(super) fn normal_exit(&mut self, body: u32, frame: &AbstractFrame) {
+        let index = body as usize;
+        match &mut self.normal[index] {
+            None => {
+                self.normal[index] = Some(Stored::shared(&frame.stored).collect());
+            }
+            Some(cells) => {
+                let before = cells.len();
+                cells.retain(|cell| frame.stored.contains(cell));
+                if cells.len() == before {
+                    return;
+                }
+            }
+        }
+        self.wake_callers(index);
+    }
+
+    /// A synchronous call resumes only on a normal edge. The shared store
+    /// still determines each cell's value, including writes through aliases.
+    pub(super) fn resume(&self, body: u32, frame: &mut AbstractFrame) -> bool {
+        let Some(cells) = &self.normal[body as usize] else { return false };
+        for &cell in cells {
+            frame.remember(cell);
+        }
+        true
+    }
+
+    fn wake_callers(&mut self, index: usize) {
         for &caller in &self.callers[index] {
             self.dirty.insert(caller as usize);
         }
@@ -362,7 +407,7 @@ fn propagate(
     stage.readers.pending = BitSet::new(functions);
     let mut bodies: Vec<_> = (0..functions).map(|_| None).collect();
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
-    calls.enter(stage, entry, frame);
+    calls.enter(stage, program, entry, frame);
     while let Some(index) = calls.next() {
         let Some(entry) = calls.entries[index].clone() else {
             continue;
@@ -401,7 +446,7 @@ fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut C
         stage.entered_again(released);
         let mut any = entered(stage, program, (Slot::ANY, &anything), released);
         stage.callback_entry(released, &mut any);
-        calls.enter(stage, released, any);
+        calls.enter(stage, program, released, any);
         calls.pass_extras(stage, program, released, &anything);
     }
 }

@@ -11,7 +11,7 @@ type BodyAttempt = (crate::compiled::LaneBodyOutcome, u32, u8, LaneLeaves);
 /// Whether the mode compiles function bodies at all (Cranelift's tiers or `--b-jit`'s stencils): `--no-jit` compiles none.
 fn mode_compiles_bodies() -> bool {
     crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest {
-        kind: crate::compiled::admission::UnitKind::Body,
+        kind: crate::compiled::admission::UnitKind::body(),
         facts: Default::default(),
     })
     .compiled()

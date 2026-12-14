@@ -65,7 +65,7 @@ impl Compiler {
         let expr = peel_parens(expr);
         if let Expr::Name(name, _) = expr
             && let VarLookup::Reg { reg, .. } =
-                resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog)
+                resolve_var(&mut self.fn_stack, name, &mut self.prog)
         {
             return reg;
         }
@@ -192,7 +192,7 @@ impl Compiler {
     }
 
     pub(super) fn compile_load_var(&mut self, name: &str, dst: Register) {
-        let loc = resolve_var(&mut self.fn_stack, self.cur_fn, name, &mut self.prog);
+        let loc = resolve_var(&mut self.fn_stack, name, &mut self.prog);
         match loc {
             VarLookup::Reg { reg, .. } => {
                 if reg != dst {

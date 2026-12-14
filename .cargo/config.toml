@@ -28,6 +28,22 @@ rustflags = ["-D", "warnings", "-Z", "merge-functions=disabled", "-Z", "threads=
 # run uses this binary (`quench-bench` defaults to it); `release` stays for the qualification
 # screens of a settled tree.
 [alias]
+# Check both CLIs and their full Rust dependency graph while the optimized build
+# holds its target lock. Metadata checks need no executable stencil objects or duplicate LLVM units.
+qcheck = [
+    "check", "--locked", "--target-dir", "target/qcheck",
+    "--config", "env.QUENCH_NO_STENCILS='check'",
+    # Metadata has no executable layout. Leave trained orders to the linker.
+    "--config", "env.QUENCH_LINK_ORDER='off'",
+    # Restoring the engine's large dependency graph costs more than checking its shared bodies.
+    "--config", "profile.dev.package.quench-runtime-engine.incremental=false",
+    # Type-check the freestanding image support independently of the host.
+    "--lib", "-p", "quench-replay",
+    "-p", "quench", "--bin", "quench", "-p", "quench-lua", "--bin", "quench-lua",
+]
+# After a stencil edit, run this before the CLI build so Cargo can reuse the
+# host when the stencil metadata is unchanged. The gate does this automatically.
+qstencils = "build --profile experiment -p quench-stencils --lib"
 quench = "build --profile experiment -p quench --bin quench"
 
 [env]

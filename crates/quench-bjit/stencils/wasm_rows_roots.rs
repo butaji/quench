@@ -21,11 +21,9 @@
 //! stitcher places them (`wasm_stitch.rs`, `slot`).
 
 use super::wasm_call_stage::{RootsStage, leave_with};
-use super::wasm_frame::{high, low, native_roots};
+use super::wasm_frame::{high, low, native_roots, register_lane};
 use crate::staged::wasm_roots::{pop, push};
-use crate::words::{
-    FIELD_BITS, FIELD_MASK, HOLE_A, HOLE_B, HOLE_FOURTH, Out, S, WORD_BYTES, hole64,
-};
+use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, Out, S, WORD_BYTES, hole64};
 
 /// The third and fourth registers of a batch of roots (`word`'s indices).
 const THIRD_ROOT: usize = 2;
@@ -45,7 +43,7 @@ pub(crate) unsafe fn root_push(s: S) -> Out {
         let count = low(count_and_context) as usize;
         let word = |index: usize| -> u64 {
             if index < count {
-                let register = ((registers >> (FIELD_BITS * index)) & FIELD_MASK) as usize;
+                let register = usize::from(register_lane(registers, index));
                 *((s.frame + WORD_BYTES * (FRAME_HEADER_WORDS as usize + register)) as *const u64)
             } else {
                 0

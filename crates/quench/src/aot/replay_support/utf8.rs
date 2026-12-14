@@ -4,17 +4,13 @@
 //! residual support object, which links no `core` code that does not inline: no panics, no
 //! out-of-line calls.
 
+use crate::utf8::{CONTINUATION_MASK, CONTINUATION_SHIFT, CONTINUATION_TAG, SUPPLEMENTARY};
+
 const REPLACEMENT: u16 = char::REPLACEMENT_CHARACTER as u16;
 /// A continuation byte's bounds, its payload bits and their count.
-/// The top two bits of a UTF-8 byte, and their value in a byte that continues a character (`10xxxxxx`).
-pub(super) const CONTINUATION_MASK: u8 = 0xC0;
-pub(super) const CONTINUATION_TAG: u8 = 0x80;
 const CONTINUATION_LOWER: u8 = CONTINUATION_TAG;
 const CONTINUATION_UPPER: u8 = CONTINUATION_TAG | CONTINUATION_BITS;
 const CONTINUATION_BITS: u8 = !CONTINUATION_MASK;
-pub(super) const CONTINUATION_SHIFT: u32 = 6;
-/// The first code point past the Basic Multilingual Plane, and a surrogate pair's halves.
-pub(super) const SUPPLEMENTARY: u32 = 0x1_0000;
 const HIGH_SURROGATE: u32 = 0xD800;
 const LOW_SURROGATE: u32 = 0xDC00;
 const SURROGATE_BITS: u32 = 10;

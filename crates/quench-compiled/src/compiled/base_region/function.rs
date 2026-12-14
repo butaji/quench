@@ -95,6 +95,23 @@ pub struct Body {
     pub uses_this: bool,
 }
 
+impl Body {
+    /// The Stable facts a base body folded, taken out of the body, which its publication subscribes.
+    pub(crate) fn take_stable(&mut self) -> quench_runtime::vm::engine_types::StableFacts {
+        use quench_runtime::vm::engine_types::StableFacts;
+        StableFacts {
+            globals: std::mem::take(&mut self.stable),
+            holders: std::mem::take(&mut self.holders),
+            chains: std::mem::take(&mut self.chains),
+            instanceofs: std::mem::take(&mut self.instanceofs),
+            layouts: std::mem::take(&mut self.layouts),
+            slots: std::mem::take(&mut self.slot_types),
+            shapes: std::mem::take(&mut self.shapes),
+            ..Default::default()
+        }
+    }
+}
+
 /// What a stitch decides its call sites by: the callees they recorded and the stitch's budget, the
 /// program facts its rows read, and what it stitches (`Ending`), with, for a region, whether its
 /// arrays' views are the entry record's (`Facts::Entry::views`).

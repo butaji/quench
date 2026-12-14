@@ -55,10 +55,7 @@ impl NewHigh {
     }
     pub(super) fn release_due(&self) -> bool {
         use std::sync::atomic::Ordering::Relaxed;
-        let (Some(resident), Some(file)) = (
-            resident_statm_bytes(STATM_RESIDENT_FIELD),
-            resident_file_bytes(),
-        ) else {
+        let Some(Residency { resident, file }) = residency() else {
             return false;
         };
         // A collection boundary.
@@ -81,24 +78,15 @@ const STATM_PATH: &str = "/proc/self/statm";
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const STATM_BYTES: usize = 128;
 
-/// The field of `STATM_PATH` that counts resident file-backed (and shared) pages.
+/// Total and file-backed bytes from one observation of the process.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const STATM_RESIDENT_SHARED_FIELD: usize = 2;
-
-/// The field of `STATM_PATH` that counts all resident pages.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const STATM_RESIDENT_FIELD: usize = 1;
-
-/// The bytes of resident file-backed pages (`STATM_PATH`), read through one descriptor kept
-/// open: a budget check runs at each paced compile phase.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn resident_file_bytes() -> Option<usize> {
-    resident_statm_bytes(STATM_RESIDENT_SHARED_FIELD)
+struct Residency {
+    resident: usize,
+    file: usize,
 }
 
-/// The bytes of `STATM_PATH`'s page count at `field`.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn resident_statm_bytes(field: usize) -> Option<usize> {
+fn residency() -> Option<Residency> {
     use std::os::unix::fs::FileExt;
     static STATM: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
     let file = STATM
@@ -106,13 +94,16 @@ fn resident_statm_bytes(field: usize) -> Option<usize> {
         .as_ref()?;
     let mut text = [0; STATM_BYTES];
     let length = file.read_at(&mut text, 0).ok()?;
-    let pages = std::str::from_utf8(&text[..length])
+    let mut counts = std::str::from_utf8(&text[..length])
         .ok()?
-        .split_ascii_whitespace()
-        .nth(field)?
-        .parse::<usize>()
-        .ok()?;
-    pages.checked_mul(page_size())
+        .split_ascii_whitespace();
+    counts.next()?; // virtual size
+    let page = page_size();
+    let mut bytes = || counts.next()?.parse::<usize>().ok()?.checked_mul(page);
+    Some(Residency {
+        resident: bytes()?,
+        file: bytes()?,
+    })
 }
 
 /// Resident file pages below this share (`1 / divisor`) of the resident set are not worth
@@ -128,11 +119,7 @@ const FILE_PAGES_RELEASE_SHARE_DIVISOR: usize = 4;
 /// (`FILE_PAGES_RELEASE_SHARE_DIVISOR`); `true` when either count cannot be read.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn file_pages_weigh() -> bool {
-    match (
-        resident_file_bytes(),
-        resident_statm_bytes(STATM_RESIDENT_FIELD),
-    ) {
-        (Some(file), Some(resident)) => file * FILE_PAGES_RELEASE_SHARE_DIVISOR >= resident,
-        _ => true,
-    }
+    residency().is_none_or(|sample| {
+        sample.file >= sample.resident.div_ceil(FILE_PAGES_RELEASE_SHARE_DIVISOR)
+    })
 }

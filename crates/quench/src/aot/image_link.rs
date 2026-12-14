@@ -4,7 +4,11 @@ use object::elf::ELFMAG as ELF_MAGIC;
 use std::{fs, path::Path, process::Command};
 
 /// The support object, compiled for the target this compiler runs on (`build.rs`).
-const SUPPORT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/replay_support.o"));
+#[cfg(not(quench_check))]
+const SUPPORT: Result<&[u8], &str> =
+    Ok(include_bytes!(concat!(env!("OUT_DIR"), "/quench_replay.o")));
+#[cfg(quench_check)]
+const SUPPORT: Result<&[u8], &str> = Err("metadata checks cannot link native images");
 
 /// Links `object`, whose entry is `main`, with the support object this compiler carries at
 /// `output`, stripped of symbols unless `QUENCH_KEEP_SYMBOLS` keeps them, and without sections no call reaches.
@@ -14,9 +18,10 @@ pub(super) fn link_object(
     work: &Path,
 ) -> Result<(), String> {
     let object = plan.residual();
+    let bytes = SUPPORT?;
     let (entry, support) = (work.join("image.o"), work.join("replay_support.o"));
     fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
-    fs::write(&support, SUPPORT).map_err(|error| format!("{}: {error}", support.display()))?;
+    fs::write(&support, bytes).map_err(|error| format!("{}: {error}", support.display()))?;
     run_linker(&entry, &support, output)?;
     strip_section_headers(output);
     Ok(())

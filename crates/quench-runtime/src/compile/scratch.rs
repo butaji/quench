@@ -11,7 +11,12 @@ use crate::bytecode::{Instr, Register, SourceSpan, Successors};
 /// emitted. A span includes its nested functions' bodies, which compile to their own records,
 /// so the ratio is set low (one instruction per twelve bytes, unmeasured): under-reserving costs
 /// a doubling, over-reserving costs the trim's copy at finish. Tune against a bundle profile.
-const SOURCE_BYTES_PER_INSTRUCTION: u32 = 12;
+const SOURCE_BYTES_PER_INSTRUCTION: u64 = 12;
+
+/// Estimate frontend work before loading a source file. Never used to establish semantic facts.
+pub fn estimated_instructions(bytes: u64) -> u64 {
+    bytes / SOURCE_BYTES_PER_INSTRUCTION
+}
 
 /// A finished table's spare capacity is released past one of this many parts of its capacity.
 const TRIMMED_SLACK_DIVISOR: usize = 4;
@@ -106,7 +111,7 @@ pub(crate) fn trim_slack<T>(items: &mut Vec<T>) {
 /// The instructions a function compiled from `span` reserves before it emits any.
 pub(crate) fn code_capacity_hint(span: Option<SourceSpan>) -> usize {
     span.map_or(0, |span| {
-        (span.end.saturating_sub(span.start) / SOURCE_BYTES_PER_INSTRUCTION) as usize
+        estimated_instructions(u64::from(span.end.saturating_sub(span.start))) as usize
     })
     .min(MAX_RESERVED_INSTRUCTIONS)
 }

@@ -77,8 +77,8 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> 
         true => wrapped(module, (&code, &solved), &reps),
         false => Wraps::default(),
     };
-    let wrapped = code.iter().zip(&wraps.wrapping).filter(|(_, wrapping)| **wrapping);
-    for register in wrapped.filter_map(|(instruction, _)| instruction.defined_register()) {
+    let wrapped = wraps.wrapping.iter().map(|pc| code[pc]);
+    for register in wrapped.filter_map(|instruction| instruction.defined_register()) {
         let at = usize::from(register);
         reps[at] = reps[at].with(Some(Rep::Int32))?;
     }
@@ -380,7 +380,7 @@ impl<'f> Definer<'_, '_, 'f> {
             generic: true,
             call: true,
             unobserved_return_count: self.module.stage().unobserved_return_count(solved(self.module, self.index)?.source),
-            truncated_sum: self.signature.wraps.wrapping.get(pc).copied().unwrap_or(false),
+            truncated_sum: self.signature.wraps.wrapping.contains(pc),
             host,
             field,
             store,
@@ -400,7 +400,7 @@ impl<'f> Definer<'_, '_, 'f> {
             before,
             refused: None,
             this: self.this,
-            wrapped: &[],
+            wrapped: None,
         };
         (self.builder, homes)
     }
@@ -413,9 +413,9 @@ impl<'f> Definer<'_, '_, 'f> {
         plans: ClosedPlans,
     ) -> Result<Stepped, Missing> {
         let (facts, context) = (self.module.facts, self.module.context);
-        let wrapped = self.signature.wraps.low.get(pc).map_or(&[][..], Vec::as_slice);
+        let wrapped = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
-        homes.wrapped = wrapped;
+        homes.wrapped = Some((wrapped, pc));
         let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {

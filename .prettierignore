@@ -4,3 +4,7 @@ tests/node/deps/**
 
 # Build artifacts
 target/**
+
+# Dependencies and generated files in nested tools
+tools/**/target/**
+tools/**/node_modules/**

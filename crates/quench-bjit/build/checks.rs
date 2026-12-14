@@ -3,7 +3,8 @@
 //! frame, no red-zone spill), and its hot path ends with the continuation jump, so the stitcher
 //! can drop that jump when the next row follows.
 
-use crate::class::{JMP_REL32, NEXT, REL32 as SUCCESSOR, REL32_BYTES};
+use crate::class::{JMP_REL32, REL32_BYTES};
+use crate::layout::{Reloc, continues};
 
 /// The routines around the rows (`stencils/entry.rs`) and the rows that may make a call (`stencils/call_rows.rs`).
 pub(crate) const ENTRY_PREFIX: &str = "entry_";
@@ -15,7 +16,8 @@ pub(crate) const CALL_ROW_PREFIX: &str = "call_";
 const PUSH_OPCODES: std::ops::RangeInclusive<u8> = 0x50..=0x57;
 const REX_B: u8 = 0x41;
 /// `sub rsp, imm8` and `sub rsp, imm32`: REX.W, `83 /5` or `81 /5`, modrm for rsp.
-const SUB_RSP: [[u8; 3]; 2] = [[0x48, 0x83, 0xec], [0x48, 0x81, 0xec]];
+const SUB_RSP8: [u8; 3] = [0x48, 0x83, 0xec];
+const SUB_RSP32: [u8; 3] = [0x48, 0x81, 0xec];
 /// A store below rsp (the red zone a leaf function spills into): modrm with base rsp and a
 /// disp8 (mod 01, rm 100, any register), the SIB of rsp alone, a negative displacement.
 const RSP_DISP8_MODRM: (u8, u8) = (0xc7, 0x44);
@@ -35,30 +37,23 @@ fn starts_with_push(code: &[u8]) -> bool {
         || matches!(code, [REX_B, second, ..] if PUSH_OPCODES.contains(second))
 }
 
-/// Bytes of an `rsp`-relative store with an 8-bit displacement: ModRM, SIB, displacement.
-const RSP_DISP8_LEN: usize = 3;
-
-fn spills_below_rsp(code: &[u8]) -> bool {
-    code.windows(RSP_DISP8_LEN).any(|w| matches!(w, [modrm, sib, disp]
-        if modrm & RSP_DISP8_MODRM.0 == RSP_DISP8_MODRM.1 && *sib == RSP_ONLY_SIB && NEGATIVE_DISP8.contains(disp)))
-}
-
-/// Whether the row adjusts or uses the stack: a pinned register spilled, which a tail-called row
-/// never needs to.
+/// Scan each three-byte window once for stack adjustment or a red-zone spill.
 pub(crate) fn has_stack_frame(code: &[u8]) -> bool {
     starts_with_push(code)
-        || SUB_RSP
-            .iter()
-            .any(|sub| code.windows(sub.len()).any(|w| w == sub))
-        || spills_below_rsp(code)
+        || code.array_windows().any(|&bytes| {
+            let [modrm, sib, disp] = bytes;
+            matches!(bytes, SUB_RSP8 | SUB_RSP32)
+                || (modrm & RSP_DISP8_MODRM.0 == RSP_DISP8_MODRM.1
+                    && sib == RSP_ONLY_SIB
+                    && NEGATIVE_DISP8.contains(&disp))
+        })
 }
 
 /// Whether the row ends with `jmp HOLE_NEXT`, or never continues to the next row: the
 /// relocations are (offset, class, index, addend) as `build.rs` reads them.
-pub(crate) fn ends_in_continuation(code: &[u8], relocs: &[(u16, u8, u8, i32)]) -> bool {
-    let continues = |r: &&(u16, u8, u8, i32)| r.1 == SUCCESSOR && u32::from(r.2) == NEXT;
+pub(crate) fn ends_in_continuation(code: &[u8], relocs: &[Reloc]) -> bool {
     relocs
         .iter()
-        .filter(continues)
+        .filter(|r| continues(r))
         .all(|r| r.0 as usize + REL32_BYTES == code.len() && code[r.0 as usize - 1] == JMP_REL32)
 }

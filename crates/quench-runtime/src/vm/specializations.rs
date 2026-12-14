@@ -1,5 +1,6 @@
-//! The interpreter's specializations: the one registry its sites are stamped against and the one memo of the rows
-//! it installed (`quench_rows::memo::Memo`). `Specializations::install` is the only way a quickened form is chosen:
+//! The interpreter's specializations: the memo of the rows it installed (`quench_rows::memo::Memo`), stamped
+//! against the thread's one registry (`code_dependencies::readers::registry`), which published code's readers share,
+//! so a shape departure or a hook installed retires both. `Specializations::install` is the only way a quickened form is chosen:
 //! a row is the memo's entry for `guard(fact, leaf)` under the site's stamp, admitted by the cost model and
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
@@ -9,7 +10,8 @@ use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
-use quench_rows::{Combinator, Cost, Dep, Dependencies, Edge, FunctionId, Instr, Specialization};
+use crate::code_dependencies::readers::{self as code_readers, registry};
+use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Instr, Specialization};
 
 /// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
 pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
@@ -31,11 +33,10 @@ const QUICKENED: Admission = Admission {
 /// The code quickened forms may add: none, since every form's row is already compiled.
 const NO_CODE: CodeBudget = CodeBudget(0);
 
-/// The registry and the memo. Private fields: a row is installed only through `install`.
+/// The memo. Private: a row is installed only through `install`.
 #[derive(Default)]
 pub struct Specializations {
-    registry: Dependencies,
-    installed: Memo<LaneRow>,
+    installed: Memo<Key, LaneRow>,
 }
 
 impl Specializations {
@@ -48,7 +49,7 @@ impl Specializations {
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
     ) -> Option<Specialization> {
-        Edge::scope(|edge| observe(edge, &self.registry, site, dependency, fact, &seen))
+        registry(|registry| Edge::scope(|edge| observe(edge, registry, site, dependency, fact, &seen)))
     }
 
     /// The row `specialization` quickens `combinator` to: the memo's live entry, or the one `build` specializes from
@@ -61,17 +62,23 @@ impl Specializations {
     ) -> Option<LaneRow> {
         let key = Key::single(combinator, specialization.stamp());
         let mut budget = NO_CODE;
-        self.installed
-            .get_or_specialize(&mut self.registry, &QUICKENED, &mut budget, key, || {
-                let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
-                build(&snapshot)
-            })
-            .ok()
-            .map(|entry| *entry.residual())
+        registry(|registry| {
+            self.installed
+                .get_or_specialize(registry, &QUICKENED, &mut budget, key, || {
+                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
+                    build(&snapshot)
+                })
+                .ok()
+                .map(|entry| *entry.residual())
+        })
     }
 
-    /// Retires every installed row resting on `change`'s dependency: the frames the engine requickens generic.
+    /// Retires every installed row and every published code resting on `change`'s dependency, which advances once in
+    /// the one registry: the frames the engine requickens generic.
     pub fn retire(&mut self, change: &Change) -> AffectedFrames {
-        self.installed.retire(&mut self.registry, change)
+        let (affected, codes) = code_readers::readers(|table| table.change(change.dependency));
+        code_readers::retire_codes(codes);
+        self.installed.follow(&affected);
+        affected
     }
 }

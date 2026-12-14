@@ -316,4 +316,3 @@ const MAX_FIELD_CACHE_SITES: usize = 3;
 /// The field cache sites of one instruction, each with whether it is read (`true`) or stored through.
 #[cfg(not(stencil_build))]
 pub type FieldCacheSites = smallvec::SmallVec<[(u16, bool); MAX_FIELD_CACHE_SITES]>;
-

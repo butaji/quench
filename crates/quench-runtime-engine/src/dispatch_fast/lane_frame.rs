@@ -38,9 +38,6 @@ pub(crate) enum NameBinding {
     Read(NameRead),
 }
 
-#[macro_use]
-#[path = "lane_frame/staged_macros.rs"]
-mod staged_macros;
 #[path = "lane_frame/hosts.rs"]
 mod hosts;
 use hosts::*;

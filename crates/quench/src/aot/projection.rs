@@ -18,6 +18,7 @@ mod refusal;
 #[path = "projection/tier.rs"]
 mod tier;
 
+use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use std::path::Path;
 use quench_runtime::staged::abstract_stage::Abstract;
 use refusal::{ProgramRefusal, Rule};
@@ -50,15 +51,30 @@ pub(super) type Built = Result<Plan, ProgramRefusal>;
 
 pub(super) use tier::Plan;
 
+/// Online projections charge work to startup. Explicit compilation can solve the entire program.
+pub(super) enum ProjectionScope {
+    Online,
+    Offline,
+}
+
 /// The object of the script `entry` lowered for `target`.
 fn program_object(
     entry: &Path,
     target: &quench_runtime::vm::native_code::NativeTarget,
+    scope: ProjectionScope,
 ) -> Built {
     if !BARE {
         return Err(ProgramRefusal::Program(Rule::NoBareSupport));
     }
     let (program, realm) = specialized(entry)?;
+    if matches!(scope, ProjectionScope::Online)
+        && (0..program.function_count())
+            .flat_map(|index| program.function(index).instructions())
+            .nth(JS_COMPILED_MAX_INSTRUCTIONS)
+            .is_some()
+    {
+        return Err(Rule::OverOnlineBudget.into());
+    }
     let contract = tier::contract(&program)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
     let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
@@ -74,12 +90,13 @@ fn program_object(
 pub(super) fn project(
     entry: &Path,
     target: &quench_runtime::vm::native_code::NativeTarget,
+    scope: ProjectionScope,
 ) -> Result<std::thread::JoinHandle<Built>, String> {
     let (entry, target) = (entry.to_path_buf(), target.clone());
     std::thread::Builder::new()
         .name("quench-residual".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(move || program_object(&entry, &target))
+        .spawn(move || program_object(&entry, &target, scope))
         .map_err(|error| error.to_string())
 }
 
@@ -89,21 +106,13 @@ pub(super) fn project(
 /// goes straight to the engine where the projection refused, so no run after the first pays the solve.
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     use std::os::unix::process::CommandExt;
-    let cached = Cached::of(entry)?;
-    if cached.refused.is_file() {
+    // Skip the speculative parse and worker when the frontend already expects an oversized program.
+    let bytes = entry.metadata().ok()?.len();
+    if quench_runtime::compile::estimated_instructions(bytes) > JS_COMPILED_MAX_INSTRUCTIONS as u64 {
         return None;
     }
-    if !cached.image.is_file() {
-        let target = quench_runtime::vm::native_code::NativeTarget::host();
-        let built = project(entry, &target).ok()?.join().ok()?;
-        match built {
-            Ok(object) => cached.link(&object).ok()?,
-            Err(reason) => {
-                let _ = std::fs::write(&cached.refused, reason.to_string());
-                return None;
-            }
-        }
-    }
+    let cached = Cached::of(entry)?;
+    let image = cached.resolve(entry)?;
     if quench_runtime::trace::Channel::Jones.on() {
         if let Ok(census) = std::fs::read_to_string(&cached.census) {
             eprint!("{census}");
@@ -113,8 +122,8 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
         // The differential's engagement line: this run is the image's, not an engine's.
         eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
     }
-    let failed = std::process::Command::new(&cached.image).args(arguments).exec();
-    eprintln!("quench: the image {} could not start: {failed}", cached.image.display());
+    let failed = std::process::Command::new(image).args(arguments).exec();
+    eprintln!("quench: the image {} could not start: {failed}", image.display());
     None
 }
 
@@ -148,6 +157,29 @@ impl Cached {
             census: directory.join(format!("{key}.census")),
             directory,
         })
+    }
+
+    /// Only a miss needs a worker. Remember a refusal even on the first run in an empty cache.
+    fn resolve(&self, entry: &Path) -> Option<&Path> {
+        if self.refused.is_file() {
+            return None;
+        }
+        if self.image.is_file() {
+            return Some(&self.image);
+        }
+        let target = quench_runtime::vm::native_code::NativeTarget::host();
+        let built = project(entry, &target, ProjectionScope::Online).ok()?.join().ok()?;
+        match built {
+            Ok(plan) => {
+                self.link(&plan).ok()?;
+                Some(&self.image)
+            }
+            Err(reason) => {
+                std::fs::create_dir_all(&self.directory).ok()?;
+                let _ = std::fs::write(&self.refused, reason.to_string());
+                None
+            }
+        }
     }
 
     /// Links `object` to the cached image.

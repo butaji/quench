@@ -200,7 +200,7 @@ impl NumberOperation {
         };
         match self {
             Self::Arithmetic(op) if op.operation.integral() => {
-                let wrap = truncated_sum && op.operation.additive();
+                let wrap = truncated_sum && op.operation.is_additive();
                 if !wrap && !fits(op.destination, op.left, op.right) {
                     return self;
                 }

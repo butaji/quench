@@ -34,9 +34,11 @@ mod token_text;
 pub(crate) use test_paths::in_test_path;
 
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     process::ExitCode,
+    thread,
 };
 
 const DEFAULT_ROOTS: &[&str] = &["crates", "quench-bench/src", "tools"];
@@ -108,29 +110,84 @@ fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn scan(
-    files: &[PathBuf],
-    packed: &mut shape::Measures,
-) -> Result<
-    (
-        duplicates::Duplicates,
-        shape::Measures,
-        decision_trees::DecisionTrees,
-    ),
-    String,
-> {
-    let mut repeated = duplicates::Duplicates::default();
-    let mut oversized = shape::Measures::new();
-    let mut trees = decision_trees::DecisionTrees::default();
-    for (path, source) in files.iter().zip(normalize::sources(files)?) {
-        let file = path.display().to_string();
-        let syntax = syn::parse_file(&source)
-            .map_err(|error| format!("{file}:{}: {error}", error.span().start().line))?;
-        repeated.scan(&file, &syntax);
-        line_packing::scan(&file, &source, &syntax, packed);
-        shape::scan(&file, &source, &syntax, &mut oversized, &mut trees);
+/// Group sites by their original key in sorted file order, even when a
+/// duplicate spans workers.
+fn merge_sites<K: Ord, V>(all: &mut BTreeMap<K, Vec<V>>, part: BTreeMap<K, Vec<V>>) {
+    for (key, sites) in part {
+        all.entry(key).or_default().extend(sites);
     }
-    Ok((repeated, oversized, trees))
+}
+
+#[derive(Default)]
+struct Scan {
+    repeated: duplicates::Duplicates,
+    oversized: shape::Measures,
+    trees: decision_trees::DecisionTrees,
+    packed: shape::Measures,
+    concepts: concepts::Found,
+}
+
+impl Scan {
+    fn part(
+        files: &[PathBuf],
+        layout: &normalize::Layout,
+        traits: &[String],
+        packing: bool,
+    ) -> Result<Self, String> {
+        let mut found = Self::default();
+        for path in files {
+            // All previous syntax and spans have been dropped. Only owned facts escape.
+            proc_macro2::extra::invalidate_current_thread_spans();
+            let source = layout.read(path)?;
+            let file = path.display().to_string();
+            found.repeated.scan(&file, &source.syntax);
+            if packing {
+                line_packing::scan(&file, &source.text, &source.syntax, &mut found.packed);
+            }
+            shape::scan(
+                &file,
+                &source.text,
+                &source.syntax,
+                &mut found.oversized,
+                &mut found.trees,
+            );
+            found.concepts.scan(&file, &source, traits);
+        }
+        Ok(found)
+    }
+
+    fn merge(&mut self, mut part: Self) {
+        self.repeated.merge(part.repeated);
+        self.trees.merge(part.trees);
+        self.concepts.merge(part.concepts);
+        self.packed.extend(part.packed);
+        // Per-file measures use last write. The inline count spans all files.
+        if let Some(count) = part.oversized.remove(fast_paths::TOTAL) {
+            *self
+                .oversized
+                .entry(fast_paths::TOTAL.to_owned())
+                .or_default() += count;
+        }
+        self.oversized.extend(part.oversized);
+    }
+}
+
+fn scan(files: &[PathBuf], packing: bool) -> Result<Scan, String> {
+    let layout = &normalize::Layout::new()?;
+    let traits = &concepts::staged_traits(files);
+    let workers = thread::available_parallelism().map_or(1, usize::from);
+    let chunk = files.len().div_ceil(workers).max(1);
+    thread::scope(|scope| {
+        let jobs: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || Scan::part(part, layout, traits, packing)))
+            .collect();
+        let mut found = Scan::default();
+        for job in jobs {
+            found.merge(job.join().map_err(|_| "scan worker panicked")??);
+        }
+        Ok(found)
+    })
 }
 
 /// `listing` with the entries that shrank or no longer offend lowered, written back to the list;
@@ -201,20 +258,20 @@ fn main() -> ExitCode {
         .for_each(|root| rust_files(Path::new(root), &mut files));
     files.sort();
     test_paths::declare(&files);
-    let mut packed = shape::Measures::new();
-    let (repeated, mut oversized, trees) = match scan(&files, &mut packed) {
+    let mut found = match scan(&files, request.packing) {
         Ok(found) => found,
         Err(error) => {
             eprintln!("quench-lint: cannot read {error}");
             return ExitCode::FAILURE;
         }
     };
-    native_forms::scan(&files, &mut oversized);
-    concepts::scan(&files, &mut oversized);
+    native_forms::scan(&files, &mut found.oversized);
+    found.concepts.record(&mut found.oversized);
     if request.packing {
-        line_packing::report(&packed);
+        line_packing::report(&found.packed);
     }
-    let violations = repeated.report() + trees.report() + settle(&oversized, &request);
+    let violations =
+        found.repeated.report() + found.trees.report() + settle(&found.oversized, &request);
     report_violations(violations, files.len())
 }
 
@@ -225,4 +282,21 @@ fn report_violations(violations: usize, files: usize) -> ExitCode {
     }
     eprintln!("quench-lint: {violations} violations in {} files", files);
     ExitCode::FAILURE
+}
+
+#[test]
+fn merging_preserves_file_order_and_adds_repository_totals() {
+    let mut sites = BTreeMap::from([("body", vec!["a.rs"])]);
+    merge_sites(&mut sites, BTreeMap::from([("body", vec!["b.rs", "c.rs"])]));
+    assert_eq!(sites["body"], ["a.rs", "b.rs", "c.rs"]);
+
+    let mut scan = Scan::default();
+    for count in [2, 3] {
+        let mut part = Scan::default();
+        part.oversized.insert(fast_paths::TOTAL.into(), count);
+        part.oversized.insert("file-lines a.rs".into(), count);
+        scan.merge(part);
+    }
+    assert_eq!(scan.oversized[fast_paths::TOTAL], 5);
+    assert_eq!(scan.oversized["file-lines a.rs"], 3);
 }

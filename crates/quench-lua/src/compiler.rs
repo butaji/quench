@@ -34,7 +34,6 @@ const PARAM_ATOM_NAME: &str = "__qlua_p";
 pub(crate) struct Compiler {
     prog: ProgramBuilder,
     fn_stack: Vec<FnState>,
-    cur_fn: usize,
     error: Option<String>,
     /// The names of the literal chunks compiled into the program (`chunks`), each its text.
     literal_chunks: Vec<Atom>,
@@ -80,7 +79,6 @@ pub fn compile_chunk_with_custom_env(
     let chunk_fn = FnState::new(chunk_id, Some(0), 1, true, scan);
     compiler.fn_stack.push(wrapper_fn);
     compiler.fn_stack.push(chunk_fn);
-    compiler.cur_fn = 1;
 
     let terminated = compiler.compile_block_stmts(&block.stmts);
     compiler.finish_body_and_return(terminated);
@@ -88,8 +86,6 @@ pub fn compile_chunk_with_custom_env(
         return Err(err);
     }
     compiler.finish_current_function(Some(wrapper_id))?;
-    compiler.fn_stack.pop();
-    compiler.cur_fn = 0;
     compiler.finish_current_function(None)?;
     compiler.finish_program()
 }
@@ -109,7 +105,6 @@ impl Compiler {
         Self {
             prog: ProgramBuilder::new(KeyRule::TypedValue, source_name),
             fn_stack: Vec::new(),
-            cur_fn: 0,
             error: None,
             literal_chunks: Vec::new(),
         }
@@ -122,7 +117,7 @@ impl Compiler {
     }
 
     fn fn_mut(&mut self) -> &mut FnState {
-        &mut self.fn_stack[self.cur_fn]
+        self.fn_stack.last_mut().expect("active Lua function")
     }
 
     pub(super) fn compile_closure(&mut self, func: &FuncBody, dst: Register) {
@@ -137,18 +132,14 @@ impl Compiler {
     }
 
     pub(super) fn compile_reserved_func_body(&mut self, id: u32, func: &FuncBody, name_hint: &str) {
-        let parent_fn_idx = self.cur_fn;
+        let parent_fn_idx = self.fn_stack.len() - 1;
         let parent_fn_id = self.fn_stack[parent_fn_idx].id;
         let scan = capture_scan::scan_block(&func.body);
-        let promote_params = !func.variadic && !scan.makes_closure;
         let params = func.params.len() as u16 + u16::from(func.variadic);
         let mut child = FnState::new(id, Some(parent_fn_idx), params, func.variadic, scan);
-        self.bind_child_params(&mut child, &func.params, promote_params);
+        self.bind_child_params(&mut child, &func.params);
         let _ = name_hint;
         self.fn_stack.push(child);
-        let child_idx = self.fn_stack.len() - 1;
-        let prev_idx = self.cur_fn;
-        self.cur_fn = child_idx;
         let terminated = self.compile_block_stmts(&func.body.stmts);
         self.finish_body_and_return(terminated);
         if let Err(err) = self.finish_current_function(Some(parent_fn_id))
@@ -156,17 +147,11 @@ impl Compiler {
         {
             self.error = Some(err);
         }
-        self.fn_stack.pop();
-        self.cur_fn = prev_idx;
     }
 
-    fn bind_child_params(&mut self, child: &mut FnState, names: &[String], promote: bool) {
-        if promote && !names.is_empty() {
+    fn bind_child_params(&mut self, child: &mut FnState, names: &[String]) {
+        if child.promoted_parameters() != 0 {
             let p_atom = self.prog.intern(PARAM_ATOM_NAME);
-            let count = names.len() as u16;
-            child.next_reg = count;
-            child.max_reg = count.max(1);
-            child.scopes[0].saved_next_reg = count;
             for (slot, pname) in names.iter().enumerate() {
                 let s = slot as u16;
                 child.local_registers.push(LocalRegister {
@@ -191,26 +176,24 @@ impl Compiler {
     }
 
     fn finish_current_function(&mut self, parent_fn_id: Option<u32>) -> Result<(), String> {
-        let id = self.fn_stack[self.cur_fn].id;
-        let draft = self.take_draft(parent_fn_id)?;
+        let (id, draft) = self.take_draft(parent_fn_id)?;
         self.prog.define_function(id, draft);
         Ok(())
     }
 
-    /// The current function's draft, its gotos resolved, taken out of its state.
-    fn take_draft(&mut self, parent_fn_id: Option<u32>) -> Result<FunctionDraft, String> {
-        self.resolve_gotos_in_current_fn()?;
-        let state = &mut self.fn_stack[self.cur_fn];
-        let id = state.id;
-        let taken = std::mem::replace(state, FnState::new(id, None, 0, false, FnScan::empty()));
-        Ok(taken.into_draft(parent_fn_id))
+    /// Always restore the parent, including when resolving a child goto fails.
+    fn take_draft(&mut self, parent: Option<u32>) -> Result<(u32, FunctionDraft), String> {
+        let resolved = self.resolve_gotos_in_current_fn();
+        let state = self.fn_stack.pop().expect("active Lua function");
+        resolved?;
+        Ok((state.id, state.into_draft(parent)))
     }
 
     fn resolve_gotos_in_current_fn(&mut self) -> Result<(), String> {
         let pending = std::mem::take(&mut self.fn_mut().pending_gotos);
         for g in pending {
             let (target_pc, label_close_len) = {
-                let label = find_matching_label(&self.fn_stack[self.cur_fn].labels, &g)?;
+                let label = find_matching_label(&self.fn_mut().labels, &g)?;
                 if label.active_var_count > g.active_var_count && label.scope_path == g.scope_path {
                     return Err(goto_local_err(g.span, &g.name));
                 }

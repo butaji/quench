@@ -2,12 +2,10 @@
 //! ratchets, every library test (with and without debug assertions), the C-parity gate and the conformance suites, in
 //! that order, prints a summary table and exits nonzero if any step failed.
 //!
-//! usage: quench-gate [--quick] [--jobs N] [--record] [--passed] [--only STEP] [--strict] [--suites]
+//! usage: quench-gate [--quick] [--jobs N] [--record] [--only STEP] [--strict] [--suites]
 //! `--quick` runs only the link-order, lint and C-parity steps; `--record` writes the C-parity
 //! ceilings that have no value yet; `--only STEP` (or a bare step name, `quench-gate aot`) runs one
 //! step, e.g. `--only ir-budget`. `--strict` and `--suites` are the AOT step's options (`aot.rs`).
-//! A full run that passes on a clean tree records the tree (`passed.rs`); `--passed` only answers
-//! whether the checked-out tree has that record.
 
 mod aot;
 mod build;
@@ -28,7 +26,6 @@ mod no_jit_ir;
 mod op_budget;
 mod oracle;
 mod owners;
-mod passed;
 mod process;
 mod ratchet;
 mod runtime_tests;
@@ -182,34 +179,12 @@ fn main() -> ExitCode {
             return ExitCode::from(USAGE_ERROR);
         }
     };
-    if config.passed {
-        return report(passed::check(&config));
-    }
     let outcomes = run(&config);
     step::print(&outcomes);
     let all_passed = outcomes.iter().all(|outcome| outcome.passed);
-    let recorded = passed::record(&config, &outcomes);
-    println!(
-        "\npass record: {}",
-        recorded.unwrap_or_else(|reason| reason)
-    );
     if all_passed {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
-    }
-}
-
-/// Prints where the pass record is, or why there is none, and exits accordingly.
-fn report(record: Result<String, String>) -> ExitCode {
-    match record {
-        Ok(note) => {
-            println!("passed: {note}");
-            ExitCode::SUCCESS
-        }
-        Err(reason) => {
-            eprintln!("quench-gate: {reason}");
-            ExitCode::FAILURE
-        }
     }
 }

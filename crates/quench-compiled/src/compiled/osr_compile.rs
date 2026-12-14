@@ -65,12 +65,6 @@ pub struct LoopLowered {
     code: Result<Vec<u8>, NativeCompileRejection>,
 }
 
-/// What a loop region's lowering takes from the VM to fold Stable facts under its code's
-/// dependencies (`Division::Online`): the names method caches hold and the running program's constants.
-pub struct OsrOnline {
-    pub constants: Vec<quench_runtime::value::Value>,
-}
-
 /// What a background loop-region compile came to.
 pub enum OsrCompile {
     Done(Box<CompiledOsrRegion>),
@@ -128,7 +122,7 @@ impl OsrFacts {
     }
 }
 
-/// The arguments of a loop region's compile (`start_osr_region`), as one value.
+/// The inputs to BaseJIT's loop compile (`start_osr_region`), as one value.
 pub struct LoopCompile<'a> {
     pub region: &'a LoopRegion,
     pub views: super::ElementViews,
@@ -140,13 +134,10 @@ pub struct LoopCompile<'a> {
     pub global_reads: &'a mut dyn FnMut(
         &lane_unit::Unit,
         GlobalTable,
-    )
-        -> quench_runtime::vm::global_facts::GlobalReads,
+    ) -> quench_runtime::vm::global_facts::GlobalReads,
     pub widened: &'a [usize],
     pub stores: bool,
     pub calls: RegionCalls,
-    pub base: bool,
-    pub online: Option<OsrOnline>,
 }
 
 /// Starts compiling a loop region's code over its entry's element views, or why it builds none
@@ -158,4 +149,3 @@ pub fn start_osr_region(compile: LoopCompile<'_>) -> Result<PendingOsrRegion, su
 
 /// `start_osr_region`'s route, which `jit_routes` installs.
 pub type RegionStart = for<'a> fn(LoopCompile<'a>) -> Result<PendingOsrRegion, super::Refusal>;
-

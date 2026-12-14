@@ -33,7 +33,7 @@ pub(super) fn decide(
             graph.files.len()
         )));
     }
-    let built = residual::project(entry, target)?.join();
+    let built = residual::project(entry, target, residual::ProjectionScope::Offline)?.join();
     residual_verdict(built, staged, work, report)
 }
 

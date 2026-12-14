@@ -39,6 +39,10 @@ impl Rule {
 pub struct Duplicates(Findings);
 
 impl Duplicates {
+    pub fn merge(&mut self, part: Self) {
+        crate::merge_sites(&mut self.0, part.0);
+    }
+
     pub fn scan(&mut self, file: &str, syntax: &syn::File) {
         let mut local_items = LocalItems::default();
         local_items.visit_file(syntax);

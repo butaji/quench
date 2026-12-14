@@ -1,13 +1,23 @@
 //! The readers of every owner space: each published code that read an owner (a slot owner, a shape, a layout, a
-//! global cell, a root constant, a prototype value) is a frame of the one registry (`quench_rows::Dependencies`),
-//! resting on the owner as `Dep::owner(space, owner)`. A change of the owner retires the frames resting on it, and
-//! each retires the code stored for it. One table serves the thread (`READERS`), so an owner number names its owner
-//! within its space: a change retires every reader of that number, which may over-retire across holders of one thread.
+//! global cell, a root constant, a prototype value) is an entry of one memo, keyed by (code, owner) and resting on the
+//! owner as `Dep::owner(space, owner)` in the one registry (`quench_rows::Dependencies`). A change of the owner
+//! retires the readers resting on it, and the memo hands back the code each one held, which is then retired. One
+//! table serves the thread (`READERS`), so an owner number names its owner within its space: a change retires every
+//! reader of that number, which may over-retire across holders of one thread.
 
 use super::DependentCode;
+use quench_rows::lifecycle::{self, AffectedFrames, Change};
+use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
 use quench_rows::{Dep, Dependencies, Space, Stamp};
 use std::rc::{Rc, Weak};
+
+/// A published code object's id in the table: allocated once, at its first subscribe, and kept by the code. Addresses
+/// are not used, since a freed code's address is reused.
+type CodeId = u64;
+
+/// A reader: a code and an owner it read. One entry per pair.
+type Reader = (CodeId, Dep);
 
 type Code = Weak<dyn DependentCode>;
 
@@ -18,48 +28,58 @@ thread_local! {
 
 #[derive(Default)]
 pub struct CodeReaders {
-    /// The code of each frame, by frame id; taken when the frame retires.
-    codes: Vec<Option<Code>>,
+    /// The readers' code, by reader; an entry is live while its frame rests on its owner.
+    readers: Memo<Reader, Code>,
     registry: Dependencies,
+    /// The last id handed out; ids start at 1, so a code whose id is 0 has none yet.
+    last_id: CodeId,
 }
 
 impl CodeReaders {
     pub(crate) fn memory_bytes(&self) -> usize {
-        self.codes.capacity() * size_of::<Option<Code>>()
+        self.readers.memory_bytes()
     }
 
-    fn held(&self, frame: FrameId) -> Option<&Code> {
-        self.codes.get(frame.0 as usize)?.as_ref()
+    /// The id of `code`, given at its first subscribe.
+    fn id_of(&mut self, code: &Rc<dyn DependentCode>) -> CodeId {
+        let id = code.reader_id();
+        if id.get() == 0 {
+            self.last_id += 1;
+            id.set(self.last_id);
+        }
+        id.get()
     }
 
-    /// Subscribes `code` to `owner` of `space`, once: a code already live on the owner is not subscribed again. A
+    /// Subscribes `code` to `owner` of `space`, once: a code already a reader of the owner is not subscribed again. A
     /// reader whose code is gone is released here, so its slot is reused.
     pub fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
         let dependency = Dep::owner(space, owner);
-        let weak = Rc::downgrade(code);
-        let resting: Vec<FrameId> = self.registry.resting_on(dependency).collect();
-        let mut subscribed = false;
-        for frame in resting {
-            match self.held(frame) {
-                Some(held) if held.strong_count() == 0 => self.release(frame),
-                Some(held) => subscribed |= Weak::ptr_eq(held, &weak),
-                None => {}
-            }
+        self.release_dead(dependency);
+        let reader = (self.id_of(code), dependency);
+        if self.readers.contains(&reader) {
+            return true;
         }
-        if !subscribed {
-            let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
-            let frame = self.registry.enroll(&[stamp]).0 as usize;
-            if frame == self.codes.len() {
-                self.codes.push(None);
+        let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
+        match lifecycle::publish(Rc::downgrade(code), &[stamp], &mut self.registry) {
+            Ok(entry) => {
+                self.readers.insert(reader, entry);
+                true
             }
-            self.codes[frame] = Some(weak);
+            Err(_) => false,
         }
-        true
     }
 
-    fn release(&mut self, frame: FrameId) {
-        self.codes[frame.0 as usize] = None;
-        self.registry.release(frame);
+    /// Releases the readers of `dependency` whose code is gone: their frames and entries are freed.
+    fn release_dead(&mut self, dependency: Dep) {
+        let dead: Vec<FrameId> = self
+            .registry
+            .resting_on(dependency)
+            .filter(|frame| self.readers.residual_of(*frame).is_some_and(|code| code.strong_count() == 0))
+            .collect();
+        for frame in dead {
+            self.readers.drop_frame(frame);
+            self.registry.release(frame);
+        }
     }
 
     /// A change of `owner` of `space`: the code that read it, which the caller retires once it holds no borrow of this
@@ -85,11 +105,16 @@ impl CodeReaders {
         rested.into_iter().flat_map(|dependency| self.invalidate(dependency)).collect()
     }
 
-    /// Advances `dependency` and takes the code of each frame it retires, alive ones only.
+    /// Advances `dependency` and takes the code of each reader it retires, alive ones only.
     fn invalidate(&mut self, dependency: Dep) -> Vec<Rc<dyn DependentCode>> {
-        self.registry.bump(dependency);
-        let retired = self.registry.retire(dependency);
-        retired.into_iter().filter_map(|frame| self.codes[frame.0 as usize].take()?.upgrade()).collect()
+        self.change(dependency).1
+    }
+
+    /// Advances `dependency` once in the one registry, takes its readers' live code, and gives what the change
+    /// retired, for the registry's other memos (the interpreter's specializations) to follow.
+    pub(crate) fn change(&mut self, dependency: Dep) -> (AffectedFrames, Vec<Rc<dyn DependentCode>>) {
+        let (affected, evicted) = self.readers.retire(&mut self.registry, &Change { dependency });
+        (affected, evicted.into_iter().filter_map(|code| code.upgrade()).collect())
     }
 }
 
@@ -103,6 +128,13 @@ impl Drop for CodeReaders {
 /// reach the table again.
 pub(crate) fn readers<R>(work: impl FnOnce(&mut CodeReaders) -> R) -> R {
     READERS.with(|table| work(&mut table.borrow_mut()))
+}
+
+/// Runs `work` on this thread's one registry (`quench_rows::Dependencies`): the registry the reader table and the
+/// interpreter's specializations (`vm::specializations`) both stamp against, so a change either side makes (a shape
+/// departure, a hook installed) advances the dependency for both. Retiring code is never done inside `work`.
+pub(crate) fn registry<R>(work: impl FnOnce(&mut Dependencies) -> R) -> R {
+    READERS.with(|table| work(&mut table.borrow_mut().registry))
 }
 
 /// Retires `codes`, the readers a change took out of the table; whether there were any.
