@@ -28,7 +28,7 @@ macro_rules! for_each_record_space {
             Await = await_records: AwaitRecordSpace [AwaitState] awaits => Value::direct_await,
             Iterator = iterator_records: IteratorRecordSpace [IteratorRecord] iterators => Value::direct_iterator,
             Collection = collection_records: CollectionRecordSpace [CollectionRecord] collections => Value::direct_collection,
-            String = string_records: StringRecordSpace [JsString] strings => Value::direct_string,
+            String = string_records: StringRecordSpace [StringRecord] strings => Value::direct_string,
             SmallString = small_strings: small_strings::SmallStringSpace [SmallParts] small_strings => small_strings::small_string_value,
             V128 = v128_records: V128RecordSpace [[u8; crate::wasm::V128_BYTES]] v128s => Value::direct_v128,
             Environment = environment_records: EnvironmentRecordSpace [EnvironmentRecord] environments => Value::direct_environment,
@@ -217,9 +217,9 @@ mod slots;
 mod snapshot;
 mod stopped_records;
 mod string_alloc;
-// Step 1 of the string move: the arenas and their text API, before any caller uses them.
-#[allow(dead_code)]
 mod string_arena;
+mod string_record;
+pub(crate) use string_record::StringRecord;
 use string_arena::StringArenas;
 mod string_atoms;
 #[allow(unused_imports)]

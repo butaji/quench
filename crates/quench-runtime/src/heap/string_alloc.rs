@@ -1,4 +1,5 @@
 //! String records: a one-unit ASCII string's single record, any other string's own.
+use super::string_record::StringRecord;
 use super::*;
 
 impl Heap {
@@ -31,19 +32,10 @@ impl Heap {
     /// general string's representation dispatch (an exec's captures: ~230 Ir each before).
     #[inline]
     pub(crate) fn alloc_ascii_run(&mut self, bytes: &[u8]) -> Value {
-        if bytes.len() == 1 || bytes.len() > crate::vm::wtf16::SHORT_ASCII_CAPACITY {
+        if bytes.len() == 1 {
             return self.alloc_unit_run(crate::vm::wtf16::Units::Ascii(bytes));
         }
-        self.charge_materialized_text();
-        // A short string's payload is its length (`JsString::flat_unit_bytes`), as its sweep
-        // releases it.
-        let payload = bytes.len();
-        self.payload_bytes = self.payload_bytes.saturating_add(payload);
-        self.allocated += 1 + payload / payload_unit();
-        match self.string_records.try_insert(JsString::short_ascii(bytes)) {
-            Ok(record_id) => Value::direct_string(record_id),
-            Err(_) => panic!("string record space exhausted"),
-        }
+        self.alloc_flat_record(crate::vm::wtf16::Units::Ascii(bytes))
     }
 
     /// `alloc_ascii_run` of the `len` ASCII bytes that `fill` writes, given the flat ASCII bytes
@@ -64,10 +56,9 @@ impl Heap {
             self.with_ascii_sources(sources, |bytes| fill(&mut inline[..len], bytes))?;
             return Some(self.alloc_ascii_run(&inline[..len]));
         }
-        let string = self.with_ascii_sources(sources, |bytes| {
-            JsString::from_ascii_zeroed_with(len, |out| fill(out, bytes))
-        })?;
-        Some(self.alloc_string_record(string))
+        let mut out = vec![0u8; len];
+        self.with_ascii_sources(sources, |bytes| fill(&mut out, bytes))?;
+        Some(self.alloc_flat_record(crate::vm::wtf16::Units::Ascii(&out)))
     }
 
     /// `build` run on the flat ASCII bytes of `sources`, each read in place from its record or
@@ -125,14 +116,52 @@ impl Heap {
         value
     }
 
+    /// The record of `string`: a flat string's text copied into the string arenas, a rope's
+    /// halves as records of their own.
     #[inline]
     fn alloc_string_record(&mut self, string: JsString) -> Value {
+        match string.rope_halves() {
+            None => self.alloc_flat_record(string.units()),
+            Some((left, right)) => self.alloc_rope(left, right),
+        }
+    }
+
+    /// The record of a rope of `left` then `right`, each allocated as a record of its own.
+    fn alloc_rope(&mut self, left: JsString, right: JsString) -> Value {
+        let len = u32::try_from(left.len() + right.len())
+            .expect("a string's length is within MAX_STRING_UNITS");
+        let (left, right) = (self.alloc_string_record(left), self.alloc_string_record(right));
+        let (Some(left), Some(right)) = (left.direct_string_index(), right.direct_string_index())
+        else {
+            unreachable!("a rope half is a string record");
+        };
+        let ascii = self.record_is_ascii(left) && self.record_is_ascii(right);
+        self.insert_string_record(StringRecord::rope(len, left, right, ascii))
+    }
+
+    /// The record of the flat `units`, copied into the string arenas.
+    #[inline]
+    pub(crate) fn alloc_flat_record(&mut self, units: crate::vm::wtf16::Units<'_>) -> Value {
+        let ascii = matches!(units, crate::vm::wtf16::Units::Ascii(_));
+        let text = self.string_arenas.store(units);
+        self.insert_string_record(StringRecord::flat(text, ascii))
+    }
+
+    /// Whether the record `record_id` holds ASCII units, as just inserted.
+    fn record_is_ascii(&self, record_id: u32) -> bool {
+        // SAFETY: the caller names a record it just inserted, so it is live.
+        unsafe { self.string_records.get_live(record_id) }.ascii()
+    }
+
+    /// Inserts `record` in the string record space and charges it as `alloc_string_record` does.
+    #[inline]
+    fn insert_string_record(&mut self, record: StringRecord) -> Value {
         self.charge_materialized_text();
-        let payload = string.flat_unit_bytes();
+        let payload = record.payload_bytes();
         let weight = 1 + payload / payload_unit();
         self.payload_bytes = self.payload_bytes.saturating_add(payload);
         self.allocated += weight;
-        match self.string_records.try_insert(string) {
+        match self.string_records.try_insert(record) {
             Ok(record_id) => Value::direct_string(record_id),
             Err(_) => panic!("string record space exhausted"),
         }

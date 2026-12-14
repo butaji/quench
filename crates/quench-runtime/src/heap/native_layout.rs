@@ -30,14 +30,14 @@ impl Heap {
     /// direct-string Value, and finish before any safepoint (a parts string is written out
     /// there, and its form is none a row reads).
     #[inline(always)]
-    pub fn string_record_base(&self) -> Option<*const JsString> {
+    pub fn string_record_base(&self) -> Option<*const StringRecord> {
         self.string_records.base_ptr()
     }
 
     /// `string_record_base` untested, for a read that proves its receiver a direct string with a
     /// record before it addresses the table.
     #[inline(always)]
-    pub fn live_string_records(&self) -> *const JsString {
+    pub fn live_string_records(&self) -> *const StringRecord {
         self.string_records.live_base()
     }
 

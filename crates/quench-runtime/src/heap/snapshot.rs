@@ -4,6 +4,7 @@
 //! remembered, and pacing planned from the live count.
 
 use super::*;
+use super::string_record::StringRecord;
 use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
 
 impl Heap {
@@ -72,7 +73,7 @@ impl Heap {
         write_records(writer, &self.symbol_records, |writer, record| {
             record.write_snapshot(writer)
         })?;
-        write_records(writer, &self.string_records, |writer, record: &JsString| {
+        write_records(writer, &self.string_records, |writer, record| {
             record.write_snapshot(writer);
             Ok(())
         })?;
@@ -196,7 +197,7 @@ impl Heap {
             EnvironmentRecord::read_snapshot,
         )?;
         read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
-        read_records(reader, &mut heap.string_records, JsString::read_snapshot)?;
+        read_records(reader, &mut heap.string_records, StringRecord::read_snapshot)?;
         read_records(reader, &mut heap.small_strings, |reader| {
             Ok(small_strings::SmallParts::written(JsString::read_snapshot(
                 reader,
@@ -283,7 +284,7 @@ impl Heap {
         self.collection_records
             .for_each_live(|_, collection| payload += collection.payload_bytes());
         self.string_records
-            .for_each_live(|_, string| payload += string.flat_unit_bytes());
+            .for_each_live(|_, record| payload += record.payload_bytes());
         self.small_strings
             .for_each_live(|_, record| payload += record.text_bytes());
         payload

@@ -1,6 +1,7 @@
 //! The sweep's borrowed state and results: slot slabs, parallel results, stopped strings.
 
 use super::*;
+use super::string_arena::StringArenas;
 
 pub(crate) struct Slot {
     pub(super) cell: Option<Cell>,
@@ -54,12 +55,11 @@ pub(super) struct ParallelSweepResult {
 
 /// The string family's sweep in a full collection, run on a mark-pool worker while the
 /// collector sweeps the other families (`collect_with_object_roots`). It touches only the
-/// string records, the small strings and `StringAtoms`, which no other family's sweep reads. A dead string that
-/// shares an `Rc` is handed back for the collector thread to drop after the join, as
-/// `StoppedCellDrop` hands back cells: another family's dead record may drop a clone of the
-/// same `Rc` at the same time.
+/// string records, the string arenas, the small strings and `StringAtoms`, which no other family's
+/// sweep reads. A dead string's run goes back to its arena (`StringArenas::release`).
 pub(super) struct StoppedStringSweep<'a> {
     pub(super) records: &'a mut StringRecordSpace,
+    pub(super) arenas: &'a mut StringArenas,
     pub(super) small: &'a mut small_strings::SmallStringSpace,
     pub(super) atoms: &'a mut string_atoms::StringAtoms,
     pub(super) full: bool,
@@ -72,38 +72,32 @@ pub(super) struct StringSweepOutput {
     /// Units of the surviving strings, summed by full sweeps only.
     pub(super) live_bytes: usize,
     pub(super) dead_bytes: usize,
-    /// Dead strings sharing an `Rc`, for the collector thread to drop.
-    pub(super) rc_strings: Vec<JsString>,
     /// Dead small strings holding a written text, for the collector thread to drop.
     pub(super) rc_small: Vec<SmallParts>,
 }
 
-// SAFETY: the job holds exclusive borrows of the string records, small strings and atoms, which no other
-// code reads until the scope joins, with the mutator stopped. On a worker it drops only
-// strings whose drop writes no reference count (`JsString::drop_is_local`,
-// `SmallParts::drop_is_local`) and reads the
-// others' units without cloning them, so no count is written off the collector thread.
+// SAFETY: the job holds exclusive borrows of the string records, the arenas, small strings and
+// atoms, which no other code reads until the scope joins, with the mutator stopped. On a worker
+// it drops only small strings whose drop writes no reference count (`SmallParts::drop_is_local`),
+// so no count is written off the collector thread.
 unsafe impl Send for StoppedStringSweep<'_> {}
-// SAFETY: as above; `rc_strings` is only moved across the join, never touched on the worker
-// after the push.
+// SAFETY: as above; `rc_small` is only moved across the join, never touched on the worker.
 unsafe impl Send for StringSweepOutput {}
 
 impl StoppedStringSweep<'_> {
     pub(super) fn run(self, on_worker: bool) -> StringSweepOutput {
         let mut out = StringSweepOutput::default();
         let atoms = self.atoms;
-        self.records.warm_before_drop(JsString::prefetch_allocation);
+        let arenas = self.arenas;
         // Survivors are visited only by a full sweep, which recounts the payload ledger.
         let (live, _) = self
             .records
             .sweep(self.full, self.age, self.full, |record| match record {
-                RecordSweep::Keep(_, string) => out.live_bytes += string.flat_unit_bytes(),
-                RecordSweep::Dead(record_id, string) => {
+                RecordSweep::Keep(_, record) => out.live_bytes += record.payload_bytes(),
+                RecordSweep::Dead(record_id, record) => {
                     atoms.forget(record_id);
-                    out.dead_bytes += string.flat_unit_bytes();
-                    if on_worker && !string.drop_is_local() {
-                        out.rc_strings.push(string);
-                    }
+                    out.dead_bytes += record.payload_bytes();
+                    arenas.release(record.text());
                 }
             });
         // Small strings share no atom or record with them; their texts are payload as well.

@@ -6,6 +6,7 @@
 //! storage's pointer and length, the 12 bytes still. A read is answered by a view of that text
 //! (`SmallViews`), a string value held until the next collection, which no reference outlives.
 use super::records::{ParallelRecordMarks, STRING_RECORD_HOLE};
+use super::string_record::StringRecord;
 use super::*;
 use crate::vm::wtf16::Part;
 use crate::vm::wtf16::Units;
@@ -93,7 +94,7 @@ pub(super) fn trace_small(
 /// `trace_small` through a parallel view.
 pub(super) fn trace_small_if_new(
     small: &ParallelRecordMarks<'_, SmallParts>,
-    records: &ParallelRecordMarks<'_, JsString>,
+    records: &ParallelRecordMarks<'_, StringRecord>,
     local: RecordId,
     work: &mut Vec<Value>,
 ) {
@@ -109,7 +110,7 @@ pub(super) fn trace_small_if_new(
 #[inline(always)]
 pub(super) fn mark_leaf_small_if_new(
     small: &ParallelRecordMarks<'_, SmallParts>,
-    records: &ParallelRecordMarks<'_, JsString>,
+    records: &ParallelRecordMarks<'_, StringRecord>,
     local: RecordId,
     work: &mut Vec<Value>,
 ) -> bool {
@@ -261,9 +262,10 @@ impl Heap {
             return Some(unsafe { self.write_out_small_string(local) }.text_bytes());
         }
         // SAFETY: as above.
-        unsafe { self.string_record_by_id(record_id) }
-            .existing_flat()?
-            .ascii_len()
+        match unsafe { self.record_units(record_id) } {
+            Units::Ascii(bytes) => Some(bytes.len()),
+            Units::Latin1(_) | Units::Wide(_) => None,
+        }
     }
 
     /// The existing flat units of the string `value`, as `string(value)?.existing_flat()?.view()`
@@ -280,11 +282,7 @@ impl Heap {
             )));
         }
         // SAFETY: as above.
-        Some(FlatText::Record(
-            unsafe { self.string_record_by_id(record_id) }
-                .existing_flat()?
-                .view(),
-        ))
+        Some(FlatText::Record(unsafe { self.record_units(record_id) }))
     }
 
     /// The text of the parts of `record`, each part written out first.
@@ -293,7 +291,7 @@ impl Heap {
         let pieces = record.each(&self.small_templates).map(|part| match part {
             None => &[][..],
             // SAFETY: a part is a string its small string keeps alive.
-            Some(Part::Text(id)) => match unsafe { self.written_out_string(id) }.units() {
+            Some(Part::Text(id)) => match unsafe { self.record_units(id) } {
                 Units::Ascii(bytes) => bytes,
                 Units::Latin1(_) | Units::Wide(_) => {
                     unreachable!("a part is ASCII (`Vm::string_of_parts`)")

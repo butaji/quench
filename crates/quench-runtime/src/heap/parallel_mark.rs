@@ -34,7 +34,6 @@ use super::{
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
-use crate::vm::wtf16::JsString;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};

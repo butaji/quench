@@ -255,7 +255,7 @@ pub enum FlatUnits {
     /// The first `length` units of a UTF-16 append buffer. As with `WideSlice`, its units
     /// may all be ASCII (a wide slice's text appended to), so it is never taken to be ASCII.
     WidePrefix(Rc<AppendBuffer<u16>>, u32),
-    /// Parts not yet written out (`parts`); held by a string record only (`Heap::written_out_string`).
+    /// Parts not yet written out (`parts`); held by a string record only (`Heap::record_units`).
     Parts(Parts),
     /// Latin-1 units: one byte per unit, each at most U+00FF, with at least one unit at or past
     /// U+0080 (text that is all ASCII is `Short` or `Ascii`). Never held by a string record:

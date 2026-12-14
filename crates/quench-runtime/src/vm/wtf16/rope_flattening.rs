@@ -33,7 +33,7 @@ impl JsString {
     }
 
     /// The halves of a string that is still a rope.
-    pub(super) fn rope_halves(&self) -> Option<(Self, Self)> {
+    pub(crate) fn rope_halves(&self) -> Option<(Self, Self)> {
         match &self.repr {
             Repr::Flat(_) => None,
             Repr::Shared(inner) => inner

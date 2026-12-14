@@ -2,7 +2,7 @@
 //! and no method writes.
 
 use super::*;
-use crate::heap::{ArrayElements, MemoryPolicy, WasmGcRecord};
+use crate::heap::{ArrayElements, MemoryPolicy, StringRecord, WasmGcRecord};
 
 /// A shared, read-only view of the heap (`Vm::heap_reads`). Each query is the heap's own; there is no
 /// method that writes, so a tier holding one cannot change a cell behind an invalidation.
@@ -41,13 +41,13 @@ heap_reads! {
     /// The function record arena's base (`Heap::function_record_base`).
     fn function_record_base() -> Option<*const FunctionRecord>;
     /// The string record arena's base (`Heap::string_record_base`).
-    fn string_record_base() -> Option<*const JsString>;
+    fn string_record_base() -> Option<*const StringRecord>;
     /// The one-unit ASCII strings' base (`Heap::ascii_unit_strings_base`).
     fn ascii_unit_strings_base() -> Option<*const Value>;
     /// The live array records (`Heap::live_array_records`).
     fn live_array_records() -> *const ArrayObject;
     /// The live string records (`Heap::live_string_records`).
-    fn live_string_records() -> *const JsString;
+    fn live_string_records() -> *const StringRecord;
     /// The native object allocation cursor (`Heap::native_object_cursor`).
     fn native_object_cursor() -> usize;
     /// The native array allocation cursor (`Heap::native_array_cursor`).
@@ -101,7 +101,7 @@ heap_reads! {
     /// The native property values (`Heap::native_property_values`).
     fn native_property_values() -> (*const Value, usize);
     /// A string's contents (`Heap::string`).
-    fn string(value: Value) -> Option<&'a JsString>;
+    fn string(value: Value) -> Option<JsString>;
     /// Whether `value` is a heap string (`Heap::is_string`).
     fn is_string(value: Value) -> bool;
     /// An environment's record (`Heap::environment`).
@@ -145,7 +145,7 @@ impl<'a> HeapReads<'a> {
     /// # Safety
     /// As `Heap::string_record_by_id`: `record_id` names a live string record.
     #[inline(always)]
-    pub unsafe fn string_record_by_id(self, record_id: u32) -> &'a JsString {
+    pub unsafe fn string_record_by_id(self, record_id: u32) -> JsString {
         unsafe { self.0.string_record_by_id(record_id) }
     }
 }
