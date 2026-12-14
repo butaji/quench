@@ -9,7 +9,7 @@ use crate::staged::machine::{Binary, Relation};
 use quench_regexp::backtrack::machine::{
     self as m, CAPTURE_REGISTERS, Cursor, Machine, Step, UNBOUNDED,
 };
-use quench_regexp::backtrack::matcher::{Admission, MatchStage};
+use quench_regexp::backtrack::matcher::Admission;
 use quench_regexp::backtrack::native::NATIVE_ASCII_UNITS;
 use quench_regexp::backtrack::native::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 use quench_regexp::backtrack::{Inst, UnitTest};

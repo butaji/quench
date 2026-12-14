@@ -2,6 +2,7 @@
 //! their registers, computed on the interpreter's stage, then written or jumped on.
 
 use super::*;
+use crate::staged::machine::Machine as _;
 use crate::staged::wasm_float::Float;
 use crate::staged::wasm_operation::Form;
 

@@ -24,7 +24,7 @@ use super::{
 };
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::MachineStage as _;
+use quench_runtime::staged::machine::{Machine as _, MachineStage as _};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_exception::{Exception, PayloadType};
 use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION, WORD};

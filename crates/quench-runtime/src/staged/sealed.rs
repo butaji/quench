@@ -8,7 +8,7 @@
 
 use super::machine::Staged;
 use super::Stage;
-use super::machine::{Lane, MachineScalar, Unary};
+use super::machine::{Lane, Machine, MachineScalar, Unary};
 use super::region::Region;
 
 /// The bytes of one field word: every field takes a word, whatever it holds.
@@ -97,11 +97,11 @@ fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, v
 
 /// The address of the word at the int32 `index` (non-negative by its fact) of the words at `base`.
 #[inline(always)]
-pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn element<S: Stage + MachineScalar>(
     stage: &mut S,
-    base: <S as Stage>::Word,
-    index: <S as Stage>::Word,
-) -> <S as Stage>::Word {
+    base: <S as Machine>::Word,
+    index: <S as Machine>::Word,
+) -> <S as Machine>::Word {
     let wide = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }
@@ -109,11 +109,11 @@ pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
 /// The address of the word at the int32 `index` of any sign, of the words at `base`: the int32 sign-extended, so a
 /// negative index steps back from `base`.
 #[inline(always)]
-pub fn element_signed<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn element_signed<S: Stage + MachineScalar>(
     stage: &mut S,
-    base: <S as Stage>::Word,
-    index: <S as Stage>::Word,
-) -> <S as Stage>::Word {
+    base: <S as Machine>::Word,
+    index: <S as Machine>::Word,
+) -> <S as Machine>::Word {
     let wide = stage.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }

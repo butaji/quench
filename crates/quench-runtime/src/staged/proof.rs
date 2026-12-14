@@ -10,7 +10,7 @@
 //!   No test runs, and none is needed: the fact is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
-use super::machine::Staged;
+use super::machine::{Machine, Staged};
 use super::{FactEdge, NumericStage, Stage};
 use crate::typed_ir::{Representation, Type};
 
@@ -245,9 +245,9 @@ impl<W: Copy> Float64<W> {
 }
 
 /// The proved operand types a stage's numeric rows take.
-pub type IntOf<S> = Int32<<S as Stage>::Word>;
+pub type IntOf<S> = Int32<<S as Machine>::Word>;
 /// The proved binary64 operand type a stage's numeric rows take.
-pub type NumberOf<S> = Float64<<S as Stage>::Word>;
+pub type NumberOf<S> = Float64<<S as Machine>::Word>;
 
 /// An object record whose exact shape a guard proved (`ic::guard_shape`, `ic::guard_layout`,
 /// `guard::shape`, `guard::prototype`), or a fact holds (`by_fact`): its slots are read at the

@@ -30,7 +30,7 @@ use cranelift_codegen::ir::MemFlagsData;
 use quench_runtime::WasmTypes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;
-use quench_runtime::staged::machine::{Lane, MachineStage, Relation};
+use quench_runtime::staged::machine::{Lane, Machine, MachineStage, Relation};
 use quench_runtime::staged::value_encoding::{
     DIRECT_WASM_GC_HANDLE_BITS, HEAP_FAMILY_MASK, TAG_HEAP,
 };

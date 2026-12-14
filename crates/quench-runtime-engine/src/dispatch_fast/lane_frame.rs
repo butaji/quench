@@ -326,7 +326,7 @@ pub(crate) use suspends::*;
 // The fusion handlers and their install passes (`fuse_rows`, `fuse_chains`), in their own module.
 #[path = "lane_frame/fused.rs"]
 pub(crate) mod fused;
-pub(crate) use fused::{chain_row, fused_row};
+pub(crate) use fused::fused_row;
 #[cfg(feature = "lane")]
 pub(crate) use fused::{fuse_chains, fuse_rows};
 

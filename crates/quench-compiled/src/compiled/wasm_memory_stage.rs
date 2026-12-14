@@ -10,7 +10,7 @@ use super::{
 };
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::{Lane, MachineStage};
+use quench_runtime::staged::machine::{Lane, Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_memory::{
     Access, Memory, WasmMemory, WasmMemoryGrow, WasmMemoryWrite, copy, fill, load, size, store,

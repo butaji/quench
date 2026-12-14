@@ -38,7 +38,7 @@ pub(super) fn enter_cell_body_in_lane(
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
     }
-    let run = cell_body_run(cx, method, window, target, own, direct_calls, materialized, receiver);
+    let run = cell_body_run(cx, method, window, target, direct_calls, materialized, receiver);
     let exit = unsafe { vm(cx) }.run_lane_body(&run);
     let ended = cell_body_ended_in_lane(cx, window, own, target.function, method, exit);
     Some(ended)
@@ -52,7 +52,6 @@ fn cell_body_run<'a>(
     method: &'a crate::compiled::LaneMethod,
     window: Registers,
     target: &ScriptCallTarget,
-    own: &LaneView,
     direct_calls: bool,
     materialized: bool,
     receiver: Value,

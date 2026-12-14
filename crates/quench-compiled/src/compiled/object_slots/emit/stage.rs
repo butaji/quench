@@ -1,7 +1,6 @@
 //! The specializer's `Stage` implementation: each staged operation emits its residual as Cranelift IR.
 
 use super::*;
-use quench_runtime::staged::machine::Machine;
 
 impl quench_runtime::staged::machine::Machine for Emit<'_, '_> {
     type Word = ir::Value;

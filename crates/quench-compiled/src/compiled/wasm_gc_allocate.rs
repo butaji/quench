@@ -22,7 +22,7 @@ use super::{
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
-use quench_runtime::staged::machine::MachineStage;
+use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_gc::{ArrayConstruction, GcStep};
 use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION, OPERAND_SECTIONS, WORD};

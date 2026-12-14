@@ -3,6 +3,7 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 use crate::backtrack::exhaustion::reserve_frames;
+use crate::canonical::canonical;
 
 /// The interpreter's machine: the program, the subject and the run's registers and stack.
 pub(in crate::backtrack) struct Concrete<'a, T: Text + ?Sized> {

@@ -113,6 +113,7 @@ fn guard_dependencies(
                 shape,
                 slot,
                 ty,
+                layout: None,
             },
         )
         .collect()

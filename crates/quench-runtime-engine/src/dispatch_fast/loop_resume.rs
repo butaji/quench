@@ -11,7 +11,7 @@ fn resumable_site<'a>(
     memo: &quench_runtime::vm::specializations::Specializations,
     pc: u32,
 ) -> Option<(&'a LoopSite, std::rc::Rc<crate::compiled::LoopRegion>)> {
-    let mut innermost = None;
+    let mut innermost: Option<(u32, &'a LoopSite, std::rc::Rc<quench_runtime::vm::engine_types::LoopRegion>)> = None;
     for site in &own.loops {
         let span = site.backedge - site.header;
         if !(site.header..=site.backedge).contains(&pc)

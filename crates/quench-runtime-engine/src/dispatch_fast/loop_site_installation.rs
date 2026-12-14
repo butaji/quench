@@ -200,12 +200,10 @@ fn analyze_site<'live>(
             (false, None, call_boundary_pcs)
         }
         // A call may run inlined: the site makes its region once it is hot.
-        Err(failure) if failure.is_call_boundary() && live().is_some() => (
-            false,
-            false,
-            Some(failure),
-            vec![failure.pc],
-        ),
+        Err(failure) if failure.is_call_boundary() && live().is_some() => {
+            let call_boundary_pcs = vec![failure.pc];
+            (false, Some(failure), call_boundary_pcs)
+        }
         Err(failure) => rejected_site(ctx, rejections, failure),
     }
 }

@@ -234,7 +234,9 @@ impl<H: Host> Runtime<H> {
     }
 
     pub fn into_host(self) -> H {
-        let any: Box<dyn std::any::Any> = self.vm.host;
+        let mut vm = self.vm;
+        let host = std::mem::replace(&mut vm.host, Box::new(crate::host::SystemHost));
+        let any: Box<dyn std::any::Any> = host;
         match any.downcast::<H>() {
             Ok(host) => *host,
             Err(_) => unreachable!("a runtime's VM holds the host it was built with"),

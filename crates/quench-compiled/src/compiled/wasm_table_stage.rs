@@ -16,7 +16,7 @@ use super::{
 };
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::machine::MachineStage;
+use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_call::{WasmTable, indirect_target};
 use quench_runtime::staged::wasm_gc_rules::WORD;

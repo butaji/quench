@@ -4,7 +4,7 @@
 use super::{Analysis, AnalysisState, Emitter, Kind, Region, Slot};
 use cranelift_codegen::ir;
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::MachineStage;
+use quench_runtime::staged::machine::Machine;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance::{
     Instance, Storage, WasmInstance, global_get, global_set, local_register,
