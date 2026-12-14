@@ -255,13 +255,14 @@ impl Vm {
         length: usize,
         stored: Value,
     ) -> bool {
-        let Some(object) = self.heap.array_store_mut(array, stored) else {
+        let Some(edge) = self.heap.object_store_mutation(array, stored) else {
             return false;
         };
         if index < length {
             // In place where the backing takes it: a literal starts as `hole_array`'s double
             // holes, which a copy would widen for good (`set_dense_element`).
-            super::super::index::set_dense_element(object.elements_mut(), &mut self.heap.element_arena, index, stored);
+            let (elements, arena) = edge.into_elements();
+            super::super::index::set_dense_element(elements, arena, index, stored);
             return true;
         }
         self.heap.push_double_element(array, stored)

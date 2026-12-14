@@ -124,7 +124,7 @@ impl ProgramEntry {
         writer.len(arrays.len());
         for (start, array) in arrays {
             writer.len(*start as usize);
-            writer.values(&array.values_cow());
+            writer.values(array);
         }
         let sources: Vec<(usize, crate::value::Value)> = self
             .function_sources
@@ -337,7 +337,7 @@ struct RestoredEntry {
     regexp_literal_sites: usize,
     functions: usize,
     constants: Vec<Value>,
-    const_arrays: Vec<(u32, crate::heap::ArrayElements)>,
+    const_arrays: Vec<(u32, Box<[Value]>)>,
     function_sources: Vec<Option<Value>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
@@ -391,11 +391,11 @@ fn read_residual_snapshot(
 fn read_code_tables(
     reader: &mut Reader<'_>,
     functions: usize,
-) -> SnapshotResult<(Vec<(u32, crate::heap::ArrayElements)>, Vec<Option<Value>>)> {
+) -> SnapshotResult<(Vec<(u32, Box<[Value]>)>, Vec<Option<Value>>)> {
     let const_arrays = read_list(reader, |reader| {
         let start = u32::try_from(reader.len()?)
             .map_err(|_| SnapshotError("snapshot constant array start".into()))?;
-        Ok((start, crate::heap::ArrayElements::from(reader.values()?)))
+        Ok((start, reader.values()?.into_boxed_slice()))
     })?;
     let mut function_sources = Vec::new();
     let sources = read_list(reader, |reader| {

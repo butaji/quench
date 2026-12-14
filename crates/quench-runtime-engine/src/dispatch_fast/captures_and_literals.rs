@@ -388,15 +388,11 @@ fn const_array_in_lane(
     array: WideInstruction,
 ) -> Option<()> {
     let start = array.constant_index();
-    let elements = vm.programs.const_array(
+    let array_value = vm.const_array_object(
         unsafe { (*cx).program },
         start,
         usize::from(array.element_count()),
     )?;
-    let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(
-        Vm::empty_object(vm.proto.array),
-        elements,
-    ));
     r.set(array.result_register(), array_value);
     Some(())
 }

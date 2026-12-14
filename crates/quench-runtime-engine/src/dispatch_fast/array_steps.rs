@@ -204,7 +204,7 @@ fn array_iteration_setup_in_lane(
     if !unsafe { (*cx).script_calls } {
         return None;
     }
-    let length = array_object_in_lane(vm, receiver)?.elements().len();
+    let length = vm.heap_reads().array_element_len(receiver)?;
     if vm.own_array_length(receiver) != Some(length) {
         return None;
     }
@@ -257,7 +257,7 @@ pub(crate) fn array_object_in_lane(
 /// which HasProperty finds and Get reads observing nothing.
 #[inline(always)]
 fn dense_element_in_lane(vm: &Vm, receiver: Value, index: usize) -> Option<Value> {
-    step_rules::present(array_object_in_lane(vm, receiver)?.elements().get(index)?)
+    step_rules::present(vm.heap_reads().array_element_at(receiver, index)?)
 }
 
 /// `apply_array_step_in_lane` of the innermost entry `step` already holds, so the in-place step

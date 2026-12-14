@@ -38,13 +38,15 @@ impl Heap {
         let Some(vector) = self.properties.copy_run(source_vector, len, shape) else {
             return false;
         };
-        let (object, arena, extras) = self
-            .object_and_arena_mut(target)
+        let (object, arena, extras, elements) = self
+            .object_arenas_mut(target)
             .expect("property owner is an object");
         let previous = object.replace_property_storage(
             vector,
             [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
             arena,
+            extras,
+            elements,
         );
         arena.release(previous);
         true

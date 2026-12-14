@@ -1,7 +1,7 @@
 //! An object's inline property values leaving their payload word for the arena.
 use super::cell::Object;
 use super::extras_arena::ExtrasArena;
-use super::{Heap, ValueArena};
+use super::{ElementArena, Heap, ValueArena};
 use crate::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 
@@ -10,23 +10,25 @@ impl Heap {
     /// cannot hold does, so each slot has an address native code can write
     /// (`flat_property_mut_ptr_unchecked`). It may grow the arena: take no slot address first.
     pub fn spill_inline_properties(&mut self, object: Value) {
-        let Some((data, properties, extras)) = self.object_and_arena_mut(object) else {
+        let Some((data, properties, extras, elements)) = self.object_arenas_mut(object) else {
             return;
         };
         let length = properties.len(data.properties(extras));
         let Some(values) = data.inline_properties(extras).filter(|_| length > 0) else {
             return;
         };
-        widen_inline_storage(data, properties, extras, data.shape(), length, 0, values[0]);
+        let shape = data.shape();
+        widen_inline_storage(data, properties, extras, elements, shape, length, 0, values[0]);
     }
 
     #[cold]
     pub(super) fn widen_inline_property(&mut self, object: Value, slot: usize, value: Value) {
-        let (data, properties, extras) = self
-            .object_and_arena_mut(object)
+        let (data, properties, extras, elements) = self
+            .object_arenas_mut(object)
             .expect("property owner is an object");
         let length = properties.len(data.properties(extras));
-        widen_inline_storage(data, properties, extras, data.shape(), length, slot, value);
+        let shape = data.shape();
+        widen_inline_storage(data, properties, extras, elements, shape, length, slot, value);
     }
 }
 
@@ -36,6 +38,7 @@ pub(super) fn widen_inline_storage(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     shape: u32,
     length: usize,
     slot: usize,
@@ -49,6 +52,7 @@ pub(super) fn widen_inline_storage(
         [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         properties,
         extras,
+        elements,
     );
     properties.release(previous);
 }

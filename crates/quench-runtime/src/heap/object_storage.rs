@@ -102,8 +102,13 @@ impl Heap {
         values: &[Value],
     ) -> Value {
         let (properties, inline_properties) = self.initial_object_storage(shape, values, false);
-        let previous =
-            array.replace_property_storage(properties, inline_properties, &mut self.properties);
+        let previous = array.replace_property_storage(
+            properties,
+            inline_properties,
+            &mut self.properties,
+            &mut self.extras_arena,
+            &mut self.element_arena,
+        );
         self.properties.release(previous);
         self.alloc_array(array)
     }
@@ -123,10 +128,10 @@ impl Heap {
         self.properties.note_shape_values(shape, values, &referents);
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {
-            let (object, arena, extras) = self
-                .object_and_arena_mut(owner)
+            let (object, arena, extras, elements) = self
+                .object_arenas_mut(owner)
                 .expect("property owner is an object");
-            object.replace_property_storage(properties, inline_properties, arena, extras)
+            object.replace_property_storage(properties, inline_properties, arena, extras, elements)
         };
         self.properties.release(previous);
     }

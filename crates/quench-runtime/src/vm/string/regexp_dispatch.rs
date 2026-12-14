@@ -81,7 +81,7 @@ impl Vm {
                 |run| parts.push(self.split_piece(run)),
             );
         }
-        let values = crate::heap::ArrayElements::from_slice(&parts);
+        let values = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &parts);
         self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             values,

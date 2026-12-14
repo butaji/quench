@@ -4,7 +4,7 @@ use super::*;
 use crate::engine_prelude::operations::{
     ADDITION, immediate_number_pair, number_operator, number_value_operator,
 };
-use quench_runtime::heap::{ArrayObject, ArrayStorageProofs, Heap, LaneProofScope, Object};
+use quench_runtime::heap::{ArrayStorageProofs, Heap, LaneProofScope, Object};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
@@ -122,7 +122,7 @@ fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: R
 }
 
 fn array(heap: &mut Heap, values: &[Value]) -> Value {
-    heap.alloc_array(ArrayObject::new(Object::new(Value::NULL), values.to_vec()))
+    heap.alloc_array_of(Value::NULL, values)
 }
 
 fn compare(proofs: &ArrayStorageProofs, initial: [Value; REGISTER_COUNT]) -> Stop {

@@ -53,6 +53,7 @@ pub(super) fn append_property(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     slot: usize,
     value: Value,
     shape: u32,
@@ -64,7 +65,7 @@ pub(super) fn append_property(
     if vector.is_narrow() {
         // An add grows the run, which only a wide run does (`ValueArena::push`).
         vector = properties.widen(vector);
-        data.set_properties(vector, properties, extras);
+        data.set_properties(vector, properties, extras, elements);
     }
     if !vector.has_inline_property_storage() {
         let before = vector.into_parts();
@@ -72,14 +73,14 @@ pub(super) fn append_property(
         // An append within its range leaves the storage as it was; `set_shape` below
         // records the grown shape.
         if vector.into_parts() != before {
-            data.set_properties(vector, properties, extras);
+            data.set_properties(vector, properties, extras, elements);
         }
     } else if slot < INLINE_PROPERTY_COUNT {
-        if !data.store_inline_narrow(extras, slot, value) {
-            widen_inline_storage(data, properties, extras, shape, slot + 1, slot, value);
+        if !data.store_inline_narrow(extras, elements, slot, value) {
+            widen_inline_storage(data, properties, extras, elements, shape, slot + 1, slot, value);
         }
     } else {
-        outgrow_inline_storage(data, properties, extras, slot, shape, value);
+        outgrow_inline_storage(data, properties, extras, elements, slot, shape, value);
     }
     data.set_shape(shape, properties, extras);
 }
@@ -91,6 +92,7 @@ pub(super) fn outgrow_inline_storage(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     slot: usize,
     shape: u32,
     value: Value,
@@ -100,7 +102,13 @@ pub(super) fn outgrow_inline_storage(
     let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
     grown[..INLINE_PROPERTY_COUNT].copy_from_slice(&inline);
     let moved = properties.with_values(shape, &grown);
-    data.replace_property_storage(moved, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], properties);
+    data.replace_property_storage(
+        moved,
+        [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+        properties,
+        extras,
+        elements,
+    );
 }
 
 /// Join an initialized object's contents at publication or a new live-heap census.
@@ -116,7 +124,7 @@ pub(super) fn join_object_slot_values(
     }
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
-        let value = unsafe { read_exact_slot(object, properties, extras, slot) };
+        let value = unsafe { read_exact_slot(object, properties, slot) };
         properties.note_shape_value(shape, slot, value, direct_referent(records, value));
     }
 }
@@ -126,12 +134,7 @@ pub(super) fn join_object_slot_values(
 /// # Safety
 /// The slot exists and the object is not in dictionary storage.
 #[inline(always)]
-pub(super) unsafe fn read_exact_slot(
-    object: &Object,
-    properties: &ValueArena,
-    extras: &impl ExtrasRead,
-    slot: usize,
-) -> Value {
+pub(super) unsafe fn read_exact_slot(object: &Object, properties: &ValueArena, slot: usize) -> Value {
     // SAFETY: the caller proves the exact slot exists; the arena holds the object's run.
     unsafe { crate::staged::concrete_own_read(object, properties.values_base(), slot) }
 }
@@ -152,6 +155,7 @@ pub(super) fn store_exact_slot(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     slot: usize,
     value: Value,
     layout: PropertyStoreLayout,
@@ -174,7 +178,7 @@ pub(super) fn store_exact_slot(
         unsafe { properties.set_flat_at(start, slot, value) };
         return true;
     }
-    store_by_storage(data, properties, extras, slot, value, layout)
+    store_by_storage(data, properties, extras, elements, slot, value, layout)
 }
 
 /// `store_exact_slot`'s store by the object's storage form, once the plain arena run is ruled
@@ -183,6 +187,7 @@ pub(super) fn store_by_storage(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     slot: usize,
     value: Value,
     layout: PropertyStoreLayout,
@@ -192,21 +197,21 @@ pub(super) fn store_by_storage(
         ExactStorage::Plain(start) => unsafe { properties.set_flat_at(start, slot, value) },
         // An object without extras was never a prototype: its store moves no epoch.
         ExactStorage::PackedInline => {
-            if !store_packed_inline(data, properties, extras, slot, value, layout) {
+            if !store_packed_inline(data, properties, extras, elements, slot, value, layout) {
                 return false;
             }
         }
         // A prototype's store of the value it holds changes nothing its readers took. SAFETY: as above.
         ExactStorage::Extended { .. }
             if data.was_used_as_prototype(extras)
-                && unsafe { read_exact_slot(data, properties, extras, slot) } == value => {}
+                && unsafe { read_exact_slot(data, properties, slot) } == value => {}
         ExactStorage::Extended { inline } => {
-            data.note_value_write(slot);
+            data.note_value_write(extras, slot);
             // SAFETY: as above.
             unsafe { store_extended_slot(data, properties, extras, slot, value, inline) };
         }
         ExactStorage::Narrow => {
-            if !store_narrow_run(data, properties, extras, slot, value, layout) {
+            if !store_narrow_run(data, properties, extras, elements, slot, value, layout) {
                 return false;
             }
         }
@@ -220,6 +225,7 @@ pub(super) fn store_packed_inline(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     slot: usize,
     value: Value,
     layout: PropertyStoreLayout,
@@ -231,7 +237,8 @@ pub(super) fn store_packed_inline(
         return false;
     }
     let length = properties.len(data.properties(extras));
-    widen_inline_storage(data, properties, extras, data.shape(), length, slot, value);
+    let shape = data.shape();
+    widen_inline_storage(data, properties, extras, elements, shape, length, slot, value);
     true
 }
 
@@ -250,7 +257,7 @@ pub(super) unsafe fn store_extended_slot(
     inline: bool,
 ) {
     if inline {
-        data.store_extended_inline(slot, value);
+        data.store_extended_inline(extras, slot, value);
     } else {
         // SAFETY: the caller proves that the property slot exists outside dictionary storage.
         unsafe { properties.set_flat_unchecked(data.properties(extras), slot, value) };

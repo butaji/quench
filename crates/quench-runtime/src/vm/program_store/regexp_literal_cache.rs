@@ -26,21 +26,23 @@ impl ProgramStore {
         self.entry(id).map_or(&[], |entry| &entry.constants[..])
     }
 
+    /// The values of the constant array of `count` constants from `start`: a template the caller
+    /// materializes as a run of its own (`ArrayElements::from_slice`), never a run held here.
     pub fn const_array(
         &mut self,
         id: ProgramId,
         start: usize,
         count: usize,
-    ) -> Option<crate::heap::ArrayElements> {
+    ) -> Option<Box<[Value]>> {
         let entry = self.entry_mut(id)?;
         let end = start.checked_add(count)?;
         let key = u32::try_from(start).ok()?;
         if let Some(cached) = entry.const_arrays.get(&key) {
             return Some(cached.clone());
         }
-        let elements = crate::heap::ArrayElements::from_slice(entry.constants.get(start..end)?);
-        entry.const_arrays.insert(key, elements.clone());
-        Some(elements)
+        let values: Box<[Value]> = entry.constants.get(start..end)?.into();
+        entry.const_arrays.insert(key, values.clone());
+        Some(values)
     }
 
     pub(crate) fn function_source(&self, id: ProgramId, function: u32) -> Option<Value> {

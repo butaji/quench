@@ -22,7 +22,9 @@ impl Heap {
     /// Whether `indices` is everything from the array's dense length to its end, which a
     /// whole-tail fill replaces (`fill_array_tail`) within the longest resize.
     pub(crate) fn fills_sparse_tail(&self, array: Value, indices: &std::ops::Range<usize>) -> bool {
-        let dense = self.array(array).map_or(0, ArrayObject::element_len);
+        let dense = self
+            .array(array)
+            .map_or(0, |array| array.element_len(&self.extras_arena, &self.element_arena));
         indices.start <= dense
             && indices.end > dense
             && indices.end == self.sparse_length(array).unwrap_or(dense)
@@ -35,14 +37,15 @@ impl Heap {
     pub(crate) fn fill_array_tail(&mut self, array: Value, value: Value) {
         self.note_prototype_elements(array);
         self.write_barrier(array);
-        let length = self
-            .sparse_length(array)
-            .or_else(|| self.array(array).map(ArrayObject::element_len));
+        let length = self.sparse_length(array).or_else(|| {
+            self.array(array)
+                .map(|array| array.element_len(&self.extras_arena, &self.element_arena))
+        });
         if let Some(mut mutation) = self.object_mutation(array) {
             mutation.take_sparse();
         }
-        self.grow_array_elements(array, |elements| {
-            elements.resize(length.unwrap_or(0), value)
+        self.grow_array_elements(array, |elements, arena| {
+            elements.resize(arena, length.unwrap_or(0), value)
         });
     }
 }

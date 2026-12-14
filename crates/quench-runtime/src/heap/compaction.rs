@@ -191,13 +191,14 @@ impl Heap {
         };
         let properties = &mut self.properties;
         let extras = &mut self.extras_arena;
+        let elements = &mut self.element_arena;
         for (_, owner) in owners {
             let object = spaces.owner_object(owner);
             let mut vector = object.properties(extras);
             // A plain object's values may take a narrow run (`value_vec::NARROW_FORM`).
             let narrows = Self::compacts_narrow(owner, object);
             target += properties.compact_vector(&mut vector, target, narrows);
-            object.set_properties(vector, properties, extras);
+            object.set_properties(vector, properties, extras, elements);
         }
         properties.finish_compaction(target);
     }

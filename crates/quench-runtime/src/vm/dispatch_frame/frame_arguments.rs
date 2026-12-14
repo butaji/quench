@@ -221,10 +221,8 @@ impl Vm {
             return Ok(self.rest_parameter_array(args));
         }
         let mapped = function.arguments_are_mapped();
-        let mut array = self.heap.new_array(
-            Self::empty_object(self.proto.object),
-            crate::heap::ArrayElements::from_slice(args),
-        );
+        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, args);
+        let mut array = self.heap.new_array(Self::empty_object(self.proto.object), elements);
         array.set_arguments_object(self.heap.extras_arena_mut());
         if function.arguments_alias_parameters() {
             let count = crate::vm::arguments::mapped_argument_count(function, args.len());

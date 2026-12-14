@@ -32,6 +32,28 @@ impl Heap {
         Some(unsafe { self.array_records.get_live_mut_unbarriered(record_id) })
     }
 
+    /// `ArrayObject::replace_in_place` of the direct array `value` at `index`, for a value the
+    /// write barrier passes unlogged (`record_array_store_mut_unlogged`); `false` otherwise.
+    #[inline(always)]
+    pub(crate) fn replace_record_element_unlogged(
+        &mut self,
+        value: Value,
+        index: usize,
+        stored: Value,
+    ) -> bool {
+        let Some(record_id) = value.direct_array_index() else {
+            return false;
+        };
+        if self.array_records.store_logs(record_id, stored) {
+            return false;
+        }
+        let (extras, arena) = (&mut self.extras_arena, &mut self.element_arena);
+        // SAFETY: direct-array Values name live records; `&mut self` is exclusive; the store
+        // logs nothing.
+        let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
+        array.replace_in_place(index, stored, extras, arena)
+    }
+
     /// `array_mut` for a store of `stored` into the array's elements.
     #[inline(always)]
     pub(crate) fn array_store_mut(
@@ -157,6 +179,23 @@ impl Heap {
     ) -> Option<&mut super::super::ArrayElements> {
         self.array_elements_and_arena(value)
             .map(|(elements, _)| elements)
+    }
+
+    /// Takes the backing of the direct array `value`, leaving it the shared empty run; `None`
+    /// where `value` is no direct array. The taken backing keeps its owner.
+    pub(crate) fn take_array_elements(&mut self, value: Value) -> Option<super::super::ArrayElements> {
+        let (elements, _) = self.array_elements_and_arena(value)?;
+        Some(std::mem::replace(elements, super::super::ArrayElements::new()))
+    }
+
+    /// Replaces the backing of the direct array `value` with `fresh`, giving up the old one's
+    /// owner; `false`, which changes nothing, where `value` is no direct array.
+    pub(crate) fn replace_array_elements(&mut self, value: Value, fresh: super::super::ArrayElements) -> bool {
+        let Some((elements, arena)) = self.array_elements_and_arena(value) else {
+            return false;
+        };
+        std::mem::replace(elements, fresh).release(arena);
+        true
     }
 
     /// Grows the elements `array` owns through `grow`, charging what their capacity grew

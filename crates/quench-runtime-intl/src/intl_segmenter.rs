@@ -249,9 +249,8 @@ impl Vm {
         if index >= text.units().len() {
             return None;
         }
-        let elements = self.heap_reads().array_elements(boundaries)?;
+        let elements = self.heap_reads().array_values_cow(boundaries)?;
         let end = elements
-            .values_cow()
             .partition_point(|boundary| boundary.as_number().unwrap_or(0.0) <= index as f64);
         let (start, end) = end
             .checked_sub(1)

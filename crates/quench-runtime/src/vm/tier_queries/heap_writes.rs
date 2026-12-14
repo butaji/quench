@@ -52,6 +52,43 @@ impl Vm {
     pub fn allocate_array(&mut self, object: ArrayObject) -> Value {
         self.heap.alloc_array(object)
     }
+    /// The writable wide view of the record array `value`'s own backing, for the loop tier's
+    /// stores: its first value, its length and its capacity. `None`, which changes nothing, where
+    /// the backing is shared with another owner (`ArrayElements::owner_count` is not one).
+    pub fn record_array_wide_view(&mut self, value: Value) -> Option<(*mut Value, usize, usize)> {
+        let (elements, arena) = self.heap.array_elements_and_arena(value)?;
+        if elements.owner_count(&*arena) != 1 {
+            return None;
+        }
+        let elements = crate::vm::index::mutable_array_elements(elements, arena);
+        Some((elements.as_mut_ptr(arena), elements.len(arena), elements.capacity(&*arena)))
+    }
+
+    /// Reserves room for one more element of the dense array `array`'s own backing, a double
+    /// backing keeping its kind (`ArrayElements::reserve_double`), and answers the backing's
+    /// capacity before and after. `None`, which changes nothing, where the backing is shared.
+    pub fn reserve_record_array_element(&mut self, array: Value) -> Option<(usize, usize)> {
+        let (elements, arena) = self.heap.array_elements_and_arena(array)?;
+        if elements.owner_count(&*arena) != 1 {
+            return None;
+        }
+        if elements.is_double(&*arena) {
+            let before = elements.capacity(&*arena);
+            elements.reserve_double(arena, 1);
+            return Some((before, elements.capacity(&*arena)));
+        }
+        let elements = crate::vm::index::mutable_array_elements(elements, arena);
+        let before = elements.capacity(&*arena);
+        elements.reserve(arena, 1);
+        Some((before, elements.capacity(&*arena)))
+    }
+
+    /// A new array of `values`, copied into a run of its own, with the object of `prototype`
+    /// (`Heap::alloc_array_of`), for the library's arrays built from a list of values.
+    #[inline(always)]
+    pub fn allocate_array_of(&mut self, prototype: Value, values: &[Value]) -> Value {
+        self.heap.alloc_array_of(prototype, values)
+    }
     /// A new environment and its slots' storage (`Heap::alloc_environment`).
     #[inline(always)]
     pub fn allocate_environment(

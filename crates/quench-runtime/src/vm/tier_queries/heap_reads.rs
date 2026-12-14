@@ -143,6 +143,70 @@ heap_reads! {
 }
 
 impl<'a> HeapReads<'a> {
+    /// The dense element count of the array `value` names (`ArrayObject::element_len`), for
+    /// the lane's array steps.
+    #[inline(always)]
+    pub fn array_element_len(self, value: Value) -> Option<usize> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value).map(|array| array.element_len(extras, arena))
+    }
+
+    /// The element at `slot` of the array `value` names (`ArrayObject::element_at`).
+    #[inline(always)]
+    pub fn array_element_at(self, value: Value, slot: usize) -> Option<Value> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value)?.element_at(slot, extras, arena)
+    }
+
+    /// The owners of the backing of the array `value` names (`ArrayElements::owner_count`).
+    #[inline(always)]
+    pub fn array_owner_count(self, value: Value) -> Option<usize> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        let elements = self.0.record_array(value)?.elements(extras);
+        Some(elements.owner_count(arena))
+    }
+
+    /// Whether the backing of the array `value` names holds raw doubles (`ArrayElements::is_double`).
+    #[inline(always)]
+    pub fn array_is_double(self, value: Value) -> bool {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0
+            .record_array(value)
+            .is_some_and(|array| array.elements(extras).is_double(arena))
+    }
+
+    /// The raw doubles of the array `value` names, when its backing holds only doubles
+    /// (`ArrayElements::packed_double_values`).
+    #[inline(always)]
+    pub fn array_packed_doubles(self, value: Value) -> Option<&'a [f64]> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value)?.elements(extras).packed_double_values(arena)
+    }
+
+    /// The values of the array `value` names, borrowed where its backing holds wide values
+    /// (`ArrayElements::values_cow`).
+    #[inline(always)]
+    pub fn array_values_cow(self, value: Value) -> Option<std::borrow::Cow<'a, [Value]>> {
+        let arena = &self.0.element_arena;
+        self.0.array_elements(value).map(|elements| elements.values_cow(arena))
+    }
+
+    /// The element at `index` of the array `value` names, as `ArrayElements::get` reads it.
+    #[inline(always)]
+    pub fn array_get(self, value: Value, index: usize) -> Option<Value> {
+        let arena = &self.0.element_arena;
+        self.0.array_elements(value)?.get(arena, index)
+    }
+
+    /// The wide values of the array `value` names (`ArrayElements::wide_values`).
+    #[inline(always)]
+    pub fn array_wide_values(self, value: Value) -> Option<&'a [Value]> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value)?.elements(extras).wide_values(arena)
+    }
+}
+
+impl<'a> HeapReads<'a> {
     /// Property `slot` of `object` by its shape (`Heap::property_get_shaped`).
     ///
     /// # Safety

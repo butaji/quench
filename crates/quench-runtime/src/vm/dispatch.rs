@@ -127,9 +127,24 @@ impl Vm {
         start: usize,
         count: usize,
     ) -> Option<Value> {
-        let elements = self.programs.const_array(program, start, count)?;
+        let values = self.programs.const_array(program, start, count)?;
+        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &values);
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         Some(self.heap.alloc_fresh_array(prototype, elements))
+    }
+
+    /// The array of the `count` constants from `start` of `program` as the lane's literal makes
+    /// it (`Vm::empty_object` of the array prototype, no fresh-array form).
+    pub fn const_array_object(
+        &mut self,
+        program: ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<Value> {
+        let values = self.programs.const_array(program, start, count)?;
+        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &values);
+        let object = Self::empty_object(self.proto.array);
+        Some(self.heap.alloc_new_array(object, elements))
     }
 }
 

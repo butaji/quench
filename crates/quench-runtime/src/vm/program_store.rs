@@ -133,7 +133,7 @@ struct ProgramEntry {
     /// The elements of the constant array literals that ran, by their first constant: few
     /// programs run any, so a table dense over every constant touched a page per 256 of them
     /// for nothing (an indirect eval of a 2 MB bundle, every load).
-    const_arrays: FxHashMap<u32, crate::heap::ArrayElements>,
+    const_arrays: FxHashMap<u32, Box<[Value]>>,
     /// The source texts `Function.prototype.toString` made, by function; the table ends at the
     /// highest function printed.
     function_sources: Vec<Option<Value>>,

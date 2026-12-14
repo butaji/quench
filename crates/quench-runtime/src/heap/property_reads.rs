@@ -105,7 +105,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
-        unsafe { read_exact_slot(object, &self.properties, &self.extras_arena, slot) }
+        unsafe { read_exact_slot(object, &self.properties, slot) }
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety

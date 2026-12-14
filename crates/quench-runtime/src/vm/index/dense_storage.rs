@@ -82,7 +82,7 @@ impl Vm {
             || !array.holds_ordinary_elements(&self.heap.extras_arena)
             || !array
                 .elements(&self.heap.extras_arena)
-                .get(index)
+                .get(&self.heap.element_arena, index)
                 .is_some_and(|element| element.is_deleted())
         {
             return false;
@@ -91,9 +91,7 @@ impl Vm {
         if !self.chain_holds_no_index(proto) {
             return false;
         }
-        self.heap
-            .record_array_store_mut_unlogged(object, value)
-            .is_some_and(|array| array.replace_in_place(index, value))
+        self.heap.replace_record_element_unlogged(object, index, value)
     }
 
     /// `try_replace_dense_element` of an array whose object is a record and whose elements no

@@ -58,7 +58,12 @@ impl Heap {
             // A promoted plain object's values may take a narrow run, as at compaction.
             let narrows = !object.has_extras();
             self.properties.evacuate_young(&mut vector, narrows);
-            object.set_properties(vector, &mut self.properties, &mut self.extras_arena);
+            object.set_properties(
+                vector,
+                &mut self.properties,
+                &mut self.extras_arena,
+                &mut self.element_arena,
+            );
         }
         self.properties.finish_young_cycle();
     }
@@ -70,6 +75,7 @@ impl Heap {
             object_records,
             properties,
             extras_arena: extras,
+            element_arena: elements,
             ..
         } = self;
         object_records.for_each_live_mut(|_, object| {
@@ -85,7 +91,7 @@ impl Heap {
                 return;
             }
             if let Some(narrow) = properties.narrow_into_released(vector) {
-                object.set_properties(narrow, properties, extras);
+                object.set_properties(narrow, properties, extras, elements);
             }
         });
     }
@@ -262,6 +268,7 @@ pub(super) fn store_narrow_run(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     slot: usize,
     value: Value,
     layout: PropertyStoreLayout,
@@ -272,7 +279,7 @@ pub(super) fn store_narrow_run(
         None if layout != PropertyStoreLayout::MayWiden => return false,
         None => {
             let wide = properties.widen_for_value(data.properties(extras));
-            data.set_properties(wide, properties, extras);
+            data.set_properties(wide, properties, extras, elements);
             // SAFETY: as above; the widened run holds every slot.
             unsafe { properties.set_unchecked(data.properties(extras), slot, value) };
         }

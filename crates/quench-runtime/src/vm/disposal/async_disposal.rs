@@ -98,11 +98,16 @@ impl Vm {
     }
 
     fn set_async_disposal_state_value(&mut self, state: Value, slot: usize, value: Value) {
-        if let Some(elements) = self.heap.array_elements_mut(state) {
-            let mut updated = elements.to_vec();
-            updated[slot] = value;
-            *elements = updated.into();
-        }
+        let Some(mut updated) = self
+            .heap
+            .array_elements(state)
+            .map(|elements| elements.to_vec(&self.heap.element_arena))
+        else {
+            return;
+        };
+        updated[slot] = value;
+        let fresh = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &updated);
+        self.heap.replace_array_elements(state, fresh);
     }
 
     fn async_disposal_cursor(&self, state: Value) -> usize {

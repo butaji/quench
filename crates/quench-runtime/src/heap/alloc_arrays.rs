@@ -27,6 +27,13 @@ impl Heap {
         self.alloc_admitted_array(object, prototype)
     }
 
+    /// A new array of `values`, copied into a run of its own, of the object `Object::new(prototype)`.
+    #[inline(always)]
+    pub fn alloc_array_of(&mut self, prototype: Value, values: &[Value]) -> Value {
+        let elements = ArrayElements::from_slice(&mut self.element_arena, values);
+        self.alloc_new_array(Object::new(prototype), elements)
+    }
+
     /// `alloc_array` of `ArrayObject::new(object, elements)`, with the object's extras taken from the arena.
     #[inline(always)]
     pub(crate) fn alloc_new_array(&mut self, object: Object, elements: ArrayElements) -> Value {

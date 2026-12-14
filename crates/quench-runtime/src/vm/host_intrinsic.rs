@@ -193,8 +193,8 @@ impl Vm {
                 return arr;
             }
         }
-        self.heap
-            .alloc_fresh_array(Value::NULL, ArrayElements::from_slice(&extra))
+        let elements = ArrayElements::from_slice(&mut self.heap.element_arena, &extra);
+        self.heap.alloc_fresh_array(Value::NULL, elements)
     }
 
     /// `PackTrailingReturns` of `args`, whose last is the first value of the call before it.
@@ -205,11 +205,11 @@ impl Vm {
             &self.call.extra_returns,
         )?;
         let elements = if extra.is_empty() {
-            ArrayElements::from_slice(window)
+            ArrayElements::from_slice(&mut self.heap.element_arena, window)
         } else {
             let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT]>::from_slice(window);
             values.extend_from_slice(extra);
-            ArrayElements::from_slice(&values)
+            ArrayElements::from_slice(&mut self.heap.element_arena, &values)
         };
         self.reset_extra_returns_if_set();
         // The array the host function makes (`NativeContext::create_indexed_table`): a zero-based
@@ -295,8 +295,8 @@ impl Vm {
         if index >= len {
             return None;
         }
-        let elements = self.heap.array_elements_mut(tbl)?;
-        let taken = super::index::mutable_array_elements(elements).remove(index);
+        let (elements, arena) = self.heap.array_elements_and_arena(tbl)?;
+        let taken = super::index::mutable_array_elements(elements, arena).remove(arena, index);
         Some(self.set_return_values(&[hole_as_undefined(taken)]))
     }
 

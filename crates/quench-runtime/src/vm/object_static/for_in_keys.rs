@@ -180,21 +180,19 @@ impl Vm {
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
-            let values = self
+            let (backing, arena) = self
                 .heap
-                .array_mut(state)
-                .expect("spared for-in state")
-                .elements_mut()
-                .make_mut();
-            elements
-                .into_iter()
-                .enumerate()
-                .for_each(|(index, value)| values.set(index, value));
+                .array_elements_and_arena(state)
+                .expect("spared for-in state");
+            let values = backing.make_mut(arena);
+            for (index, value) in elements.into_iter().enumerate() {
+                values.set(arena, index, value);
+            }
             return state;
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
-        let object =
-            self.heap.fresh_array(self.proto.array, ArrayElements::from_slice(&elements));
+        let backing = ArrayElements::from_slice(&mut self.heap.element_arena, &elements);
+        let object = self.heap.fresh_array(self.proto.array, backing);
         self.heap.alloc_array(object)
     }
 
@@ -465,14 +463,8 @@ impl Vm {
 
 impl Vm {
     /// The array of for-in `keys` with `prototype`.
-    pub(super) fn alloc_for_in_key_array(
-        &mut self,
-        keys: crate::heap::ArrayElements,
-        prototype: Value,
-    ) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            keys,
-        )
+    pub(super) fn alloc_for_in_key_array(&mut self, keys: &[Value], prototype: Value) -> Value {
+        let elements = ArrayElements::from_slice(&mut self.heap.element_arena, keys);
+        self.heap.alloc_new_array(Self::empty_object(prototype), elements)
     }
 }

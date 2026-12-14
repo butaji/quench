@@ -197,7 +197,7 @@ fn resolved_list_binding_in_lane<'a>(
         return Some(Err(Err(exit(ip))));
     };
     let values = match listed {
-        Some(length) => Listed::Held(vm.heap_reads().array_elements(list)?.values_cow(), length),
+        Some(length) => Listed::Held(vm.heap_reads().array_values_cow(list)?, length),
         None => Listed::Held(std::borrow::Cow::Borrowed(&[][..]), 0),
     };
     Some(Ok(ListedActivation {

@@ -190,12 +190,13 @@ impl Heap {
             object_records,
             properties,
             extras_arena,
+            element_arena,
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         if !data.properties(extras_arena).has_inline_property_storage()
-            || !data.store_inline_narrow(slot, value)
+            || !data.store_inline_narrow(extras_arena, element_arena, slot, value)
         {
             return self.property_set(object, slot, value);
         }
