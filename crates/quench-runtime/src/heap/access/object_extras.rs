@@ -11,7 +11,6 @@ use super::widen_narrow_run;
 use crate::bitset::BitSet;
 use crate::bytecode::Atom;
 use crate::host::ModuleSource;
-use crate::heap::element_arena::ElementArena;
 use crate::value::Value;
 use crate::vm::program_store::ProgramId;
 

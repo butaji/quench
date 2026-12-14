@@ -7,6 +7,12 @@ impl Vm {
         self.heap.promise(promise).map(|promise| &promise.record)
     }
 
+    /// The state and result of `promise`, copied out so the caller can act on the Vm while it
+    /// holds them.
+    pub(crate) fn promise_settlement(&self, promise: Value) -> Option<(PromiseState, Value)> {
+        self.promise_record(promise).map(|record| (record.state(), record.result()))
+    }
+
     /// The state of `promise` for an update; the heap's write barrier logs the promise, so a
     /// minor collection sees the reactions and result stored into an old one.
     pub(super) fn promise_record_mut(

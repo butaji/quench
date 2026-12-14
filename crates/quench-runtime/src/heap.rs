@@ -155,7 +155,6 @@ pub(crate) use crate::staged::element_run_layout::{
     ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
     ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE,
 };
-#[allow(unused_imports)]
 pub use array_elements::{
     ArrayElements, DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, Origin, OTHERS_UNKNOWN, UniqueElements,
 };
@@ -165,7 +164,6 @@ pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
-#[allow(unused_imports)]
 pub use array_proofs::{
     ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK, armed_proofs_address,
     index_free_chain_link, index_free_chain_link_address, retire_array_storage_proofs,
@@ -218,7 +216,6 @@ mod image_pages;
 pub(crate) use image_pages::ImagePages;
 pub(crate) mod extras_arena;
 use extras_arena::{ExtrasArena, ExtrasRead};
-#[allow(dead_code)]
 mod side_arena;
 pub(crate) use side_arena::{ArenaImage, ArenaKind};
 mod native_layout;
@@ -236,7 +233,6 @@ pub(crate) use string_record::StringRecord;
 pub use crate::staged::layout_offsets::{LENGTH_FROM_VALUES, OTHERS_FROM_VALUES};
 use string_arena::StringArenas;
 mod string_atoms;
-#[allow(unused_imports)]
 pub use record_layouts::{
     NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
     NATIVE_FUNCTION_LAYOUT, NATIVE_ITERATOR_LAYOUT, NATIVE_OBJECT_LAYOUT,

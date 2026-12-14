@@ -2,7 +2,8 @@
 //! composition once, and the record spaces and property arenas are read off the heap at the end.
 use super::*;
 use crate::heap::{
-    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, WasmGcRecord,
+    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, SymbolData,
+    WasmGcRecord,
 };
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 use crate::vm::wtf16::JsString;

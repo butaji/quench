@@ -1,6 +1,5 @@
 //! An object's inline property values leaving their payload word for the arena.
 use super::cell::Object;
-use super::element_arena::ElementArena;
 use super::extras_arena::ExtrasArena;
 use super::{ElementArena, Heap, ValueArena};
 use crate::Value;

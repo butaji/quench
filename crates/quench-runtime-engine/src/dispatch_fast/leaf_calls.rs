@@ -106,14 +106,16 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8>(
             cx,
             AdmittedWindow::of(target, passed, argc),
             window,
-            ip,
-            r,
-            target,
-            LEAF,
-            argc,
-            this,
-            None,
-            true,
+            LeafEntryArgs {
+                call: ip,
+                caller: r,
+                target,
+                form: LEAF,
+                argc,
+                this,
+                caller_program: None,
+                checked: true,
+            },
         )
     }
 }
@@ -245,6 +247,20 @@ impl LeafWindow<Concrete> for AdmittedWindow {
 }
 
 
+/// The operands of one leaf entry (`lane_enter_leaf`): the call record `call` of `caller`'s
+/// registers, the callee `target` in `form` with `argc` values and receiver `this`, the program a
+/// crossing leaf's return enters, and whether the callee's `this` was checked.
+pub(crate) struct LeafEntryArgs<'a> {
+    pub(crate) call: Ip,
+    pub(crate) caller: Registers,
+    pub(crate) target: &'a ScriptCallTarget,
+    pub(crate) form: LeafForm,
+    pub(crate) argc: u16,
+    pub(crate) this: Value,
+    pub(crate) caller_program: Option<ProgramId>,
+    pub(crate) checked: bool,
+}
+
 /// Makes the call record `call` of `caller`'s registers the running leaf of `target` in `form` with
 /// `argc` values on `window` (`LaneContext::leaf`): `step_leaf_call_of` fills the window and writes
 /// the leaf record and context words; `caller_program` is the program a crossing leaf's return enters.
@@ -253,20 +269,13 @@ impl LeafWindow<Concrete> for AdmittedWindow {
 /// `cx` is the running lane's context; `window` is the callee's window, with its context words below
 /// it and the target's admitted room past it, and the program store keeps the target's view alive.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
     cx: *mut LaneContext,
     mut window_fill: F,
     window: Registers,
-    call: Ip,
-    caller: Registers,
-    target: &ScriptCallTarget,
-    form: LeafForm,
-    argc: u16,
-    this: Value,
-    caller_program: Option<ProgramId>,
-    checked: bool,
+    entry: LeafEntryArgs<'_>,
 ) -> (Registers, Ip) {
+    let LeafEntryArgs { call, caller, target, form, argc, this, caller_program, checked } = entry;
     note_leaf_this(cx, this, target, form, checked);
     // SAFETY: the function's contract.
     unsafe {

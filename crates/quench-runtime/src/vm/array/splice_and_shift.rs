@@ -1,6 +1,7 @@
 //! Array builtins: splice and shift.
 
 use super::*;
+use crate::heap::ArrayElements;
 
 impl Vm {
     pub(in crate::vm) fn array_reverse_native(

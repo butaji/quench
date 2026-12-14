@@ -152,15 +152,14 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if self.truthy(adapter) {
             let resolved = self.promise_for_value(p, value)?;
-            let state = self
-                .promise_record(resolved)
-                .cloned()
+            let (settled, result) = self
+                .promise_settlement(resolved)
                 .ok_or_else(|| JsError("async-from-sync value lost its Promise".into()))?;
-            Ok(match state.state() {
-                PromiseState::Fulfilled => state.result(),
+            Ok(match settled {
+                PromiseState::Fulfilled => result,
                 PromiseState::Rejected => {
                     return Err(JsError::thrown(
-                        state.result(),
+                        result,
                         "async-from-sync value rejected".into(),
                     ));
                 }

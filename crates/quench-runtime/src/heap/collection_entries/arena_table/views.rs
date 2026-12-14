@@ -40,7 +40,7 @@ impl<'a, T: ArenaEntry> EntriesView<'a, T> {
         if slot >= entries.len as usize {
             return None;
         }
-        XX;
+        let entry = T::at(&self.arenas, entries, slot);
         (entry.key() != HOLE).then_some(entry)
     }
 

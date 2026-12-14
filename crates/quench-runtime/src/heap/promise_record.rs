@@ -209,7 +209,7 @@ impl PromiseRecord {
         self.has_first <= 1
             && self.module_evaluation == 0
             && !(settled && self.has_first == 1)
-            && (self.rare == NO_PART || table.is_live(self.rare))
+            && (self.rare == NO_PART || table.get(self.rare).is_some())
             && PromiseRejectionState::from_parts(phase, id).is_some()
     }
 

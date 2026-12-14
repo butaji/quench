@@ -1,4 +1,5 @@
 use super::*;
+use super::extras_arena::ExtrasReader;
 
 /// The accounts a serial sweep settles as it releases dead cells, borrowed apart from the
 /// slots and marks it walks.

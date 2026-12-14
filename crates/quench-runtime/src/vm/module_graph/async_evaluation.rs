@@ -23,10 +23,10 @@ impl Vm {
         key: &str,
         promise: Value,
     ) -> Result<(), JsError> {
-        let Some(completion) = self.promise_record(promise).cloned() else {
+        let Some((state, result)) = self.promise_settlement(promise) else {
             return Err(self.type_error(p, "module completion promise is unavailable".into()));
         };
-        match completion.state() {
+        match state {
             PromiseState::Pending => {
                 let Some(record) = self.realm.promise.modules.get_mut(key) else {
                     return Ok(());
@@ -45,9 +45,9 @@ impl Vm {
             }
             PromiseState::Fulfilled => self.complete_main_module(p, key),
             PromiseState::Rejected => {
-                self.fail_main_module(p, key, completion.result())?;
+                self.fail_main_module(p, key, result)?;
                 Err(JsError::thrown(
-                    completion.result(),
+                    result,
                     "main module evaluation rejected".into(),
                 ))
             }
@@ -402,17 +402,17 @@ impl Vm {
             .map(|(key, promise, namespace)| (key.clone(), promise, namespace))
             .collect::<Vec<_>>();
         for (key, promise, namespace) in settled {
-            let Some(record) = self.promise_record(promise).cloned() else {
+            let Some((state, result)) = self.promise_settlement(promise) else {
                 continue;
             };
-            match record.state() {
+            match state {
                 PromiseState::Pending => {}
                 PromiseState::Fulfilled => self.settle_static_module(p, &key, Ok(namespace))?,
                 PromiseState::Rejected => self.settle_static_module(
                     p,
                     &key,
                     Err(JsError::thrown(
-                        record.result(),
+                        result,
                         "module evaluation rejected".into(),
                     )),
                 )?,

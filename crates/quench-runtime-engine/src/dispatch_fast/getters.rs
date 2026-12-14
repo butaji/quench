@@ -430,14 +430,16 @@ unsafe fn enter_getter_leaf(
             cx,
             AdmittedWindow::of(entry, std::ptr::null(), 0),
             window,
-            ip,
-            r,
-            entry,
-            form,
-            0,
-            this,
-            None,
-            false,
+            LeafEntryArgs {
+                call: ip,
+                caller: r,
+                target: entry,
+                form,
+                argc: 0,
+                this,
+                caller_program: None,
+                checked: false,
+            },
         )
     }
 }
