@@ -146,10 +146,8 @@ impl NumericFrame<Concrete> for Probe {}
 
 /// An array of `elements` in `heap`, and a probe frame holding it in register 0 and `key` in 1.
 fn array_of(heap: &mut Heap, elements: &[Value]) -> Value {
-    heap.alloc_new_array(
-        Object::new(Value::NULL),
-        elements.to_vec(),
-    )
+    let backing = crate::heap::ArrayElements::from_slice(&mut heap.element_arena, elements);
+    heap.alloc_new_array(Object::new(Value::NULL), backing)
 }
 
 fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {
@@ -229,7 +227,10 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
     assert_eq!(run(&mut frame, WRITE), Some(Value::number(2.5)));
     assert!(frame.log.is_empty());
     assert_eq!(
-        heap.array(array).unwrap().elements().get(0),
+        heap.array(array)
+            .unwrap()
+            .elements(&heap.extras_arena)
+            .get(&heap.element_arena, 0),
         Some(Value::number(2.5))
     );
     for (key, fact, value) in [
@@ -319,9 +320,9 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     use crate::heap::{ArrayElements, ArrayStorageProofs, LaneProofScope};
     let mut heap = Heap::new();
     let proto = heap.alloc_object(Object::new(Value::NULL));
-    let mut backing = ArrayElements::from_slice(&[Value::integer(1)]);
-    backing.make_mut().reserve(4);
-    let array = heap.alloc_array(ArrayObject::fresh(proto, backing));
+    let mut backing = ArrayElements::from_slice(&mut heap.element_arena, &[Value::integer(1)]);
+    backing.make_mut(&mut heap.element_arena).reserve(&mut heap.element_arena, 4);
+    let array = heap.alloc_fresh_array(proto, backing);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
     assert!(heap.prove_array_storage(&mut proofs, 0, array));
@@ -345,5 +346,6 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     frame.registers[1] = Value::integer(3).to_bits();
     frame.chain = Some(0);
     assert_eq!(run(&mut frame, WRITE), None);
-    assert_eq!(heap.array(array).unwrap().elements().len(), 3);
+    let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
+    assert_eq!(elements.len(&heap.element_arena), 3);
 }

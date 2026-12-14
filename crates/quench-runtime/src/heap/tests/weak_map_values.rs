@@ -33,7 +33,7 @@ fn weak_map_array_keys_follow_direct_record_liveness() {
         object: Box::new(plain_object()),
         entries: Box::default(),
     });
-    let key = heap.alloc_new_array(plain_object(), Vec::new());
+    let key = new_array(&mut heap, &[]);
     let value = heap.alloc(Cell::Error("value".into()));
     assert!(key.direct_array_index().is_some());
     if let Some(Cell::WeakMap { entries, .. }) = heap.get_mut(weak_map) {

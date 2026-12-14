@@ -7,7 +7,7 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
     let mut heap = Heap::new();
     assert!(heap.array_record_base().is_none());
 
-    let array = heap.alloc_new_array(plain_object(), vec![Value::integer(7)]);
+    let array = new_array(&mut heap, &[Value::integer(7)]);
     let id = array
         .direct_array_index()
         .expect("ordinary array uses a direct record");
@@ -22,22 +22,31 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
         heap.array(array).expect("live array record")
     ));
 
-    let shared_elements = heap.array_elements(array).expect("array elements").clone();
+    let shared_elements = {
+        let (elements, arena) = heap.array_elements_and_arena(array).expect("array elements");
+        elements.retain(arena)
+    };
     let shared = heap.alloc_new_array(plain_object(), shared_elements);
-    heap.array_elements_mut(array)
-        .expect("array elements")
-        .make_mut()
-        .push(Value::integer(9));
+    {
+        let (elements, arena) = heap.array_elements_and_arena(array).expect("array elements");
+        elements.make_mut(arena).push(arena, Value::integer(9));
+    }
     // Growing the elements may move the backing or keep it (the allocator decides); the
     // record range stays put and each array sees its own elements.
     assert_eq!(heap.array_record_base(), Some(base));
     assert_eq!(
-        heap.array(array).unwrap().elements().as_slice(),
-        &[Value::integer(7), Value::integer(9)][..]
+        heap.array(array)
+            .unwrap()
+            .elements(&heap.extras_arena)
+            .to_vec(&heap.element_arena),
+        vec![Value::integer(7), Value::integer(9)]
     );
     assert_eq!(
-        heap.array(shared).unwrap().elements().as_slice(),
-        &[Value::integer(7)][..]
+        heap.array(shared)
+            .unwrap()
+            .elements(&heap.extras_arena)
+            .to_vec(&heap.element_arena),
+        vec![Value::integer(7)]
     );
 }
 
@@ -46,12 +55,13 @@ fn far_sparse_writes_over_a_holey_dense_prefix_stay_sparse() {
     let mut heap = Heap::new();
     let mut prefix = vec![Value::DELETED; MAX_DENSE_ARRAY_HOLE_LENGTH];
     prefix[0] = Value::number(1.0);
-    let array = heap.alloc_new_array(plain_object(), prefix);
+    let array = new_array(&mut heap, &prefix);
     let index = 2 * MAX_DENSE_ARRAY_HOLE_LENGTH;
     heap.sparse_set(array, index, Value::number(2.0));
     assert_eq!(heap.sparse_length(array), Some(index + 1));
     assert_eq!(
-        heap.array_elements(array).map(|dense| dense.len()),
+        heap.array_elements(array)
+            .map(|dense| dense.len(&heap.element_arena)),
         Some(MAX_DENSE_ARRAY_HOLE_LENGTH)
     );
     assert_eq!(heap.sparse_get(array, index), Some(Value::number(2.0)));
@@ -60,7 +70,7 @@ fn far_sparse_writes_over_a_holey_dense_prefix_stay_sparse() {
 #[test]
 fn sparse_array_metadata_is_removed_before_a_slot_is_reused() {
     let mut heap = Heap::new();
-    let array = heap.alloc_new_array(plain_object(), Vec::new());
+    let array = new_array(&mut heap, &[]);
     let slot = array.heap_index().unwrap();
     let index = MAX_DENSE_ARRAY_HOLE_LENGTH + 1;
     heap.sparse_set(array, index, Value::number(7.0));
@@ -68,7 +78,7 @@ fn sparse_array_metadata_is_removed_before_a_slot_is_reused() {
 
     heap.collect([]);
 
-    let reused = heap.alloc_new_array(plain_object(), Vec::new());
+    let reused = new_array(&mut heap, &[]);
     assert_eq!(reused.heap_index(), Some(slot));
     assert_eq!(heap.sparse_get(reused, index), None);
     assert_eq!(heap.sparse_length(reused), None);
@@ -80,10 +90,15 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     let object = heap.alloc_object(plain_object());
     let first_child = heap.alloc(Cell::Error("first".into()));
     let second_child = heap.alloc(Cell::Error("second".into()));
-    let shared = ArrayElements::from(vec![first_child, Value::number(1.0)]);
-    let first = heap.alloc_new_array(plain_object(), shared.clone());
-    let second = heap.alloc_new_array(plain_object(), shared.clone());
-    drop(shared);
+    let shared = ArrayElements::from_slice(
+        &mut heap.element_arena,
+        &[first_child, Value::number(1.0)],
+    );
+    let first_handle = shared.retain(&mut heap.element_arena);
+    let first = heap.alloc_new_array(plain_object(), first_handle);
+    let second_handle = shared.retain(&mut heap.element_arena);
+    let second = heap.alloc_new_array(plain_object(), second_handle);
+    shared.release(&mut heap.element_arena);
 
     assert!(first.direct_array_index().is_some());
     assert_eq!(object.direct_object_index(), Some(0));
@@ -93,20 +108,22 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     assert!(heap.object(object).is_some());
     assert!(heap.object(first).is_some());
     assert!(heap.get(first).is_none());
-    assert_eq!(heap.array_elements(first).unwrap().owner_count(), 2);
+    assert_eq!(
+        heap.array_elements(first)
+            .unwrap()
+            .owner_count(&heap.element_arena),
+        2
+    );
     let first_root = heap.root(first);
-    {
-        let elements = heap.array_elements_mut(first).unwrap();
-        elements.make_mut().set(1, second_child);
-    }
+    set_element(&mut heap, first, 1, second_child);
     assert_eq!(heap.collect([]), Vec::new());
     assert!(heap.is_live(first));
     assert!(!heap.is_live(second));
     assert!(heap.is_live(first_child));
     assert!(heap.is_live(second_child));
     let elements = heap.array_elements(first).unwrap();
-    assert_eq!(elements[1], second_child);
-    assert_eq!(elements.owner_count(), 1);
+    assert_eq!(elements.get(&heap.element_arena, 1), Some(second_child));
+    assert_eq!(elements.owner_count(&heap.element_arena), 1);
     assert!(heap.release_root(first_root));
     heap.collect([]);
     assert!(!heap.is_live(first));
@@ -117,7 +134,7 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
 #[test]
 fn direct_array_records_trace_and_remove_sparse_elements() {
     let mut heap = Heap::new();
-    let array = heap.alloc_new_array(plain_object(), Vec::new());
+    let array = new_array(&mut heap, &[]);
     let child = heap.alloc(Cell::Error("sparse child".into()));
     let index = MAX_DENSE_ARRAY_HOLE_LENGTH + 1;
     heap.sparse_set(array, index, child);

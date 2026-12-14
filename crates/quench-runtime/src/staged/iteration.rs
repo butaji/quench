@@ -274,7 +274,7 @@ pub(crate) fn concrete_for_in_next(
 mod tests {
     use super::*;
     use crate::Value;
-    use crate::heap::{ArrayElements, ArrayObject, Heap, Object};
+    use crate::heap::{ArrayElements, Heap, Object};
 
     /// A heap with a plain object of two properties (shapes 1 and 2) and the snapshot array of its two
     /// keys; the object's exact shape is the first answer.
@@ -287,8 +287,11 @@ mod tests {
         heap.property_add(object, Value::integer(1), 1);
         heap.property_add(object, Value::integer(2), 2);
         let shape = heap.object(object).expect("an object").exact_shape();
-        let snapshot = ArrayElements::from_slice(&[Value::integer(10), Value::integer(20)]);
-        let keys = heap.alloc_array(ArrayObject::fresh(Value::NULL, snapshot));
+        let snapshot = ArrayElements::from_slice(
+            &mut heap.element_arena,
+            &[Value::integer(10), Value::integer(20)],
+        );
+        let keys = heap.alloc_fresh_array(Value::NULL, snapshot);
         (heap, object, keys, shape)
     }
 
@@ -301,10 +304,8 @@ mod tests {
             Value::from_bits(memo[1]),
             Value::UNDEFINED,
         ];
-        heap.alloc_array(ArrayObject::fresh(
-            Value::NULL,
-            ArrayElements::from_slice(&elements),
-        ))
+        let backing = ArrayElements::from_slice(&mut heap.element_arena, &elements);
+        heap.alloc_fresh_array(Value::NULL, backing)
     }
 
     fn step(heap: &Heap, state: Value, epoch: u64) -> Option<Value> {
@@ -317,7 +318,10 @@ mod tests {
     }
 
     fn cursor(heap: &Heap, state: Value) -> Value {
-        heap.array(state).expect("a state").elements()[FOR_IN_CURSOR]
+        let heap_elements = heap.array(state).expect("a state").elements(&heap.extras_arena);
+        heap_elements
+            .get(&heap.element_arena, FOR_IN_CURSOR)
+            .expect("the cursor")
     }
 
     /// A state whose memo is the object's shape and the current epoch yields its keys in order and moves

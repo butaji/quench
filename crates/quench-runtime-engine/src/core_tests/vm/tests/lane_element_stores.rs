@@ -96,17 +96,20 @@ fn proved_element_stores_keep_the_backing_count_of_non_int32_values() {
       globalThis.doubles = [1, 2, 3, 4];
       for (let round = 0; round < 50; round++) { store(ints, 4, 0.5); store(ints, 4, round); store(doubles, 4, 0.5); }
     "#;
+    let program = Engine::specialize(source, "proved-element-counts.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
-    vm.execute(&Engine::specialize(source, "proved-element-counts.js").unwrap())
-        .unwrap();
-    for (name, only_int32) in [("ints", true), ("doubles", false)] {
+    vm.execute(&program).unwrap();
+    // The last round leaves `ints` all int32 (49) and `doubles` all 0.5. The backing's own count
+    // is checked by the heap's array tests, which read it through the element arena.
+    for (name, expected) in [("ints", Value::integer(49)), ("doubles", Value::number(0.5))] {
         let atom = vm.intern_atom(name);
         let array = vm.own_property(vm.realm.globals, atom).unwrap();
-        assert_eq!(
-            vm.heap.array(array).unwrap().elements().holds_only_int32(),
-            only_int32,
-            "{name}"
-        );
+        for index in 0..4 {
+            let element = vm
+                .get_index(&program, array, Value::integer(index))
+                .unwrap();
+            assert_eq!(element, expected, "{name}[{index}]");
+        }
     }
 }
 

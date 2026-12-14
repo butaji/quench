@@ -114,7 +114,7 @@ fn publish_family(
     object: Object,
 ) -> Value {
     if let PublicationFamily::Array = family {
-        heap.alloc_new_array(object, Vec::<Value>::new())
+        heap.alloc_new_array(object, ArrayElements::new())
     } else if let PublicationFamily::Iterator = family {
         heap.alloc_iterator(IteratorRecord {
             object,
