@@ -12,8 +12,8 @@
 //! adds a checked `stress` leg. `--force-guards N` adds `force-K` legs running `PATH` with
 //! `QUENCH_DEV=sync-compile,force-guard=K`: they must agree with the reference but are not checked
 //! for engagement, since a forced guard may legitimately leave every run. `--fixtures DIR` also runs
-//! every `*.js` file of DIR, sorted by name, through the same legs; a mismatch in one is saved as
-//! `mismatch-<file stem>.js`.
+//! every JS and Lua file of DIR, sorted by name, through the same legs; a mismatch in one is saved as
+//! `mismatch-<file name>`.
 
 use super::{QUENCH_DEV, TIER_RUN_TIMEOUT_MS, fail, usage};
 use quench_tier_corpus::{DEFAULT_ITERATIONS, Options, Sink, generate, program_seed};
@@ -274,42 +274,23 @@ fn legs(config: &Config) -> Vec<Leg> {
     legs
 }
 
-/// Compiles `file` to an executable and runs it; `None` when the binary cannot compile.
-fn run_aot(config: &Config, file: &Path) -> Option<Outcome> {
-    let image = file.with_extension("aot");
-    let mut compile = Command::new(&config.quench);
-    compile.arg("compile").arg(file).arg("-o").arg(&image);
-    let built = run_command(compile, config.timeout);
-    if built.code != Some(0) || !image.exists() {
-        eprintln!(
-            "{}: AOT compile refused or failed; the AOT mode is skipped",
-            file.display()
-        );
-    }
-    let outcome = (built.code == Some(0) && image.exists())
-        .then(|| run_command(Command::new(&image), config.timeout));
-    let _ = fs::remove_file(&image);
-    outcome
-}
+mod aot;
 
-/// Every leg's result in run order, and whether an AOT compile was refused (AOT was supported).
-fn run_all(config: &Config, file: &Path, aot: bool) -> (Vec<Run>, bool) {
+/// Attempt every input independently. A JS refusal says nothing about Lua support.
+fn run_all(config: &Config, file: &Path) -> (Vec<Run>, bool) {
     let mut runs: Vec<Run> = legs(config)
         .iter()
         .map(|leg| run_leg(config, leg, file))
         .collect();
-    let mut refused = false;
-    if aot {
-        match run_aot(config, file) {
-            Some(outcome) => runs.push(Run {
-                label: AOT_LABEL.to_string(),
-                checked: false,
-                outcome,
-            }),
-            None => refused = true,
-        }
-    }
-    (runs, refused)
+    let Some(outcome) = aot::run(config, file) else {
+        return (runs, true);
+    };
+    runs.push(Run {
+        label: AOT_LABEL.to_string(),
+        checked: false,
+        outcome,
+    });
+    (runs, false)
 }
 
 /// The labels of the legs whose outcome differs from the reference, which is the first run.
@@ -355,7 +336,7 @@ fn status_text(bad: &[&str], refused: bool, idle: &[&str], unreported: &[&str]) 
     text
 }
 
-/// Saves a mismatching program as `mismatch-NAME.js`, with a `.txt` report of every leg.
+/// Saves a mismatching program as `mismatch-NAME`, with a `.txt` report of every leg.
 fn save_failure(
     config: &Config,
     name: &str,
@@ -364,7 +345,7 @@ fn save_failure(
     runs: &[Run],
     bad: &[&str],
 ) -> PathBuf {
-    let path = config.out_dir.join(format!("mismatch-{name}.js"));
+    let path = config.out_dir.join(format!("mismatch-{name}"));
     fs::write(&path, source).unwrap_or_else(|error| fail(&format!("{}: {error}", path.display())));
     let report: String = runs
         .iter()
@@ -374,16 +355,11 @@ fn save_failure(
         "features: {features}\nmismatching modes: {}\n",
         bad.join(",")
     );
-    let _ = fs::write(path.with_extension("txt"), header + &report);
+    let _ = fs::write(
+        config.out_dir.join(format!("mismatch-{name}.txt")),
+        header + &report,
+    );
     path
-}
-
-/// A binary supports AOT when it compiles a trivial program and the image runs.
-fn probe_aot(config: &Config, scratch: &Path) -> bool {
-    let file = scratch.join("probe.js");
-    fs::write(&file, "console.log('digest', 0);\n")
-        .unwrap_or_else(|error| fail(&error.to_string()));
-    run_aot(config, &file).is_some_and(|outcome| outcome.code == Some(0))
 }
 
 /// Runs the generated programs, then every fixture; the exit status is non-zero on any mismatch.
@@ -392,19 +368,16 @@ pub(crate) fn run(args: &[String]) -> i32 {
     let config = parse(args);
     fs::create_dir_all(&config.out_dir)
         .unwrap_or_else(|error| fail(&format!("{}: {error}", config.out_dir.display())));
-    let aot = probe_aot(&config, &config.out_dir);
     println!(
-        "tier differential: seed {} count {} aot {}",
-        config.seed,
-        config.count,
-        if aot { "yes" } else { "unsupported" }
+        "tier differential: seed {} count {}",
+        config.seed, config.count
     );
-    let mut results = generated_results(&config, aot);
+    let mut results = generated_results(&config);
     if let Some(dir) = &config.fixtures {
         results.extend(
             fixture_files(dir)
                 .iter()
-                .map(|path| fixture_result(&config, aot, path)),
+                .map(|path| fixture_result(&config, path)),
         );
     }
     let failures = results.iter().filter(|result| result.mismatch).count();
@@ -418,7 +391,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
 }
 
 /// The corpus programs of `config`'s seed, each run through every leg.
-fn generated_results(config: &Config, aot: bool) -> Vec<ProgramResult> {
+fn generated_results(config: &Config) -> Vec<ProgramResult> {
     let options = Options {
         iterations: config.iterations,
         sink: Sink::Print,
@@ -428,52 +401,54 @@ fn generated_results(config: &Config, aot: bool) -> Vec<ProgramResult> {
             let program = generate(program_seed(config.seed, index), options);
             let features = program.features.join(",");
             let label = format!("{index}: seed {:016x} [{features}]", program.seed);
-            let name = format!("{:016x}", program.seed);
-            run_case(config, aot, &label, &name, &program.source, &features)
+            let name = format!("{:016x}.js", program.seed);
+            run_case(config, &label, &name, &program.source, &features)
         })
         .collect()
 }
 
 /// The fixture at `path` run through every leg.
-fn fixture_result(config: &Config, aot: bool, path: &Path) -> ProgramResult {
+fn fixture_result(config: &Config, path: &Path) -> ProgramResult {
     let source = fs::read_to_string(path)
         .unwrap_or_else(|error| fail(&format!("{}: {error}", path.display())));
     let label = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    let name = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_default();
-    run_case(config, aot, label, name, &source, "")
+    run_case(config, label, label, &source, "")
 }
 
-/// The `*.js` files of `dir`, sorted by name.
+/// The JS and Lua files of `dir`, sorted by name.
 fn fixture_files(dir: &Path) -> Vec<PathBuf> {
     let entries =
         fs::read_dir(dir).unwrap_or_else(|error| fail(&format!("{}: {error}", dir.display())));
     let mut files: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "js"))
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("js" | "lua")
+            )
+        })
         .collect();
     files.sort();
     files
 }
 
 /// Runs one program's source through every leg and prints its status line after `label`. A
-/// mismatch is saved as `mismatch-NAME.js`, with `features` in its report.
+/// mismatch is saved as `mismatch-NAME`, with `features` in its report.
 fn run_case(
     config: &Config,
-    aot: bool,
     label: &str,
     name: &str,
     source: &str,
     features: &str,
 ) -> ProgramResult {
-    let file = config.out_dir.join(format!("current-{name}.js"));
+    let file = config
+        .out_dir
+        .join(format!("current-{}-{name}", std::process::id()));
     fs::write(&file, source).unwrap_or_else(|error| fail(&error.to_string()));
-    let (runs, refused) = run_all(config, &file, aot);
+    let (runs, refused) = run_all(config, &file);
     let _ = fs::remove_file(&file);
     let bad = mismatches(&runs);
     let (idle, unreported) = engagement(&runs);

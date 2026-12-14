@@ -107,3 +107,28 @@ fn engagement_covers_every_vm_in_one_process() {
     assert_eq!(parse_engaged(&format!("diagnostic {residual}")), None);
     assert_eq!(parse_engaged("QUENCH_TIER_EVENTS {}"), None);
 }
+
+#[test]
+fn only_a_confirmed_standalone_image_counts_as_aot() {
+    assert!(aot::standalone(
+        br#"{"execution_mode":"residual","engine_linked":false}"#
+    ));
+    for report in [
+        r#"{"execution_mode":"residual","engine_linked":true}"#,
+        r#"{"execution_mode":"engine","engine_linked":false}"#,
+        r#"{"execution_mode":"residual"}"#,
+        r#"{"engine_linked":false}"#,
+        "invalid",
+    ] {
+        assert!(!aot::standalone(report.as_bytes()));
+    }
+}
+
+#[test]
+fn both_fixture_languages_reach_the_same_runner() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tier-fixtures");
+    let files = fixture_files(&dir);
+    for name in ["store_input.lua", "prototype_capture.js"] {
+        assert!(files.contains(&dir.join(name)));
+    }
+}
