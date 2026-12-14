@@ -51,6 +51,8 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) payload_bytes: &'a mut usize,
     pub(super) live_payload_bytes: &'a mut usize,
     pub(super) abandoned_contexts: &'a mut AbandonedHostContexts,
+    /// The rare parts of promises, which a dead promise's record frees.
+    pub(super) promise_rare: &'a mut PromiseRareTable,
     pub(super) lists: &'a mut SweepLists,
 }
 
@@ -164,7 +166,9 @@ impl StoppedRecordSweep<'_> {
                     }
                 }
                 RecordSweep::Dead(_record_id, promise) => {
-                    self.abandoned_contexts.abandon(&promise.record);
+                    promise
+                        .record
+                        .release(self.promise_rare, self.abandoned_contexts);
                     self.properties
                         .release_ordinary(promise.object.properties(self.extras));
                 }

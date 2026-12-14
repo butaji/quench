@@ -13,6 +13,8 @@ pub struct Heap {
     pub(super) array_records: ArrayRecordSpace,
     pub(super) function_records: FunctionRecordSpace,
     pub(super) promise_records: PromiseRecordSpace,
+    /// The rare parts of promises (`PromiseRare`), named by the records' ids.
+    pub(crate) promise_rare: Slab<PromiseRare>,
     pub(super) await_records: AwaitRecordSpace,
     pub(super) iterator_records: IteratorRecordSpace,
     /// Maps and Sets: an object and its entries, with no legacy-slot form (`alloc_map`).

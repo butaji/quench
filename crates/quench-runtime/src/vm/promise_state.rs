@@ -18,6 +18,20 @@ impl Vm {
             .map(|promise| &mut promise.record)
     }
 
+    /// The state of `promise` for an update, with the rare table its reactions and host context
+    /// live in.
+    pub(super) fn promise_record_and_rare_mut(
+        &mut self,
+        promise: Value,
+    ) -> Option<(
+        &mut super::promise::PromiseRecord,
+        &mut crate::heap::PromiseRareTable,
+    )> {
+        self.heap
+            .promise_and_rare_mut(promise)
+            .map(|(cell, rare)| (&mut cell.record, rare))
+    }
+
     #[quench_macros::test_visible]
     pub(super) fn is_promise(&self, value: Value) -> bool {
         self.promise_record(value).is_some()
@@ -155,7 +169,7 @@ impl Vm {
         result: Value,
     ) -> Result<(), JsError> {
         let (reactions, notify_unhandled, module_evaluation, host_context) = {
-            let Some(record) = self.promise_record_mut(promise) else {
+            let Some((record, rare)) = self.promise_record_and_rare_mut(promise) else {
                 return Err(JsError("invalid Promise state".into()));
             };
             if record.state() != PromiseState::Pending {
@@ -167,10 +181,10 @@ impl Vm {
             let notify_unhandled = state == PromiseState::Rejected
                 && record.rejection() == PromiseRejectionState::Unobserved;
             (
-                record.settle(state, result),
+                record.settle(rare, state, result),
                 notify_unhandled,
                 module_evaluation,
-                record.host_context(),
+                record.host_context(rare),
             )
         };
         self.realm.promise.async_module_settled |= module_evaluation;

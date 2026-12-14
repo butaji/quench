@@ -288,7 +288,7 @@ fn live_payload_bytes(
     } else if let Some(string) = string {
         string.existing_capacity()
     } else {
-        cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, &heap.extras_arena))
+        cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, &heap.extras_arena, &heap.promise_rare))
     }
 }
 

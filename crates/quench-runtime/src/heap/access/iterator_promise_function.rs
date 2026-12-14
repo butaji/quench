@@ -160,6 +160,27 @@ impl Heap {
         }
     }
 
+    /// `promise`, mutably, with the rare table its reactions and host context live in. A legacy
+    /// slot's barrier is applied first, then the slot is borrowed beside the table.
+    pub(crate) fn promise_and_rare_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<(&mut PromiseCell, &mut crate::heap::PromiseRareTable)> {
+        if let Some(record_id) = value.direct_promise_index() {
+            // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
+            let cell = unsafe { self.promise_records.get_live_mut(record_id) };
+            return Some((cell, &mut self.promise_rare));
+        }
+        self.get_mut(value)?;
+        let crate::value::HeapReference::LegacySlot(index) = value.heap_reference()? else {
+            return None;
+        };
+        let Cell::Promise(promise) = self.slots.get_mut(index as usize)?.cell.as_mut()? else {
+            return None;
+        };
+        Some((&mut **promise, &mut self.promise_rare))
+    }
+
     /// `promise`, mutably, past the write barrier.
     #[inline(always)]
     pub(crate) fn promise_mut(&mut self, value: Value) -> Option<&mut PromiseCell> {

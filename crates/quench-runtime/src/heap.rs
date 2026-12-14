@@ -194,10 +194,17 @@ mod pacing;
 mod parallel_mark;
 mod planned;
 mod promise_record;
+mod promise_rejection_state;
+mod slab;
+use slab::Slab;
 mod prototypes;
 pub use promise_record::{
-    AbandonedHostContexts, PromiseCell, PromiseReaction, PromiseRecord, PromiseRejectionPhase,
-    PromiseRejectionState, PromiseState, StoredHostContext,
+    AbandonedHostContexts, PromiseCell, PromiseReaction, PromiseRecord, PromiseState,
+    StoredHostContext,
+};
+pub use promise_rejection_state::{PromiseRejectionPhase, PromiseRejectionState};
+pub(crate) use promise_record::{
+    FirstReaction, PendingReactions, PromiseRare, PromiseRareTable, PromiseRecordParts,
 };
 mod budget;
 pub(crate) use budget::page_bytes;

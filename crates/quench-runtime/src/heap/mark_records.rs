@@ -116,7 +116,7 @@ impl Heap {
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        promise.record.append_roots(ctx.work);
+        promise.record.append_roots(&self.promise_rare, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
@@ -144,6 +144,7 @@ impl Heap {
             &self.properties,
             &self.extras_arena,
             &self.element_arena,
+            &self.promise_rare,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,

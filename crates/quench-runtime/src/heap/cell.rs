@@ -27,7 +27,7 @@ mod modes;
 mod prototype_values;
 mod shape_id;
 mod snapshot;
-pub(super) use snapshot::{read_rare_table, write_rare_table};
+pub(super) use snapshot::{read_promise_rare, read_rare_table, write_promise_rare, write_rare_table};
 mod typed_array_kind;
 mod wasm_fields;
 pub use cell_variants::*;

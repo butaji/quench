@@ -7,6 +7,7 @@ struct CellEdges<'a, F, X, E> {
     properties: &'a ValueArena,
     extras: &'a X,
     elements: &'a E,
+    promises: &'a PromiseRareTable,
     work: &'a mut Vec<Value>,
     object_roots: &'a mut F,
     trace_kind: GcTraceKind,
@@ -85,7 +86,7 @@ impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>), X: ExtrasRead, E:
             }
             Cell::Promise(promise) => {
                 self.object(&promise.object);
-                promise.record.append_roots(self.work);
+                promise.record.append_roots(self.promises, self.work);
             }
             _ => self.wasm_object_edges(cell),
         }
@@ -192,6 +193,7 @@ impl Heap {
         properties: &ValueArena,
         extras: &impl ExtrasRead,
         elements: &impl ElementRead,
+        promises: &PromiseRareTable,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -202,6 +204,7 @@ impl Heap {
             properties,
             extras,
             elements,
+            promises,
             work,
             object_roots,
             trace_kind,
@@ -349,7 +352,11 @@ impl Heap {
         }
     }
 
-    pub(super) fn cell_payload_bytes(cell: &Cell, extras: &impl ExtrasRead) -> usize {
+    pub(super) fn cell_payload_bytes(
+        cell: &Cell,
+        extras: &impl ExtrasRead,
+        promises: &PromiseRareTable,
+    ) -> usize {
         let object_extra_bytes = cell
             .object()
             .map_or(0, |object| object.allocated_extra_bytes(extras));
@@ -377,16 +384,16 @@ impl Heap {
                 | Cell::AccessorPair { .. }
                 | Cell::ExactInt64(_)
                 | Cell::WasmTag { .. } => 0,
-                _ => Self::external_payload_bytes(cell),
+                _ => Self::external_payload_bytes(cell, promises),
             }
     }
 
     /// The bytes a cell owns outside its object, for the cells whose payload is a Wasm
     /// collection, a promise or a host target.
-    fn external_payload_bytes(cell: &Cell) -> usize {
+    fn external_payload_bytes(cell: &Cell, promises: &PromiseRareTable) -> usize {
         match cell {
             Cell::Promise(promise) => {
-                size_of::<PromiseCell>() + promise.record.reaction_heap_bytes()
+                size_of::<PromiseCell>() + promise.record.reaction_heap_bytes(promises)
             }
             Cell::Coroutine(state) => state.payload_bytes(),
             Cell::WasmException { payload, .. } => payload.capacity() * size_of::<Value>(),

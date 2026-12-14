@@ -204,6 +204,7 @@ impl Heap {
             payload_bytes: &mut self.payload_bytes,
             live_payload_bytes: &mut *live_payload_bytes,
             abandoned_contexts: &mut self.abandoned_contexts,
+            promise_rare: &mut self.promise_rare,
             lists,
         };
         let swept = sweep_on_worker(string_worker, strings, &mut string_out, &mut records);

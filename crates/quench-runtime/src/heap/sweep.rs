@@ -9,6 +9,7 @@ struct CellRelease<'heap> {
     external_bytes: &'heap mut usize,
     payload_bytes: &'heap mut usize,
     abandoned_contexts: &'heap mut AbandonedHostContexts,
+    promise_rare: &'heap mut PromiseRareTable,
 }
 
 /// The free-slot lists a serial sweep lists its released slots in.
@@ -28,6 +29,7 @@ struct SweepSettlement<'heap> {
     abandoned_contexts: &'heap mut AbandonedHostContexts,
     free_by_slab: &'heap mut Vec<FreeSlotBitmap>,
     free_slabs: &'heap mut Vec<u32>,
+    promise_rare: &'heap mut PromiseRareTable,
 }
 
 impl<'slots> ParallelSweepSlab<'slots> {
@@ -35,6 +37,7 @@ impl<'slots> ParallelSweepSlab<'slots> {
         &mut self,
         marks: &[AtomicU64],
         extras: &ExtrasReader<'_>,
+        promises: &PromiseRareTable,
         compacts: bool,
     ) -> ParallelSweepResult {
         let mut result = ParallelSweepResult {
@@ -53,7 +56,7 @@ impl<'slots> ParallelSweepSlab<'slots> {
             if Heap::marked(marks, index) {
                 result.record_live(cell, index, compacts, extras);
             } else {
-                result.release_dead(slot, offset, extras);
+                result.release_dead(slot, offset, extras, promises);
             }
         }
         result
@@ -79,11 +82,18 @@ impl ParallelSweepResult {
 
     /// Takes an unmarked cell out of its slot and counts what it held for the settlement; the
     /// slot is listed as free, and a cell that a reference count holds drops on its owner.
-    fn release_dead(&mut self, slot: &mut Slot, offset: usize, extras: &impl ExtrasRead) {
+    fn release_dead(
+        &mut self,
+        slot: &mut Slot,
+        offset: usize,
+        extras: &impl ExtrasRead,
+        promises: &PromiseRareTable,
+    ) {
         let cell = slot.cell.take().expect("occupied dead sweep slot");
         self.external_bytes = self.external_bytes.saturating_add(cell.external_bytes());
         if let Cell::Promise(promise) = &cell {
-            self.abandoned_contexts.abandon(&promise.record);
+            self.abandoned_contexts.abandon(&promise.record, promises);
+            self.released_promise_rare.push(promise.record.rare_id());
         }
         if let Some(object) = cell.object() {
             self.released_properties.push(object.properties(extras));
@@ -116,8 +126,12 @@ impl SweepSettlement<'_> {
             external_bytes,
             live_payload_bytes,
             abandoned_contexts,
+            released_promise_rare,
         } = result;
         self.abandoned_contexts.append(abandoned_contexts);
+        for id in released_promise_rare {
+            self.promise_rare.remove(id);
+        }
         let freed_cells = free_slots.len();
         if freed_cells > 0 {
             self.list_free_slab(slab, &free_slots, released_properties, external_bytes);
@@ -170,10 +184,11 @@ impl Heap {
             let results = {
                 let marks = &self.marks;
                 let extras = self.extras_arena.reader();
+                let promises = &self.promise_rare;
                 pool.install(|| {
                     batch
                         .par_iter_mut()
-                        .map(|slab| slab.sweep(marks, &extras, compacts))
+                        .map(|slab| slab.sweep(marks, &extras, promises, compacts))
                         .collect::<Vec<_>>()
                 })
             };
@@ -185,6 +200,7 @@ impl Heap {
                 abandoned_contexts: &mut self.abandoned_contexts,
                 free_by_slab: &mut self.free_by_slab,
                 free_slabs: &mut self.free_slabs,
+                promise_rare: &mut self.promise_rare,
             };
             for result in results {
                 settlement.settle(result, &mut output);
@@ -254,6 +270,7 @@ impl<'heap> SerialSweep<'heap> {
                 external_bytes: &mut heap.external_bytes,
                 payload_bytes: &mut heap.payload_bytes,
                 abandoned_contexts: &mut heap.abandoned_contexts,
+                promise_rare: &mut heap.promise_rare,
             },
             free: FreeSlotLists {
                 free_by_slab: &mut heap.free_by_slab,
@@ -342,7 +359,7 @@ impl CellRelease<'_> {
         *self.external_bytes = self.external_bytes.saturating_sub(cell.external_bytes());
         *self.payload_bytes = self.payload_bytes.saturating_sub(cell.payload_bytes());
         if let Cell::Promise(promise) = cell {
-            self.abandoned_contexts.abandon(&promise.record);
+            promise.record.release(self.promise_rare, self.abandoned_contexts);
         }
         if let Some(object) = cell.object() {
             object.release_storage(self.properties, self.extras, self.elements);

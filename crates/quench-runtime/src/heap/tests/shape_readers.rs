@@ -144,7 +144,7 @@ fn publish_cell(
         PublicationFamily::Array => unreachable!("an array is allocated as a record"),
         PublicationFamily::Promise => Cell::Promise(Box::new(PromiseCell {
             object,
-            record: PromiseRecord::pending(None.into()),
+            record: PromiseRecord::pending(&mut heap.promise_rare, None.into()),
         })),
         PublicationFamily::Function => {
             unreachable!("a function is allocated as a record")

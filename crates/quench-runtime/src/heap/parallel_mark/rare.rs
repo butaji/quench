@@ -71,7 +71,7 @@ impl<'heap> ParallelMarkView<'heap> {
         // SAFETY: this view just marked the occupied record.
         let promise = unsafe { self.promises.get(id) };
         visit.object_children(value, &promise.object, self.properties, &self.extras, &self.elements);
-        promise.record.append_roots(visit.work);
+        promise.record.append_roots(self.promise_rare, visit.work);
         self.note_marked_key(value, visit.batch);
     }
 
@@ -153,6 +153,7 @@ impl<'heap> ParallelMarkView<'heap> {
             self.properties,
             &self.extras,
             &self.elements,
+            self.promise_rare,
             visit.work,
             &mut object_roots_sink(visit.object_roots, &mut visit.batch.object_roots),
             visit.trace_kind,

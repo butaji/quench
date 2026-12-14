@@ -3,7 +3,8 @@
 //! state a full collection leaves: every cell and record marked (old), nothing young or
 //! remembered, and pacing planned from the live count.
 
-use super::cell::{read_rare_table, write_rare_table};
+use super::cell::{read_promise_rare, read_rare_table, write_promise_rare, write_rare_table};
+use super::slab::{read_slab, write_slab};
 use super::side_arena::ArenaKind;
 use super::*;
 use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
@@ -20,6 +21,7 @@ impl Heap {
         let images = [(ArenaKind::StringRecords, self.string_records.image_bytes())];
         writer.arena_sections(self.side_arenas(), &images);
         write_rare_table(writer, &self.extras_arena)?;
+        write_slab(writer, &self.promise_rare, write_promise_rare)?;
         writer.len(self.slots.len());
         for slot in self.slots.iter() {
             match &slot.cell {
@@ -103,6 +105,7 @@ impl Heap {
         let images = take_section(&mut sections, ArenaKind::StringRecords)?;
         heap.map_side_arenas(reader, sections)?;
         read_rare_table(reader, &mut heap.extras_arena)?;
+        heap.promise_rare = read_slab(reader, read_promise_rare, "promise rare parts")?;
         let slots = reader.len()?;
         for index in 0..slots {
             Self::read_slot(&mut heap, reader, index)?;
@@ -190,11 +193,10 @@ impl Heap {
             &mut heap.function_records,
             FunctionRecord::read_snapshot,
         )?;
-        read_records(
-            reader,
-            &mut heap.promise_records,
-            PromiseCell::read_snapshot,
-        )?;
+        let promise_rare = &heap.promise_rare;
+        read_records(reader, &mut heap.promise_records, |reader| {
+            PromiseCell::read_snapshot(reader, promise_rare)
+        })?;
         read_records(
             reader,
             &mut heap.iterator_records,

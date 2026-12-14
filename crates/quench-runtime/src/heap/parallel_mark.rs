@@ -30,8 +30,8 @@ use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
     FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
-    PromiseCell, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord, mark_bits,
-    mark_word_if_new, weak,
+    PromiseCell, PromiseRareTable, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord,
+    mark_bits, mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
@@ -73,6 +73,8 @@ macro_rules! parallel_mark_view {
             marks: &'heap [AtomicU64],
             /// The parts of the strings of parts (`string_parts`), read by a string's trace.
             string_parts: &'heap StringParts,
+            /// The rare parts of promises, read by a promise's trace.
+            promise_rare: &'heap PromiseRareTable,
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
             ephemerons: &'heap weak::EphemeronWork,
@@ -97,6 +99,7 @@ macro_rules! parallel_mark_view {
                     elements: heap.element_arena.reader(),
                     marks: &heap.marks,
                     string_parts: heap.string_parts.get_mut(),
+                    promise_rare: &heap.promise_rare,
                     $($view: heap.$field.parallel_marks(),)*
                     ephemerons,
                     reads_closures,
