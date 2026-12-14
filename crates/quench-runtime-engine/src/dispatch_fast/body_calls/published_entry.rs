@@ -222,14 +222,19 @@ fn enter_stub_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the frame just became the lane's running activation.
     let (program, code) = unsafe { ((*cx).program, &*(*cx).code) };
-    let binds_this = code
-        .function_get(function as usize)
-        .is_some_and(|body| !body.is_arrow);
+    let binds_this = function_binds_this(code, function);
     let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, Some(stub));
     if matches!(left, crate::compiled::LaneExit::Entry) {
         return body_resumed_in_lane(cx, ip, body_resume_at_in_lane(cx, r, own, pc));
     }
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
+}
+
+/// Whether `function` reads its receiver: every function but an arrow binds `this` (the entry word
+/// `enter_stub_in_lane` and `enter_frame_body` pass).
+fn function_binds_this(code: &ResidualProgram, function: u32) -> bool {
+    code.function_get(function as usize)
+        .is_some_and(|body| !body.is_arrow)
 }
 
 /// A root frame's start at its first instruction where the program has an AOT image: the record or exit
@@ -249,9 +254,7 @@ pub(crate) fn enter_frame_body(cx: *mut LaneContext, function: u32) -> Option<Ip
     views
         .get(function as usize)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
-    let binds_this = code
-        .function_get(function as usize)
-        .is_some_and(|body| !body.is_arrow);
+    let binds_this = function_binds_this(code, function);
     Some(resumed_start_in_lane(
         cx,
         enter_published_body(cx, base, registers, Carried::script(cx), function, binds_this),

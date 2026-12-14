@@ -3,7 +3,7 @@ use cranelift_codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::{LaneExit, LoopRegion};
-use quench_bjit::call_record::BodyStatus;
+use quench_bjit::call_record::{CallOutcome, Word};
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::ExitKind;
 use quench_runtime::vm::engine_types::ExitSite;
@@ -122,30 +122,31 @@ fn a_leave_status_decodes_its_word() {
 }
 
 #[test]
-fn body_status_round_trips_every_variant() {
-    assert_eq!(
-        BodyStatus::decode(LaneStatus::Terminated as u32, 0, || unreachable!()),
-        BodyStatus::Terminated
-    );
-    assert_eq!(
-        BodyStatus::decode(LaneStatus::NotEntered as u32, 0, || unreachable!()),
-        BodyStatus::NotEntered
-    );
-    assert_eq!(
-        BodyStatus::decode(LaneStatus::Returned as u32, 42, || 7),
-        BodyStatus::Returned { pc: 7, value: 42 }
-    );
-    assert_eq!(
-        BodyStatus::decode(LaneStatus::Threw as u32, 0, || 11),
-        BodyStatus::Threw { pc: 11 }
-    );
+fn outcome_round_trips_every_variant() {
+    let decode = CallOutcome::<Word>::decode;
+    assert!(matches!(
+        decode(LaneStatus::Terminated as u32, 0, || unreachable!()),
+        CallOutcome::Terminated
+    ));
+    assert!(matches!(
+        decode(LaneStatus::NotEntered as u32, 0, || unreachable!()),
+        CallOutcome::NotEntered
+    ));
+    assert!(matches!(
+        decode(LaneStatus::Returned as u32, 42, || 7),
+        CallOutcome::Returned { pc: 7, value: 42 }
+    ));
+    assert!(matches!(
+        decode(LaneStatus::Threw as u32, 0, || 11),
+        CallOutcome::Threw { pc: 11 }
+    ));
     let word = LaneExit::Callee.word();
-    assert_eq!(
-        BodyStatus::decode(LaneStatus::NativeJsStopped as u32, word, || unreachable!()),
-        BodyStatus::Stopped { word }
-    );
-    assert_eq!(
-        BodyStatus::decode(return_status(19), 0, || unreachable!()),
-        BodyStatus::ReturnAt { pc: 19 }
-    );
+    assert!(matches!(
+        decode(LaneStatus::NativeJsStopped as u32, word, || unreachable!()),
+        CallOutcome::Exit(stop) if stop == word
+    ));
+    assert!(matches!(
+        decode(return_status(19), 0, || unreachable!()),
+        CallOutcome::Frame(19)
+    ));
 }

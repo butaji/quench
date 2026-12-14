@@ -24,6 +24,7 @@
 
 #[cfg(not(stencil_build))]
 pub mod predicates;
+pub mod call_outcome;
 pub mod requicken_trait;
 #[cfg(not(stencil_build))]
 pub mod requicken;

@@ -368,8 +368,7 @@ impl WasmActivation for LaneCall<'_> {
         // SAFETY: `ip` is a record of the active view.
         let call_pc = unsafe { record_pc(self.cx, self.ip) };
         let vm = unsafe { vm(self.cx) };
-        vm.frames[caller].pc = call_pc + 1;
-        vm.frames[caller].pc_is_resume = true;
+        resume_at_call_site(&mut vm.frames[caller], call_pc);
         unsafe { &mut *(*self.cx).pending }.push(PendingGeneralCall {
             caller,
             caller_cursor: None,

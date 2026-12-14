@@ -48,8 +48,7 @@ pub(super) fn call_from_frame_in_lane(
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // active view, which is the running frame's.
     let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
-    vm.frames[frame].pc = call_pc + 1;
-    vm.frames[frame].pc_is_resume = true;
+    resume_at_call_site(&mut vm.frames[frame], call_pc);
     run_native_call_from_frame(vm, cx, ip, code, call)
 }
 
@@ -137,8 +136,7 @@ fn enter_construction_in_lane(
         // SAFETY: the lane context is live while its run materializes.
         unsafe { vm.materialize_lane_activations(cx) };
         let frame = unsafe { (*cx).frame() };
-        vm.frames[frame].pc = call_pc + 1;
-        vm.frames[frame].pc_is_resume = true;
+        resume_at_call_site(&mut vm.frames[frame], call_pc);
     }
     beside
 }

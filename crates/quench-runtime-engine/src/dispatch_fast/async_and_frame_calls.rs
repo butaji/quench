@@ -108,8 +108,7 @@ pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_
     } else {
         // SAFETY: the context outlives the lane run.
         let frame = unsafe { (*cx).frame() };
-        vm.frames[frame].pc = call_pc + 1;
-        vm.frames[frame].pc_is_resume = true;
+        resume_at_call_site(&mut vm.frames[frame], call_pc);
     }
     beside
 }

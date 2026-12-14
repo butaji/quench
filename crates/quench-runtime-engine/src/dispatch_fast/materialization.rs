@@ -52,7 +52,7 @@ impl Vm {
         self.shift_beside_natives(natives, before, self.frames.len() - before);
         // The call runs from the innermost activation's frame, resuming after it.
         let frame = self.frames.len() - 1;
-        put_resume(&mut self.frames[frame], Resume::After(call_pc as u32));
+        resume_at_call_site(&mut self.frames[frame], call_pc);
     }
 
     /// The lane's exit (`dispatch_in_lane`'s exit record): a running leaf, whose records may
@@ -290,6 +290,12 @@ pub(crate) fn put_resume(frame: &mut quench_runtime::vm::Frame, resume: Resume) 
         Resume::Exit(_) => frame.pc_is_resume,
     };
     frame.pc = resume.pc();
+}
+
+/// Makes `frame` resume after its call record at `call_pc`, whose call has not returned yet: the
+/// record a lane call leaves its caller at (`Resume::After`), the one every such site writes.
+pub(crate) fn resume_at_call_site(frame: &mut quench_runtime::vm::Frame, call_pc: usize) {
+    put_resume(frame, Resume::After(call_pc as u32));
 }
 
 /// The registers of `activation`'s function, and the window that holds them, which nothing writes

@@ -305,8 +305,7 @@ fn note_export_call_site(vm: &mut Vm, cx: *mut LaneContext, ip: Ip) -> (usize, u
     let caller = unsafe { (*cx).frame() };
     // SAFETY: the call record lies in the running view.
     let call_pc = unsafe { record_pc(cx, ip) };
-    vm.frames[caller].pc = call_pc + 1;
-    vm.frames[caller].pc_is_resume = true;
+    resume_at_call_site(&mut vm.frames[caller], call_pc);
     (caller, call_pc)
 }
 

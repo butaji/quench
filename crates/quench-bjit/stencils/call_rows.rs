@@ -47,13 +47,14 @@
 //! the interpreter runs.
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
-use crate::direct_frame::{DirectFrame, Ended, LEXICAL, SLOPPY, STRICT};
+use crate::direct_frame::{DirectFrame, LEXICAL, SLOPPY, STRICT};
 use crate::heap_rows::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, Leave, Outcome, helper_outcome,
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::StencilStage;
+use crate::staged::call_outcome::{CallOutcome, Word};
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
@@ -184,7 +185,7 @@ helper_row!(call_helper_packed_linked, true, true);
 #[inline(always)]
 unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>(
     s: &S,
-) -> Ended {
+) -> CallOutcome<Word> {
     let record = hole64::<{ DirectHole::Record as u8 }>() as usize;
     let mut stage = StencilStage::from_hole(0);
     let mut places = crate::places::Places::new::<0, 0, 0>(*s);
@@ -201,20 +202,21 @@ macro_rules! direct_row {
     ($name:ident, $argc:expr, $mode:expr, $checked:expr, $placed:expr) => {
         row_entry!($name, s, {
             match enter::<{ $argc }, { $mode }, { $checked }, { $placed }>(&s) {
-                Ended::Returned => go!(HOLE_TAKEN, dead(&s)),
-                Ended::Refused => {
+                CallOutcome::Next(_) => go!(HOLE_TAKEN, dead(&s)),
+                CallOutcome::NotEntered => {
                     core::hint::cold_path();
                     go!(HOLE_NEXT, dead(&s))
                 }
-                Ended::Raised => {
+                CallOutcome::Threw { .. } => {
                     core::hint::cold_path();
                     go!(
                         HOLE_EXIT0,
                         leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
                     )
                 }
-                Ended::Left(status, word) => {
+                leaves => {
                     core::hint::cold_path();
+                    let (status, word) = leaves.encode();
                     go!(HOLE_EXIT0, leaving(&s, status, word))
                 }
             }

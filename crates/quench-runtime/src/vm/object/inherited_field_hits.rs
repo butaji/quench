@@ -305,7 +305,6 @@ impl Vm {
         }
     }
 
-    /// Whether the site's primary entry names a prototype holder (`primary_holder_field_hit`).
     /// Whether the site cached no entry yet: its first read has not recorded one.
     #[inline]
     pub fn field_site_empty(&self, site: u16) -> bool {
