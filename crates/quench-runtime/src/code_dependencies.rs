@@ -265,8 +265,8 @@ pub(crate) mod space {
     pub(crate) const PROTOTYPE_VALUE: Space = Space(11);
     /// Code whose prototype chain names no subject: one owner (`prototype_values`).
     pub(crate) const PROTOTYPE_LAYOUT: Space = Space(12);
-    /// A site's operand feedback, by the site's dense feedback index (its pc in the view's feedback bytes): a
-    /// feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
+    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
+    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
     pub(crate) const SITE_FEEDBACK: Space = Space(13);
 }
 

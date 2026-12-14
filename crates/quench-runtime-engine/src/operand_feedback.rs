@@ -4,7 +4,9 @@
 //!
 //! A site is the record of a `Binary` or `JumpBinaryFalse` instruction, and its feedback one byte
 //! of the view's feedback bytes, which lie in front of the records (`SpecializedRegion`): a handler finds
-//! its byte from its record alone, `ip - base` bytes before the first record. A byte is written
+//! its byte from its record alone, `ip - base` bytes before the first record. A site's owner, which
+//! subscribers and retirers name it by, is its byte's index in the thread's numbering (`site_owner`).
+//! A byte is written
 //! only where a step left int32: a quickened handler's miss and the out-of-line handlers that run
 //! past it (`note_operands`), and a Number row that completed a double, an int32 overflow or a
 //! `% 0` itself (`note_unless_int32`, whose int32 path is one tag test). It only ever gains bits,
@@ -47,7 +49,7 @@ fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() 
     }
 }
 
-/// The feedback site of the record at `ip` in the active region: its pc, which indexes the region's feedback bytes.
+/// The feedback owner (`SpecializedRegion::site_owner`) of the record at `ip` in the active region.
 ///
 /// # Safety
 /// The active region collects feedback for the row at `ip`.
@@ -55,7 +57,7 @@ fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() 
 unsafe fn feedback_site(cx: *mut LaneContext, ip: Ip) -> u32 {
     // SAFETY: the current record belongs to the active region.
     let base = unsafe { (*cx).base };
-    ip.offset_from_unsigned(base) as u32
+    unsafe { SpecializedRegion::site_owner(base, ip.offset_from_unsigned(base)) }
 }
 
 /// # Safety
@@ -201,12 +203,13 @@ impl Vm {
         let view = self
             .programs
             .made_lane_views(self.active.program)
-            .and_then(|views| views.get(function));
-        if let Some(cell) = view
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .and_then(|view| view.records.operands(pc))
-        {
-            observe(cell, pc as u32, || kind);
+            .and_then(|views| views.get(function))
+            .and_then(quench_runtime::vm::program_store::derived_lane_view);
+        let Some(view) = view else { return };
+        if let Some(cell) = view.records.operands(pc) {
+            // SAFETY: the view's first record is its region's, and `operands` found `pc` one of its records.
+            let site = unsafe { SpecializedRegion::site_owner(view.records.base(), pc) };
+            observe(cell, site, || kind);
         }
     }
 
@@ -378,11 +381,13 @@ pub(crate) fn seed_declared_feedback(
             continue;
         }
         // SAFETY: the loop is bounded by the region's feedback column.
-        observe(
-            unsafe { SpecializedRegion::operand_cell(records.base(), pc) },
-            pc as u32,
-            || kinds,
-        );
+        let (cell, site) = unsafe {
+            (
+                SpecializedRegion::operand_cell(records.base(), pc),
+                SpecializedRegion::site_owner(records.base(), pc),
+            )
+        };
+        observe(cell, site, || kinds);
     }
 }
 

@@ -156,8 +156,27 @@ impl std::ops::DerefMut for RecordDraft {
 /// Only the first read and its forwarded method can determine a leaf plan.
 const LEAF_PREFIX: usize = 2;
 type LeafState = std::cell::Cell<Option<LeafReadClass>>;
-/// Before the first record sit the kind pointer and the leaf classification, then feedback.
-const KIND_HEADER_BYTES: usize = size_of::<usize>() + size_of::<LeafState>();
+/// Before the first record sit the leaf classification, the view's first feedback owner and the kind
+/// pointer, then the feedback bytes.
+const KIND_POINTER_BYTES: usize = size_of::<usize>();
+const OWNER_BYTES: usize = size_of::<u32>();
+const KIND_HEADER_BYTES: usize = size_of::<LeafState>() + OWNER_BYTES + KIND_POINTER_BYTES;
+
+thread_local! {
+    /// The next feedback owner this thread hands a view's records (`take_feedback_owners`).
+    static NEXT_FEEDBACK_OWNER: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Hands out the owners of a new view's `count` records: the first owner, the records' owners following
+/// it. Views of every function and program on the thread draw from one numbering, so no two sites share one.
+fn take_feedback_owners(count: usize) -> u32 {
+    let count = u32::try_from(count).expect("a view's records fit a u32");
+    NEXT_FEEDBACK_OWNER.with(|next| {
+        let first = next.get();
+        next.set(first.checked_add(count).expect("feedback owners fit a u32"));
+        first
+    })
+}
 
 /// `base` must be the first record of a view allocated by `SpecializedRegion::new`.
 #[inline(always)]
@@ -186,6 +205,7 @@ impl SpecializedRegion {
     pub fn new(drafts: Box<[RecordDraft]>, feedback: bool) -> Self {
         let feedback_bytes = if feedback { drafts.len() } else { 0 };
         let front = (KIND_HEADER_BYTES + feedback_bytes).div_ceil(RECORD_BYTES);
+        let owners = take_feedback_owners(drafts.len());
         let kinds: Box<[std::cell::Cell<RowKind>]> = drafts
             .iter()
             .map(|draft| std::cell::Cell::new(draft.kind))
@@ -204,6 +224,12 @@ impl SpecializedRegion {
         // kinds never move.
         unsafe {
             leaf_state(first).write(LeafState::new(None));
+            first
+                .cast::<u8>()
+                .cast_mut()
+                .sub(KIND_POINTER_BYTES + OWNER_BYTES)
+                .cast::<u32>()
+                .write_unaligned(owners);
             first
                 .cast::<*const std::cell::Cell<RowKind>>()
                 .cast_mut()
@@ -228,6 +254,23 @@ impl SpecializedRegion {
         self.get(pc)?;
         // SAFETY: this region owns a feedback byte for every PC.
         Some(unsafe { Self::operand_cell(self.first, pc) })
+    }
+
+    /// The feedback owner of the record at `pc` in the view whose first record is `base`: the view's first owner
+    /// plus `pc`, its feedback byte's index in the thread's numbering. Subscribers and retirers both name a site by it.
+    ///
+    /// # Safety
+    /// `base` is the first record of a view allocated by `SpecializedRegion::new`, and `pc` one of its records.
+    #[inline(always)]
+    pub unsafe fn site_owner(base: Ip, pc: usize) -> u32 {
+        // SAFETY: the view's owner word lies in the front records, which nothing else writes.
+        let first = unsafe {
+            base.cast::<u8>()
+                .sub(KIND_POINTER_BYTES + OWNER_BYTES)
+                .cast::<u32>()
+                .read_unaligned()
+        };
+        first + pc as u32
     }
 
     /// # Safety
