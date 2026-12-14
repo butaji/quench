@@ -52,7 +52,7 @@ pub(super) fn loop_ready_in_lane(
 
 /// Whether the lane admits a run of `code` (`loop_ready_in_lane`): a VM frame where the code needs one, and the room
 /// its calls' activations take. Both are the lane's facts before entry; a short room grows for the next entry
-/// (`room_prepare_in_lane`). Runs after the tier is released, as growing the room may materialize activations.
+/// (`room_prepare_in_lane`). Runs after the tier is released: growing the room rebases the lane's registers.
 fn lane_admits_code_in_lane(
     cx: *mut LaneContext,
     site: &LoopSite,

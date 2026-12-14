@@ -1,6 +1,6 @@
 //! When and how a lane stack grows.
 
-use super::LaneStack;
+use super::*;
 use crate::ext_traits::*;
 
 /// How much a full lane stack grows by: it doubles, so its size follows the deepest window
@@ -22,35 +22,61 @@ impl LaneStack {
         )
     }
 
-    /// Makes room for `additional` more values, re-pointing every frame's window where the
-    /// values move: a window is an address, which only this moves, and only for the windows the
-    /// values hold (a window in another register file stays). A record's window is its prefix's
-    /// word; a plain header's is where the walk finds it, so the words naming one move instead
-    /// of the headers spilling (one-frame-one-call.md F4 (3)): each header's caller registers,
-    /// the innermost window and each sealed segment's (`relocate_plain`).
-    pub(crate) fn reserve_values(&mut self, additional: usize) {
+    /// Makes room for `additional` more values in place, rebasing every address that names them
+    /// (`rebase_after_grow`), so the running lane goes on where it was. Only the windows the values
+    /// hold move: a window in another register file stays.
+    pub(crate) fn reserve_values(&mut self, cx: *mut LaneContext, additional: usize) {
         let before = self.values.span();
         if !self.values.reserve(additional) {
             return;
         }
         let after = self.values.as_ptr().addr();
-        let moved = |address: usize| {
+        self.rebase_after_grow(cx, |address| {
             if before.contains(&address) {
                 address.wrapping_sub(before.start).wrapping_add(after)
             } else {
                 address
             }
-        };
+        });
+    }
+
+    /// The one rebase after the values moved, which `moved` describes (it maps an old address into
+    /// the values to its new one and keeps any other). It re-points each activation's window, the
+    /// plain headers' (`relocate_plain`: the trampolines' and array steps' caller registers too),
+    /// the running lane's registers and the VM's active registers, and forgets the environment walks
+    /// the lane found. A window is an address, and only this moves it: the activations and the
+    /// lane's frame state keep their values under the new addresses.
+    fn rebase_after_grow(&mut self, cx: *mut LaneContext, moved: impl Fn(usize) -> usize) {
         for activation in self.records_mut().iter_mut() {
             activation.window = moved(activation.window);
         }
-        self.relocate_plain(moved);
+        self.relocate_plain(&moved);
+        // SAFETY: `cx` is the running lane's context, and its VM is the one holding this stack.
+        unsafe {
+            let registers = (*cx).registers.0;
+            (*cx).registers = Registers(std::ptr::with_exposed_provenance_mut(
+                moved(registers.expose_provenance()),
+            ));
+            let vm = (*cx).vm;
+            let active = std::ptr::addr_of_mut!((*vm).active.registers);
+            *active = std::ptr::with_exposed_provenance_mut(moved((*active).expose_provenance()));
+            forget_environment_walks(&mut (*cx).walks);
+        }
+    }
+
+    /// Makes room in place for a window of `room` values and one activation, then refreshes the
+    /// activation limit the admissions read. A caller holding registers of the lane re-reads them
+    /// after (`rebase_after_grow`).
+    pub(crate) fn make_room(&mut self, cx: *mut LaneContext, room: usize) {
+        let full = self.full(room);
+        self.grow(cx, full, room);
+        self.refresh_activation_limit();
     }
 
     /// Grows the arrays `full` names; only a lack of room grows the stack.
-    pub(crate) fn grow(&mut self, full: LaneStackFull, room: usize) {
+    pub(crate) fn grow(&mut self, cx: *mut LaneContext, full: LaneStackFull, room: usize) {
         if full.0 {
-            self.reserve_values((LANE_STACK_GROWTH * self.values.capacity()).max(room));
+            self.reserve_values(cx, (LANE_STACK_GROWTH * self.values.capacity()).max(room));
         }
         if full.1 {
             let capacity = self.frame_capacity();

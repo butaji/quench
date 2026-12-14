@@ -67,18 +67,26 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     }
     /// The call as a frameless Wasm activation of the export (`ActivationKind::WasmEntry`) over its
     /// instance environment, pushed as a Wasm call's activation is (`wasm_invoke::step_call_known_of`)
-    /// beside the caller's activations, which stay activations. The run goes on as a Wasm run
-    /// (`LaneContext::inline_calls`) until the activation returns. `None`, which changes nothing,
-    /// where the callee has no lane view yet or the lane no room for it.
+    /// beside the caller's activations, which stay activations. The lane grows in place for the
+    /// window. The run goes on as a Wasm run (`LaneContext::inline_calls`) until the activation returns.
+    /// `None` where the callee has no lane view yet, a tier prologue takes the call, or the guest stack
+    /// or the Wasm activation limit refuses it: the export's frame is pushed instead (`export_frame`).
     #[inline(always)]
     fn export_activation(&mut self, _: &LaneExport) -> Option<Resumed> {
-        let (cx, r, ip) = (self.cx, self.r, self.ip);
+        let (cx, ip) = (self.cx, self.ip);
         let &(program, function, instance, ref encoded, result) = self.call.as_ref()?;
         let vm = unsafe { vm(cx) };
         let (shape, base) = export_shape(vm, program, function)?;
         let count = usize::from(shape.registers);
         let frame_storage_bytes = count.saturating_mul(std::mem::size_of::<Value>());
-        if !export_activation_admitted(vm, count, frame_storage_bytes) {
+        if !export_storage_admitted(vm, frame_storage_bytes) {
+            return None;
+        }
+        vm.lane_stack
+            .make_room(cx, fill_room::<ACTIVATION_FILL_BLOCK>(count));
+        // The room grew in place: the caller's registers moved with the values, so they are read now.
+        let r = unsafe { (*cx).registers };
+        if !export_activation_admitted(vm, count) {
             return None;
         }
         let window = vm.lane_stack.values.len();
@@ -203,22 +211,27 @@ fn export_shape(vm: &Vm, program: ProgramId, function: u32) -> Option<(Activatio
     Some((view.activation?, view.records()))
 }
 
-/// Whether the lane admits an export's activation of `count` registers, which take
-/// `frame_storage_bytes` of the guest stack: the guest stack's room, a free activation, the
-/// activation limit and the window's room, in that order.
+/// Whether the guest stack and the Wasm activation limit admit an export's activation of
+/// `frame_storage_bytes` of the guest stack, which no growth of the lane stack changes.
 #[inline]
-fn export_activation_admitted(vm: &Vm, count: usize, frame_storage_bytes: usize) -> bool {
+fn export_storage_admitted(vm: &Vm, frame_storage_bytes: usize) -> bool {
     let stack = &vm.lane_stack;
     frame_storage_bytes
         <= quench_runtime::stack::GuestCallGuard::remaining_storage_bytes()
             .saturating_sub(stack.wasm_storage_bytes)
-        && room_fits(
-            &mut Concrete::new(std::ptr::null()),
-            stack.entry_room(0, 1, 0),
-        )
         && vm.frames.len() + stack.activation_count()
             < quench_runtime::vm::dispatch_frame::WASM_ACTIVATION_LIMIT
-        && stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(count)
+}
+
+/// Whether the lane admits an export's activation of `count` registers now: an activation, and the
+/// window's room (`make_room` grew for it, unless a collection is due).
+#[inline]
+fn export_activation_admitted(vm: &Vm, count: usize) -> bool {
+    let stack = &vm.lane_stack;
+    room_fits(
+        &mut Concrete::new(std::ptr::null()),
+        stack.entry_room(0, 1, 0),
+    ) && stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(count)
 }
 
 /// Writes the callee's registers over `window` of the lane's values: its fill and the encoded
