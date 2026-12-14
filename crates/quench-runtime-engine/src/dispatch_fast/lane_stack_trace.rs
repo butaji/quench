@@ -23,7 +23,7 @@ pub(crate) use quench_runtime::vm::engine_types::LaneSites;
 /// the one before (`Frame::source_instruction_pc`).
 fn paused_at(above: &ActivationView) -> Option<usize> {
     let call_pc = above.caller_pc()?;
-    Some(above.record().caller_resume(call_pc).1.saturating_sub(1))
+    Some(above.record().caller_resume(call_pc).1.pc().saturating_sub(1))
 }
 
 #[quench_macros::ext(DispatchFastLaneStackTraceVm)]

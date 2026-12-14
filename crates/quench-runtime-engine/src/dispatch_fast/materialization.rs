@@ -261,13 +261,7 @@ impl Vm {
     ) -> ReturnRecord {
         // SAFETY: a call record lies in its caller's view.
         let call_pc = unsafe { pc_in_view(activation.caller_base(), activation.call()) };
-        let (result, resume_pc) = activation.caller_resume(call_pc);
-        // A delegate step resumes at its own call record; any other call resumes after it.
-        let resume = if resume_pc == call_pc {
-            Resume::At(call_pc as u32)
-        } else {
-            Resume::After(call_pc as u32)
-        };
+        let (result, resume) = activation.caller_resume(call_pc);
         self.resume_caller_frame(run.root, depth, run.caller, resume);
         ReturnRecord {
             caller: run.caller,
@@ -289,11 +283,11 @@ impl Vm {
 
 /// Makes `frame` resume at `resume`: its pc and whether that pc is a saved continuation (`Resume`).
 pub(crate) fn put_resume(frame: &mut quench_runtime::vm::Frame, resume: Resume) {
-    let (pc, is_resume) = match resume {
-        Resume::After(call) => (call as usize + 1, true),
-        Resume::At(pc) => (pc as usize, true),
-        Resume::Exit(pc) => (pc as usize, frame.pc_is_resume),
+    let is_resume = match resume {
+        Resume::After(_) | Resume::At(_) => true,
+        Resume::Exit(_) => frame.pc_is_resume,
     };
+    let pc = resume.pc();
     frame.pc = pc;
     frame.pc_is_resume = is_resume;
 }

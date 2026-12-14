@@ -34,6 +34,7 @@ impl Vm {
             storage_len,
             storage,
             ty,
+            slot_layout: self.heap.slot_layout(cache.receiver, usize::from(cache.slot)),
             inherited: None,
             function_shape: false,
             formed: None,
@@ -175,6 +176,7 @@ impl Vm {
             storage_len: usize::from(slot) + 1,
             storage: None,
             ty: crate::typed_ir::Type::ANY,
+            slot_layout: None,
             inherited: crate::vm::engine_types::InheritedConstant::of([(
                 cache.proved_prototype.bits(),
                 value,
@@ -275,6 +277,10 @@ impl Vm {
             storage_len,
             storage: None,
             ty,
+            slot_layout: holder
+                .is_none()
+                .then(|| self.heap.slot_layout(entry.receiver, usize::from(entry.slot)))
+                .flatten(),
             inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.slot)),
             function_shape: false,
             formed: None,

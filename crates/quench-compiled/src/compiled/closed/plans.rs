@@ -212,6 +212,9 @@ pub struct ClosedPlans {
     /// The block the row's miss leaves to, where the caller restarts the run on an exact fallback: a row that checks
     /// a fact (an int32 overflow, `Overflow::Exit`) keeps its test and goes there where it fails.
     pub trap: Option<ir::Block>,
+    /// The blocks of the running instruction's ordinary successors, in `instruction_successors` order (a conditional
+    /// jump's fall-through, then its taken target), where a flow row realizes its jump or branch itself (`step`).
+    pub successors: [Option<ir::Block>; 2],
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and

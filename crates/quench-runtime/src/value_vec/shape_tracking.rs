@@ -214,6 +214,8 @@ impl ValueArena {
     pub(crate) fn note_shape_transition(&mut self, previous: u32, next: u32) {
         if previous != next {
             deps::retire(space::SHAPE, previous);
+            // Objects leave `previous`, so a referent naming it no longer names their layout.
+            crate::heap::Object::note_layout_unstable(previous);
         }
     }
 

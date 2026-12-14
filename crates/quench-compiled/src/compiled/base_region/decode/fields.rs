@@ -138,6 +138,7 @@ fn loaded_read(
             .flatten(),
         ic: load.and_then(ic_hole),
         typed: load.and_then(typed_slot),
+        formed: load.and_then(|load| load.formed),
         ..row
     }
 }

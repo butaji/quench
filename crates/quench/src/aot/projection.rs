@@ -159,7 +159,7 @@ impl Cached {
             .and_then(|()| std::fs::rename(&staged, &self.image).map_err(|error| error.to_string()));
         let _ = std::fs::remove_dir_all(&work);
         linked.and_then(|()| {
-            std::fs::write(&self.census, super::jones::residual_report::census(object.residual())).map_err(|error| error.to_string())
+            std::fs::write(&self.census, super::jones::residual_report::census(object.residual().as_ref())).map_err(|error| error.to_string())
         })
     }
 }

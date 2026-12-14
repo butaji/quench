@@ -149,6 +149,9 @@ pub struct Decoded {
     /// double with no tag test (`plan::ic_plan`); an object read's destination is a direct object after it
     /// (`proofs::typed_object`). Kept only where that row runs and the code makes no call (`repr::keep_typed_reads`).
     pub typed: Option<quench_runtime::code_dependencies::SlotDependency>,
+    /// The layout a site read's own flat load expects its receiver to hold (`NativeFieldLoad::formed`): a receiver
+    /// proved of that layout is flat, so the access needs no compare of its form (`proofs::settle`).
+    pub formed: Option<u32>,
     /// The Stable cell of the global member the row folds (`GlobalRead::NativeMember`'s `cell`, or a held object's read): its fact is
     /// subscribed by the body (`Stitched::push`), and its realm proved once (`globals::held_realm`).
     pub cell: Option<quench_runtime::vm::global_facts::StableCell>,
@@ -210,6 +213,7 @@ impl Decoded {
         declined: None,
         holder: None,
         typed: None,
+        formed: None,
         cell: None,
         proven: false,
         flat: false,

@@ -1,0 +1,100 @@
+//! The interpreter as the oracle. Every tier is a projection of the interpreter, so for every program and input each tier
+//! must observe what the interpreter observes: its output (the effects, in order), its return value and its thrown
+//! error. `differ` names the tiers that do not agree; `shrink` reduces a disagreement to a minimal program.
+
+use crate::Tier;
+use core::ops::Range;
+
+/// What a run shows: the output it printed (its effects, in order) and how it ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observation {
+    pub output: String,
+    pub outcome: Outcome,
+}
+
+/// How a run ended: the value it returned, or the error it threw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Returned(String),
+    Threw(String),
+}
+
+/// A run of a program under one tier. The interpreter is the oracle; every other tier is compared against it.
+pub trait Run {
+    /// The projection of the staged rows this run is.
+    const TIER: Tier;
+    /// Runs `program` and observes it.
+    fn run(&self, program: &str) -> Observation;
+}
+
+/// The dyn-compatible face of `Run`, so tiers of different types can share one list.
+pub trait RunDyn {
+    /// The tier this run is.
+    fn tier(&self) -> Tier;
+    /// Runs `program` and observes it.
+    fn run_dyn(&self, program: &str) -> Observation;
+}
+
+impl<R: Run> RunDyn for R {
+    fn tier(&self) -> Tier {
+        R::TIER
+    }
+    fn run_dyn(&self, program: &str) -> Observation {
+        self.run(program)
+    }
+}
+
+/// The tiers whose observation of `program` differs from the oracle's, each with what it observed.
+pub fn differ<I: Run>(oracle: &I, tiers: &[&dyn RunDyn], program: &str) -> Vec<(Tier, Observation)> {
+    let expected = oracle.run(program);
+    tiers
+        .iter()
+        .filter_map(|run| {
+            let actual = run.run_dyn(program);
+            (actual != expected).then(|| (run.tier(), actual))
+        })
+        .collect()
+}
+
+/// A minimal program, by delta debugging (ddmin) over its lines, that still satisfies `still_differs`. A program the
+/// predicate does not hold of is returned unchanged.
+pub fn shrink(program: &str, still_differs: impl Fn(&str) -> bool) -> String {
+    if !still_differs(program) {
+        return program.to_owned();
+    }
+    let mut lines: Vec<&str> = program.lines().collect();
+    let mut granularity = 2;
+    while lines.len() >= 2 {
+        match reducible(&lines, granularity, &still_differs) {
+            Some(smaller) => {
+                lines = smaller;
+                granularity = (granularity - 1).max(2);
+            }
+            None if granularity >= lines.len() => break,
+            None => granularity = (granularity * 2).min(lines.len()),
+        }
+    }
+    lines.join("\n")
+}
+
+/// The first piece of `lines`, cut into `granularity` pieces, or the rest of it without that piece, that still differs.
+fn reducible<'a>(
+    lines: &[&'a str],
+    granularity: usize,
+    still_differs: &impl Fn(&str) -> bool,
+) -> Option<Vec<&'a str>> {
+    let size = lines.len().div_ceil(granularity);
+    (0..lines.len())
+        .step_by(size)
+        .map(|start| start..(start + size).min(lines.len()))
+        .flat_map(|range| [piece(lines, &range), rest(lines, &range)])
+        .find(|candidate| !candidate.is_empty() && still_differs(&candidate.join("\n")))
+}
+
+fn piece<'a>(lines: &[&'a str], range: &Range<usize>) -> Vec<&'a str> {
+    lines[range.clone()].to_vec()
+}
+
+fn rest<'a>(lines: &[&'a str], range: &Range<usize>) -> Vec<&'a str> {
+    [&lines[..range.start], &lines[range.end..]].concat()
+}

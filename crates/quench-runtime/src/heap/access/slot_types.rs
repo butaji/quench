@@ -1,6 +1,7 @@
 //! What a heap's slot representations record of the values its slots hold, and the
 //! admission a native writer's domain takes before it stores raw.
 use crate::heap::Heap;
+use crate::typed_ir::Referent;
 
 impl Heap {
     /// Admit a generated writer's domain before execution. Widening retires readers
@@ -53,7 +54,12 @@ impl Heap {
         if !self.properties.tracks() || slot >= self.properties.shape_length(shape) {
             return None;
         }
-        self.properties.slot_observation(shape, slot).layout()
+        let observed = self.properties.slot_observation(shape, slot);
+        match observed.referent() {
+            // A referent's shape whose objects changed layout in place names no layout any more.
+            Referent::Layout { shape, .. } if crate::heap::Object::layout_unstable(shape) => None,
+            _ => observed.layout(),
+        }
     }
 
     #[quench_macros::test_visible]

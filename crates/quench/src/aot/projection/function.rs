@@ -333,9 +333,20 @@ impl<'f> Definer<'_, '_, 'f> {
         let stepped = self.emit(pc, instruction, before, plans)?;
         match stepped {
             Stepped::Value => Ok(falls_into_next(pc, instruction)),
-            Stepped::Control(flow) => self.flow(pc, instruction, flow, before),
+            Stepped::Realized => Ok(false),
+            Stepped::Control(flow) => self.flow(flow, before),
             Stepped::Call(site) => self.call(pc, site, before),
         }
+    }
+
+    /// The blocks of `instruction`'s ordinary successors at `pc`, in `instruction_successors` order, for the row to
+    /// realize its jump or branch on (`ClosedPlans::successors`); a successor with no block is `None`.
+    fn successors(&self, pc: usize, instruction: WideInstruction) -> [Option<ir::Block>; 2] {
+        let mut successors = [None; 2];
+        for (slot, next) in successors.iter_mut().zip(instruction_successors(pc, instruction)) {
+            *slot = self.blocks.get(next).copied().flatten();
+        }
+        successors
     }
 
     fn environment_plan(&mut self, effect: Option<Effect>) -> Result<Option<closed::SlotAt>, Missing> {
@@ -374,6 +385,7 @@ impl<'f> Definer<'_, '_, 'f> {
             field,
             store,
             this: self.this.is_some(),
+            successors: self.successors(pc, instruction),
             ..ClosedPlans::default()
         })
     }

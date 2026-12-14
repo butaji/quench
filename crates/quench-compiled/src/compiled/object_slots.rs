@@ -83,6 +83,7 @@ impl NativeFieldLoad {
                 shape,
                 slot: self.slot,
                 ty: self.ty,
+                layout: self.slot_layout,
             },
         )
     }
