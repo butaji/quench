@@ -118,10 +118,13 @@ impl Abstract {
 
     /// Local facts end at the call. Only the callee's own closure can
     /// establish which of its enclosing slots were already initialized: the
-    /// facts its creations share (`capture_slots`), seeded at its entry.
+    /// facts its creations share (`capture_slots`), seeded at its entry, and
+    /// the caller's own slots it stored before this call when the closure
+    /// is the one the caller's activation made (`made_in_activation`).
     #[cold]
     pub(in crate::staged) fn call_bindings(
         &mut self,
+        caller: u32,
         callee: Slot,
         stored: &[Stored],
     ) -> Vec<Stored> {
@@ -132,7 +135,53 @@ impl Abstract {
             if let Some(captured) = self.objects.captures.get(&site) {
                 facts.extend(captured.iter().copied().map(Stored::Captured));
             }
+            if self.made_in_activation(site, caller) {
+                facts.extend(stored.iter().filter_map(|fact| match *fact {
+                    Stored::Local(slot) => Some(Stored::Captured(Binding::Slot { owner: caller, slot })),
+                    _ => None,
+                }));
+            }
         }
         facts
+    }
+
+    /// Whether closure `site`, called from an activation of `caller`, is the closure that very
+    /// activation made, so the closure's environment is that activation's own environment.
+    /// Proof obligation, all four clauses at every call that relies on it:
+    /// 1. `site` is a closure allocated by `caller` at some pc (`Position::Allocation(caller, pc)`).
+    /// 2. That allocation runs at most once per activation of `caller`: it precedes every backward
+    ///    target of `caller`'s body (`allocated_per_activation`, the allocation prefix).
+    /// 3. No value of `site` leaves the activation that made it: `realize` leaks every argument and
+    ///    receiver a call passes, `returns` leaks each returned value, and `bind`/`grow` leak every
+    ///    value written to a binding or a record cell (`Objects::leaked`). Only a register of
+    ///    the activation can then hold an instance of `site`, and only the creation writes one.
+    /// 4. No code the solve does not see can have moved a value of `site`: no unseen step may have
+    ///    run (`escaped`), and `site` is not released (`Objects::released`).
+    /// Under these, a register naming `site` at a call holds this activation's own closure, or
+    /// nothing on a path before its creation, so the caller's stores before the call are the
+    /// stores its environment holds.
+    #[cold]
+    fn made_in_activation(&self, site: Site, caller: u32) -> bool {
+        let Position::Allocation(owner, pc) = self.sites[site as usize].0 else {
+            return false;
+        };
+        owner == caller
+            && matches!(self.allocation(site), Allocation::Closure { .. })
+            && self.allocated_per_activation(owner, pc)
+            && !self.escaped()
+            && !self.objects.released.contains(site as usize)
+            && !self.objects.leaked.contains(site as usize)
+    }
+
+    /// The sites of `slots` leave the activation that made them (clause 3 of `made_in_activation`).
+    /// A site that newly leaves re-runs the readers that relied on it.
+    pub(in crate::staged) fn leak(&mut self, slots: impl IntoIterator<Item = Slot>) {
+        for slot in slots {
+            for site in self.sites(slot.value).to_vec() {
+                if self.objects.leaked.insert_growing(site as usize) {
+                    self.changed(Location::Object(site));
+                }
+            }
+        }
     }
 }

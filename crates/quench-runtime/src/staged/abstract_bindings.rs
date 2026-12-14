@@ -152,6 +152,7 @@ impl Abstract {
     /// Joins `value` into `binding`: the program's store, so a growth re-runs its readers.
     #[cold]
     fn bind(&mut self, binding: Binding, value: Slot) {
+        self.leak([value]);
         let old = self
             .bindings()
             .cells

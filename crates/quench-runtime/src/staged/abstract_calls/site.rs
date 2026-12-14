@@ -31,7 +31,7 @@ impl<'a> Call<'a> {
             callee,
             known,
             this,
-            stored: stage.call_bindings(callee, &frame.stored),
+            stored: stage.call_bindings(caller, callee, &frame.stored),
         }
     }
 }

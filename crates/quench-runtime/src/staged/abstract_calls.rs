@@ -44,6 +44,7 @@ pub(super) fn realize(
         Some(register) => stage.listed(frame.slot(register)),
         None => passed(stage, calls, program, (caller, frame), &site),
     };
+    stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
         frame.host_call(stage, program, call.callee, &site, &passed.listed)

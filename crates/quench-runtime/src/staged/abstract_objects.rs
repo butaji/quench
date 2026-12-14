@@ -78,6 +78,9 @@ pub struct Objects {
     /// Slots initialized at every creation of a function's closures.
     initialized: Vec<Option<crate::bitset::BitSet>>,
     captures: HashMap<Site, Vec<super::abstract_bindings::Binding>>,
+    /// The sites whose values left the activation that made them: handed to a call, returned, or
+    /// written to a cell (`Abstract::leak`). Their closures prove nothing about their activation.
+    pub(super) leaked: crate::bitset::BitSet,
     /// Each literal site's atoms, in the order its registers hold their values.
     literals: Vec<Vec<u32>>,
     /// Pool index to named property, excluding keys that may alias elements.

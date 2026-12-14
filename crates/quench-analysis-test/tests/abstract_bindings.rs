@@ -70,7 +70,32 @@ fn a_closure_created_after_its_capture_is_stored_reads_it_initialized() {
 
 #[test]
 fn a_closure_created_before_its_capture_is_stored_may_read_undefined() {
-    let source = "function outer() { var inner = function inner() { return n; }; var n = 1; return inner(); } outer();";
+    let source = "function outer() { var inner = function inner() { return n; }; var early = inner(); var n = 1; return early; } outer();";
+    let returned = solved_from_script(source, "inner").returned;
+    assert!(
+        !returned.ty.is_subtype(Type::NUMBER)
+            && returned
+                .ty
+                .is_subtype(Type::NUMBER.widen(Type::language(ValueType::Undefined))),
+        "inner returns {returned:?}"
+    );
+}
+
+/// A declaration is created at the body's entry, before the store. Its calls after the store run
+/// the activation's own closure, which reads the stored value.
+#[test]
+fn a_hoisted_function_called_after_its_capture_is_stored_reads_it_initialized() {
+    let source = "function outer() { function inner() { return n; } var n = 1; return inner(); } outer();";
+    let returned = solved_from_script(source, "inner").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "inner returns {returned:?}");
+}
+
+/// The same hoisted function is returned, so its closure leaves the activation that made it: a
+/// call from another function may run it before any store of that activation.
+#[test]
+fn a_hoisted_function_passed_out_of_its_activation_may_read_undefined() {
+    let source = "function outer() { function inner() { return n; } var n = 1; inner(); return inner; }
+         function call() { var f = outer(); return f(); } call();";
     let returned = solved_from_script(source, "inner").returned;
     assert!(
         !returned.ty.is_subtype(Type::NUMBER)

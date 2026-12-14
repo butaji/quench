@@ -60,14 +60,12 @@ impl Abstract {
     }
 
     /// No instruction before the first backward target can execute twice
-    /// within an activation. Include handler and table edges in the proof.
+    /// within an activation, however many activations the body has. Include
+    /// handler and table edges in the proof.
     pub(in crate::staged) fn allocation_prefix(&mut self, index: u32, blocks: &Blocks) {
         let Some(body) = self.bindings_mut().bodies.get_mut(index as usize) else {
             return;
         };
-        if !matches!(body.activation, Activation::Entry | Activation::Direct(_)) {
-            return;
-        }
         body.prefix.get_or_insert_with(|| {
             blocks
                 .targets
@@ -105,5 +103,13 @@ impl Abstract {
             }
             _ => false,
         }
+    }
+
+    /// Whether the allocation at `pc` of `owner` runs at most once in each activation of `owner`,
+    /// whatever their count: it precedes every backward target (`allocation_prefix`).
+    pub(in crate::staged) fn allocated_per_activation(&self, owner: u32, pc: u32) -> bool {
+        self.bindings().bodies[owner as usize]
+            .prefix
+            .is_some_and(|end| (pc as usize) < end)
     }
 }

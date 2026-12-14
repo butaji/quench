@@ -283,6 +283,7 @@ impl Calls {
     /// Joins `returned` into what function `index` returns; its callers run again where that grew.
     #[cold]
     fn returns(&mut self, stage: &mut Abstract, index: usize, solved: &Solved) {
+        stage.leak([solved.returned]);
         let before = self.returned[index];
         let mut joined = before.join(stage, solved.returned);
         let count = self.counts[index].join(solved.count);
