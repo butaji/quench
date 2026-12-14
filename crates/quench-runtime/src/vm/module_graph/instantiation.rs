@@ -92,7 +92,7 @@ impl Vm {
         });
         let environment = self
             .heap
-            .alloc_environment(Value::NULL, super::ROOT_FUNCTION_ID, slots.into(), scope)
+            .alloc_environment_values(Value::NULL, super::ROOT_FUNCTION_ID, slots.into_iter(), scope)
             .0;
         self.programs.set_module_environment(program, environment);
         environment

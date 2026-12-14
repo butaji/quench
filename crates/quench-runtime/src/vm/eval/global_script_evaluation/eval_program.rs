@@ -256,7 +256,7 @@ impl Vm {
         });
         Ok(self
             .heap
-            .alloc_environment(parent, u32::MAX, Vec::<Value>::new().into_boxed_slice().into(), scope)
+            .alloc_environment_values(parent, u32::MAX, std::iter::empty(), scope)
             .0)
     }
 

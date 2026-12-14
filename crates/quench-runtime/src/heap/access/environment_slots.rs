@@ -2,6 +2,7 @@
 
 use super::*;
 
+
 impl Heap {
     pub(crate) fn environment_binding_owner(&self, environment: Value) -> Option<Value> {
         match self.environment_scope(environment)?.dynamic_bindings() {
@@ -30,18 +31,26 @@ impl Heap {
     }
 
     pub(crate) fn environment_slot_owner(&self, environment: Value, slot: usize) -> Option<Value> {
-        match self.environment(environment)?.slots.state(slot)? {
+        let run = self.environment(environment)?.slots;
+        match self.environment_runs.state(run, slot)? {
             EnvironmentSlotState::Owned(_) => Some(environment),
             EnvironmentSlotState::Shared(owner) => Some(owner),
         }
     }
 
     pub fn environment_slot(&self, environment: Value, slot: usize) -> Option<Value> {
-        match self.environment(environment)?.slots.state(slot)? {
+        let run = self.environment(environment)?.slots;
+        match self.environment_runs.state(run, slot)? {
             EnvironmentSlotState::Owned(value) => Some(value),
             // A shared slot names its owner, which holds the slot itself.
-            EnvironmentSlotState::Shared(owner) => self.environment(owner)?.slots.owned(slot),
+            EnvironmentSlotState::Shared(owner) => self.owned_environment_slot(owner, slot),
         }
+    }
+
+    /// The value `slot` of `environment` owns, where it owns one (`EnvironmentRuns::owned`).
+    fn owned_environment_slot(&self, environment: Value, slot: usize) -> Option<Value> {
+        let run = self.environment(environment)?.slots;
+        self.environment_runs.owned(run, slot)
     }
 
     /// The ordinary value of `slot` of `environment`, through the owner a shared slot names
@@ -92,17 +101,13 @@ impl Heap {
             return false;
         };
         if !self
-            .environment(owner)
-            .and_then(|owned| owned.slots.owned(slot))
+            .owned_environment_slot(owner, slot)
             .is_some_and(admitted)
         {
             return false;
         }
         self.remember_cell(owner);
-        match self
-            .environment_mut(owner)
-            .and_then(|owned| owned.slots.owned_mut(slot))
-        {
+        match self.environment_slot_mut_of(owner, slot) {
             Some(binding) => {
                 *binding = value;
                 true
@@ -113,22 +118,31 @@ impl Heap {
 
     pub fn environment_slot_mut(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
         let owner = self.environment_slot_owner(environment, slot)?;
-        self.environment_mut(owner)?.slots.owned_mut(slot)
+        self.environment_slot_mut_of(owner, slot)
     }
 
-    /// A per-iteration copy of `environment`: the `fresh` slots own the current values,
-    /// the `reset` ones own `undefined`, and the rest share the slot's owner.
+    /// The owned slot `slot` of the environment `environment`, writable (`EnvironmentRuns::owned_mut`).
+    fn environment_slot_mut_of(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
+        let run = self.environment(environment)?.slots;
+        self.environment_runs.owned_mut(run, slot)
+    }
+
+    /// The plan of a per-iteration copy of `environment`: the `fresh` slots own the current values,
+    /// the `reset` ones own `undefined`, and the rest share the slot's owner. Committed by
+    /// `environment_runs.commit`.
     pub(crate) fn clone_environment_slots(
         &self,
         environment: Value,
         fresh: &[u16],
         reset: crate::bytecode::Resets<'_>,
-    ) -> Option<EnvironmentSlots> {
-        self.environment(environment)?.slots.iteration_copy(
+    ) -> Option<crate::heap::environment_arena::SlotCopy> {
+        let run = self.environment(environment)?.slots;
+        self.environment_runs.iteration_copy_plan(
+            run,
             environment,
             fresh,
             reset,
-            |owner, index| self.environment(owner)?.slots.owned(index),
+            |owner, index| self.owned_environment_slot(owner, index),
         )
     }
 

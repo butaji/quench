@@ -101,7 +101,6 @@ impl Heap {
     /// The iterator, collection, environment, symbol and string records, in the order
     /// `read_record_spaces` reads them.
     fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let extras = &self.extras_arena;
         // The slabs of the iterators' helper states and generator records come first: the
         // iterator records name them by id.
         self.iterator_helpers
@@ -112,7 +111,7 @@ impl Heap {
         write_image_index(writer, &self.collection_records);
         write_slab(writer, &self.environment_scopes, write_environment_scope)?;
         write_records(writer, &self.environment_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer)
         })?;
         write_image_index(writer, &self.symbol_records);
         write_image_index(writer, &self.string_records);
@@ -210,6 +209,14 @@ impl Heap {
     }
 
     /// Restores every record space in the order `write_snapshot` wrote them.
+    /// Drops every restored environment's collection link (`EnvironmentRuns::unlink`): a snapshot's
+    /// links name the collections of the saved heap, which this heap's epochs may repeat.
+    fn clear_restored_environment_links(&mut self) {
+        let runs = &mut self.environment_runs;
+        self.environment_records
+            .for_each_live(|_, environment| runs.unlink(environment.slots));
+    }
+
     fn read_record_spaces(
         heap: &mut Self,
         reader: &mut Reader<'_>,
@@ -233,6 +240,7 @@ impl Heap {
             &mut heap.environment_records,
             EnvironmentRecord::read_snapshot,
         )?;
+        heap.clear_restored_environment_links();
         read_image_index(reader, &mut heap.symbol_records, &images.symbols)?;
         heap.string_parts.get_mut().clear();
         read_image_index(reader, &mut heap.string_records, &images.strings)?;

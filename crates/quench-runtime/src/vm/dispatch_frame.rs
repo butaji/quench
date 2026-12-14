@@ -261,15 +261,16 @@ impl Vm {
 fn captured_slots(
     locals: &mut Vec<Value>,
     selective: Option<&[u16]>,
-) -> crate::heap::EnvironmentSlots {
+    runs: &mut crate::heap::EnvironmentRuns,
+) -> crate::heap::EnvironmentRun {
     let Some(captured) = selective else {
-        let slots = crate::heap::EnvironmentSlots::from_values(locals.iter().copied());
+        let slots = runs.from_values(locals.iter().copied());
         locals.clear();
         return slots;
     };
     // `captured` is sorted, so one merge pass over the locals finds its slots.
     let mut pending = captured.iter().copied().peekable();
-    crate::heap::EnvironmentSlots::from_values(locals.iter_mut().enumerate().map(
+    runs.from_values(locals.iter_mut().enumerate().map(
         |(slot, value)| {
             while pending
                 .next_if(|captured| usize::from(*captured) < slot)

@@ -78,10 +78,11 @@ impl Vm {
         environment: Value,
         binding_site_pc: u32,
     ) -> Result<crate::heap::EnvironmentRecord, JsError> {
-        let slots = self
+        let plan = self
             .heap
             .clone_environment_slots(environment, &[], crate::bytecode::Resets::listed(&[]))
             .ok_or_else(|| JsError("invalid eval scope slots".into()))?;
+        let slots = self.heap.environment_runs.commit(plan);
         let owner = self
             .heap
             .environment_binding_owner(environment)

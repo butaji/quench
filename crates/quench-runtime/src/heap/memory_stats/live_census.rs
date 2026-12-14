@@ -117,9 +117,10 @@ impl LiveCensus {
 
     fn count_environment(&mut self, heap: &Heap, identity: Value) {
         if let Some(EnvironmentRecord { slots, .. }) = heap.environment(identity) {
-            self.composition.environment_logical_slots += slots.len();
-            self.composition.environment_storage_bytes += slots.0.allocated_bytes();
-            self.composition.environment_sparse_count += usize::from(slots.dense().is_none());
+            let runs = &heap.environment_runs;
+            self.composition.environment_logical_slots += runs.len(*slots);
+            self.composition.environment_storage_bytes += runs.allocated_bytes(*slots);
+            self.composition.environment_sparse_count += usize::from(!runs.is_dense(*slots));
         }
     }
 

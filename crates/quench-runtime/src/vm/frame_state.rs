@@ -84,7 +84,8 @@ pub(crate) struct CaptureCache {
     /// Whether `env` is the frame's own environment, which the walk steps past; a
     /// pooled frame can later run a closure whose parent is that same environment.
     pub(in crate::vm) captured: bool,
-    pub(in crate::vm) slots: *const crate::heap::EnvironmentSlots,
+    /// The run of the environment's slots (`EnvironmentRuns`), or `None` for no walk's end.
+    pub(in crate::vm) slots: Option<crate::heap::EnvironmentRun>,
     /// The program of a root environment, whose projected slots are read elsewhere
     /// (`owned_capture`); `None` for a function's environment.
     pub(in crate::vm) root: Option<Option<u32>>,
@@ -94,7 +95,7 @@ impl CaptureCache {
     pub(in crate::vm) const EMPTY: Self = Self {
         env: Value::NULL,
         captured: false,
-        slots: std::ptr::null(),
+        slots: None,
         root: None,
     };
 }

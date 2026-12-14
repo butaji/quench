@@ -3,16 +3,16 @@
 use super::*;
 
 impl Heap {
-    /// An environment record, with the address of its slot storage, which stays put while it
-    /// lives. An environment's weight is one allocation: it has no prototype, payload or
-    /// external bytes.
+    /// An environment record over `slots`, its run in the environment arena (`EnvironmentRuns`), which
+    /// the record names by id. An environment's weight is one allocation: it has no prototype, payload
+    /// or external bytes. Returns the record's value and its run.
     pub fn alloc_environment(
         &mut self,
         parent: Value,
         function: u32,
-        slots: EnvironmentSlots,
+        slots: EnvironmentRun,
         scope: EnvironmentScopeRef,
-    ) -> (Value, *const EnvironmentSlots) {
+    ) -> (Value, EnvironmentRun) {
         let Some(record_id) = self.environment_records.bump_id(&mut self.allocated) else {
             panic!("environment records exhausted");
         };
@@ -27,10 +27,19 @@ impl Heap {
                     scope,
                 })
         };
-        // SAFETY: just written; records never move while they live.
-        let storage = unsafe { &self.environment_records.get_live(record_id).slots }
-            as *const EnvironmentSlots;
-        (Value::direct_environment(record_id), storage)
+        (Value::direct_environment(record_id), slots)
+    }
+
+    /// `alloc_environment` over a new run of `values`, owned (`EnvironmentRuns::from_values`).
+    pub fn alloc_environment_values(
+        &mut self,
+        parent: Value,
+        function: u32,
+        values: impl ExactSizeIterator<Item = Value>,
+        scope: EnvironmentScopeRef,
+    ) -> (Value, EnvironmentRun) {
+        let slots = self.environment_runs.from_values(values);
+        self.alloc_environment(parent, function, slots, scope)
     }
 
     /// An ordinary object's allocation: its prototype marked, its values admitted, and its record

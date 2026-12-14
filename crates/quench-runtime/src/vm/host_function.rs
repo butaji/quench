@@ -49,12 +49,13 @@ impl Vm {
 
     /// A native function's private environment: traced slots outside any scope chain.
     pub(super) fn native_environment(&mut self, slots: &[Value]) -> Value {
+        let run = self.heap.environment_runs.from_values(slots.iter().copied());
         let scope = crate::heap::EnvironmentScopeRef::shared(None);
         self.heap
             .alloc_environment(
                 Value::NULL,
                 NATIVE_ENVIRONMENT_FUNCTION,
-                crate::heap::EnvironmentSlots::from_values(slots.iter().copied()),
+                run,
                 scope,
             )
             .0

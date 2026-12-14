@@ -105,9 +105,9 @@ impl Vm {
         &mut self,
         parent: Value,
         function: u32,
-        slots: crate::heap::EnvironmentSlots,
+        slots: crate::heap::EnvironmentRun,
         scope: crate::heap::EnvironmentScopeRef,
-    ) -> (Value, *const crate::heap::EnvironmentSlots) {
+    ) -> (Value, crate::heap::EnvironmentRun) {
         self.heap.alloc_environment(parent, function, slots, scope)
     }
     /// A new object of a construct plan's inline layout (`Heap::alloc_planned_inline`).

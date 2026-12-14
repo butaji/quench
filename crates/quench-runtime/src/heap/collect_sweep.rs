@@ -215,15 +215,17 @@ impl Heap {
     /// The environment, symbol and Wasm GC record sweeps, and the external bytes the dead symbols
     /// and Wasm GC objects release. Returns their live count.
     fn sweep_side_records(&mut self, full: bool, age: PromotionAge) -> usize {
-        // An environment owns no arena storage: dropping a dead one frees its slots, and the
-        // owned scope it names, which is the one slab slot a record can hold.
+        // A dead environment frees the owned scope it names and releases its slots' run
+        // (`environment_arena`): the record's two arena-side owners.
         let scopes = &mut self.environment_scopes;
+        let runs = &self.environment_runs;
         let (environment_live, _) = self.environment_records.sweep_disposing(
             full,
             age,
             false,
             |_, record| {
                 release_scope(scopes, record.scope);
+                runs.release(record.slots);
                 true
             },
             |_| {},

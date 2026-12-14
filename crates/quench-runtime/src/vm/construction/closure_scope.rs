@@ -96,7 +96,7 @@ impl Vm {
             with_objects: with_objects.into_boxed_slice(),
         });
         self.heap
-            .alloc_environment(env, u32::MAX, Vec::<Value>::new().into_boxed_slice().into(), scope)
+            .alloc_environment_values(env, u32::MAX, std::iter::empty(), scope)
             .0
     }
 

@@ -3,6 +3,7 @@
 use super::collection_entries::CollectionArenas;
 use super::box_slab::BoxSlab;
 use super::element_arena::ElementArena;
+use super::environment_arena::EnvironmentRuns;
 use super::*;
 
 #[derive(Default)]
@@ -169,6 +170,8 @@ pub struct Heap {
     pub(super) properties: ValueArena,
     /// Array element backings, one run each (`element_arena`), named by `ElementRun`.
     pub(crate) element_arena: ElementArena,
+    /// Environment slots, one run per environment record (`environment_arena`), named by `EnvironmentRun`.
+    pub(crate) environment_runs: EnvironmentRuns,
     pub(super) roots: RootTable,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,

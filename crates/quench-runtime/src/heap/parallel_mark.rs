@@ -27,6 +27,7 @@ use super::box_slab::BoxSlab;
 use super::collection_entries::CollectionReader;
 use crate::vm::activation::GeneratorRecord;
 use super::element_arena::{ElementRead, ElementReader};
+use super::environment_arena::EnvironmentReader;
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentScope,
@@ -74,6 +75,8 @@ macro_rules! parallel_mark_view {
             extras: ExtrasReader<'heap>,
             collection_arenas: CollectionReader,
             elements: ElementReader,
+            /// The environment runs' slots, which a traced environment's slots are read in (`environment_children`).
+            environments_runs: EnvironmentReader,
             marks: &'heap [AtomicU64],
             /// The parts of the strings of parts (`string_parts`), read by a string's trace.
             string_parts: &'heap StringParts,
@@ -107,6 +110,7 @@ macro_rules! parallel_mark_view {
                     extras: heap.extras_arena.reader(),
                     collection_arenas: heap.collection_arenas.reader(),
                     elements: heap.element_arena.reader(),
+                    environments_runs: heap.environment_runs.reader(),
                     marks: &heap.marks,
                     string_parts: heap.string_parts.get_mut(),
                     promise_rare: &heap.promise_rare,

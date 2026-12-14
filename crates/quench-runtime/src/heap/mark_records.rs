@@ -39,7 +39,7 @@ impl Heap {
         // SAFETY: as above.
         let environment = unsafe { self.environment_records.get_live(record_id) };
         let scope = self.scope_view(environment.scope);
-        Self::environment_children(environment, scope, ctx.work, &mut ctx.last_proto);
+        Self::environment_children(environment, scope, &self.environment_runs, ctx.work, &mut ctx.last_proto);
     }
 
     /// Marks a Wasm GC object and traces the references its payload holds.

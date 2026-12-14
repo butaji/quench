@@ -6,8 +6,8 @@ use super::{ClosureReadSource, EnvironmentTrace, FUNCTION_LESS_LAYER, PartialEnv
 use crate::bytecode::{Atom, EnvironmentDemand};
 use crate::heap::environment_scopes::scope_view_in;
 use crate::heap::{
-    EnvironmentBindings, EnvironmentRecord, EnvironmentScope, EnvironmentScopeRef,
-    EnvironmentSlotState, Heap, ScopeView, Slab,
+    EnvironmentBindings, EnvironmentRecord, EnvironmentRuns, EnvironmentScope, EnvironmentScopeRef,
+    EnvironmentRead, EnvironmentSlotState, Heap, ScopeView, Slab,
 };
 use crate::value::Value;
 
@@ -115,6 +115,8 @@ struct Reached<'r> {
     environment: Value,
     record: &'r EnvironmentRecord,
     scope: ScopeView<'r>,
+    /// The environment arena, where the record's slots are (`EnvironmentRuns`).
+    runs: &'r EnvironmentRuns,
     partial: &'r mut PartialEnvironment,
     pending: &'r mut Vec<EnvironmentEdge>,
     source: Option<&'r dyn ClosureReadSource>,
@@ -127,12 +129,14 @@ impl EnvironmentTrace<'_> {
         environment: Value,
         record: &'r EnvironmentRecord,
         scope: ScopeView<'r>,
+        runs: &'r EnvironmentRuns,
         entry: usize,
     ) -> Reached<'r> {
         Reached {
             environment,
             record,
             scope,
+            runs,
             partial: &mut self.partial[entry],
             pending: &mut self.pending,
             source: self.source,
@@ -151,7 +155,7 @@ impl Reached<'_> {
         if !self.partial.read.insert(usize::from(slot)) {
             return;
         }
-        match self.record.slots.state(usize::from(slot)) {
+        match self.runs.state(self.record.slots, usize::from(slot)) {
             Some(EnvironmentSlotState::Owned(value)) => work.push(value),
             Some(EnvironmentSlotState::Shared(owner)) => {
                 self.pending.push(EnvironmentEdge::Slot {
@@ -168,9 +172,9 @@ impl Reached<'_> {
     fn read_initialization(&mut self, slot: u16) {
         if self
             .partial
-            .read_initialization(usize::from(slot), self.record.slots.len())
+            .read_initialization(usize::from(slot), self.runs.len(self.record.slots))
             && let Some(EnvironmentSlotState::Shared(owner)) =
-                self.record.slots.state(usize::from(slot))
+                self.runs.state(self.record.slots, usize::from(slot))
         {
             self.pending.push(EnvironmentEdge::Initialization {
                 environment: owner,
@@ -180,7 +184,7 @@ impl Reached<'_> {
     }
 
     fn read_all(&mut self, work: &mut Vec<Value>) {
-        for slot in (0..self.record.slots.len()).filter_map(|slot| u16::try_from(slot).ok()) {
+        for slot in (0..self.runs.len(self.record.slots)).filter_map(|slot| u16::try_from(slot).ok()) {
             self.read_slot(slot, work);
         }
     }
@@ -195,7 +199,7 @@ impl Reached<'_> {
         demand: Option<ClosureDemand<'_>>,
         work: &mut Vec<Value>,
     ) -> Option<bool> {
-        let slots = self.record.slots.len();
+        let slots = self.runs.len(self.record.slots);
         let walked = match &demand {
             Some(ClosureDemand::Table(demand @ EnvironmentDemand::Slots { .. })) => {
                 demand.slot_count()
@@ -255,11 +259,11 @@ impl Reached<'_> {
         let source = self.source.expect("edges are traced only with a source");
         let record = self.record;
         let program = self.scope.program();
-        match record.slots.default_owner() {
+        let runs = self.runs;
+        match runs.default_owner(record.slots) {
             Some(owner) => {
-                for slot in record
-                    .slots
-                    .sparse_indexes()
+                for slot in runs
+                    .sparse_indexes(record.slots)
                     .filter_map(|slot| u16::try_from(slot).ok())
                 {
                     self.read_whole_slot(source, program, slot, work);
@@ -268,7 +272,7 @@ impl Reached<'_> {
                     .push(EnvironmentEdge::Whole { environment: owner });
             }
             None => {
-                for slot in (0..record.slots.len()).filter_map(|slot| u16::try_from(slot).ok()) {
+                for slot in (0..runs.len(record.slots)).filter_map(|slot| u16::try_from(slot).ok()) {
                     self.read_whole_slot(source, program, slot, work);
                 }
             }
@@ -362,6 +366,7 @@ impl Heap {
         };
         let record = self.live_record(index);
         let scope = self.live_scope(record.scope);
+        let runs = self.live_runs();
         if is_redundant(trace, edge, index) {
             return;
         }
@@ -376,11 +381,11 @@ impl Heap {
         let lexical_this = trace.source.map(|source| source.lexical_this());
         let Some(entry) = trace
             .entry(index)
-            .or_else(|| self.enter_environment(trace, edge, index, record, scope, lexical_this, work))
+            .or_else(|| self.enter_environment(trace, edge, index, record, scope, runs, lexical_this, work))
         else {
             return;
         };
-        let mut reached = trace.reached(environment, record, scope, entry);
+        let mut reached = trace.reached(environment, record, scope, runs, entry);
         let Some(read_lexical_this) = reached.read_edge(edge, demand, work) else {
             return;
         };
@@ -411,6 +416,12 @@ impl Heap {
         scope_view_in(scopes, scope)
     }
 
+    /// The environment arena of the trace, which marking reads and never writes.
+    fn live_runs<'r>(&self) -> &'r EnvironmentRuns {
+        // SAFETY: the arena stays where it is while marking runs, and marking writes no slot.
+        unsafe { &*std::ptr::from_ref(&self.environment_runs) }
+    }
+
     /// Marks an environment that an edge reaches first, keeps what it names alive, and gives
     /// its dynamic bindings and with-objects to the work list. `None` when it was marked
     /// already, so traced whole with no entry.
@@ -421,6 +432,7 @@ impl Heap {
         index: u32,
         record: &EnvironmentRecord,
         scope: ScopeView<'_>,
+        runs: &EnvironmentRuns,
         lexical_this: Option<Atom>,
         work: &mut Vec<Value>,
     ) -> Option<usize> {
@@ -433,10 +445,10 @@ impl Heap {
                 .direct_environment_index()
                 .is_some_and(|index| !records.is_marked(index))
         };
-        keep_named_environments(trace, edge, record, &unmarked);
+        keep_named_environments(trace, edge, record, runs, &unmarked);
         give_dynamic_bindings(trace, scope, lexical_this, &unmarked, work);
         work.extend(scope.with_objects().iter().copied());
-        Some(trace.insert(index, PartialEnvironment::new(record.slots.len())))
+        Some(trace.insert(index, PartialEnvironment::new(runs.len(record.slots))))
     }
 }
 
@@ -447,6 +459,7 @@ fn keep_named_environments(
     trace: &mut EnvironmentTrace<'_>,
     edge: EnvironmentEdge,
     record: &EnvironmentRecord,
+    runs: &EnvironmentRuns,
     unmarked: &impl Fn(Value) -> bool,
 ) {
     if !matches!(
@@ -458,9 +471,8 @@ fn keep_named_environments(
             environment: record.parent,
         });
     }
-    if let Some(owner) = record
-        .slots
-        .default_owner()
+    if let Some(owner) = runs
+        .default_owner(record.slots)
         .filter(|owner| unmarked(*owner))
     {
         trace

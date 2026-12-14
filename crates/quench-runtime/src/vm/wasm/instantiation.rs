@@ -137,7 +137,7 @@ impl Vm {
             with_objects: Box::default(),
         });
         self.heap
-            .alloc_environment(Value::NULL, 0, values.into(), scope)
+            .alloc_environment_values(Value::NULL, 0, values.into_iter(), scope)
             .0
     }
 

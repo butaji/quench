@@ -53,22 +53,24 @@ impl Vm {
     /// activation's does (`EnvironmentSlots::link`).
     #[cold]
     pub(super) fn outer_environment(&mut self, parent: Value, maker: u32) -> Value {
-        let slots = crate::heap::EnvironmentSlots::from_values(std::iter::once(Value::DELETED));
+        let slots = self.heap.environment_runs.from_values(std::iter::once(Value::DELETED));
         let scope = crate::heap::EnvironmentScopeRef::of_program(self.active.program.raw());
-        let (environment, storage) = self.heap.alloc_environment(parent, maker, slots, scope);
-        if let Some(crate::heap::EnvironmentRecord { function: owner, slots: parent_slots, .. }) = self.heap.environment(parent)
-            && *owner != u32::MAX
-            && *owner != super::super::ROOT_FUNCTION_ID
-            && let Some(parent_storage) = parent_slots.dense_storage()
-            // SAFETY: the storage `alloc_environment` returned stays put while it lives.
-            && let Some(own) = unsafe { &*storage }.dense_storage()
+        let (environment, own) = self.heap.alloc_environment(parent, maker, slots, scope);
+        let parent_run = self.heap.environment(parent).and_then(|record| {
+            let linkable = record.function != u32::MAX
+                && record.function != super::super::ROOT_FUNCTION_ID;
+            linkable.then_some(record.slots)
+        });
+        if let Some(parent_run) = parent_run
+            && let Some(parent_record) = parent.direct_environment_index()
         {
-            // SAFETY: both storages are live dense ones, the parent's outliving its child's
-            // link until the next collection, whose epoch retires it.
+            // SAFETY: both runs are live; the link stands until the next collection's epoch retires it.
             unsafe {
-                crate::heap::EnvironmentSlots::link(
+                crate::heap::EnvironmentRuns::link(
+                    self.heap.environment_runs.base(),
                     own,
-                    parent_storage,
+                    parent_record,
+                    parent_run,
                     self.heap.collection_epoch(),
                 )
             };

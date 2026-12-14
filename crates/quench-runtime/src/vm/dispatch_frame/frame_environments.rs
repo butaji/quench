@@ -46,13 +46,13 @@ impl Vm {
         function: u32,
         locals: &mut Vec<Value>,
         bindings: Vec<(Atom, Value)>,
-    ) -> (Value, *const crate::heap::EnvironmentSlots) {
+    ) -> (Value, crate::heap::EnvironmentRun) {
         let code = self.programs.get(program);
         let selective = code
             .as_ref()
             .and_then(|code| code.function_get(function as usize))
             .and_then(|function| function.selective_capture_slots.as_deref());
-        let slots = captured_slots(locals, selective);
+        let slots = captured_slots(locals, selective, &mut self.heap.environment_runs);
         let scope = self.heap.intern_scope(crate::heap::EnvironmentScope {
             program: Some(program.raw()),
             root_eval_scope: false,
@@ -124,7 +124,7 @@ impl Vm {
         fresh: &[u16],
         reset: crate::bytecode::Resets<'_>,
     ) -> Result<Value, JsError> {
-        let slots = self
+        let plan = self
             .heap
             .clone_environment_slots(source, fresh, reset)
             .ok_or_else(|| JsError("invalid environment clone slots".into()))?;
@@ -134,6 +134,7 @@ impl Vm {
         };
         let (parent, function, source_scope) = (record.parent, record.function, record.scope);
         let scope_ref = iteration_scope(&mut self.heap, source_scope, owner);
+        let slots = self.heap.environment_runs.commit(plan);
         Ok(self
             .heap
             .alloc_environment(parent, function, slots, scope_ref)

@@ -292,7 +292,7 @@ impl Heap {
             // writes no reference.
             let EnvironmentRecord { slots, scope, .. } =
                 unsafe { self.environment_records.get_live_mut_unbarriered(index) };
-            slots.clear_unread(|slot| partial.use_of(slot));
+            self.environment_runs.clear_unread(*slots, |slot| partial.use_of(slot));
             if partial.lexical_this {
                 continue;
             }

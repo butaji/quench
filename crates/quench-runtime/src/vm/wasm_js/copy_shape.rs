@@ -340,7 +340,7 @@ impl Vm {
                 if !self.owner_declares_atom(&owner_program, *owner_function, view_atom)?
                     || self.local_binding_slot(&owner_program, *owner_function, view_atom)?
                         != usize::from(slot)
-                    || usize::from(slot) >= slots.len()
+                    || usize::from(slot) >= self.heap.environment_runs.len(*slots)
                 {
                     return None;
                 }

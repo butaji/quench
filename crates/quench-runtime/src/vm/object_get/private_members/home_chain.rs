@@ -34,7 +34,7 @@ impl Vm {
                     p,
                     self.heap.scope_view(*scope).program(),
                     *function,
-                    slots.len(),
+                    self.heap.environment_runs.len(*slots),
                     &home_atoms,
                     &mut homes,
                 )?;

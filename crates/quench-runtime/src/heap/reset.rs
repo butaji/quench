@@ -13,6 +13,7 @@ impl Heap {
     pub(super) fn reset_storage(&mut self) {
         self.slots.clear();
         self.reset_record_spaces();
+        self.environment_runs = EnvironmentRuns::default();
         self.promise_rare = Slab::default();
         self.environment_scopes = Slab::default();
         self.small_views = small_strings::SmallViews::default();

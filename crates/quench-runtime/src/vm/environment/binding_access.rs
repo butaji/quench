@@ -25,7 +25,7 @@ impl Vm {
                         .get(super::super::program_store::ProgramId::from_raw(program))
                 })
                 && let Some(slot) = self.own_binding_slot(&environment_program, *function, atom)
-                && slot < slots.len()
+                && slot < self.heap.environment_runs.len(*slots)
             {
                 return Some((env, slot));
             }

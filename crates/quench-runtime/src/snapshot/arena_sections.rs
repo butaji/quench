@@ -32,6 +32,7 @@ snapshot_enum!(arena_kind: ArenaKind {
     SmallStringRecords,
     Extras,
     Elements,
+    EnvironmentRuns,
     Strings,
     WideStrings,
     CollectionKeys,

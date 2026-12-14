@@ -38,7 +38,9 @@ impl Vm {
             }
             // Only a slotless, non-eval layer can be a lexical-this wrapper, so its dynamic
             // bindings are read only after those field checks pass.
-            let lexical_this_wrapper = !view.root_eval_scope() && slots.is_empty() && {
+            let lexical_this_wrapper = !view.root_eval_scope()
+                && self.heap.environment_runs.is_empty(*slots)
+                && {
                 let dynamic_bindings = self.heap.environment_bindings(env)?;
                 dynamic_bindings.is_empty()
                     || (dynamic_bindings.len() == 1
@@ -89,7 +91,7 @@ impl Vm {
     #[inline(always)]
     pub fn owned_capture(
         &self,
-        slots: &crate::heap::EnvironmentSlots,
+        slots: crate::heap::EnvironmentRun,
         root: Option<Option<u32>>,
         slot: u16,
     ) -> Option<Value> {
@@ -108,7 +110,7 @@ impl Vm {
     #[inline(always)]
     pub fn plain_capture(
         &self,
-        slots: &crate::heap::EnvironmentSlots,
+        slots: crate::heap::EnvironmentRun,
         root: Option<Option<u32>>,
         slot: u16,
     ) -> Option<Value> {
@@ -154,7 +156,7 @@ impl Vm {
         env: Value,
         captured: bool,
         depth: u16,
-    ) -> Option<(&crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
+    ) -> Option<(crate::heap::EnvironmentRun, Option<Option<u32>>)> {
         let mut cell = self.heap.environment(env)?;
         if captured {
             let crate::heap::EnvironmentRecord { parent, .. } = cell;
@@ -176,7 +178,7 @@ impl Vm {
                 // A root whose every slot is the binding (an import-free module's, a strict
                 // eval's) is read as any function environment: its dense slots, no projection.
                 let root = self.capture_root_program(*function, self.heap.scope_view(*scope));
-                return Some((slots, root));
+                return Some((*slots, root));
             }
             remaining -= 1;
             cell = self.heap.environment(*parent)?;
@@ -190,6 +192,7 @@ impl Vm {
     #[inline(never)]
     pub fn link_capture_chain(&self, env: Value, depth: u16) {
         let epoch = self.heap.collection_epoch();
+        let runs = &self.heap.environment_runs;
         let function_storage = |cell: Option<&crate::heap::EnvironmentRecord>| match cell {
             Some(crate::heap::EnvironmentRecord {
                 parent,
@@ -197,7 +200,7 @@ impl Vm {
                 slots,
                 ..
             }) if *function != u32::MAX && *function != super::super::ROOT_FUNCTION_ID => {
-                slots.dense_storage().map(|storage| (*parent, storage))
+                Some((*parent, *slots))
             }
             _ => None,
         };
@@ -210,8 +213,18 @@ impl Vm {
             else {
                 return;
             };
-            // SAFETY: both are dense storages of live heap environments in this collection.
-            unsafe { crate::heap::EnvironmentSlots::link(storage, parent_storage, epoch) };
+            if let Some(parent_record) = parent.direct_environment_index() {
+                // SAFETY: both runs belong to live heap environments in this collection.
+                unsafe {
+                    crate::heap::EnvironmentRuns::link(
+                        runs.base(),
+                        storage,
+                        parent_record,
+                        parent_storage,
+                        epoch,
+                    )
+                };
+            }
             (parent, storage) = (next_parent, parent_storage);
         }
     }
@@ -227,18 +240,18 @@ impl Vm {
         slot: u16,
     ) -> Option<Value> {
         let walk = &self.call.capture_walks[capture_walk_index(env, depth)?];
+        let run = walk.cache.slots?;
         if walk.depth != depth
             || walk.cache.env != env
             || walk.cache.captured != captured
-            || walk.cache.slots.is_null()
             || walk.cache.root.is_some()
         {
             return None;
         }
-        // SAFETY: as `walked_capture_slots`: the walk ends at a live cell; a collection clears it.
-        unsafe { &*walk.cache.slots }
-            .dense()?
-            .dense_plain(usize::from(slot))
+        // As `walked_capture_slots`: the walk ends at a live cell; a collection clears it.
+        let runs = &self.heap.environment_runs;
+        runs.is_dense(run).then_some(())?;
+        runs.dense_plain(run, usize::from(slot))
     }
 
     /// `environment_capture_slots` through the walks it remembers (`capture_walks`): a walk
@@ -251,15 +264,15 @@ impl Vm {
         env: Value,
         captured: bool,
         depth: u16,
-    ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
+    ) -> Option<(crate::heap::EnvironmentRun, Option<Option<u32>>)> {
         let index = capture_walk_index(env, depth)?;
         let walk = &self.call.capture_walks[index];
         if walk.depth == depth
             && walk.cache.env == env
             && walk.cache.captured == captured
-            && !walk.cache.slots.is_null()
+            && let Some(run) = walk.cache.slots
         {
-            return Some((walk.cache.slots, walk.cache.root));
+            return Some((run, walk.cache.root));
         }
         self.refill_capture_walk(index, env, captured, depth)
     }
@@ -272,15 +285,14 @@ impl Vm {
         env: Value,
         captured: bool,
         depth: u16,
-    ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
+    ) -> Option<(crate::heap::EnvironmentRun, Option<Option<u32>>)> {
         let (slots, root) = self.environment_capture_slots(env, captured, depth)?;
-        let slots: *const crate::heap::EnvironmentSlots = slots;
         self.call.capture_walks[index] = CaptureWalk {
             depth,
             cache: CaptureCache {
                 env,
                 captured,
-                slots,
+                slots: Some(slots),
                 root,
             },
         };
@@ -304,13 +316,13 @@ impl Vm {
     pub fn current_capture_slots(
         &self,
         frame: usize,
-    ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
+    ) -> Option<(crate::heap::EnvironmentRun, Option<Option<u32>>)> {
         let frame = &self.frames[frame];
         let cache = &frame.capture_cache;
-        (cache.env == frame.env
-            && cache.captured == frame.captured
-            && !cache.slots.is_null())
-        .then_some((cache.slots, cache.root))
+        (cache.env == frame.env && cache.captured == frame.captured)
+            .then_some(())
+            .and(cache.slots)
+            .map(|slots| (slots, cache.root))
     }
 
     /// `direct_capture` through the frame's cached innermost slots. The cache names the
@@ -336,30 +348,27 @@ impl Vm {
         frame: usize,
         depth: u16,
         slot: u16,
-        read: fn(&Self, &crate::heap::EnvironmentSlots, Option<Option<u32>>, u16) -> R,
+        read: fn(&Self, crate::heap::EnvironmentRun, Option<Option<u32>>, u16) -> R,
     ) -> Option<R> {
         if depth != 0 {
             let (env, captured) = (self.frames[frame].env, self.frames[frame].captured);
             let (slots, root) = self.walked_capture_slots(env, captured, depth)?;
-            // SAFETY: as `walked_capture_slots`: the walk ends at a live cell; a collection clears it.
-            return Some(read(self, unsafe { &*slots }, root, slot));
+            return Some(read(self, slots, root, slot));
         }
         let (slots, root) = if let Some(current) = self.current_capture_slots(frame) {
             current
         } else {
             let (env, captured) = (self.frames[frame].env, self.frames[frame].captured);
             let (slots, root) = self.environment_capture_slots(env, captured, 0)?;
-            let slots: *const crate::heap::EnvironmentSlots = slots;
             self.frames[frame].capture_cache = CaptureCache {
                 env: self.frames[frame].env,
                 captured: self.frames[frame].captured,
-                slots,
+                slots: Some(slots),
                 root,
             };
             (slots, root)
         };
-        // SAFETY: see above; the pointer was taken from the frame's current environment.
-        Some(read(self, unsafe { &*slots }, root, slot))
+        Some(read(self, slots, root, slot))
     }
 
     #[cold]

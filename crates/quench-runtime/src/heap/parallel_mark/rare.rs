@@ -106,7 +106,7 @@ impl<'heap> ParallelMarkView<'heap> {
             return;
         }
         let scope = crate::heap::environment_scopes::scope_view_in(self.environment_scopes, environment.scope);
-        Heap::environment_children(environment, scope, visit.work, visit.last_proto);
+        Heap::environment_children(environment, scope, &self.environments_runs, visit.work, visit.last_proto);
     }
 
     /// `mark_rare_value` of a symbol: marked, and a weak key may wait on it.

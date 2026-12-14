@@ -1,8 +1,11 @@
 //! Snapshot records of environments and the scopes they own.
 
 use super::*;
+use crate::heap::EnvironmentRun;
 
 impl EnvironmentRecord {
+    /// The record's words: its parent, function, the id of its run (`environment_arena`) and its
+    /// scope. The run's slots are in the environment arena's section, which a restore maps verbatim.
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
             parent,
@@ -12,12 +15,7 @@ impl EnvironmentRecord {
         } = self;
         writer.value(*parent);
         writer.u32(*function);
-        writer.bool(slots.0.marked());
-        writer.len(slots.0.len());
-        for slot in slots.0.iter() {
-            writer.value(slot.0);
-        }
-        // The scope's two words; an owned scope's contents are in the scope slab.
+        writer.u32(slots.raw());
         let (tag, id) = scope.words();
         writer.u32(tag);
         writer.u32(id);
@@ -27,21 +25,12 @@ impl EnvironmentRecord {
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         let parent = reader.value()?;
         let function = reader.u32()?;
-        let marked = reader.bool()?;
-        // Read straight into the record's own slice: no list of values copied over.
-        let mut slots = crate::heap::ThinBoxSlice::from_exact_iter(
-            reader
-                .u64_iter()?
-                .map(|bits| EnvironmentSlot(Value::from_bits(bits))),
-        );
-        if marked {
-            slots.mark();
-        }
+        let slots = EnvironmentRun::from_raw(reader.u32()?);
         let (tag, id) = (reader.u32()?, reader.u32()?);
         Ok(Self {
             parent,
             function,
-            slots: EnvironmentSlots(slots),
+            slots,
             scope: EnvironmentScopeRef::from_words(tag, id),
         })
     }

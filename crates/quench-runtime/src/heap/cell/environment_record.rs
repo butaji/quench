@@ -1,6 +1,7 @@
 //! Environment records: their slots, scope and the bindings a scope keeps.
 
 use super::*;
+use crate::heap::environment_arena::EnvironmentRun;
 
 /// An environment: a function activation's captured bindings (`slots`), its parent's link,
 /// its function and its scope. A record of its own family (`Value::direct_environment`).
@@ -8,7 +9,8 @@ use super::*;
 pub struct EnvironmentRecord {
     pub parent: Value,
     pub function: u32,
-    pub slots: EnvironmentSlots,
+    /// The environment's slots, in its run of the environment arena (`heap::environment_arena`).
+    pub slots: EnvironmentRun,
     pub scope: EnvironmentScopeRef,
 }
 
@@ -202,43 +204,6 @@ impl<'a> ScopeView<'a> {
         self.with_objects
     }
 }
-
-#[derive(Clone, Debug)]
-/// An environment's slots behind a one-word pointer, which keeps the environment cell within
-/// the common cell size.
-///
-/// Storage is dense, one `EnvironmentSlot` per slot, or sparse for a per-iteration copy of a
-/// wide environment (`SPARSE_CLONE_MIN_SLOTS`): `[environment_index(len), shared(owner),
-/// (environment_index(slot), slot)...]`. The listed slots are those that differ from sharing
-/// with the default owner, sorted by index; every other slot is shared with that owner. The
-/// slice header's mark tells the two apart, so a dense read tests one bit it loads anyway.
-#[repr(transparent)]
-pub struct EnvironmentSlots(
-    pub(crate) super::super::thin_slice::ThinBoxSlice<EnvironmentSlot, ENVIRONMENT_PREFIX_WORDS>,
-);
-
-/// Words an `EnvironmentSlots::lay_out_in_place` storage takes before its slots.
-pub const IN_PLACE_SLOTS_WORDS: usize = super::super::thin_slice::ThinBoxSlice::<
-    EnvironmentSlot,
-    ENVIRONMENT_PREFIX_WORDS,
->::IN_PLACE_WORDS;
-
-/// Words before an environment's slot storage header (`ThinBoxSlice`'s prefix): the capture
-/// link (`EnvironmentSlots::link`). A storage laid out in place has none it may read.
-pub(crate) const ENVIRONMENT_PREFIX_WORDS: usize = 2;
-
-/// A per-iteration copy of an environment with at least this many slots stores only the
-/// slots it does not share with one owner. A module root with thousands of bindings would
-/// otherwise copy every one into each loop iteration's environment a closure keeps; smaller
-/// environments stay dense, whose slot reads need no search.
-#[quench_macros::test_visible]
-pub(crate) const SPARSE_CLONE_MIN_SLOTS: usize = 64;
-
-/// Where a sparse storage's listed pairs start: after its length and default owner.
-pub(super) const SPARSE_ENTRIES_START: usize = 2;
-
-/// Words per listed sparse slot: its index, then the slot.
-pub(super) const SPARSE_ENTRY_WORDS: usize = 2;
 
 #[derive(Clone, Debug)]
 pub enum EnvironmentBindings {

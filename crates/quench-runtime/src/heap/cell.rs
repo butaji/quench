@@ -34,7 +34,6 @@ pub(super) use snapshot::{
 mod typed_array_kind;
 mod wasm_fields;
 pub use cell_variants::*;
-mod environment_slots;
 mod native_dispatch;
 mod native_kinds;
 mod object_layout;
@@ -77,17 +76,15 @@ mod value_key_map;
 mod wasm_cells;
 use crate::heap::extras_arena::{ExtrasArena, ExtrasRead, ExtrasRecord};
 use crate::heap::side_arena::ArenaId;
-pub(crate) use environment_record::ENVIRONMENT_PREFIX_WORDS;
 pub use environment_record::EnvironmentBindings;
 pub use environment_record::EnvironmentRecord;
 pub use environment_record::EnvironmentScope;
 pub use environment_record::{DecodedScope, EnvironmentScopeRef, OWNED_SCOPE_TAG, ScopeView};
-pub use environment_record::EnvironmentSlots;
-pub use environment_record::IN_PLACE_SLOTS_WORDS;
+pub(crate) use crate::heap::{EnvironmentRun, IN_PLACE_SLOTS_WORDS};
 #[quench_macros::test_visible]
-pub(crate) use environment_record::SPARSE_CLONE_MIN_SLOTS;
-use environment_record::SPARSE_ENTRIES_START;
-use environment_record::SPARSE_ENTRY_WORDS;
+pub(crate) use crate::heap::SPARSE_CLONE_MIN_SLOTS;
+use crate::heap::environment_arena::SPARSE_ENTRIES_START;
+use crate::heap::environment_arena::SPARSE_ENTRY_WORDS;
 pub(crate) use environment_slot::EnvironmentSlot;
 pub(crate) use environment_slot::EnvironmentSlotState;
 pub(crate) use environment_slot::SlotUse;
@@ -261,13 +258,11 @@ const _: () = assert!(std::mem::size_of::<Object>() == 12);
 /// The payload word holds every inline slot as a narrow value.
 const _: () = assert!(INLINE_PROPERTY_COUNT * u32::BITS as usize == u64::BITS as usize);
 
-// Size pins. The record is 32 bytes: parent, slots and scope are one word each, and the u32
-// `function` leaves 4 bytes of padding to the 8-byte alignment. Dropping `function` from the
-// record would make it 24 bytes. A dense slot storage of `n` slots is `24 + 8n` bytes: a
-// 16-byte prefix, the 8-byte header, then the slots. A change to any of these is a deliberate
-// memory-layout change.
-const _: () = assert!(std::mem::size_of::<EnvironmentRecord>() == 32);
-const _: () = assert!(std::mem::size_of::<EnvironmentSlots>() == std::mem::size_of::<usize>());
+// Size pins. The record is 24 bytes: `parent` one word, `function` and `slots` (an
+// `EnvironmentRun` id) one u32 each, and the two-word `scope` handle. A change to any of these
+// is a deliberate memory-layout change.
+const _: () = assert!(std::mem::size_of::<EnvironmentRecord>() == 24);
+const _: () = assert!(std::mem::size_of::<EnvironmentRun>() == std::mem::size_of::<u32>());
 const _: () = assert!(std::mem::size_of::<EnvironmentScopeRef>() == 8);
 
 const _: () = assert!(size_of::<FunctionRecord>() == 32);

@@ -139,6 +139,7 @@ impl Heap {
     pub(crate) fn environment_children(
         environment: &EnvironmentRecord,
         scope: ScopeView<'_>,
+        runs: &impl EnvironmentRead,
         work: &mut Vec<Value>,
         last_proto: &mut PushedProtos,
     ) {
@@ -147,7 +148,7 @@ impl Heap {
             work.push(*parent);
         }
         // Only heap values are edges: a slot's number or `undefined` costs a pop.
-        slots.extend_heap_roots(work);
+        runs.extend_heap_roots(*slots, work);
         let (dynamic_bindings, with_objects) = (scope.dynamic_bindings(), scope.with_objects());
         match dynamic_bindings {
             EnvironmentBindings::Owned(bindings) => {
