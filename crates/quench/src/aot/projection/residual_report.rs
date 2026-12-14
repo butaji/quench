@@ -22,7 +22,7 @@ pub(super) fn of(object: &[u8]) -> Value {
 /// The Jones residual census of the image of `object` (`checks_certificate::b_jit_exits`' line, one per function):
 /// every function keeps no exit edge, since the projection refuses a row whose guard the facts leave open
 /// (`closed::step`), so its count is the residual's own and no runtime check stands for it.
-pub(super) fn census(object: &[u8]) -> String {
+pub(in crate::aot) fn census(object: &[u8]) -> String {
     functions(object).map_or_else(
         |_| String::new(),
         |functions| {

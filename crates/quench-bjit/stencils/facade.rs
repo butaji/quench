@@ -59,6 +59,13 @@ impl Value {
             None
         }
     }
+    /// The runtime's `Value::number_int32`: the int32 its Number is exactly, other than `-0`
+    /// (`number_conversion::exact_int32`: the truncation converted back keeps the very bits).
+    pub(crate) fn number_int32(self) -> Option<i32> {
+        let number = self.as_number()?;
+        let integer = number as i32;
+        (f64::from(integer).to_bits() == number.to_bits()).then_some(integer)
+    }
     /// The runtime's `Value::number`: an integral value within int32 (but not -0) as an
     /// int32, NaN as the canonical NaN, any other double as its bits: `value_encoding::number_bits`,
     /// through `words::canonical`, which the stencil rows also call.
