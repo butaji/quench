@@ -11,6 +11,8 @@ use std::rc::{Rc, Weak};
 pub trait DependentCode {
     fn is_published(&self) -> bool;
     fn retire(&self);
+    /// The code's id in the reader table: zero until the table gives it one at the code's first subscribe.
+    fn reader_id(&self) -> &std::cell::Cell<u64>;
 }
 
 /// The word a body's code reads at its invalidation points: zero while every assumption the
@@ -56,6 +58,8 @@ pub struct PublishedCode<T> {
     entry_links: std::cell::RefCell<smallvec::SmallVec<[EntryLink; ENTRY_WORDS]>>,
     /// The heap identities its code embeds, kept alive while it is published or leased (`hold_roots`).
     roots: Rc<std::cell::RefCell<FoldedRoots>>,
+    /// Its id in the reader table (`DependentCode::reader_id`).
+    reader_id: std::cell::Cell<u64>,
 }
 
 /// An entry word, the entry it holds, the stub it returns to, and its cell's liveness flag (`EntryCell`).
@@ -99,6 +103,7 @@ impl<T> PublishedCode<T> {
             invalidation,
             entry_links: Default::default(),
             roots: Default::default(),
+            reader_id: Default::default(),
         }
     }
     /// Keeps `roots`, the heap identities its code embeds, alive until it retires: `heap` roots
@@ -157,6 +162,9 @@ impl<T> DependentCode for PublishedCode<T> {
     }
     fn retire(&self) {
         self.retire();
+    }
+    fn reader_id(&self) -> &std::cell::Cell<u64> {
+        &self.reader_id
     }
 }
 

@@ -35,7 +35,7 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 #[derive(Default)]
 pub struct Specializations {
     registry: Dependencies,
-    installed: Memo<LaneRow>,
+    installed: Memo<Key, LaneRow>,
 }
 
 impl Specializations {
@@ -70,6 +70,7 @@ impl Specializations {
 
     /// Retires every installed row resting on `change`'s dependency: the frames the engine requickens generic.
     pub fn retire(&mut self, change: &Change) -> AffectedFrames {
-        self.installed.retire(&mut self.registry, change)
+        let (affected, _rows) = self.installed.retire(&mut self.registry, change);
+        affected
     }
 }

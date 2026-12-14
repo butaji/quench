@@ -20,8 +20,8 @@
 //!   trace; `interpret` folds it over events, and `kleisli` sequences steps.
 //! - `abstract` (`abstraction`): `Abstraction::abstract_` computes facts from a snapshot, without effects.
 //! - `specialize` (`lifecycle`): projects a program on a tier under a snapshot, minting a `Plan<Pending>`.
-//! - `memo` (`memo`): the one code cache, `Memo<R>`, keyed by combinator and stamps. Entries come only from `install`;
-//!   `retire` is its eviction.
+//! - `memo` (`memo`): the one code cache, `Memo<K, R>`, keyed by `K` (`Key`: combinator and stamps for specialized
+//!   residuals). Entries come only from `lifecycle::install` or `publish`; `retire` is its eviction.
 //! - `compose` (`combinator`): the algebra's sequential composition.
 //!
 //! This crate depends on nothing of the runtime: facts, rows, projections and the runtime depend inward on it.

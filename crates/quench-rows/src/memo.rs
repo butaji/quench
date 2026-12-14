@@ -1,20 +1,24 @@
-//! The memo: the one code cache. A key is what was specialized (`Combinator`) and what it rested on (`Stamp`s). An
-//! entry is only ever made by `lifecycle::install`, so a memoized residual is live and generation-checked. Retirement
-//! is eviction: `retire` bumps the dependency and evicts every entry whose stamps include it, found through one index
-//! built at insert. Nothing keeps history: an evicted entry is gone.
+//! The memo: the one code cache, generic in its key. A key names what a residual was made for; an entry is only ever
+//! made by `lifecycle::install` or `lifecycle::publish`, so a memoized residual is live and generation-checked.
+//! Retirement is eviction through the registry's index: `retire` bumps the dependency, the registry names the frames
+//! that rested on it, and the memo evicts the keys of those frames (one map, frame to key, built at insert). The
+//! evicted residuals are returned, so callers run their side effects outside any borrow. Nothing keeps history: an
+//! evicted entry is gone.
 //!
-//! The incremental chain is three instances of this one type: `Memo<FactSet>` (abstract), `Memo<Program>` (specialize
-//! on the interpreter), and a code memo whose build specializes on the emitting tier.
+//! The incremental chain is three instances of this one type: `Memo<Key, FactSet>` (abstract), `Memo<Key, Program>`
+//! (specialize on the interpreter), and a code memo whose build specializes on the emitting tier. Code readers are a
+//! fourth, keyed by (code, owner).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::hash::Hash;
 
 use crate::admission::{Admission, CodeBudget, Declined, admit};
-use crate::binding::{Dep, Stamp};
+use crate::binding::Stamp;
 use crate::combinator::Combinator;
 use crate::lifecycle::{self, AffectedFrames, Change, Decline, Entry, Live, Pending, Plan, Stale};
-use crate::registry::Registry;
+use crate::registry::{FrameId, Registry};
 
-/// What a memoized residual is keyed by: the combinator and the stamps it was specialized under. Stamps are kept
+/// What a specialized residual is keyed by: the combinator and the stamps it was specialized under. Stamps are kept
 /// sorted and unique, so key equality is set equality.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
@@ -55,26 +59,72 @@ pub enum MemoError<F> {
     EvidenceMismatch,
 }
 
-/// The memo of residuals of type `R`: live entries by key, and the dependency index that retirement walks.
-pub struct Memo<R> {
-    entries: HashMap<Key, Entry<Live, R>>,
-    dependents: HashMap<Dep, HashSet<Key>>,
+/// The memo of residuals of type `R` by key `K`: live entries by key, and the frame-to-key index retirement reads.
+pub struct Memo<K, R> {
+    entries: HashMap<K, Entry<Live, R>>,
+    frames: HashMap<FrameId, K>,
 }
 
-impl<R> Default for Memo<R> {
+impl<K, R> Default for Memo<K, R> {
     fn default() -> Self {
         Self {
             entries: HashMap::new(),
-            dependents: HashMap::new(),
+            frames: HashMap::new(),
         }
     }
 }
 
-impl<R> Memo<R> {
+impl<K: Eq + Hash + Clone, R> Memo<K, R> {
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Whether `key` has a live entry.
+    pub fn contains(&self, key: &K) -> bool {
+        self.entries.contains_key(key)
+    }
+
+    /// The residual of the live entry whose frame is `frame`, if this memo holds it.
+    pub fn residual_of(&self, frame: FrameId) -> Option<&R> {
+        let key = self.frames.get(&frame)?;
+        self.entries.get(key).map(Entry::residual)
+    }
+
+    /// Makes `entry` live under `key`. Only an `Entry<Live, _>` (made by `lifecycle`) can be inserted, and the caller
+    /// checks that `key` is absent: a memo holds one entry per key.
+    pub fn insert(&mut self, key: K, entry: Entry<Live, R>) -> &Entry<Live, R> {
+        debug_assert!(!self.entries.contains_key(&key), "a key is inserted once, after a miss");
+        self.frames.insert(entry.frame(), key.clone());
+        self.entries.entry(key).or_insert(entry)
+    }
+
+    /// Bumps `change`'s dependency once, evicts every entry whose frame the registry retired, and returns the retired
+    /// frames with the residuals evicted. The other entries stay.
+    pub fn retire(&mut self, registry: &mut impl Registry, change: &Change) -> (AffectedFrames, Vec<R>) {
+        let affected = lifecycle::invalidate(*change, registry);
+        let evicted = self.follow(&affected);
+        (affected, evicted)
+    }
+
+    /// Evicts what `affected` retired, for a memo that did not perform the bump (the other memos of one registry).
+    pub fn follow(&mut self, affected: &AffectedFrames) -> Vec<R> {
+        affected.frames.iter().filter_map(|frame| self.drop_frame(*frame)).collect()
+    }
+
+    /// Removes the entry of `frame` and returns its residual. The caller frees the frame in the registry when no change
+    /// retired it (a dead consumer's release).
+    pub fn drop_frame(&mut self, frame: FrameId) -> Option<R> {
+        let key = self.frames.remove(&frame)?;
+        self.entries.remove(&key).map(Entry::into_residual)
+    }
+
+    /// The bytes of the entries and the frame index: the memo's footprint.
+    pub fn memory_bytes(&self) -> usize {
+        self.entries.capacity() * size_of::<(K, Entry<Live, R>)>() + self.frames.capacity() * size_of::<(FrameId, K)>()
+    }
+}
+
+impl<R> Memo<Key, R> {
     /// The live entry for `key`, specializing it with `build` on a miss. A hit never runs `build` and spends no budget.
     /// A miss is admitted by the cost model (`admission`, charged to `budget`) and installed through
     /// `lifecycle::install`: a plan the model refuses, or one that is stale, is an error and nothing is inserted.
@@ -87,7 +137,7 @@ impl<R> Memo<R> {
         key: Key,
         build: impl FnOnce() -> Result<Plan<Pending, R>, Decline<F>>,
     ) -> Result<&Entry<Live, R>, MemoError<F>> {
-        if self.entries.contains_key(&key) {
+        if self.contains(&key) {
             return Ok(&self.entries[&key]);
         }
         let plan = build().map_err(MemoError::Declined)?;
@@ -98,57 +148,14 @@ impl<R> Memo<R> {
         let entry = lifecycle::install(plan, admitted, registry).map_err(MemoError::Stale)?;
         Ok(self.insert(key, entry))
     }
-
-    /// Bumps `change`'s dependency once and evicts every entry that recorded it. The other entries stay.
-    pub fn retire(&mut self, registry: &mut impl Registry, change: &Change) -> AffectedFrames {
-        let affected = lifecycle::invalidate(*change, registry);
-        self.follow(&affected);
-        affected
-    }
-
-    /// Evicts what `affected` retired, for a memo that did not perform the bump (the other memos of one registry).
-    pub fn follow(&mut self, affected: &AffectedFrames) {
-        for key in self
-            .dependents
-            .remove(&affected.dependency)
-            .unwrap_or_default()
-        {
-            self.evict(&key);
-        }
-    }
-
-    /// Only `get_or_specialize` makes an entry live here: `entry` came from `lifecycle::install`.
-    fn insert(&mut self, key: Key, entry: Entry<Live, R>) -> &Entry<Live, R> {
-        for stamp in entry.stamps() {
-            self.dependents
-                .entry(stamp.dependency)
-                .or_default()
-                .insert(key.clone());
-        }
-        self.entries.entry(key).or_insert(entry)
-    }
-
-    fn evict(&mut self, key: &Key) {
-        let Some(entry) = self.entries.remove(key) else {
-            return;
-        };
-        for stamp in entry.stamps() {
-            if let Some(keys) = self.dependents.get_mut(&stamp.dependency) {
-                keys.remove(key);
-                if keys.is_empty() {
-                    self.dependents.remove(&stamp.dependency);
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::abstraction::{FactSet, Proofs};
-    use crate::binding::{Edge, Generation, Space};
-    use crate::lifecycle::{abstraction_plan, specialize};
+    use crate::binding::{Dep, Edge, Generation, Space};
+    use crate::lifecycle::{abstraction_plan, publish, specialize};
     use crate::projection::Facts;
     use crate::region::Program;
     use crate::snapshot::Snapshot;
@@ -173,7 +180,7 @@ mod tests {
         Edge::scope(|edge| {
             let (key, snapshot) = key_on(1, A, Generation::INITIAL, edge);
             let mut registry = Dependencies::new();
-            let mut memo = Memo::<Program>::new();
+            let mut memo = Memo::<Key, Program>::new();
             let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
             let first = memo
                 .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build)
@@ -192,7 +199,7 @@ mod tests {
             let (key, snapshot) = key_on(1, A, Generation::INITIAL, edge);
             let mut registry = Dependencies::new();
             lifecycle::invalidate(Change { dependency: A }, &mut registry);
-            let mut memo = Memo::<Program>::new();
+            let mut memo = Memo::<Key, Program>::new();
             let build = || specialize(&program(leaf(1)), &snapshot, &mut Relabel);
             let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), build);
             assert!(matches!(refused, Err(MemoError::Stale(_))));
@@ -206,7 +213,7 @@ mod tests {
         Edge::scope(|edge| {
             let (_, snapshot) = key_on(1, A, Generation::INITIAL, edge);
             let mut registry = Dependencies::new();
-            let mut memo = Memo::<Program>::new();
+            let mut memo = Memo::<Key, Program>::new();
             let wrong = Key::new(
                 leaf(1),
                 vec![Stamp {
@@ -224,8 +231,8 @@ mod tests {
     fn retire_evicts_exactly_the_dependents_across_the_chain() {
         Edge::scope(|edge| {
             let mut registry = Dependencies::new();
-            let mut facts = Memo::<FactSet>::new();
-            let mut ir = Memo::<Program>::new();
+            let mut facts = Memo::<Key, FactSet>::new();
+            let mut ir = Memo::<Key, Program>::new();
             let (key_a, snap_a) = key_on(1, A, Generation::INITIAL, edge);
             let (key_b, snap_b) = key_on(2, B, Generation::INITIAL, edge);
             let facts_a = || Ok::<_, Decline<()>>(abstraction_plan(&Proofs, &snap_a));
@@ -243,7 +250,7 @@ mod tests {
             ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_b.clone(), ir_b)
                 .expect("ir on B");
 
-            let affected = ir.retire(&mut registry, &Change { dependency: A });
+            let (affected, _) = ir.retire(&mut registry, &Change { dependency: A });
             assert_eq!(
                 affected.frames.len(),
                 2,
@@ -274,7 +281,7 @@ mod tests {
     fn a_renewed_generation_installs_after_eviction() {
         Edge::scope(|edge| {
             let mut registry = Dependencies::new();
-            let mut facts = Memo::<FactSet>::new();
+            let mut facts = Memo::<Key, FactSet>::new();
             let (key, snapshot) = key_on(1, A, Generation::INITIAL, edge);
             facts
                 .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, || {
@@ -294,5 +301,29 @@ mod tests {
                     .holds(1)
             );
         });
+    }
+
+    #[test]
+    fn retirement_hands_back_the_evicted_residuals_by_the_registry_index() {
+        let mut registry = Dependencies::new();
+        let mut memo = Memo::<u16, u32>::new();
+        let on_a = Stamp { dependency: A, generation: Generation::INITIAL };
+        let on_b = Stamp { dependency: B, generation: Generation::INITIAL };
+        memo.insert(1, publish(10, &[on_a], &mut registry).expect("on A"));
+        let kept = publish(20, &[on_b], &mut registry).expect("on B");
+        let kept_frame = kept.frame();
+        memo.insert(2, kept);
+        memo.insert(3, publish(30, &[on_a, on_b], &mut registry).expect("on A and B"));
+        assert_eq!(memo.residual_of(kept_frame), Some(&20));
+
+        let (affected, mut evicted) = memo.retire(&mut registry, &Change { dependency: A });
+        evicted.sort_unstable();
+        assert_eq!(affected.frames.len(), 2);
+        assert_eq!(evicted, vec![10, 30], "the residuals of the frames resting on A");
+        assert!(!memo.contains(&1) && !memo.contains(&3));
+        assert!(memo.contains(&2), "B's entry stays");
+        assert_eq!(memo.residual_of(kept_frame), Some(&20));
+        assert_eq!(memo.drop_frame(kept_frame), Some(20));
+        assert!(!memo.contains(&2) && memo.residual_of(kept_frame).is_none());
     }
 }
