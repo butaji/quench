@@ -18,7 +18,7 @@ pub(crate) const OPERANDS_GUARDED: u8 = 7;
 /// Marks a Number or any form whose site's feedback already holds every class the form can add
 /// (`operand_feedback::form_noted`): the twin the noting form requickens to after its note, which runs
 /// the same step and notes nothing, so a settled site pays no feedback per execution.
-pub(crate) const OPERANDS_NOTED: u8 = 1 << 4;
+pub(crate) use quench_runtime::vm::engine_types::OPERANDS_NOTED;
 
 /// What an operand form fixes (`OPERANDS_*`): read by every operator row instance, never re-tested by hand.
 #[derive(Clone, Copy)]
