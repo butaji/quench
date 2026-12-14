@@ -19,7 +19,7 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use crate::Value;
-    use crate::heap::{FunctionKind, FunctionRecord, Heap, Object};
+    use crate::heap::{FunctionKind, FunctionRecord, Heap};
 
     #[test]
     fn function_shapes_name_the_shapes_of_live_function_records_only() {
@@ -29,13 +29,13 @@ mod tests {
         let (properties, inline) =
             heap.initial_object_storage(2, &[Value::integer(1), Value::integer(2)], false);
         let object = heap.object_with_storage(Value::NULL, properties, inline);
-        heap.alloc_function(
+        heap.alloc_function_with_realm(
             FunctionRecord {
                 object,
                 env: Value::NULL,
                 kind: FunctionKind::User(crate::vm::ProgramId::MAIN, 0),
-            }
-            .with_realm(Value::NULL),
+            },
+            Value::NULL,
         );
         let shapes = heap.function_shapes();
         assert!(shapes.contains(2), "the function record's shape");

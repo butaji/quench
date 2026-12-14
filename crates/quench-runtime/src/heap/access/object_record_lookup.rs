@@ -295,17 +295,14 @@ impl Heap {
     /// Sets the internal prototype of `value`, notifying what depends on its layout.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_proto(&mut self, value: Value, proto: Value) -> Option<()> {
-        let (object, _, extras) = self.widened_object_and_arena(value)?;
-        object.mutation(extras).set_prototype(proto);
+        self.object_mutation(value)?.set_prototype(proto);
         Some(())
     }
 
     /// Sets whether the object `value` is extensible (`Mutation::set_integrity`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_extensible(&mut self, value: Value, extensible: bool) -> Option<()> {
-        let (object, _, extras) = self.widened_object_and_arena(value)?;
-        object
-            .mutation(extras)
+        self.object_mutation(value)?
             .set_integrity(crate::heap::mutation::Integrity::Extensible(extensible));
         Some(())
     }
@@ -318,13 +315,11 @@ impl Heap {
         value: Value,
         bindings: Vec<(Atom, crate::vm::program_store::ProgramId, u16)>,
     ) -> Option<()> {
-        let (object, _, extras) = self.widened_object_and_arena(value)?;
-        object.mutation(extras).set_prototype(Value::NULL);
-        object.set_module_namespace(extras, elements);
-        object.set_module_bindings(extras, elements, bindings);
-        object
-            .mutation(extras)
-            .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
+        let mut mutation = self.object_mutation(value)?;
+        mutation.set_prototype(Value::NULL);
+        mutation.set_module_namespace();
+        mutation.set_module_bindings(bindings);
+        mutation.set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         Some(())
     }
 

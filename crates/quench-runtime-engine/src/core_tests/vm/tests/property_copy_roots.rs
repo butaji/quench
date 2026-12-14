@@ -48,8 +48,7 @@ fn property_copy_operands_source(phase: &str) -> String {
 fn call_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<Value> {
     let operands = call_global(vm, program, "operands", &[]);
     vm.heap
-        .array_elements(operands)
-        .map(|elements| elements.to_vec())
+        .array_values(operands)
         .expect("operands")
 }
 

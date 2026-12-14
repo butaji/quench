@@ -123,13 +123,13 @@ fn publish_family(
             ext: IteratorExt::default(),
         })
     } else if let PublicationFamily::Function = family {
-        heap.alloc_function(
+        heap.alloc_function_with_realm(
             FunctionRecord {
                 object,
                 env: Value::NULL,
                 kind: FunctionKind::User(crate::vm::ProgramId::MAIN, 0),
-            }
-            .with_realm(Value::NULL),
+            },
+            Value::NULL,
         )
     } else {
         publish_cell(heap, family, generic, object)

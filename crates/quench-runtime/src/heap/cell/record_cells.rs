@@ -112,15 +112,6 @@ impl FunctionRecord {
     pub(crate) fn realm_override(&self, extras: &ExtrasArena) -> Option<Value> {
         self.object.function_realm_override(extras)
     }
-
-    /// The record with `realm` stored as its creation realm, whatever `realm` is (`Value::NULL`
-    /// included). `Vm::alloc_function_in` stores one only off the main realm.
-    #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn with_realm(mut self, realm: Value) -> Self {
-        self.object.set_function_realm_override(realm);
-        self
-    }
 }
 
 /// A typed array's or DataView's ordinary object and byte offset into its buffer, boxed

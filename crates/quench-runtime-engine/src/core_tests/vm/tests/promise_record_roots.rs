@@ -22,7 +22,7 @@ fn promise_owner_cycles(
         .heap
         .array_elements(values)
         .unwrap()
-        .iter()
+        .iter(vm.heap.element_arena())
         .filter(|value| vm.is_promise(*value))
         .collect();
     assert_eq!(promises.len(), 6);

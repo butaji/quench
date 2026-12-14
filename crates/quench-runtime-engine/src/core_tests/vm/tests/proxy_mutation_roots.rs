@@ -321,7 +321,7 @@ fn assert_proxy_mutation_result(
         }
     } else if success {
         let raw = vm.proxy_target(target);
-        assert!(!vm.object_data(raw).unwrap().is_extensible());
+        assert!(!vm.object_data(raw).unwrap().is_extensible(vm.heap.extras_arena()));
     }
 }
 

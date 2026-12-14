@@ -122,7 +122,7 @@ fn assert_yielded_value(vm: &mut Vm, mut value: Value, native: Native) {
     if native == Native::ArrayEntries {
         value = vm
             .heap
-            .array_elements(value)
+            .array_values(value)
             .map(|elements| {
                 assert_eq!(elements[0].as_number(), Some(0.0));
                 elements[1]

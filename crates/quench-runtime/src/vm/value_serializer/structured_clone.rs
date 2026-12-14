@@ -39,6 +39,7 @@ fn boxed_class_name(brand: crate::BuiltinBrand) -> &'static str {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_structured_clone(
         &mut self,
         source: RootId,

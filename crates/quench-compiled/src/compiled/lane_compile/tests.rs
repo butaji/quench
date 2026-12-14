@@ -140,7 +140,7 @@ use crate::compiled_ext_traits::*;
 use quench_runtime::Value;
 use quench_runtime::code_dependencies::{DependentCode, PublishedCode, SlotDependency};
 use quench_runtime::typed_ir::Type;
-use quench_runtime::{library_surface::Heap, tier_surface::Object};
+use quench_runtime::library_surface::Heap;
 
 /// An entry leave's word is its own, and it resumes at the activation's first record.
 #[test]
@@ -180,8 +180,7 @@ fn lane_dependencies_retire_at_holder_departures_only() {
     for (holder, retires) in [(false, false), (true, true)] {
         let mut heap = Heap::new();
         heap.track_slot_representations(&[(0, None), (1, None), (1, None)]);
-        let (storage, values) = heap.initial_object_storage(1, &[Value::integer(1)], false);
-        let object = heap.alloc_object(Object::with_property_storage(Value::NULL, storage, values));
+        let object = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::integer(1)]);
         let dependencies = LaneDependencies {
             slots: vec![SlotDependency {
                 shape: 1,
@@ -233,8 +232,7 @@ fn chain_dependencies_retire_at_their_own_prototypes_only() {
     let mut heap = Heap::new();
     heap.track_slot_representations(&[(0, None), (1, None), (1, None)]);
     let object = |heap: &mut Heap, proto: Value| {
-        let (storage, values) = heap.initial_object_storage(1, &[Value::integer(1)], false);
-        heap.alloc_object(Object::with_property_storage(proto, storage, values))
+        heap.alloc_object_with_properties(proto, 1, &[Value::integer(1)])
     };
     let holder = object(&mut heap, Value::NULL);
     let middle = object(&mut heap, holder);
@@ -266,7 +264,7 @@ fn middle_link_retires_only_its_code(heap: &mut Heap, middle: Value, other: Valu
     };
     let code = subscribed(heap, through_middle);
     heap.set_object_shape(other, 2);
-    assert!(heap.object(other).unwrap().was_used_as_prototype());
+    assert!(heap.object(other).unwrap().was_used_as_prototype(heap.extras_arena()));
     assert!(
         code.is_published(),
         "another prototype's layout change leaves the code"
@@ -292,7 +290,7 @@ fn holder_chain_survives_middle_shape(heap: &mut Heap, holder: Value, middle: Va
         code.is_published(),
         "a prototype no longer above the holder changes nothing it read"
     );
-    let subject = heap.object(holder).unwrap().watched_subject().unwrap();
+    let subject = heap.object(holder).unwrap().watched_subject(heap.extras_arena()).unwrap();
     heap.dependencies_mut().release(subject);
     assert!(!code.is_published(), "a link's death retires the code");
 }

@@ -207,7 +207,7 @@ fn presence_operands(vm: &mut Vm, program: &ResidualProgram) -> (Value, Value) {
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
     vm.heap
-        .array_elements(values)
+        .array_values(values)
         .map(|elements| (elements[0], elements[1]))
         .expect("operands")
 }
