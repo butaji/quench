@@ -74,6 +74,13 @@ pub(crate) unsafe fn activation_value_step(
     record: WideInstruction,
 ) -> Option<u64> {
     let instruction = record.without_return();
+    // The opcode catalog already identifies arithmetic and comparison steps.
+    // They cannot be field, element or literal operations. A flagged step still
+    // needs the general path to complete its result.
+    if let Some(step) = instruction.op().value_step() {
+        return (instruction.result_flags() == 0)
+            .then(|| unsafe { value_step_in_lane(cx, call_pc, instruction, step) });
+    }
     if let Some(status) = unsafe { activation_field_read(cx, call_pc, instruction) } {
         return Some(status);
     }
@@ -83,14 +90,7 @@ pub(crate) unsafe fn activation_value_step(
     if let Some(status) = unsafe { activation_element_step(cx, call_pc, instruction) } {
         return Some(status);
     }
-    if let Some(status) = unsafe { activation_literal_step(cx, call_pc, instruction) } {
-        return Some(status);
-    }
-    let step = instruction
-        .op()
-        .value_step()
-        .filter(|_| instruction.result_flags() == 0)?;
-    Some(unsafe { value_step_in_lane(cx, call_pc, instruction, step) })
+    unsafe { activation_literal_step(cx, call_pc, instruction) }
 }
 const _: [unsafe fn(*mut LaneContext, u64, WideInstruction) -> Option<u64>; 2] = [activation_value_step, crate::compiled::lane_interface::activation_value_step];
 
