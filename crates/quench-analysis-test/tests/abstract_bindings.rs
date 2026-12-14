@@ -59,6 +59,28 @@ fn a_function_constant_reaches_its_closure() {
     );
 }
 
+/// A function expression is created where its statement stands. A declaration would be created
+/// at the body's entry, before any store the body makes.
+#[test]
+fn a_closure_created_after_its_capture_is_stored_reads_it_initialized() {
+    let source = "function outer() { var n = 1; var inner = function inner() { return n; }; return inner(); } outer();";
+    let returned = solved_from_script(source, "inner").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "inner returns {returned:?}");
+}
+
+#[test]
+fn a_closure_created_before_its_capture_is_stored_may_read_undefined() {
+    let source = "function outer() { var inner = function inner() { return n; }; var n = 1; return inner(); } outer();";
+    let returned = solved_from_script(source, "inner").returned;
+    assert!(
+        !returned.ty.is_subtype(Type::NUMBER)
+            && returned
+                .ty
+                .is_subtype(Type::NUMBER.widen(Type::language(ValueType::Undefined))),
+        "inner returns {returned:?}"
+    );
+}
+
 #[test]
 fn a_closure_store_joins_into_the_owner_read() {
     let source = "function owner() { let n = 1; const set = () => { n = 8; }; set(); return n | 0; } owner();";

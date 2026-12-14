@@ -93,6 +93,7 @@ impl Abstract {
 impl Abstract {
     /// Each construction captures its own activation. Retain only the
     /// initialization facts common to every instance of this closure site.
+    /// The first construction sets the facts; every later shrink re-runs their readers.
     #[cold]
     pub(super) fn capture_slots(&mut self, site: Site, owner: u32, stored: &[Stored]) {
         let captures = stored.iter().filter_map(|fact| match *fact {
@@ -100,19 +101,24 @@ impl Abstract {
             Stored::Captured(binding) => Some(binding),
             _ => None,
         });
-        if let Some(previous) = self.objects.captures.get_mut(&site) {
-            let before = previous.len();
-            previous.retain(|binding| captures.clone().any(|new| new == *binding));
-            if before != previous.len() {
+        match self.objects.captures.get_mut(&site) {
+            Some(previous) => {
+                let before = previous.len();
+                previous.retain(|binding| captures.clone().any(|new| new == *binding));
+                if before != previous.len() {
+                    self.changed(Location::Object(site));
+                }
+            }
+            None => {
+                self.objects.captures.insert(site, captures.collect());
                 self.changed(Location::Object(site));
             }
-        } else {
-            self.objects.captures.insert(site, captures.collect());
         }
     }
 
     /// Local facts end at the call. Only the callee's own closure can
-    /// establish which of its enclosing slots were already initialized.
+    /// establish which of its enclosing slots were already initialized: the
+    /// facts its creations share (`capture_slots`), seeded at its entry.
     #[cold]
     pub(in crate::staged) fn call_bindings(
         &mut self,
@@ -120,16 +126,12 @@ impl Abstract {
         stored: &[Stored],
     ) -> Vec<Stored> {
         let mut facts: Vec<_> = Stored::shared(stored).collect();
-        if let &[site] = self.sites(callee.value)
-            && self.objects.captures.contains_key(&site)
-        {
+        if let &[site] = self.sites(callee.value) {
+            // Watched before the first creation records its facts, so the call re-runs then.
             self.watch(Location::Object(site));
-            facts.extend(
-                self.objects.captures[&site]
-                    .iter()
-                    .copied()
-                    .map(Stored::Captured),
-            );
+            if let Some(captured) = self.objects.captures.get(&site) {
+                facts.extend(captured.iter().copied().map(Stored::Captured));
+            }
         }
         facts
     }
