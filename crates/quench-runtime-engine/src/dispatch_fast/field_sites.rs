@@ -65,19 +65,14 @@ pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
 
 mod field_forms;
 use field_forms::{TYPED_FORMS, field_form, plain_field_row, project_site};
+use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT, field_site_at, quicken_site};
 
-/// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind.
-pub(crate) fn element_typed_row(read: bool, index: u32) -> LaneRow {
+/// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind, where `at`
+/// saw the kind's form (`requicken_typed`).
+pub(super) fn element_typed_row(at: FieldSite<'_>, read: bool, index: u32) -> LaneRow {
     let op = if read { ELEMENT_READ } else { ELEMENT_WRITE };
-    let site = u32::from(TYPED_KIND_SITES[index as usize]);
-    super::quickening::quicken(
-        &TYPED_FORMS,
-        op,
-        ACC_NONE,
-        super::quickening::NO_OPERATOR,
-        site,
-    )
-    .expect("a typed form of TYPED_FORMS")
+    let site = TYPED_KIND_SITES[index as usize];
+    quicken_site(at, &TYPED_FORMS, op, site, PROGRAM_TEXT).expect("a typed form of TYPED_FORMS")
 }
 
 /// The typed array kind the element record at `pc` of `view` observed, where its row is a typed
@@ -146,7 +141,10 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
 /// The store row of opcode `OP` at the instance of the storage form `form` (`own_form_index`): the flat run's
 /// (`1` untagged, `6` tagged, one instance since a store writes the same word either way), packed inline
 /// values' or the run behind extras (`7`). Narrow runs have none: their stores stay plain.
-pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow> {
+pub(super) fn store_formed_handler<const OP: u16>(
+    at: FieldSite<'_>,
+    form: usize,
+) -> Option<LaneRow> {
     let fact = match form {
         PLAIN_TAGGED_FORM_INDEX => STORE_FLAT,
         INLINE_FORM_INDEX => STORE_INLINE,
@@ -154,7 +152,7 @@ pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow
         HINTED_TAGGED_FORM_INDEX => STORE_EXTRAS_INLINE,
         _ => return None,
     };
-    project_site(OP, own_site(this_store_op(OP), fact))
+    project_site(at, OP, own_site(this_store_op(OP), fact), LAYOUT_FORMS)
 }
 
 /// Requickens the plain own-field store of `script`'s record at `ip` to the instance of its hint's storage
@@ -180,7 +178,7 @@ pub(crate) fn requicken_store_form<const OP: u16>(
     if !in_row && (form == EXTRAS_TAGGED_FORM_INDEX || form == HINTED_TAGGED_FORM_INDEX) {
         return;
     }
-    if let Some(handler) = store_formed_handler::<OP>(form) {
+    if let Some(handler) = store_formed_handler::<OP>(field_site_at(script, ip), form) {
         requicken(script, ip, handler);
     }
 }
@@ -262,8 +260,8 @@ const NESTED_HOP_SITES: [[u8; NESTED_HOP_CLASSES]; NESTED_HOP_CLASSES] = [
 ];
 
 /// The formed nested row of the classes `first` and `second` (`nested_hop_class`).
-pub(super) fn nested_formed_handler(first: usize, second: usize) -> LaneRow {
-    field_form(FIELD_LEAF_READ, NESTED_HOP_SITES[first][second])
+pub(super) fn nested_formed_handler(at: FieldSite<'_>, first: usize, second: usize) -> LaneRow {
+    field_form(at, FIELD_LEAF_READ, NESTED_HOP_SITES[first][second], LAYOUT_FORMS)
 }
 
 pub(crate) const fn general_site(site: u8) -> bool {
@@ -272,14 +270,14 @@ pub(crate) const fn general_site(site: u8) -> bool {
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
-pub(super) fn general_handler(base: u16) -> LaneRow {
+pub(super) fn general_handler(at: FieldSite<'_>, base: u16) -> LaneRow {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
-        field_form(FIELD_LEAF_READ, GENERAL_THIS)
+        field_form(at, FIELD_LEAF_READ, GENERAL_THIS, PROGRAM_TEXT)
     } else if quench_runtime::bytecode::FieldBase(base)
         .register_index()
         .is_some()
     {
-        field_form(FIELD_LEAF_READ, GENERAL_REGISTER)
+        field_form(at, FIELD_LEAF_READ, GENERAL_REGISTER, PROGRAM_TEXT)
     } else {
         lane_row!(general_step_in_lane)
     }
