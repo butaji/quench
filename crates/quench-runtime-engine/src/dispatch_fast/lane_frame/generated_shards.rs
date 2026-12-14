@@ -27,7 +27,7 @@ pub(crate) mod trusted_this_rows {
 // One codegen unit per shard: each module is the same body over the activation's untrusted `this`, and
 // `generated_row_handler` names the instance of the shard `row_shard` picks.
 macro_rules! untrusted_row_shards {
-    ($($shard:ident)*) => {
+    (@all [$($key:ident $shard:ident)*]) => {
         handler_modules!([$($shard)*] {
             use super::super::*;
             include!("../generated_row.rs");
@@ -38,18 +38,9 @@ macro_rules! untrusted_row_shards {
         /// modules, a run of them per staged step family (`row_shard`). Only constant evaluation may call this
         /// (`generated_row!`): a compiled call would name every shard's instance.
         pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FLAG: u8>() -> Handler {
-            let shard_rows: [Handler; crate::dispatch_fast::ROW_SHARDS] =
-                [$($shard::generated_row::<OP, ACC, FLAG>),*];
-            shard_rows[crate::dispatch_fast::row_shard(&[OP], &[OP as u64, FLAG as u64, ACC as u64])]
+            select_handler!(crate::dispatch_fast::row_shard(&[OP], &[OP as u64, FLAG as u64, ACC as u64]),
+                [$($key $shard)*], [] generated_row [OP, ACC, FLAG])
         }
     };
 }
-untrusted_row_shards!(
-    generated_rows_0 generated_rows_1 generated_rows_2 generated_rows_3 generated_rows_4 generated_rows_5
-    generated_rows_6 generated_rows_7 generated_rows_8 generated_rows_9 generated_rows_10 generated_rows_11
-    generated_rows_12 generated_rows_13 generated_rows_14 generated_rows_15 generated_rows_16 generated_rows_17
-    generated_rows_18 generated_rows_19 generated_rows_20 generated_rows_21 generated_rows_22 generated_rows_23
-    generated_rows_24 generated_rows_25 generated_rows_26 generated_rows_27 generated_rows_28 generated_rows_29
-    generated_rows_30 generated_rows_31 generated_rows_32 generated_rows_33 generated_rows_34 generated_rows_35
-    generated_rows_36 generated_rows_37 generated_rows_38 generated_rows_39
-);
+row_shards!(untrusted_row_shards);
