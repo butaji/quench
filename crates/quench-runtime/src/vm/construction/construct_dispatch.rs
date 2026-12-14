@@ -14,7 +14,7 @@ fn object_constructor_has_value(args: &[Value]) -> bool {
 impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn is_constructable(&self, value: Value) -> bool {
-        let Some(FunctionRecord { kind, env, .. }) = self.heap.function(value) else {
+        let Some(record) = self.heap.function(value) else {
             return matches!(
                 self.heap.get(value),
                 Some(Cell::Proxy {
@@ -23,20 +23,21 @@ impl Vm {
                 })
             );
         };
-        match kind {
-            FunctionKind::Native(Native::HostFunction) => self.host_function_constructible(*env),
+        let env = record.env;
+        match record.kind() {
+            FunctionKind::Native(Native::HostFunction) => self.host_function_constructible(env),
             FunctionKind::User(program_id, id) => {
-                self.programs.get(*program_id).is_some_and(|program| {
-                    program.functions.get(*id as usize).is_some_and(|function| {
+                self.programs.get(program_id).is_some_and(|program| {
+                    program.functions.get(id as usize).is_some_and(|function| {
                         let header = function.header();
                         header.constructible && !header.is_async && !header.is_generator
                     })
                 })
             }
             FunctionKind::Native(Native::FunctionBoundCall) => self
-                .own_property(*env, self.atom.runtime.bound_target)
+                .own_property(env, self.atom.runtime.bound_target)
                 .is_some_and(|target| self.is_constructable(target)),
-            FunctionKind::Native(native) => native_constructors::native_is_constructor(*native),
+            FunctionKind::Native(native) => native_constructors::native_is_constructor(native),
         }
     }
 
@@ -57,8 +58,8 @@ impl Vm {
     pub fn constructs_beside_activations(&self, callee: Value) -> bool {
         matches!(
             self.heap.function(callee),
-            Some(FunctionRecord { kind: FunctionKind::Native(native), .. })
-                if !matches!(native, Native::HostFunction | Native::FunctionBoundCall)
+            Some(record) if matches!(record.kind(), FunctionKind::Native(native)
+                if !matches!(native, Native::HostFunction | Native::FunctionBoundCall))
         )
     }
 
@@ -133,18 +134,18 @@ impl Vm {
     /// The kind of `callee`'s function, and whether it is a derived class constructor.
     fn constructed_function_kind(&self, callee: Value) -> (FunctionKind, bool) {
         match self.heap.function(callee) {
-            Some(FunctionRecord { kind, .. }) => {
-                let derived = match kind {
+            Some(record) => {
+                let derived = match record.kind() {
                     FunctionKind::User(program_id, id) => {
-                        self.programs.get(*program_id).is_some_and(|program| {
+                        self.programs.get(program_id).is_some_and(|program| {
                             program
-                                .function_get(*id as usize)
+                                .function_get(id as usize)
                                 .is_some_and(|function| function.derived_constructor)
                         })
                     }
                     _ => false,
                 };
-                (*kind, derived)
+                (record.kind(), derived)
             }
             _ => unreachable!("IsConstructor accepted a non-function target"),
         }
@@ -197,7 +198,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let env = match self.heap.function(callee) {
-            Some(FunctionRecord { env, .. }) => *env,
+            Some(record) => record.env,
             _ => return Err(self.type_error(p, "invalid bound function".into())),
         };
         let target_atom = self.atom.runtime.bound_target;

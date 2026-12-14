@@ -131,7 +131,7 @@ const _: [fn(quench_runtime::tier_surface::Native) -> bool; 2] = [in_place_in_lo
 /// Whether `callee` is a function whose behavior is the native `native`'s.
 #[inline(always)]
 pub(super) fn callee_is_native(vm: &Vm, callee: Value, native: Native) -> bool {
-    matches!(vm.function_record(callee), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
+    matches!(vm.function_record(callee), Some(record) if matches!(record.kind(), FunctionKind::Native(found) if found == native))
 }
 
 /// The lane's side of a call record's completion (`call_complete::CallCompleted`, `native_complete_in_lane`).
@@ -239,10 +239,7 @@ fn promise_catch_in_lane(
     let then = vm.plain_named_load(receiver, then_atom)?;
     if !matches!(
         vm.function_record(then),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::PromiseThen),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::PromiseThen))
     ) {
         return None;
     }

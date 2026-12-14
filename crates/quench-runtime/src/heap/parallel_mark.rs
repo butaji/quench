@@ -276,7 +276,7 @@ impl Heap {
         for id in batch.closures {
             // SAFETY: a worker marked this occupied function record in the round just joined.
             let function = unsafe { self.function_records.get_live(id) };
-            environments.closure(function.env, &function.kind, work);
+            environments.closure(function.env, &function.kind(), work);
         }
         for owner in batch.ephemeron_owners {
             let cell = owner.legacy_heap_index().and_then(|_| self.get(owner));

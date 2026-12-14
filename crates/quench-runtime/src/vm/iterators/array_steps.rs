@@ -40,14 +40,11 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         self.with_call_roots([iterator], |vm| {
             let (source, kind, index) = match vm.heap.iterator(iterator) {
-                Some(IteratorRecord {
-                    source,
-                    kind,
-                    index,
-                    done: false,
-                    ext,
-                    ..
-                }) if kind.is_array_iterator() => (*source, *kind, ext.position(*index)),
+                Some(record) if !record.done && record.kind().is_array_iterator() => (
+                    record.source,
+                    record.kind(),
+                    record.ext.position(record.index),
+                ),
                 _ => return Ok(None),
             };
             match vm.array_iterator_item(p, iterator, source, kind, index)? {
@@ -117,11 +114,9 @@ impl Vm {
     pub(super) fn prove_current_realm_native(&self, value: Value, native: Native) -> bool {
         matches!(
             self.heap.function(value),
-            Some(record @ FunctionRecord {
-                kind: FunctionKind::Native(kind),
-                ..
-            }) if *kind == native
-                && (self.record_realm(record) == self.realm.globals || self.is_shared_native(value))
+            Some(record)
+                if record.kind() == FunctionKind::Native(native)
+                    && (self.record_realm(record) == self.realm.globals || self.is_shared_native(value))
         )
     }
 
@@ -133,18 +128,13 @@ impl Vm {
         &mut self,
         iterator: Value,
     ) -> Option<Vec<Value>> {
-        let Some(IteratorRecord {
-            source,
-            kind: IteratorKind::Array | IteratorKind::ArrayValues,
-            index,
-            done: false,
-            ext,
-            ..
-        }) = self.heap.iterator(iterator)
-        else {
+        let Some(record) = self.heap.iterator(iterator) else {
             return None;
         };
-        let (source, position) = (*source, ext.position(*index));
+        if record.done || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues) {
+            return None;
+        }
+        let (source, position) = (record.source, record.ext.position(record.index));
         let rest = self.present_values_from(source, position)?;
         if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
             *done = true;
@@ -192,7 +182,7 @@ impl Vm {
     pub(in crate::vm) fn steps_as_array_iterator(&self, iterator: Value, method: Value) -> bool {
         self.heap
             .iterator(iterator)
-            .is_some_and(|record| record.kind.is_array_iterator())
+            .is_some_and(|record| record.kind().is_array_iterator())
             && self.proved_step_native(method, StepNative::ArrayIteratorNext)
     }
 
@@ -203,32 +193,31 @@ impl Vm {
     #[inline(always)]
     pub fn iteration_step(&self, iterator: Value, method: Value) -> IterationStep {
         match self.heap.iterator(iterator) {
-            Some(IteratorRecord { kind, .. })
-                if kind.is_array_iterator()
+            Some(record)
+                if record.kind().is_array_iterator()
                     && self.proved_step_native(method, StepNative::ArrayIteratorNext) =>
             {
                 // A keys or entries step makes its value (`Vm::step_array_entry`), as a
                 // collection's step does.
-                if kind.is_array_values_iterator() {
+                if record.kind().is_array_values_iterator() {
                     IterationStep::Array
                 } else {
                     IterationStep::Collection
                 }
             }
-            Some(IteratorRecord {
-                kind: IteratorKind::Generator,
-                ext,
-                ..
-            }) if ext
-                .generator
-                .as_ref()
-                .is_some_and(|record| !record.is_executing())
-                && self.proved_step_native(method, StepNative::GeneratorNext) =>
+            Some(record)
+                if record.kind() == IteratorKind::Generator
+                    && record
+                        .ext
+                        .generator
+                        .as_ref()
+                        .is_some_and(|generator| !generator.is_executing())
+                    && self.proved_step_native(method, StepNative::GeneratorNext) =>
             {
                 IterationStep::Generator
             }
-            Some(IteratorRecord { kind, .. })
-                if collection_steps::next_native(*kind)
+            Some(record)
+                if collection_steps::next_native(record.kind())
                     .is_some_and(|native| self.is_current_realm_native(method, native)) =>
             {
                 IterationStep::Collection
@@ -341,18 +330,13 @@ impl Vm {
     /// the end (`Some(None)`). `None` for a hole some prototype may fill, an exotic or sparse
     /// array, another kind or a done iterator, whose step the native makes.
     pub fn step_present_array_value(&mut self, iterator: Value) -> Option<Option<Value>> {
-        let Some(IteratorRecord {
-            source,
-            kind: IteratorKind::Array | IteratorKind::ArrayValues,
-            index,
-            done: false,
-            ext,
-            ..
-        }) = self.heap.iterator(iterator)
-        else {
+        let Some(record) = self.heap.iterator(iterator) else {
             return None;
         };
-        let (source, position) = (*source, ext.position(*index));
+        if record.done || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues) {
+            return None;
+        }
+        let (source, position) = (record.source, record.ext.position(record.index));
         self.step_present_element(iterator, source, position)
     }
 

@@ -115,11 +115,7 @@ impl Vm {
             None,
         );
         let function = self.alloc_function_in(
-            FunctionRecord {
-                object,
-                kind: FunctionKind::Native(Native::FunctionBoundCall),
-                env,
-            },
+            FunctionRecord::new(object, FunctionKind::Native(Native::FunctionBoundCall), env),
             realm,
         );
         self.capture_function_name_for_atom(function, parts.name_atom);

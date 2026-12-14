@@ -55,7 +55,7 @@ impl Vm {
     fn named_constructor_on(&self, current: Value, key: Atom) -> Option<JsString> {
         if let DiagnosticProperty::Data(constructor) =
             self.diagnostic_own_property(current, PropertyKey::string(key))
-            && matches!(self.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
+            && matches!(self.heap.function(constructor), Some(record) if record.kind() != FunctionKind::Native(Native::FunctionBoundCall))
             && let Some(name) = self.original_debug_name(constructor)
             && constructor_name_is_specific(&name)
         {
@@ -170,7 +170,7 @@ impl Vm {
             return "Function";
         }
         if let Some(iterator) = self.heap.iterator(value) {
-            return iterator_class_name(&iterator.kind);
+            return iterator_class_name(&iterator.kind());
         }
         if self.heap.is_map(value) {
             return "Map";

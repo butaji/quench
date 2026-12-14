@@ -191,12 +191,10 @@ impl Vm {
             return Err(JsError("async delegate return state is malformed".into()));
         };
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if let Some(IteratorRecord {
-            source,
-            kind: IteratorKind::AsyncFromSync,
-            ..
-        }) = self.heap.iterator(*iterator)
+        if let Some(record) = self.heap.iterator(*iterator)
+            && record.kind() == IteratorKind::AsyncFromSync
         {
+            let source = &record.source;
             return self.return_from_async_from_sync(
                 p,
                 *generator,

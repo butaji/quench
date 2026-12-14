@@ -124,10 +124,10 @@ pub struct NativeFunctionLayout {
 }
 
 /// The function record as the stencils see it: the runtime's `FunctionRecord` with words of the same size and
-/// alignment in its fields (`Object` is an `ObjectHead`; `FunctionKind` is 12 bytes, align 4; `Value` a `u64`).
+/// alignment in its fields (`Object` is an `ObjectHead`; `KindWords` is 12 bytes, align 4; `Value` a `u64`).
 /// `base_rows` checks each against the runtime type.
 pub(crate) type FunctionRecordWords =
-    super::record_heads::FunctionRecord<super::record_heads::ObjectHead, [u32; 3], u64>;
+    super::record_heads::FunctionRecord<super::record_heads::ObjectHead, super::record_heads::KindWords, u64>;
 
 pub const NATIVE_FUNCTION_LAYOUT: NativeFunctionLayout = NativeFunctionLayout {
     record_size: size_of::<FunctionRecordWords>(),

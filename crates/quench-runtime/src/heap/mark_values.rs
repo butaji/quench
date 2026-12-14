@@ -110,7 +110,7 @@ impl Heap {
             &mut ctx.last_proto,
         );
         ctx.environments
-            .closure(function.env, &function.kind, ctx.work);
+            .closure(function.env, &function.kind(), ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
@@ -210,7 +210,7 @@ impl Heap {
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        Self::collection_edges(self.collection_arenas.reader(), &collection.entries, ctx.work);
+        Self::collection_edges(self.collection_arenas.reader(), collection, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 

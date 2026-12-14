@@ -154,12 +154,9 @@ pub(super) fn resolved_call_form(
 /// `resolved_call_form` of a callee no script target resolves: a site calling a native takes the
 /// native handler from now on, which hands any other callee back; the call runs at `native_call_miss`.
 fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> LaneRow {
-    if let Some(FunctionRecord {
-        kind: FunctionKind::Native(native),
-        ..
-    }) = unsafe { vm(cx) }.function_record(callee)
+    if let Some(FunctionKind::Native(native)) =
+        unsafe { vm(cx) }.function_record(callee).map(FunctionRecord::kind)
     {
-        let native = *native;
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
         requicken(cx, ip, handler, rewrite::Rule::Quicken);
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.

@@ -7,11 +7,8 @@ use quench_runtime::staged::call_complete::concrete_write_call_result;
 
 /// The native `callee` is, where it is one.
 fn callee_native(vm: &Vm, callee: Value) -> Option<Native> {
-    match vm.function_record(callee) {
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(native),
-            ..
-        }) => Some(*native),
+    match vm.function_record(callee).map(FunctionRecord::kind) {
+        Some(FunctionKind::Native(native)) => Some(native),
         _ => None,
     }
 }

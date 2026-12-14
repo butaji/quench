@@ -53,24 +53,22 @@ fn construct_pushable(cx: *mut LaneContext, vm: &mut Vm, callee: Value) -> bool 
         Vm::inline_constructible(body) || Vm::inline_derived_constructible(body)
     };
     match vm.function_record(callee) {
-        Some(
-            record @ FunctionRecord {
-                kind: FunctionKind::User(program, id),
-                ..
-            },
-        ) => {
-            // SAFETY: the context's program outlives the lane run.
-            let code = unsafe { &*(*cx).code };
-            vm.record_realm(record) == vm.realm.globals
-                && if *program == unsafe { (*cx).program } {
-                    code.function_get(*id as usize).is_some_and(admits)
-                } else {
-                    vm.programs.residual(*program).is_some_and(|callee_code| {
-                        vm.admits_in_lane(*program, callee_code)
-                            && callee_code.function_get(*id as usize).is_some_and(admits)
-                    })
-                }
-        }
+        Some(record) => match record.kind() {
+            FunctionKind::User(program, id) => {
+                // SAFETY: the context's program outlives the lane run.
+                let code = unsafe { &*(*cx).code };
+                vm.record_realm(record) == vm.realm.globals
+                    && if program == unsafe { (*cx).program } {
+                        code.function_get(id as usize).is_some_and(admits)
+                    } else {
+                        vm.programs.residual(program).is_some_and(|callee_code| {
+                            vm.admits_in_lane(program, callee_code)
+                                && callee_code.function_get(id as usize).is_some_and(admits)
+                        })
+                    }
+            }
+            _ => false,
+        },
         _ => false,
     }
 }

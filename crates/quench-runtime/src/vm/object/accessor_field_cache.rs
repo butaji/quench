@@ -339,11 +339,8 @@ impl Vm {
     /// The native of `getter` where `pure_native_value` answers it: a function's native is
     /// fixed for its life, so a proof that names the getter may keep its native instead.
     pub(in crate::vm) fn pure_native_getter(&self, getter: Value) -> Option<Native> {
-        match self.heap.function(getter) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) => Some(*native),
+        match self.heap.function(getter)?.kind() {
+            FunctionKind::Native(native) => Some(native),
             _ => None,
         }
     }

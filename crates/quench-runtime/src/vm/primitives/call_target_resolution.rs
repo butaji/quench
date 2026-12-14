@@ -6,15 +6,10 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(in crate::vm) fn call_target(&self, callee: Value) -> Result<CallTarget, JsError> {
         match self.heap.function(callee) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program, id),
-                env,
-                ..
-            }) => Ok(CallTarget::User(*program, *id, *env)),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) => Ok(CallTarget::Native(*native)),
+            Some(record) => match record.kind() {
+                FunctionKind::User(program, id) => Ok(CallTarget::User(program, id, record.env)),
+                FunctionKind::Native(native) => Ok(CallTarget::Native(native)),
+            },
             // A call-only closure enters its function of the running program, whose code alone
             // names its binding (`Value::known_closure`).
             None => match callee.as_known_closure() {
@@ -32,7 +27,7 @@ impl Vm {
         callee: Value,
     ) -> Option<(super::super::ProgramId, u32, Value)> {
         match self.heap.function(callee) {
-            Some(record) if self.record_realm(record) == self.realm.globals => match record.kind {
+            Some(record) if self.record_realm(record) == self.realm.globals => match record.kind() {
                 FunctionKind::User(program, id) => Some((program, id, record.env)),
                 FunctionKind::Native(_) => None,
             },

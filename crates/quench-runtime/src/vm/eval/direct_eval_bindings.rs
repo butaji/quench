@@ -11,7 +11,9 @@ impl Vm {
     pub fn calls_direct_eval(&self, callee: Value) -> bool {
         matches!(
             self.heap.function(callee),
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(Native::Eval), .. }) if self.record_realm(record) == self.realm.globals
+            Some(record)
+                if record.kind() == FunctionKind::Native(Native::Eval)
+                    && self.record_realm(record) == self.realm.globals
         )
     }
 

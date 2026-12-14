@@ -168,9 +168,9 @@ impl Vm {
             object,
             source: Value::NULL,
             kind: if is_async {
-                IteratorKind::AsyncGenerator
+                IteratorKind::AsyncGenerator.code()
             } else {
-                IteratorKind::Generator
+                IteratorKind::Generator.code()
             },
             index: 0,
             done: false,

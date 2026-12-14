@@ -127,7 +127,7 @@ impl Vm {
         Ok(self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(self.proto.regexp_string_iterator),
             source: matcher,
-            kind: IteratorKind::RegExpStringMatchAll,
+            kind: IteratorKind::RegExpStringMatchAll.code(),
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt {

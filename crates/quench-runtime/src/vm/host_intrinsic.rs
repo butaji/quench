@@ -53,15 +53,13 @@ impl Vm {
     }
 
     fn resolve_host_intrinsic(&self, callee: Value) -> Option<HostIntrinsic> {
-        let Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::HostFunction),
-            env,
-            ..
-        }) = self.function_record(callee)
-        else {
+        let Some(record) = self.function_record(callee) else {
             return None;
         };
-        let index = self.host_operation_index(*env)?;
+        let FunctionKind::Native(Native::HostFunction) = record.kind() else {
+            return None;
+        };
+        let index = self.host_operation_index(record.env)?;
         self.host.host_function_intrinsic(index as usize)
     }
 

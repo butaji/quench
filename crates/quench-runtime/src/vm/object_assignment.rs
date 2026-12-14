@@ -10,10 +10,7 @@ impl Vm {
         if method.is_some_and(|method| {
             matches!(
                 self.heap.function(method),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::ObjectPrototypeToString),
-                    ..
-                })
+                Some(record) if matches!(record.kind(), FunctionKind::Native(Native::ObjectPrototypeToString))
             )
         }) {
             let name = self.receiver_constructor_name(object);

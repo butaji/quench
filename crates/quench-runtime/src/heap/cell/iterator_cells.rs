@@ -22,7 +22,8 @@ pub(crate) struct ArrayFromAsyncState {
     pub(crate) awaiting: ArrayFromAsyncAwait,
 }
 
-#[derive(Clone, Copy, Debug)]
+/// A function's kind: the decoded view of its record's `KindWords` (`FunctionRecord::kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FunctionKind {
     User(ProgramId, u32),
     Native(Native),
@@ -59,6 +60,45 @@ pub enum IteratorKind {
 }
 
 impl IteratorKind {
+    /// Every kind in discriminant order: `ALL[n]` has discriminant `n`.
+    const ALL: [IteratorKind; 23] = [
+        Self::Array,
+        Self::ArrayValues,
+        Self::ArrayKeys,
+        Self::ArrayEntries,
+        Self::String,
+        Self::MapKeys,
+        Self::MapValues,
+        Self::MapEntries,
+        Self::SetValues,
+        Self::SetEntries,
+        Self::Protocol,
+        Self::RegExpStringMatchAll,
+        Self::IntlSegments,
+        Self::Map,
+        Self::Filter,
+        Self::Take,
+        Self::Drop,
+        Self::FlatMap,
+        Self::Concat,
+        Self::Zip,
+        Self::Generator,
+        Self::AsyncFromSync,
+        Self::AsyncGenerator,
+    ];
+
+    /// The kind with this code: the `u8` an `IteratorRecord` keeps it as. `None` for an unknown code.
+    #[inline]
+    pub fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
+
+    /// This kind's code: its discriminant, which `from_code` takes back.
+    #[inline]
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
     #[inline]
     pub(crate) fn is_array_iterator(self) -> bool {
         matches!(

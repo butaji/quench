@@ -322,7 +322,7 @@ impl Vm {
         Ok(self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(self.proto.string_iterator),
             source,
-            kind: IteratorKind::String,
+            kind: IteratorKind::String.code(),
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt::default(),

@@ -62,7 +62,7 @@ fn loop_calls_inline(vm: &Vm, r: Registers, function: &Function, site: &LoopSite
         function.code.get(pc).is_some_and(|packed| {
             let call = function.widened(*packed);
             vm.function_record(r.get(call.register_b()))
-                .is_some_and(|callee| match callee.kind {
+                .is_some_and(|callee| match callee.kind() {
                     FunctionKind::Native(native) => crate::compiled::inlines_in_loop(native),
                     _ => true,
                 })

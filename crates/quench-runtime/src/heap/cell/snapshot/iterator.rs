@@ -11,10 +11,10 @@ impl IteratorRecord {
         let Self {
             object,
             source,
-            kind,
             index,
             done,
             ext,
+            ..
         } = self;
         let IteratorExt {
             position_high,
@@ -25,7 +25,7 @@ impl IteratorRecord {
         } = ext;
         write_object(writer, extras, object)?;
         writer.value(*source);
-        iterator_kind::write(writer, *kind);
+        iterator_kind::write(writer, self.kind());
         writer.u32(*index);
         writer.bool(*done);
         writer.u32(*position_high);
@@ -39,7 +39,7 @@ impl IteratorRecord {
         Ok(Self {
             object: read_object(reader)?,
             source: reader.value()?,
-            kind: iterator_kind::read(reader)?,
+            kind: iterator_kind::read(reader)?.code(),
             index: reader.u32()?,
             done: reader.bool()?,
             ext: IteratorExt {

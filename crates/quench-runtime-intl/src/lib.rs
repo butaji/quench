@@ -121,7 +121,7 @@ pub(crate) mod intl_prelude {
     pub use quench_runtime::host::{CapabilityId, Host, HostContext};
     pub use quench_runtime::library_surface::CellKind;
     pub use quench_runtime::library_surface::{
-        CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
+        CallSiteLocation, CallSiteName, CallSiteRecord, Cell, FunctionKind,
         FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
         IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
         WeakHandle,

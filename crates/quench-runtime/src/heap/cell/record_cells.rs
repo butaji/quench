@@ -1,49 +1,50 @@
 //! Record cells of collections, iterators, functions and views.
 
 use super::*;
+use crate::heap::ArenaEntries;
+use crate::staged::record_heads::{KindWords, USER_FUNCTION_CODE};
 
-/// A Map or a Set: its ordinary object and its entries. The heap keeps it in the collection
-/// record family (`Heap::map_entries`, `Heap::set_entries`).
+/// The `CollectionRecord::tag` of a Map.
+pub(crate) const MAP_TAG: u8 = 0;
+/// The `CollectionRecord::tag` of a Set.
+pub(crate) const SET_TAG: u8 = 1;
+
+/// A Map or a Set: its ordinary object, its tag (`MAP_TAG` or `SET_TAG`) and its entries: the runs the
+/// collection arenas hold, as the record names them (`ArenaEntries`). The heap keeps it in the collection
+/// record family (`Heap::collection_records`).
 #[derive(Debug)]
 pub(crate) struct CollectionRecord {
     pub(crate) object: Object,
-    pub(crate) entries: CollectionStorage,
+    pub(crate) tag: u8,
+    pub(crate) entries: ArenaEntries,
 }
 
-/// The entries of a `CollectionRecord`: a Map's key-value pairs or a Set's values, held in the
-/// collection arenas as the record names them (`ArenaEntries`).
-#[derive(Clone, Debug)]
-pub enum CollectionStorage {
-    Map(super::super::ArenaEntries),
-    Set(super::super::ArenaEntries),
-}
-
-impl CollectionStorage {
-    /// The record naming this collection's runs and counts, whichever kind it is.
+impl CollectionRecord {
+    /// A Map's record over `entries`, or a Set's when `map` is false.
     #[inline]
-    pub(crate) fn record(&self) -> &super::super::ArenaEntries {
-        match self {
-            Self::Map(entries) | Self::Set(entries) => entries,
-        }
+    pub(crate) fn new(object: Object, map: bool, entries: ArenaEntries) -> Self {
+        let tag = if map { MAP_TAG } else { SET_TAG };
+        Self { object, tag, entries }
+    }
+
+    /// Whether this record is a Map, not a Set.
+    #[inline]
+    pub(crate) fn is_map(&self) -> bool {
+        self.tag == MAP_TAG
+    }
+
+    /// The record naming this collection's runs and counts.
+    #[inline]
+    pub(crate) fn entries(&self) -> &ArenaEntries {
+        &self.entries
     }
 
     /// The record naming this collection's runs and counts, mutably.
     #[inline]
-    pub(crate) fn record_mut(&mut self) -> &mut super::super::ArenaEntries {
-        match self {
-            Self::Map(entries) | Self::Set(entries) => entries,
-        }
+    pub(crate) fn entries_mut(&mut self) -> &mut ArenaEntries {
+        &mut self.entries
     }
 
-    /// The entry storage this collection owns, which allocation and live weight charge
-    /// (`Cell::payload_bytes`).
-    #[inline]
-    pub(crate) fn payload_bytes(&self) -> usize {
-        self.record().payload_bytes()
-    }
-}
-
-impl CollectionRecord {
     /// The payload a Map or Set owns: its entries. A full sweep sums it over the survivors and a
     /// restore recounts it over the restored records.
     #[inline]
@@ -54,9 +55,10 @@ impl CollectionRecord {
     /// The kind a Map or Set reports as.
     #[inline]
     pub(crate) fn cell_kind(&self) -> super::super::CellKind {
-        match self.entries {
-            CollectionStorage::Map(_) => super::super::CellKind::Map,
-            CollectionStorage::Set(_) => super::super::CellKind::Set,
+        if self.is_map() {
+            super::super::CellKind::Map
+        } else {
+            super::super::CellKind::Set
         }
     }
 }
@@ -67,7 +69,8 @@ impl CollectionRecord {
 pub struct IteratorRecord {
     pub object: Object,
     pub source: Value,
-    pub kind: IteratorKind,
+    /// The `IteratorKind` code (`IteratorKind::code`); `kind()` decodes it.
+    pub kind: u8,
     /// Low half of the position within `source`; `IteratorExt::position` joins it with
     /// the upper half.
     pub index: u32,
@@ -76,6 +79,16 @@ pub struct IteratorRecord {
 }
 
 impl IteratorRecord {
+    /// The kind this record's code names. A restore checks every code (`validate_restored_codes`), so a
+    /// record in the heap always decodes.
+    #[inline]
+    pub fn kind(&self) -> IteratorKind {
+        match IteratorKind::from_code(self.kind) {
+            Some(kind) => kind,
+            None => unreachable!("an iterator record holds an unknown kind code"),
+        }
+    }
+
     /// A suspended generator's program, which stays alive with it.
     pub(crate) fn program_references(&self, mut visit: impl FnMut(ProgramId)) {
         if let Some(continuation) = self
@@ -93,14 +106,61 @@ impl IteratorRecord {
 /// heap keeps it in the function record family (`Heap::function`), where a dead closure
 /// costs its occupancy bit; a heap whose record range is unavailable boxes it in a
 /// `Cell::Function` slot. Its layout is `staged::record_heads::FunctionRecord`, instantiated with the
-/// runtime's `Object`, `FunctionKind` and `Value`, so its fields are named there.
-pub type FunctionRecord = crate::staged::record_heads::FunctionRecord<Object, FunctionKind, Value>;
+/// runtime's `Object`, `KindWords` and `Value`. Its kind is read and written through `kind` and `set_kind`.
+pub type FunctionRecord = crate::staged::record_heads::FunctionRecord<Object, KindWords, Value>;
+
+/// The code of a user function's `KindWords` is `USER_FUNCTION_CODE`, which no native takes.
+const _: () = assert!((Native::COUNT as usize) < USER_FUNCTION_CODE as usize);
 
 impl FunctionRecord {
+    /// A record of `kind` over `object` and `env`.
+    #[inline]
+    pub fn new(object: Object, kind: FunctionKind, env: Value) -> Self {
+        let mut record = Self {
+            object,
+            kind: KindWords::default(),
+            env,
+        };
+        record.set_kind(kind);
+        record
+    }
+
+    /// The kind this record holds, decoded from its words. A restore checks every code
+    /// (`validate_restored_codes`), so a record in the heap always decodes.
+    #[inline]
+    pub fn kind(&self) -> FunctionKind {
+        match self.kind.code {
+            USER_FUNCTION_CODE => FunctionKind::User(ProgramId::from_raw(self.kind.a), self.kind.b),
+            code => match Native::from_code(code) {
+                Some(native) => FunctionKind::Native(native),
+                None => unreachable!("a function record holds an unknown kind code"),
+            },
+        }
+    }
+
+    /// Stores `kind` as this record's words.
+    #[inline]
+    pub fn set_kind(&mut self, kind: FunctionKind) {
+        self.kind = match kind {
+            FunctionKind::User(program, function) => KindWords {
+                code: USER_FUNCTION_CODE,
+                pad: 0,
+                a: program.raw(),
+                b: function,
+            },
+            FunctionKind::Native(native) => KindWords {
+                code: native.code(),
+                pad: 0,
+                a: 0,
+                b: 0,
+            },
+        };
+    }
+
     /// The program whose code this function runs, which keeps that program alive.
     #[inline]
     pub(crate) fn program(&self) -> Option<ProgramId> {
-        match self.kind {
+        match self.kind() {
             FunctionKind::User(program, _) => Some(program),
             FunctionKind::Native(_) => None,
         }

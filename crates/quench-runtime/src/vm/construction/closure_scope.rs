@@ -201,7 +201,7 @@ impl Vm {
             prototype,
         );
         let kind = FunctionKind::User(self.active.program, parts.id);
-        let function = self.alloc_function_in(FunctionRecord { object, kind, env }, parts.realm);
+        let function = self.alloc_function_in(FunctionRecord::new(object, kind, env), parts.realm);
         (function, shape)
     }
 
@@ -414,11 +414,7 @@ impl Vm {
         let object =
             self.finished_closure_object(prototype, shape, [Value::number(length), name], None);
         self.alloc_function_in(
-            FunctionRecord {
-                object,
-                kind: FunctionKind::Native(kind),
-                env,
-            },
+            FunctionRecord::new(object, FunctionKind::Native(kind), env),
             realm,
         )
     }

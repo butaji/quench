@@ -323,7 +323,7 @@ impl Vm {
         let mut lazy = vec![Vec::new(); unnamed.len()];
         self.heap
             .for_each_live_function_record(|record_id, function| {
-                if matches!(function.kind, FunctionKind::Native(Native::HostFunction)) {
+                if function.kind() == FunctionKind::Native(Native::HostFunction) {
                     let only = unnamed.iter().position(|(_, functions)| {
                         functions
                             .iter()

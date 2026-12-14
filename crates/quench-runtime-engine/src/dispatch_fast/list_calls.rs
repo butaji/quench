@@ -101,10 +101,7 @@ pub(crate) fn list_binding_in_lane<'a>(
 fn forwards_list(vm: &Vm, callee: Value) -> bool {
     matches!(
         vm.function_record(callee),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionBoundCall | Native::FunctionCall))
     )
 }
 
@@ -238,7 +235,7 @@ pub(crate) fn spread_native_call_in_lane(
 /// The native `spread_native_call_in_lane` calls in place: any but a forwarding one or `eval`.
 #[inline(always)]
 fn spread_native_in_lane(vm: &Vm, callee: Value) -> Option<Native> {
-    let FunctionKind::Native(native) = vm.function_record(callee)?.kind else {
+    let FunctionKind::Native(native) = vm.function_record(callee)?.kind() else {
         return None;
     };
     (!matches!(

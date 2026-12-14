@@ -274,7 +274,7 @@ fn generator_owner_value(vm: &mut Vm, objects: &OwnerObjects, continuation: Cont
         .alloc_iterator(quench_runtime::heap::IteratorRecord {
             object: Vm::empty_object(Value::NULL),
             source: Value::NULL,
-            kind: super::super::IteratorKind::AsyncGenerator,
+            kind: super::super::IteratorKind::AsyncGenerator.code(),
             index: 0,
             done: false,
             ext: quench_runtime::heap::IteratorExt {

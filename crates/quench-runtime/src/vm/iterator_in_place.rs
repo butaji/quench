@@ -43,7 +43,7 @@ impl Vm {
         let Some(record) = self.heap.iterator(iterator) else {
             return InPlaceStep::Call;
         };
-        if record.kind.is_array_values_iterator() {
+        if record.kind().is_array_values_iterator() {
             let (done, source, position) = (
                 record.done,
                 record.source,

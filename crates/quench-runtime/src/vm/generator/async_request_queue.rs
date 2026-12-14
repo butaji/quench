@@ -12,11 +12,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if !matches!(
             self.heap.iterator(receiver),
-            Some(IteratorRecord {
-                kind: IteratorKind::AsyncGenerator,
-                ext,
-                ..
-            }) if ext.generator.is_some()
+            Some(record) if record.kind() == IteratorKind::AsyncGenerator && record.ext.generator.is_some()
         ) {
             let name = match native {
                 Native::AsyncGeneratorNext => "next",

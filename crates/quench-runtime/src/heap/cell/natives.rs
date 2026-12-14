@@ -17,6 +17,19 @@ macro_rules! natives {
             /// Every native in discriminant order: `ALL[n as usize]` has discriminant `n`.
             pub const ALL: [Native; Native::COUNT as usize] = [$(Native::$variant),*];
 
+            /// The native whose code is `code`, the `u16` a function record keeps it as; `None` for a
+            /// code no native takes.
+            #[inline]
+            pub fn from_code(code: u16) -> Option<Self> {
+                Self::ALL.get(usize::from(code)).copied()
+            }
+
+            /// This native's code: its discriminant, which `from_code` takes back.
+            #[inline]
+            pub const fn code(self) -> u16 {
+                self as u16
+            }
+
             /// Whether this native is a shared function object, which `Vm::native_value` builds on
             /// first read and every realm shares.
             #[inline]

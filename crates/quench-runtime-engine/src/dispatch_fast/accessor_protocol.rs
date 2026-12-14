@@ -74,10 +74,7 @@ impl AccessorCall {
         if !vm.lane_stack.script_calls_allowed()
             && matches!(
                 vm.function_record(getter),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(_),
-                    ..
-                })
+                Some(record) if matches!(record.kind(), FunctionKind::Native(_))
             )
         {
             return Err(exit(ip));

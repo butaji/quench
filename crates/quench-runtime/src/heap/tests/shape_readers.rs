@@ -119,19 +119,15 @@ fn publish_family(
         heap.alloc_iterator(IteratorRecord {
             object,
             source: Value::NULL,
-            kind: IteratorKind::Array,
+            kind: IteratorKind::Array.code(),
             index: 0,
             done: false,
             ext: IteratorExt::default(),
         })
     } else if let PublicationFamily::Function = family {
         heap.alloc_function(
-            FunctionRecord {
-                object,
-                env: Value::NULL,
-                kind: FunctionKind::User(crate::vm::ProgramId::MAIN, 0),
-            }
-            .with_realm(Value::NULL),
+            FunctionRecord::new(object, FunctionKind::User(crate::vm::ProgramId::MAIN, 0), Value::NULL)
+                .with_realm(Value::NULL),
         )
     } else {
         publish_cell(heap, family, generic, object)

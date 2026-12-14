@@ -23,7 +23,7 @@ impl Vm {
         let iterator = self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(prototype),
             source,
-            kind,
+            kind: kind.code(),
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt {
@@ -205,16 +205,12 @@ impl Vm {
         source: Value,
         args: &[Value],
     ) -> Result<Option<Value>, JsError> {
-        if let Some(IteratorRecord {
-            source: iterator,
-            kind: IteratorKind::Protocol,
-            done: false,
-            ext,
-            ..
-        }) = self.heap.iterator(source)
-            && let Some(next) = ext.next_method
+        if let Some(record) = self.heap.iterator(source)
+            && record.kind() == IteratorKind::Protocol
+            && !record.done
+            && let Some(next) = record.ext.next_method
         {
-            return self.iterator_step_with_method(p, *iterator, next, args);
+            return self.iterator_step_with_method(p, record.source, next, args);
         }
         let next_atom = self.atom.runtime.next;
         self.with_call_roots([source], |vm| {

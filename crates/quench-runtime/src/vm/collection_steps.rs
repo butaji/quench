@@ -264,16 +264,10 @@ impl Vm {
     /// iterator or any other value.
     #[inline(always)]
     fn live_iterator_position(&self, iterator: Value) -> Option<(IteratorKind, Value, usize)> {
-        match self.heap.iterator(iterator)? {
-            IteratorRecord {
-                source,
-                kind,
-                index,
-                done: false,
-                ext,
-                ..
-            } => Some((*kind, *source, ext.position(*index))),
-            _ => None,
+        let record = self.heap.iterator(iterator)?;
+        if record.done {
+            return None;
         }
+        Some((record.kind(), record.source, record.ext.position(record.index)))
     }
 }

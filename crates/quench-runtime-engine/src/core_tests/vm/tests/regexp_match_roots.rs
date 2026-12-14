@@ -271,7 +271,7 @@ fn match_all_iterator(vm: &mut Vm, matcher: Value, input: Value) -> Value {
         .alloc_iterator(quench_runtime::heap::IteratorRecord {
             object: Vm::empty_object(vm.proto.regexp_string_iterator),
             source: matcher,
-            kind: super::super::IteratorKind::RegExpStringMatchAll,
+            kind: super::super::IteratorKind::RegExpStringMatchAll.code(),
             index: 0,
             done: false,
             ext: quench_runtime::heap::IteratorExt {

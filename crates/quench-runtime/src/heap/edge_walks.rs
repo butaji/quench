@@ -277,18 +277,18 @@ impl Heap {
     #[inline]
     pub(super) fn collection_edges(
         arenas: CollectionReader,
-        entries: &CollectionStorage,
+        collection: &CollectionRecord,
         work: &mut Vec<Value>,
     ) {
-        match entries {
-            CollectionStorage::Map(entries) => work.extend(
-                EntriesView::<(Value, Value)>::from_reader(arenas, *entries)
+        let entries = *collection.entries();
+        if collection.is_map() {
+            work.extend(
+                EntriesView::<(Value, Value)>::from_reader(arenas, entries)
                     .iter()
                     .flat_map(|(key, value)| [key, value]),
-            ),
-            CollectionStorage::Set(entries) => {
-                work.extend(EntriesView::<Value>::from_reader(arenas, *entries).iter())
-            }
+            );
+        } else {
+            work.extend(EntriesView::<Value>::from_reader(arenas, entries).iter());
         }
     }
     /// A function's edges: its object (with any realm override), and its closure environment.

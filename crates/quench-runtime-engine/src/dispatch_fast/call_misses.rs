@@ -26,8 +26,8 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
         let returns = i.returns_from_frame();
-        match vm.function_record(callee) {
-            Some(FunctionRecord { kind: FunctionKind::User(..), .. }) => {
+        match vm.function_record(callee).map(FunctionRecord::kind) {
+            Some(FunctionKind::User(..)) => {
                 if let Some(parent) = super_forwarded_parent_in_lane(vm, callee) {
                     resume!(cx, construct_forwarded_parent_in_lane(cx, r, ip, i, callee, parent));
                 }
@@ -42,7 +42,7 @@ script_handler! {
                 }
                 return frame_construct_in_lane(cx, r, ip, i);
             }
-            Some(FunctionRecord { kind: FunctionKind::Native(native), .. })
+            Some(FunctionKind::Native(native))
                 if native.constructs_from_lane() && !returns =>
             {
                 let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
@@ -129,10 +129,7 @@ fn linked_callee_in_lane<'w>(
     let linked = vm.script_call_holds(link, r.get(i.c))
         && matches!(
             vm.function_record(r.get(i.b)),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::FunctionCall),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionCall))
         );
     if !linked {
         return None;
@@ -221,11 +218,8 @@ script_handler! {
     pub(super) fn native_call_miss<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         // The callee's kind, read once: a call changes no function record before it runs.
-        let native = match vm.function_record(r.get(i.b)) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) => *native,
+        let native = match vm.function_record(r.get(i.b)).map(FunctionRecord::kind) {
+            Some(FunctionKind::Native(native)) => native,
             // A script callee runs by the frame call row.
             _ => match frame_call_row(cx, i) {
                 Some(row) => sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view)),
@@ -267,12 +261,11 @@ script_handler! {
     /// handler that makes it, whose dispatch then is a call, not a sibling jump.
     #[inline(never)]
     pub(super) fn apply_call_miss<>(cx, r, ip, i, view) {
-        let Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) =
-            (unsafe { vm(cx) }).function_record(r.get(i.b))
+        let Some(FunctionKind::Native(native)) =
+            (unsafe { vm(cx) }).function_record(r.get(i.b)).map(FunctionRecord::kind)
         else {
             unreachable!("native_call_miss routes only a native apply here");
         };
-        let native = *native;
         if let Some(bound) = apply_binding_in_lane(cx, (r, ip), i, native) {
             return match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
                 Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),

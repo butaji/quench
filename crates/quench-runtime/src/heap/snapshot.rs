@@ -7,6 +7,8 @@ use super::cell::{read_rare_table, write_rare_table};
 use super::side_arena::ArenaKind;
 use super::*;
 use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
+use crate::staged::record_heads::USER_FUNCTION_CODE;
+use super::cell::{IteratorKind, MAP_TAG, Native, SET_TAG};
 
 impl Heap {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -109,6 +111,7 @@ impl Heap {
         heap.properties = crate::value_vec::ValueArena::read_snapshot(reader)?;
         heap.refresh_store_watch();
         heap.roots = root::RootTable::read_snapshot(reader)?;
+        validate_restored_codes(&heap)?;
         heap.settle_restored_pacing();
         heap.register_restored_prototypes();
         Ok(heap)
@@ -342,6 +345,34 @@ fn read_layout_rows(reader: &mut Reader<'_>) -> SnapshotResult<()> {
     layouts::install_rows(&rows).ok_or_else(|| {
         SnapshotError("snapshot object layouts conflict with this process".into())
     })
+}
+
+/// Checks, at the edge of a restore, that every live function, iterator and collection record holds
+/// codes the runtime decodes: a function's kind code is a native's or the user code, an iterator's
+/// kind is an `IteratorKind`, and a collection's tag is a Map's or a Set's. The core reads these codes
+/// as valid after this, so a restored heap whose codes fail is refused here, not decoded later.
+fn validate_restored_codes(heap: &Heap) -> SnapshotResult<()> {
+    let mut invalid: Option<&'static str> = None;
+    heap.function_records.for_each_live(|_, function| {
+        let code = function.kind.code;
+        if code != USER_FUNCTION_CODE && Native::from_code(code).is_none() {
+            invalid = invalid.or(Some("snapshot function kind code does not decode"));
+        }
+    });
+    heap.iterator_records.for_each_live(|_, iterator| {
+        if IteratorKind::from_code(iterator.kind).is_none() {
+            invalid = invalid.or(Some("snapshot iterator kind code does not decode"));
+        }
+    });
+    heap.collection_records.for_each_live(|_, collection| {
+        if collection.tag != MAP_TAG && collection.tag != SET_TAG {
+            invalid = invalid.or(Some("snapshot collection tag does not decode"));
+        }
+    });
+    match invalid {
+        Some(message) => Err(SnapshotError(message.into())),
+        None => Ok(()),
+    }
 }
 
 /// Takes the section of `kind` out of the table.

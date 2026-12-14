@@ -214,7 +214,7 @@ impl Vm {
         let iterator = self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(prototype),
             source,
-            kind,
+            kind: kind.code(),
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt::default(),

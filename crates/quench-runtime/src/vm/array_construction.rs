@@ -70,10 +70,7 @@ impl Vm {
     pub fn intrinsic_array_construction(&mut self, callee: Value, args: &[Value]) -> Option<Value> {
         if !matches!(
             self.heap.function(callee),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::Array),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::Array))
         ) {
             return None;
         }

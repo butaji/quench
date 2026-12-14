@@ -16,7 +16,7 @@ pub use crate::heap::{
 /// The records a tier reads through `HeapReads` and the kinds it matches on.
 pub use crate::heap::{
     ArrayObject, AwaitKind, CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CellKind,
-    CollectionStorage, FunctionKind, FunctionRecord, GcTraceKind, InlineObjectHeader,
+    FunctionKind, FunctionRecord, GcTraceKind, InlineObjectHeader,
     IteratorConsumer, IteratorHelper, IteratorKind, IteratorRecord, Native, Object,
     PlainPropertyStorage, PrivateBrand, PromiseState, ProtoLink, ProxyKind, RootId, StackData,
     TableTarget, TableWords, TypedArrayKind, WasmGcRecord, WeakHandle,

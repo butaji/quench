@@ -21,11 +21,9 @@ impl Vm {
     /// The member environment of `value` when it is a lazy data property's accessor.
     pub(in crate::vm) fn lazy_member(&self, value: Value) -> Option<Value> {
         match self.heap.function(value) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::LazyDataProperty),
-                env,
-                ..
-            }) => Some(*env),
+            Some(record) if record.kind() == FunctionKind::Native(Native::LazyDataProperty) => {
+                Some(record.env)
+            }
             _ => None,
         }
     }

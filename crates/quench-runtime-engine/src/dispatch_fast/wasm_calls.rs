@@ -233,18 +233,17 @@ impl WasmActivation for LaneCall<'_> {
             Some(instance_env_in_lane(self.cx)),
         );
         match vm.function_record(self.r.get(self.i.b)) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program, function),
-                env,
-                ..
-            }) if (*program, Some(*env)) == running => u16::try_from(*function)
-                .map_or(CallTarget::Other, |function| {
-                    CallTarget::Function(u32::from(function))
-                }),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::WasmHost),
-                ..
-            }) => CallTarget::Import,
+            Some(record) => match record.kind() {
+                FunctionKind::User(program, function)
+                    if (program, Some(record.env)) == running =>
+                {
+                    u16::try_from(function).map_or(CallTarget::Other, |function| {
+                        CallTarget::Function(u32::from(function))
+                    })
+                }
+                FunctionKind::Native(Native::WasmHost) => CallTarget::Import,
+                _ => CallTarget::Other,
+            },
             _ => CallTarget::Other,
         }
     }

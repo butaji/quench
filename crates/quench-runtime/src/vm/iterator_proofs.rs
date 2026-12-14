@@ -188,7 +188,7 @@ impl Vm {
         self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(self.proto.array_iterator),
             source,
-            kind,
+            kind: kind.code(),
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt::default(),

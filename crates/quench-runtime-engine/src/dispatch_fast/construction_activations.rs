@@ -280,10 +280,7 @@ pub(super) fn forwarded_construction_in_lane(
     let apply = forwarded_apply_read_in_lane(cx, code, function, method)?;
     if !matches!(
         vm.function_record(apply),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::FunctionApply),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionApply))
     ) || function == constructor.callee
     {
         return None;
@@ -369,10 +366,7 @@ pub(super) fn forward_binding_in_lane<'a>(
     let vm = unsafe { vm(cx) };
     if !matches!(
         vm.function_record(r.get(i.b)),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::FunctionApply),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionApply))
     ) {
         return Err(exit(ip));
     }

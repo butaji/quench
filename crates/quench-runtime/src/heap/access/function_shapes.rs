@@ -30,12 +30,8 @@ mod tests {
             heap.initial_object_storage(2, &[Value::integer(1), Value::integer(2)], false);
         let object = heap.object_with_storage(Value::NULL, properties, inline);
         heap.alloc_function(
-            FunctionRecord {
-                object,
-                env: Value::NULL,
-                kind: FunctionKind::User(crate::vm::ProgramId::MAIN, 0),
-            }
-            .with_realm(Value::NULL),
+            FunctionRecord::new(object, FunctionKind::User(crate::vm::ProgramId::MAIN, 0), Value::NULL)
+                .with_realm(Value::NULL),
         );
         let shapes = heap.function_shapes();
         assert!(shapes.contains(2), "the function record's shape");

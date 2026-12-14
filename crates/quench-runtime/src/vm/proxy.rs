@@ -223,11 +223,9 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(super) fn proxy_revoke(&mut self, revoke: Value) -> Result<Value, JsError> {
         let proxy = match self.heap.function_mut(revoke) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::ProxyRevoke),
-                env,
-                ..
-            }) => std::mem::replace(env, Value::NULL),
+            Some(record) if record.kind() == FunctionKind::Native(Native::ProxyRevoke) => {
+                std::mem::replace(&mut record.env, Value::NULL)
+            }
             _ => return Err(JsError("invalid proxy revoke function".into())),
         };
         if proxy.is_null() {

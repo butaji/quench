@@ -47,21 +47,19 @@ impl FunctionRecord {
         writer: &mut Writer,
         extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
-        let Self { object, env, kind } = self;
         // The creation realm, when overridden, is written with the object's extras.
-        write_object(writer, extras, object)?;
-        writer.value(*env);
-        kind.write_snapshot(writer);
+        write_object(writer, extras, &self.object)?;
+        writer.value(self.env);
+        self.kind().write_snapshot(writer);
         Ok(())
     }
 
     #[inline]
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self {
-            object: read_object(reader)?,
-            env: reader.value()?,
-            kind: FunctionKind::read_snapshot(reader)?,
-        })
+        let object = read_object(reader)?;
+        let env = reader.value()?;
+        let kind = FunctionKind::read_snapshot(reader)?;
+        Ok(Self::new(object, kind, env))
     }
 }
 
@@ -90,7 +88,7 @@ impl CollectionRecord {
         writer: &mut Writer,
         extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
-        writer.bool(matches!(self.entries, CollectionStorage::Map(_)));
+        writer.bool(self.is_map());
         self.write_body(writer, extras)
     }
 
@@ -104,7 +102,7 @@ impl CollectionRecord {
     /// arenas, which a snapshot maps verbatim, so the record's words are all that is written.
     fn write_body(&self, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
         write_object(writer, extras, &self.object)?;
-        let entries = self.entries.record();
+        let entries = self.entries();
         if entries.is_walked() {
             return Err(SnapshotError::unsupported("a collection being walked"));
         }
@@ -122,11 +120,6 @@ impl CollectionRecord {
             *word = reader.u32()?;
         }
         let entries = ArenaEntries::from_words(words);
-        let entries = if map {
-            CollectionStorage::Map(entries)
-        } else {
-            CollectionStorage::Set(entries)
-        };
-        Ok(Self { object, entries })
+        Ok(Self::new(object, map, entries))
     }
 }

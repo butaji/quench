@@ -51,14 +51,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // Only the fields that decide the realm are copied out; the cell itself stays put.
         let origin = match (self.heap.function(function), self.heap.get(function)) {
-            (
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                    ..
-                }),
-                _,
-            ) => Origin::Bound(*env),
+            (Some(record), _)
+                if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) =>
+            {
+                Origin::Bound(record.env)
+            }
             (Some(record), _) => Origin::Own(self.record_realm(record)),
             (None, Some(Cell::Proxy { handler, .. })) if handler.is_null() => Origin::Revoked,
             (None, Some(Cell::Proxy { target, .. })) => Origin::Proxied(*target),

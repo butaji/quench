@@ -39,13 +39,13 @@ impl Vm {
     /// record closes its source, so the walk ends at the first other record (or non-record).
     pub(in crate::vm) fn iterator_close_target(&self, iterator: Value) -> Value {
         let mut current = iterator;
-        while let Some(IteratorRecord {
-            source,
-            kind: IteratorKind::Protocol | IteratorKind::AsyncFromSync,
-            ..
-        }) = self.heap.iterator(current)
+        while let Some(record) = self.heap.iterator(current)
+            && matches!(
+                record.kind(),
+                IteratorKind::Protocol | IteratorKind::AsyncFromSync
+            )
         {
-            current = *source;
+            current = record.source;
         }
         current
     }
@@ -100,11 +100,7 @@ impl Vm {
         wrapper: Value,
     ) -> Result<Value, JsError> {
         let source = match self.heap.iterator(wrapper) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::Protocol,
-                ..
-            }) => *source,
+            Some(record) if record.kind() == IteratorKind::Protocol => record.source,
             _ => return Err(self.type_error(p, "iterator wrapper receiver is invalid".into())),
         };
         let atom = self.atom.runtime.iterator_return;
@@ -185,7 +181,7 @@ impl Vm {
         Ok(self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(self.proto.iterator),
             source,
-            kind,
+            kind: kind.code(),
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt::default(),
@@ -272,7 +268,7 @@ impl Vm {
             vm.heap.alloc_iterator(IteratorRecord {
                 object: Self::empty_object(prototype),
                 source,
-                kind: IteratorKind::Protocol,
+                kind: IteratorKind::Protocol.code(),
                 index: 0,
                 done: false,
                 ext: crate::heap::IteratorExt {

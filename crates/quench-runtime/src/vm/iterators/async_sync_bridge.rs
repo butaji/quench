@@ -30,7 +30,7 @@ impl Vm {
         Ok(self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(self.proto.async_from_sync_iterator),
             source: iterator,
-            kind: IteratorKind::AsyncFromSync,
+            kind: IteratorKind::AsyncFromSync.code(),
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt::default(),

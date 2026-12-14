@@ -142,14 +142,11 @@ impl MathCalls {
     #[inline]
     pub(super) fn call(self, callee: Value, arguments: &[Value]) -> Option<Value> {
         let vm = unsafe { vm(self.context) };
-        let Some(FunctionRecord {
-            kind: FunctionKind::Native(native),
-            ..
-        }) = vm.function_record(callee)
+        let Some(FunctionKind::Native(native)) = vm.function_record(callee).map(FunctionRecord::kind)
         else {
             return None;
         };
-        super::super::number::math_inline_call(*native, arguments)
+        super::super::number::math_inline_call(native, arguments)
     }
 }
 

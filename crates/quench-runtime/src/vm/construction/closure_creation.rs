@@ -149,11 +149,7 @@ impl Vm {
         let named = [template.length, template.name];
         let object = self.closure_header_object(&template, named, prototype);
         let record = self.in_realm_record(
-            FunctionRecord {
-                object,
-                kind: template.kind,
-                env,
-            },
+            FunctionRecord::new(object, template.kind, env),
             template.realm,
         );
         let function = match claimed {

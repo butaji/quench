@@ -35,11 +35,8 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
 
     #[inline(always)]
     fn kind(&mut self, _: &mut Concrete, getter: Value) -> GetterKind {
-        match unsafe { vm(self.cx) }.function_record(getter) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(_),
-                ..
-            }) => GetterKind::Native,
+        match unsafe { vm(self.cx) }.function_record(getter).map(FunctionRecord::kind) {
+            Some(FunctionKind::Native(_)) => GetterKind::Native,
             _ => GetterKind::Script,
         }
     }
@@ -229,10 +226,8 @@ fn call_native_getter(
     getter: Value,
     base: Value,
 ) -> Result<(Registers, Ip), Ip> {
-    let Some(FunctionRecord {
-        kind: FunctionKind::Native(native),
-        ..
-    }) = unsafe { vm(cx) }.function_record(getter)
+    let Some(FunctionKind::Native(native)) =
+        unsafe { vm(cx) }.function_record(getter).map(FunctionRecord::kind)
     else {
         unreachable!("`kind` named the getter native");
     };
@@ -240,7 +235,7 @@ fn call_native_getter(
         cx,
         ip,
         i,
-        call_native_in_lane(cx, ip, *native, getter, base, &[]),
+        call_native_in_lane(cx, ip, native, getter, base, &[]),
     ) {
         Resumed::At(r, next, _) => Ok((r, next)),
         Resumed::Exit(next) => Err(next),

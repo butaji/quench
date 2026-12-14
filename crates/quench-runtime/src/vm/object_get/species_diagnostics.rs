@@ -39,10 +39,7 @@ impl Vm {
         getter.is_some_and(|getter| {
             matches!(
                 self.heap.function(getter),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(native),
-                    ..
-                }) if native.is_intrinsic_species_getter()
+                Some(record) if matches!(record.kind(), FunctionKind::Native(native) if native.is_intrinsic_species_getter())
             )
         })
     }

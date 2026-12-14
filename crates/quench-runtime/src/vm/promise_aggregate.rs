@@ -64,7 +64,7 @@ impl Vm {
         value: Value,
     ) -> Result<Value, JsError> {
         let intrinsic = self.heap.function(resolve).is_some_and(|function| {
-            matches!(function.kind, FunctionKind::Native(Native::PromiseResolve))
+            function.kind() == FunctionKind::Native(Native::PromiseResolve)
                 && function.env.is_null()
                 && self.record_realm(function) == self.realm.globals
         });

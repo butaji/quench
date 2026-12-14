@@ -96,8 +96,8 @@ script_handler! {
     #[inline(never)]
     pub(super) fn call_array_callback_miss<>(cx, r, ip, i, view) {
         let callee = r.get(i.b);
-        let native = match (unsafe { vm(cx) }).function_record(callee) {
-            Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) if native.is_array_callback() => *native,
+        let native = match (unsafe { vm(cx) }).function_record(callee).map(FunctionRecord::kind) {
+            Some(FunctionKind::Native(native)) if native.is_array_callback() => native,
             _ => sibling!(native_call_miss, r, ip, Carried::script_in(cx, view)),
         };
         // SAFETY: the call's window is registers of the running function, which the native

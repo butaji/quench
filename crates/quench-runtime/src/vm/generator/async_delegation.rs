@@ -30,11 +30,7 @@ impl Vm {
         throwing: bool,
     ) -> Result<Value, JsError> {
         let (receiver, adapter) = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::AsyncFromSync,
-                ..
-            }) => (*source, true),
+            Some(record) if record.kind() == IteratorKind::AsyncFromSync => (record.source, true),
             _ => (iterator, false),
         };
         let async_from_sync = adapter;

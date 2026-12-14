@@ -41,22 +41,14 @@ impl Heap {
         if !self.is_live(iterator) {
             return false;
         }
-        let Some(IteratorRecord {
-            source,
-            kind,
-            index,
-            done,
-            ext,
-            ..
-        }) = self.iterator_mut(iterator)
-        else {
+        let Some(record) = self.iterator_mut(iterator) else {
             return false;
         };
-        if *source != collection || *done || !kind.is_collection_iterator() {
+        if record.source != collection || record.done || !record.kind().is_collection_iterator() {
             return false;
         }
-        let position = move_slot(ext.position(*index));
-        ext.store_position(index, position);
+        let position = move_slot(record.ext.position(record.index));
+        record.ext.store_position(&mut record.index, position);
         true
     }
 

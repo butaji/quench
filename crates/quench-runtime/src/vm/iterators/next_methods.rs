@@ -70,7 +70,7 @@ impl Vm {
         if !self
             .heap
             .iterator(this)
-            .is_some_and(|iterator| brand(&iterator.kind))
+            .is_some_and(|iterator| brand(&iterator.kind()))
         {
             return Err(self.type_error(p, format!("{name} next called on incompatible receiver")));
         }
@@ -85,11 +85,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let (receiver, async_from_sync) = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::AsyncFromSync,
-                ..
-            }) => (*source, true),
+            Some(record) if record.kind() == IteratorKind::AsyncFromSync => (record.source, true),
             _ => (iterator, false),
         };
         let result = self.call_value(p, method, receiver, args)?;
@@ -108,14 +104,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
             let (source, kind, index) = match vm.heap.iterator(this) {
-                Some(IteratorRecord {
-                    source,
-                    kind,
-                    index,
-                    done,
-                    ext,
-                    ..
-                }) if !done => (*source, *kind, ext.position(*index)),
+                Some(record) if !record.done => (
+                    record.source,
+                    record.kind(),
+                    record.ext.position(record.index),
+                ),
                 Some(IteratorRecord { done: true, .. }) => {
                     return vm.iterator_result(Value::UNDEFINED, true);
                 }
@@ -337,20 +330,18 @@ impl Vm {
         if !self.proved_step_native(callee, StepNative::ArrayIteratorNext) {
             return None;
         }
-        let (source, kind, position) = match self.heap.iterator(iterator)? {
-            IteratorRecord { done: true, .. } => {
-                return self.iterator_result(Value::UNDEFINED, true).ok();
-            }
-            IteratorRecord {
-                source,
-                kind:
-                    kind @ (IteratorKind::Array | IteratorKind::ArrayValues | IteratorKind::ArrayKeys),
-                index,
-                ext,
-                ..
-            } => (*source, *kind, ext.position(*index)),
-            _ => return None,
-        };
+        let record = self.heap.iterator(iterator)?;
+        if record.done {
+            return self.iterator_result(Value::UNDEFINED, true).ok();
+        }
+        let kind = record.kind();
+        if !matches!(
+            kind,
+            IteratorKind::Array | IteratorKind::ArrayValues | IteratorKind::ArrayKeys
+        ) {
+            return None;
+        }
+        let (source, position) = (record.source, record.ext.position(record.index));
         let Some(element) = self.plain_array_element(source, position)? else {
             return self.exhaust_array_iterator(iterator);
         };

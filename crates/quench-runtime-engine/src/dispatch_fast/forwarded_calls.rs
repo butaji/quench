@@ -37,15 +37,13 @@ pub(super) fn note_forwarded_in_lane(
 /// arguments kept as `undefined`, so the window alone is what such a call passes.
 #[inline(never)]
 pub(super) fn remember_bound_call_in_lane(vm: &mut Vm, callee: Value) {
-    let Some(FunctionRecord {
-        kind: FunctionKind::Native(Native::FunctionBoundCall),
-        env,
-        ..
-    }) = vm.function_record(callee)
-    else {
+    let Some(record) = vm.function_record(callee) else {
         return;
     };
-    let Some((target, this, list)) = vm.bound_function_words(*env) else {
+    if record.kind() != FunctionKind::Native(Native::FunctionBoundCall) {
+        return;
+    }
+    let Some((target, this, list)) = vm.bound_function_words(record.env) else {
         return;
     };
     let list = if vm
@@ -59,10 +57,7 @@ pub(super) fn remember_bound_call_in_lane(vm: &mut Vm, callee: Value) {
     };
     if matches!(
         vm.function_record(target),
-        Some(FunctionRecord {
-            kind: FunctionKind::User(..),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::User(..))
     ) {
         vm.lane_stack.callees.bound_call = Some((callee, target, this, list));
     }

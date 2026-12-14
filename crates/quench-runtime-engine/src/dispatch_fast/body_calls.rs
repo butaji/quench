@@ -368,10 +368,7 @@ fn body_call_target_in_lane(
     vm.linked_script_call_entry(callee, link).or_else(|| {
         if matches!(
             vm.function_record(callee),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(_),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(_))
         ) || vm.cross_call_entry(callee).is_some()
         {
             return None;

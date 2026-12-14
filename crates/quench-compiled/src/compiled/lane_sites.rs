@@ -186,14 +186,10 @@ impl Vm {
         &self,
         value: quench_runtime::value::Value,
     ) -> Option<quench_runtime::tier_surface::Native> {
-        let quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
-            ..
-        } = self.function_record(value)?
-        else {
-            return None;
-        };
-        Some(*native)
+        match self.function_record(value)?.kind() {
+            quench_runtime::tier_surface::FunctionKind::Native(native) => Some(native),
+            _ => None,
+        }
     }
 
     /// The by-name load at `pc` held as a slot of the global object's layout where its read is no

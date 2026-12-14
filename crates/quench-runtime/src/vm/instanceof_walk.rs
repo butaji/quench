@@ -56,8 +56,9 @@ impl Vm {
     /// the native `@@hasInstance` from) where it has proved them: its record, the encoded link of its
     /// `prototype` and that property's slot.
     fn proved_constructor(&self, constructor: Value) -> Option<(&crate::heap::Object, u32, usize)> {
-        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
-        if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
+        let record = self.heap.function(constructor)?;
+        let object = &record.object;
+        if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
             return None;
         }
         let (shape, slot) =

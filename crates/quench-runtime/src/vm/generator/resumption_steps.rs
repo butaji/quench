@@ -84,11 +84,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let is_running = match self.heap.iterator(receiver) {
-            Some(IteratorRecord {
-                kind: IteratorKind::Generator,
-                ext,
-                ..
-            }) => ext.generator.as_ref().map(|record| record.is_executing()),
+            Some(record) if record.kind() == IteratorKind::Generator => {
+                record.ext.generator.as_ref().map(|generator| generator.is_executing())
+            }
             _ => None,
         };
         let Some(is_running) = is_running else {
@@ -171,12 +169,8 @@ impl Vm {
     }
 
     pub(super) fn generator_kind(&self, generator: Value) -> Result<IteratorKind, JsError> {
-        match self.heap.iterator(generator) {
-            Some(IteratorRecord { kind, .. })
-                if matches!(kind, IteratorKind::Generator | IteratorKind::AsyncGenerator) =>
-            {
-                Ok(*kind)
-            }
+        match self.heap.iterator(generator).map(IteratorRecord::kind) {
+            Some(kind @ (IteratorKind::Generator | IteratorKind::AsyncGenerator)) => Ok(kind),
             _ => Err(JsError("generator receiver is invalid".into())),
         }
     }

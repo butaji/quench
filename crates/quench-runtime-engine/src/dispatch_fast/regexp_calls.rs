@@ -14,7 +14,7 @@ script_handler! {
     #[inline(never)]
     fn string_replace_length_miss<>(cx, r, ip, i, view) {
         let (vm, callee) = (unsafe { vm(cx) }, r.get(i.b));
-        if !matches!(vm.function_record(callee), Some(FunctionRecord { kind: FunctionKind::Native(Native::StringReplace), .. })) {
+        if !matches!(vm.function_record(callee), Some(record) if matches!(record.kind(), FunctionKind::Native(Native::StringReplace))) {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         // SAFETY: the site's next record is the `GetField` that reads this result.

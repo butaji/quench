@@ -346,8 +346,8 @@ impl Vm {
     pub(super) fn is_shared_native(&self, value: Value) -> bool {
         matches!(
             self.heap.function(value),
-            Some(FunctionRecord { kind: FunctionKind::Native(kind), .. })
-                if self.native.table.get(*kind) == Some(value)
+            Some(record) if matches!(record.kind(), FunctionKind::Native(kind)
+                if self.native.table.get(kind) == Some(value))
         )
     }
     pub(super) fn throw_type_error_for_current_realm(&mut self) -> Value {

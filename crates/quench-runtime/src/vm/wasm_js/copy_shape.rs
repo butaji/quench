@@ -291,16 +291,13 @@ impl Vm {
         if signature.params.as_slice() != [I32, I32, I32] {
             return None;
         }
-        let FunctionRecord {
-            kind: FunctionKind::User(program_id, function_id),
-            env,
-            ..
-        } = self.heap.function(function)?
-        else {
+        let record = self.heap.function(function)?;
+        let FunctionKind::User(program_id, function_id) = record.kind() else {
             return None;
         };
-        let program = self.programs.get(*program_id)?;
-        let metadata = program.function_get(*function_id as usize)?;
+        let env = &record.env;
+        let program = self.programs.get(program_id)?;
+        let metadata = program.function_get(function_id as usize)?;
         if usize::from(metadata.params) != EMSCRIPTEN_MEMCPY_ARITY
             || metadata.inherited_with_scope
             || !metadata.binding_sites.is_empty()

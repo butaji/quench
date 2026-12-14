@@ -279,10 +279,7 @@ impl Vm {
     pub(super) fn set_function_debug_name(&mut self, function: Value, name: Atom) {
         if matches!(
             self.heap.function(function),
-            Some(FunctionRecord {
-                kind: FunctionKind::User(..),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::User(..))
         ) && self
             .original_function_name(function)
             .is_some_and(|original| self.atom_units_equal_str(original, ""))
@@ -440,11 +437,9 @@ impl Vm {
     /// The source/debug name can differ from the public creation name: dynamic
     /// Function constructors expose "anonymous" while their source name is empty.
     pub(super) fn original_debug_name(&self, function: Value) -> Option<JsString> {
-        if let Some(FunctionRecord {
-            kind: FunctionKind::User(program, id),
-            ..
-        }) = self.heap.function(function)
-            && self.programs.is_function_constructor_body(*program, *id)
+        if let Some(FunctionKind::User(program, id)) =
+            self.heap.function(function).map(FunctionRecord::kind)
+            && self.programs.is_function_constructor_body(program, id)
         {
             return None;
         }

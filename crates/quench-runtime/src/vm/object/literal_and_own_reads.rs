@@ -246,10 +246,7 @@ impl Vm {
     pub fn plain_function_length(&self, value: Value) -> Option<Value> {
         if !matches!(
             self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::User(..),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::User(..))
         ) {
             return None;
         }
