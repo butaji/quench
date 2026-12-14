@@ -150,12 +150,15 @@ mod wasm_entry;
 #[cfg(all(fixed_rows, target_arch = "aarch64", not(target_vendor = "apple")))]
 #[path = "wasm_entry_a64.rs"]
 mod wasm_entry;
+#[cfg(stencil_family = "wasm")]
 #[macro_use]
 #[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
 mod wasm_lists;
+#[cfg(stencil_family = "wasm")]
 mod wasm_kinds;
+#[cfg(stencil_family = "wasm")]
 mod wasm_layout;
-#[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
+#[cfg(stencil_family = "wasm")]
 mod wasm_rows;
 // The regexp rows (`regexp_rows.rs`): their own family, with their entry and leave routines.
 #[cfg(all(stencil_family = "regexp", target_arch = "x86_64"))]
