@@ -2,27 +2,25 @@
 //! observes a fact (`Specializations::observe`, the shared `quench_rows::specialization::observe` over the VM's one
 //! registry);
 //! the form it quickens to is the memo's entry for `guard(fact, leaf)` (`Specializations::install`), which
-//! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened`).
+//! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened_leaf`).
 //! Every quickened-form choice (operator forms, field-site forms) goes through `SiteEdge::quicken`.
 
-use quench_rows::lifecycle::specialize;
+use quench_rows::lifecycle::{Subject, specialize};
+use quench_rows::snapshot::Snapshot;
 use quench_rows::projection::Facts;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
-use quench_rows::{Combinator, Dep, Global, Program, Projection, Region, RowRef, Tier};
+use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Tier};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
 use quench_runtime::vm::specializations::Specializations;
 use std::cell::RefCell;
 
-/// What a fact read from the program text rests on: it never changes.
-pub(super) const PROGRAM_TEXT: Dep = Dep::global(Global::ProgramText);
-/// What a form the solver's speculative operand kinds chose rests on (`IntKinds`, a `Stable` int32 fact).
-pub(super) const OPERAND_KINDS: Dep = quench_runtime::staged::region_facts::OPERAND_KINDS;
+pub(super) use quench_runtime::staged::region_facts::{OPERAND_KINDS, PROGRAM_TEXT};
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
 pub(super) const LAYOUT_FORMS: Dep = Dep::global(Global::LayoutForms);
 /// What a site's operand feedback (the kinds its int32 row declined) rests on: the feedback byte, which only gains bits.
 pub(crate) use quench_runtime::vm::specializations::OPERAND_FEEDBACK;
 
-/// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened`).
+/// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened_leaf`).
 const ACC_SHIFT: u32 = u8::BITS;
 /// A leaf's operand byte where its opcode takes no operator (a field form).
 pub(super) const NO_OPERATOR: u8 = 0;
@@ -65,9 +63,8 @@ impl<'s> SiteEdge<'s> {
         specialization: &Specialization,
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
-        let request = Combinator::guard(specialization.proof().fact(), Combinator::leaf(leaf));
-        self.specializations.borrow_mut().install(specialization, request.clone(), |snapshot| {
-            specialize(&request, snapshot, &mut Quickening { forms })
+        self.specializations.borrow_mut().install(specialization, leaf, |request, snapshot| {
+            specialize(request, snapshot, &mut Quickening { forms })
         })
     }
 }
@@ -79,17 +76,7 @@ impl Projection for Quickening {
     type Refusal = NoForm;
 
     fn project(&mut self, rows: &Combinator, facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        let Combinator::Guard { fact, .. } = rows else {
-            return Err(NoForm);
-        };
-        if !facts.holds(*fact) {
-            return Err(NoForm);
-        }
-        self.forms
-            .iter()
-            .copied()
-            .find(|row| row.kind().quickened().as_ref() == Some(rows))
-            .ok_or(NoForm)
+        self.select(rows.guarded_leaf().ok_or(NoForm)?, facts)
     }
 
     /// A region is the loop tiers' input: quickening projects one site.
@@ -104,6 +91,25 @@ impl Projection for Quickening {
         _facts: &impl Facts,
     ) -> Result<LaneRow, NoForm> {
         Err(NoForm)
+    }
+}
+
+impl Subject<Quickening> for GuardedLeaf {
+    fn project_on(&self, target: &mut Quickening, snapshot: &Snapshot) -> Result<LaneRow, NoForm> {
+        target.select(*self, snapshot)
+    }
+}
+
+impl Quickening {
+    fn select(&self, request: GuardedLeaf, facts: &impl Facts) -> Result<LaneRow, NoForm> {
+        if !facts.holds(request.fact) {
+            return Err(NoForm);
+        }
+        self.forms
+            .iter()
+            .copied()
+            .find(|row| row.kind().quickened_leaf() == Some(request))
+            .ok_or(NoForm)
     }
 }
 

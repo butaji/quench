@@ -32,7 +32,26 @@ pub enum Combinator {
 const CALL_EFFECTS: Effects =
     Effects::CONTROL.union(Effects::MAY_THROW).union(Effects::READS_HEAP).union(Effects::WRITES_HEAP);
 
+/// The single-site subset of the algebra. Keep it inline in the memo and its reverse index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GuardedLeaf {
+    pub fact: u32,
+    pub leaf: RowRef,
+}
+
+impl GuardedLeaf {
+    pub fn combinator(self) -> Combinator {
+        Combinator::guard(self.fact, Combinator::leaf(self.leaf))
+    }
+}
+
 impl Combinator {
+    pub fn guarded_leaf(&self) -> Option<GuardedLeaf> {
+        let Self::Guard { fact, row } = self else { return None };
+        let Self::Leaf(leaf) = row.as_ref() else { return None };
+        Some(GuardedLeaf { fact: *fact, leaf: *leaf })
+    }
+
     pub const fn id() -> Self {
         Combinator::Id
     }

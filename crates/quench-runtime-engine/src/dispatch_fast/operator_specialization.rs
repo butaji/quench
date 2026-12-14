@@ -224,7 +224,7 @@ fn is_int32_constant(constants: &[Value], operand: quench_runtime::bytecode::Ope
 /// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
 /// (`specialize_operator_record`): the projection of `guard(form, Binary at acc and operator)`.
 fn arithmetic_row(site: OperatorSite, edge: SiteEdge<'_>, acc: usize, form: u8) -> Option<LaneRow> {
-    let acc = OPERATOR_ACCS[acc.min(OPERATOR_ACCS.len() - 1)];
+    let acc = acc.min(OPERATOR_ACCS.len() - 1);
     project_operator(site, edge, acc, form, PROGRAM_TEXT)
 }
 
@@ -243,72 +243,49 @@ const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() ->
     )
 }
 
-/// Every quickened form of one arithmetic operator the specializer installs: its plain operand forms at
-/// each accumulator, its proven forms and its guarded form.
-macro_rules! operator_forms {
-    ($op:expr) => {{
-        use lane_frame::{
-            OPERANDS_ANY, OPERANDS_CONSTANT_REGISTER, OPERANDS_GUARDED, OPERANDS_INT32,
-            OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTER_CONSTANT,
-            OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
+/// Index by the facts the site already knows. Only plain forms can use an accumulator.
+/// The selector narrows the candidates, while the projection still checks the row's image and proof.
+const fn operator_forms<const OP: u8, const ACC: u8>() -> [LaneRow; lane_frame::FORM_COUNT] {
+    use lane_frame::{
+        FORM_COUNT, OPERANDS_ANY, OPERANDS_CONSTANT_REGISTER, OPERANDS_GUARDED, OPERANDS_INT32,
+        OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTER_CONSTANT,
+        OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
+    };
+    let mut rows = [LaneRow::NONE; FORM_COUNT];
+    macro_rules! install {
+        ($($form:ident),+) => {
+            $(rows[$form as usize] = binary_instance::<ACC, OP, $form>();)+
         };
-        macro_rules! at {
-            ($acc:expr) => {
-                [
-                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_ANY>(),
-                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTERS>(),
-                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_CONSTANT>(),
-                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_INT32>(),
-                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_INT32>(),
-                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_CONSTANT_REGISTER>(),
-                ]
-            };
-        }
-        let [none, b, c] = [at!(ACC_NONE), at!(ACC_B), at!(ACC_C)];
-        let proven = [
-            binary_instance::<ACC_NONE, { $op as u8 }, OPERANDS_PROVEN>(),
-            binary_instance::<ACC_NONE, { $op as u8 }, OPERANDS_PROVEN_INT32>(),
-            binary_instance::<ACC_NONE, { $op as u8 }, OPERANDS_GUARDED>(),
-        ];
-        let mut forms = [LaneRow::NONE; OPERATOR_FORMS];
-        let runs = [none, b, c];
-        let mut k = 0;
-        while k < OPERATOR_FORMS {
-            forms[k] = if k < PLAIN_FORMS {
-                runs[k / OPERAND_FORMS][k % OPERAND_FORMS]
-            } else {
-                proven[k - PLAIN_FORMS]
-            };
-            k += 1;
-        }
-        forms
-    }};
+    }
+    install!(OPERANDS_ANY, OPERANDS_REGISTERS, OPERANDS_REGISTER_CONSTANT,
+        OPERANDS_REGISTER_INT32, OPERANDS_INT32, OPERANDS_CONSTANT_REGISTER);
+    if ACC == ACC_NONE {
+        install!(OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_GUARDED);
+    }
+    rows
 }
 
-/// The plain operand forms of an operator row (`operand_form`).
-const OPERAND_FORMS: usize = 6;
-/// The proven forms of an operator row: proven, proven int32 and guarded (`ACC_NONE` only).
-const PROVEN_FORMS: usize = 3;
-/// The plain forms of one operator at every accumulator.
-const PLAIN_FORMS: usize = OPERATOR_ACCS.len() * OPERAND_FORMS;
-/// The quickened forms of one operator.
-const OPERATOR_FORMS: usize = PLAIN_FORMS + PROVEN_FORMS;
-
-/// The quickened operator rows that exist, per arithmetic operator (`operator_forms!`): the rows a guard
-/// projects to.
-const OPERATOR_GUARDS: [[LaneRow; OPERATOR_FORMS]; ARITHMETIC_OPERATORS] =
-    arithmetic_operators!(all operator_forms);
-/// Every quickened operator row, the forms `project_operator` projects over.
-const OPERATOR_GUARD_ROWS: &[LaneRow] = OPERATOR_GUARDS.as_flattened();
-/// The arithmetic operators (`arithmetic_operators!`).
-const ARITHMETIC_OPERATORS: usize = arithmetic_operators!(all one_operator).len();
+fn operator_candidates(operator: u32, index: usize, form: u8) -> &'static [LaneRow] {
+    macro_rules! rows {
+        ($op:expr) => {
+            const { &[
+                operator_forms::<{ $op as u8 }, { OPERATOR_ACCS[0] }>(),
+                operator_forms::<{ $op as u8 }, { OPERATOR_ACCS[1] }>(),
+                operator_forms::<{ $op as u8 }, { OPERATOR_ACCS[2] }>(),
+            ] }
+        };
+    }
+    let Some(forms) = arithmetic_operators!(operator, rows) else { return &[] };
+    let base = form & !lane_frame::OPERANDS_NOTED;
+    forms[index].get(usize::from(base)).map_or(&[], std::slice::from_ref)
+}
 
 /// The interpreter's projection of `guard(form, Binary at acc and operator)`: the quickened operator row
 /// whose image is that combinator (`RowKind::guard`); `None` where no such row exists.
 fn project_operator(
     site: OperatorSite,
     edge: SiteEdge<'_>,
-    acc: u8,
+    acc: usize,
     form: u8,
     dependency: Dep,
 ) -> Option<LaneRow> {
@@ -316,7 +293,9 @@ fn project_operator(
     let specialization =
         edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
     let op = quench_runtime::bytecode::BINARY_ROW as u16;
-    edge.quicken(OPERATOR_GUARD_ROWS, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
+    let forms = operator_candidates(site.operator, acc, form);
+    let acc = OPERATOR_ACCS[acc];
+    edge.quicken(forms, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
 }
 
 /// An operator record's site: its pc and its operator, observed at the edge its function is.
@@ -345,7 +324,7 @@ fn specialize_proven_operator(
     };
     let speculative = speculative_register(kinds, pc, left) || speculative_register(kinds, pc, right);
     let dependency = if speculative { OPERAND_KINDS } else { PROGRAM_TEXT };
-    let Some(proven_handler) = project_operator(site, edge, ACC_NONE, proven_form, dependency) else {
+    let Some(proven_handler) = project_operator(site, edge, 0, proven_form, dependency) else {
         return;
     };
     if speculative {
@@ -412,7 +391,7 @@ fn specialize_guarded_operator(
     use lane_frame::{OPERANDS_GUARDED, OPERANDS_REGISTERS};
     if form == OPERANDS_REGISTERS
         && acc == 0
-        && let Some(guarded_row) = project_operator(site, edge, ACC_NONE, OPERANDS_GUARDED, PROGRAM_TEXT)
+        && let Some(guarded_row) = project_operator(site, edge, 0, OPERANDS_GUARDED, PROGRAM_TEXT)
     {
         rewrite::draft(record, guarded_row, rewrite::Rule::Quicken);
     }
@@ -452,3 +431,7 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "operator_specialization/tests.rs"]
+mod tests;
