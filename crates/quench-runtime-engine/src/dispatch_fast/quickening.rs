@@ -25,9 +25,9 @@ const ACC_SHIFT: u32 = u8::BITS;
 /// A leaf's operand byte where its opcode takes no operator (a field form).
 pub(super) const NO_OPERATOR: u8 = 0;
 
-/// The interpreter's projection over the forms that exist: the rows a guard can project to.
+/// The interpreter checks exactly one indexed candidate against the proof on a memo miss.
 pub(super) struct Quickening {
-    forms: &'static [LaneRow],
+    candidate: LaneRow,
 }
 quench_runtime::projection!(Quickening => Concrete);
 
@@ -53,18 +53,18 @@ impl<'s> SiteEdge<'s> {
         self.specializations.borrow().observe(site, dependency, (fact, seen))
     }
 
-    /// The form of `forms` that `specialization` quickens opcode `op` to: the memo's entry for
+    /// The candidate that `specialization` quickens opcode `op` to: the memo's entry for
     /// `guard(fact, leaf(op, acc, operand))` at accumulator field `acc` and leaf operand byte `operand` (an operator,
     /// or `NO_OPERATOR`).
     pub(super) fn quicken(
         self,
-        forms: &'static [LaneRow],
+        candidate: LaneRow,
         (op, acc, operand): (u16, u8, u8),
         specialization: &Specialization,
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
         self.specializations.borrow_mut().install(specialization, leaf, |request, snapshot| {
-            specialize(request, snapshot, &mut Quickening { forms })
+            specialize(request, snapshot, &mut Quickening { candidate })
         })
     }
 }
@@ -105,10 +105,8 @@ impl Quickening {
         if !facts.holds(request.fact) {
             return Err(NoForm);
         }
-        self.forms
-            .iter()
-            .copied()
-            .find(|row| row.kind().quickened_leaf() == Some(request))
+        (self.candidate.kind().quickened_leaf() == Some(request))
+            .then_some(self.candidate)
             .ok_or(NoForm)
     }
 }
@@ -152,11 +150,11 @@ pub(super) fn field_site_at(cx: *mut LaneContext, ip: Ip) -> FieldSite {
     FieldSite { cx, pc: unsafe { ip.offset_from_unsigned((*cx).base) } }
 }
 
-/// The form of `forms` that field site `at` quickens opcode `op` to at storage form `site`: the fact `at` saw
+/// The candidate that field site `at` quickens opcode `op` to at storage form `site`: the fact `at` saw
 /// (`SiteFact::Form`) rests on `dependency`. `None` where the edge refuses it or no such form exists.
 pub(super) fn quicken_site(
     at: FieldSite,
-    forms: &'static [LaneRow],
+    candidate: LaneRow,
     op: u16,
     site: u8,
     dependency: Dep,
@@ -167,5 +165,5 @@ pub(super) fn quicken_site(
     let vm = unsafe { &*(*at.cx).vm };
     let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(at.cx));
     let specialization = edge.observe(at.pc, dependency, fact, Observed::Form(form))?;
-    edge.quicken(forms, (op, super::ACC_NONE, NO_OPERATOR), &specialization)
+    edge.quicken(candidate, (op, super::ACC_NONE, NO_OPERATOR), &specialization)
 }

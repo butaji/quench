@@ -17,7 +17,7 @@ fn operator_candidates_match_every_staged_form() {
                     RowKind::of("operator_row", &[op, acc.into(), operator.into(), form.into()])
                 };
                 for observed in [form, form | OPERANDS_NOTED] {
-                    let [candidate] = operator_candidates(operator, index, observed) else {
+                    let Some(candidate) = operator_candidate(operator, index, observed) else {
                         panic!("missing slot for {operator}/{acc}/{observed}");
                     };
                     assert_eq!(candidate.kind(), expected);
@@ -25,5 +25,5 @@ fn operator_candidates_match_every_staged_form() {
             }
         }
     }
-    assert!(operator_candidates(u32::MAX, 0, 0).is_empty());
+    assert!(operator_candidate(u32::MAX, 0, 0).is_none());
 }

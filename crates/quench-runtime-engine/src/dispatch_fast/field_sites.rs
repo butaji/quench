@@ -64,15 +64,15 @@ pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
 }
 
 mod field_forms;
-use field_forms::{TYPED_FORMS, field_form, plain_field_row, project_site};
+use field_forms::{FieldForm, TYPED_FORMS, plain_field_row, store_form};
 use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT, field_site_at, quicken_site};
 
 /// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind, where `at`
 /// saw the kind's form (`requicken_typed`).
 pub(super) fn element_typed_row(at: FieldSite, read: bool, index: u32) -> LaneRow {
-    let op = if read { ELEMENT_READ } else { ELEMENT_WRITE };
-    let site = TYPED_KIND_SITES[index as usize];
-    quicken_site(at, &TYPED_FORMS, op, site, PROGRAM_TEXT).expect("a typed form of TYPED_FORMS")
+    TYPED_FORMS[index as usize][usize::from(!read)]
+        .project(at, PROGRAM_TEXT)
+        .expect("a typed element form")
 }
 
 /// The typed array kind the element record at `pc` of `view` observed, where its row is a typed
@@ -145,14 +145,7 @@ pub(super) fn store_formed_handler<const OP: u16>(
     at: FieldSite,
     form: usize,
 ) -> Option<LaneRow> {
-    let fact = match form {
-        PLAIN_TAGGED_FORM_INDEX => STORE_FLAT,
-        INLINE_FORM_INDEX => STORE_INLINE,
-        EXTRAS_TAGGED_FORM_INDEX => STORE_EXTRAS,
-        HINTED_TAGGED_FORM_INDEX => STORE_EXTRAS_INLINE,
-        _ => return None,
-    };
-    project_site(at, OP, own_site(this_store_op(OP), fact), LAYOUT_FORMS)
+    store_form(OP, form)?.project(at, LAYOUT_FORMS)
 }
 
 /// Requickens the plain own-field store of `script`'s record at `ip` to the instance of its hint's storage
@@ -253,15 +246,17 @@ pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
     }
 }
 
-/// The site of a nested read whose hops are the classes `[first][second]` (`nested_hop_class`).
-const NESTED_HOP_SITES: [[u8; NESTED_HOP_CLASSES]; NESTED_HOP_CLASSES] = [
-    [NESTED_FLAT_FLAT, NESTED_FLAT_INLINE],
-    [NESTED_INLINE_FLAT, NESTED_INLINE_INLINE],
-];
-
 /// The formed nested row of the classes `first` and `second` (`nested_hop_class`).
 pub(super) fn nested_formed_handler(at: FieldSite, first: usize, second: usize) -> LaneRow {
-    field_form(at, FIELD_LEAF_READ, NESTED_HOP_SITES[first][second], LAYOUT_FORMS)
+    const ROWS: [[FieldForm; NESTED_HOP_CLASSES]; NESTED_HOP_CLASSES] = [
+        [read_form::<NESTED_FLAT_FLAT>(), read_form::<NESTED_FLAT_INLINE>()],
+        [read_form::<NESTED_INLINE_FLAT>(), read_form::<NESTED_INLINE_INLINE>()],
+    ];
+    ROWS[first][second].project(at, LAYOUT_FORMS).expect("a nested form")
+}
+
+const fn read_form<const SITE: u8>() -> FieldForm {
+    FieldForm::new::<FIELD_LEAF_READ, SITE>()
 }
 
 pub(crate) const fn general_site(site: u8) -> bool {
@@ -272,12 +267,12 @@ pub(crate) const fn general_site(site: u8) -> bool {
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
 pub(super) fn general_handler(at: FieldSite, base: u16) -> LaneRow {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
-        field_form(at, FIELD_LEAF_READ, GENERAL_THIS, PROGRAM_TEXT)
+        read_form::<GENERAL_THIS>().project(at, PROGRAM_TEXT).expect("a general read")
     } else if quench_runtime::bytecode::FieldBase(base)
         .register_index()
         .is_some()
     {
-        field_form(at, FIELD_LEAF_READ, GENERAL_REGISTER, PROGRAM_TEXT)
+        read_form::<GENERAL_REGISTER>().project(at, PROGRAM_TEXT).expect("a general read")
     } else {
         lane_row!(general_step_in_lane)
     }
