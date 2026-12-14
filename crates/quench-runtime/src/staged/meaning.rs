@@ -173,12 +173,17 @@ fn flow_means(op: Op, meaning: Meaning) -> bool {
 }
 
 /// Whether the record of `op` carries an operand feedback byte (`operand_feedback`): the loop arms that read
-/// one (`frame_arm`, the one opcode-to-arm map): the generic and numeric arithmetic and the element accesses.
+/// one (`frame_arm`, the one opcode-to-arm map): the generic and numeric arithmetic, the element accesses and the
+/// named field stores, whose byte holds the kinds of the value they store.
 #[inline(always)]
 pub const fn records_operand_feedback(op: Op) -> bool {
     matches!(
         frame_arm(op),
-        FrameArm::Binary | FrameArm::NumericArith | FrameArm::GetIndex | FrameArm::SetIndex
+        FrameArm::Binary
+            | FrameArm::NumericArith
+            | FrameArm::GetIndex
+            | FrameArm::SetIndex
+            | FrameArm::FieldStore
     )
 }
 

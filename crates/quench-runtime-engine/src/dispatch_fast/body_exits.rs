@@ -249,23 +249,15 @@ pub(super) fn body_resume_at_in_lane(
     own: &LaneView,
     pc: usize,
 ) -> LaneBodyLeft {
-    let accumulator = own
-        .accumulator_registers
-        .get(pc)
-        .copied()
-        .filter(|&register| register != NO_ACCUMULATOR);
     let memo = unsafe { vm(cx) }.specializations();
-    let target = loop_resume::target(own, &memo.borrow(), pc as u32);
+    let target = loop_resume::target(cx, r, own, memo, pc as u32);
     transfer(
         target,
         pc,
-        |(site, region), at| match accumulator {
-            Some(_) => None,
-            None => loop_resume::resume_residual(cx, r, site, region, at as u32),
-        },
+        |entered, at| loop_resume::resume_residual(cx, r, entered, at as u32),
         |pc| {
             let mut carried = Carried::script(cx);
-            if let Some(register) = accumulator {
+            if let Some(register) = loop_resume::accumulator_at(own, pc) {
                 carried.acc = Slot::of(r.get(register));
             }
             // SAFETY: the body leaves at a PC of the function, whose records are contiguous.

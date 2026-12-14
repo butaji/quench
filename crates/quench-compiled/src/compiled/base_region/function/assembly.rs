@@ -8,6 +8,8 @@ use quench_runtime::vm::pinned::Pinned;
 /// scratch register the rows write past the function's own.
 struct Rows {
     frames: Vec<InlinedCall>,
+    /// The feedback owners of the inlined callees' sites, which the body subscribes to (`Body::sites`).
+    inlined_sites: Box<[u32]>,
     facts: Vec<GlobalFact>,
     decoded: Vec<Decoded>,
     kinds: Vec<Option<OperandKinds>>,
@@ -94,8 +96,10 @@ fn prepare<'a, 'b: 'a>(
     let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
     let proof = analyse(&proofs, rows, (&prototypes, &shapes), helpers)?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
+    let inlined_sites = callee_sites(&stitched);
     let rows = Rows {
         frames: std::mem::take(&mut stitched.frames),
+        inlined_sites,
         facts: std::mem::take(&mut stitched.facts),
         decoded: proof.decoded,
         kinds: proof.kinds,
@@ -116,6 +120,16 @@ fn prepare<'a, 'b: 'a>(
         chain_holders: std::cell::RefCell::new(Vec::new()),
     };
     Ok((stitched, rows, inputs))
+}
+
+/// The feedback owners of the inlined callees' sites, which the body subscribes to (`Body::sites`).
+fn callee_sites(stitched: &Stitched) -> Box<[u32]> {
+    distinct(
+        stitched
+            .feedback
+            .iter()
+            .flat_map(|feedback| feedback.sites.iter().copied()),
+    )
 }
 
 /// The stitched program of the body's parts.
@@ -279,7 +293,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         symbols: placed.linked.symbols.into(),
         entries: placed.linked.entries.into(),
         generic: placed.generic,
-        sites: Box::default(),
+        sites: rows.inlined_sites,
     }
 }
 

@@ -7,7 +7,7 @@
 
 use super::admission::{Refusal, refuse};
 use crate::compiled::Refusal as BuildRefusal;
-use super::base_region::callees::{Callees, InlineBody};
+use super::base_region::callees::{Callees, Feedback, InlineBody};
 use super::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use super::base_region::{Known, RealmProof, SymbolSite};
 use super::lane_facts::bind_callees;

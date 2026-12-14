@@ -219,10 +219,24 @@ impl Vm {
         function: u32,
     ) -> Option<InlineBody> {
         self.same_realm_user_target(callee)?;
+        let body = program.function_get(function as usize)?;
+        // The callee's feedback as its own region reads it (`region_operand_specializations`), and the owners of its sites.
+        let pcs = 0..=body.instructions().count().saturating_sub(1);
+        let feedback = Feedback {
+            kinds: crate::compiled::lane_interface::region_operand_specializations(
+                self,
+                self.active.program,
+                function,
+                pcs.clone(),
+            )
+            .into(),
+            sites: self.site_owners(function, pcs),
+        };
         InlineBody::of(
-            program.function_get(function as usize)?,
+            body,
             program.shared_register_root_masks(function),
             self.programs.constants(self.active.program),
+            feedback,
         )
     }
 

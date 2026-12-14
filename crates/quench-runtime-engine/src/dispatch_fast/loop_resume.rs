@@ -33,36 +33,69 @@ fn resumable_site<'a>(
     innermost.map(|(_, site, region)| (site, region))
 }
 
-/// The target of a leave at `pc` of `own`'s function: the published code of the innermost loop
-/// whose region re-enters at `pc` (`resumable_site`, the memo lookup a fresh loop entry uses), else
-/// the interpreter (`Target::Unspecialized`, `spec(p, ∅)`).
-pub(crate) fn target<'a>(
-    own: &'a LaneView,
-    memo: &quench_runtime::vm::specializations::Specializations,
-    pc: u32,
-) -> Target<(&'a LoopSite, std::rc::Rc<crate::compiled::LoopRegion>)> {
-    resumable_site(own, memo, pc).map_or(Target::Unspecialized, Target::Residual)
+/// The accumulator register a record at `pc` of `own` reads, if any.
+pub(crate) fn accumulator_at(own: &LaneView, pc: usize) -> Option<u16> {
+    own.accumulator_registers
+        .get(pc)
+        .copied()
+        .filter(|&register| register != NO_ACCUMULATOR)
 }
 
-/// Runs the loop's published code `owned` from `pc` on the activation's registers `r`, and where
-/// the lane continues after it; `None` where its entry record cannot be built, and `transfer`
-/// resumes the interpreter at `pc`.
+/// A loop residual a leave enters: its site and region, and the entry its checks built over the
+/// live registers, so entering it cannot decline.
+pub(crate) struct Entered<'a> {
+    site: &'a LoopSite,
+    region: std::rc::Rc<crate::compiled::LoopRegion>,
+    entry: crate::compiled::LoopEntry,
+    views: crate::compiled::ElementViews,
+}
+
+/// The target of a leave at `pc` of `own`'s function on registers `r`: the published code of the
+/// innermost loop whose region re-enters at `pc` (`resumable_site`), when that code reads no
+/// accumulator at `pc` and its entry checks pass over `r`; else the interpreter
+/// (`Target::Unspecialized`, `spec(p, ∅)`). A residual named here is valid for these facts.
+pub(crate) fn target<'a>(
+    cx: *mut LaneContext,
+    r: Registers,
+    own: &'a LaneView,
+    memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
+    pc: u32,
+) -> Target<Entered<'a>> {
+    let Some((site, region)) = resumable_site(own, &memo.borrow(), pc) else {
+        return Target::Unspecialized;
+    };
+    if accumulator_at(own, pc as usize).is_some() {
+        return Target::Unspecialized;
+    }
+    let mut entry = crate::compiled::LoopEntry::new();
+    match loop_entry_checked_in_lane(cx, r, &region, &mut entry) {
+        Ok(views) => Target::Residual(Entered { site, region, entry, views }),
+        Err(_) => Target::Unspecialized,
+    }
+}
+
+/// The target of a frame's resume at a call return, yield or deferred exit. A published residual
+/// enters only from a lane body's loop site (`target`), which needs the running lane; a frame
+/// built here has none, so every such pc is `spec(p, ∅)`.
+pub(crate) fn frame_target() -> Target<std::convert::Infallible> {
+    Target::Unspecialized
+}
+
+/// Runs the entered loop's published code from `pc` on the activation's registers `r`, and where
+/// the lane continues after it.
 pub(crate) fn resume_residual(
     cx: *mut LaneContext,
     r: Registers,
-    site: &LoopSite,
-    owned: std::rc::Rc<crate::compiled::LoopRegion>,
+    entered: Entered<'_>,
     pc: u32,
-) -> Option<LaneBodyLeft> {
-    let region = &*owned;
-    let mut entry = crate::compiled::LoopEntry::new();
-    let views = loop_entry_checked_in_lane(cx, r, region, &mut entry).ok()?;
-    let continuation = loop_run_in_lane(cx, r, site, region, &mut entry, views, pc);
+) -> LaneBodyLeft {
+    let Entered { site, region, mut entry, views } = entered;
+    let continuation = loop_run_in_lane(cx, r, site, &region, &mut entry, views, pc);
     count_continuation(cx, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
     }
-    Some(continuation_left(cx, r, region, pc, continuation))
+    continuation_left(cx, r, &region, pc, continuation)
 }
 
 /// The body's leave for the continuation `continuation` of the loop `region`, whose

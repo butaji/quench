@@ -76,7 +76,7 @@ pub(super) fn decode_rows(
         &stitched.origins,
         &mut rows,
     );
-    let kinds = row_kinds(ctx.region, &stitched.origins, spec.kinds);
+    let kinds = row_kinds(ctx.region, &stitched.origins, spec.kinds, &stitched.feedback);
     typed_rows(ctx.region, &stitched.origins, spec.typed, &mut rows);
     let seen = super::super::declared::seen(ctx.function, ctx.ending, spec.seen);
     let (reprs, homes, webs, mut decoded) = analyze(

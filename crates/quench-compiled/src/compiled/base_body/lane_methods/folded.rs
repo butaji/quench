@@ -1,6 +1,7 @@
 //! The folded base body of a lane method: the region and facts a body's code folds, and the body built over them.
 
 use super::*;
+use crate::compiled::base_region::sites::distinct;
 use quench_runtime::staged::add_plan::{AddSite, Transition};
 
 /// What a folded base body is built from: its region and callees, the facts its code folds and the observations its entry made.
@@ -183,7 +184,22 @@ impl Vm {
                 crate::compiled::process_lane_helpers(),
             )
         };
-        // The plan read each PC's feedback: a PC whose site gains a bit retires the body (`Body::sites`).
-        body.map(|body| Body { sites: self.site_owners(function, pcs), ..body })
+        body.map(|body| Body { sites: self.plan_sites(function, pcs, &body.sites), ..body })
+    }
+
+    /// The feedback owners a body subscribes to (`Body::sites`): those of the PCs its plan read, and those of its
+    /// inlined callees' sites (`inlined`), a site whose owner gains a bit retiring the body.
+    fn plan_sites(
+        &self,
+        function: u32,
+        pcs: std::ops::RangeInclusive<usize>,
+        inlined: &[u32],
+    ) -> Box<[u32]> {
+        distinct(
+            self.site_owners(function, pcs)
+                .iter()
+                .copied()
+                .chain(inlined.iter().copied()),
+        )
     }
 }

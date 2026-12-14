@@ -78,16 +78,16 @@ pub enum Target<Code> {
 }
 
 /// Transfers a leave at `pc` to `target` (lens recovery, law 1). A residual enters at `pc` through
-/// `enter`, which answers `None` where its entry cannot be built; the interpreter, and that
-/// fallback, run `pc` through `interpret`.
+/// `enter`, which is total: `target` names a residual only where its entry is valid for the facts
+/// it was built over. The interpreter runs `pc` through `interpret`.
 pub fn transfer<Code, Left>(
     target: Target<Code>,
     pc: usize,
-    enter: impl FnOnce(Code, usize) -> Option<Left>,
+    enter: impl FnOnce(Code, usize) -> Left,
     interpret: impl FnOnce(usize) -> Left,
 ) -> Left {
     match target {
-        Target::Residual(code) => enter(code, pc).unwrap_or_else(|| interpret(pc)),
+        Target::Residual(code) => enter(code, pc),
         Target::Unspecialized => interpret(pc),
     }
 }

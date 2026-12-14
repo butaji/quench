@@ -91,16 +91,17 @@ pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, ri
 /// Whether opcode `op`'s rows note the operand pair of a step they complete past int32
 /// (`note_unless_int32`): the arithmetic records (`Binary`, `NumericAdd`, `NumericMultiply`), whose
 /// Number rows complete doubles, int32 overflow and `% 0` themselves, so their misses never see them.
-/// The element records' byte holds element kinds instead (`note_element`).
+/// The element records' and the field stores' byte holds element kinds instead (`note_element`).
 pub(crate) const fn notes_number_operands(op: Op) -> bool {
     quench_runtime::staged::meaning::records_number_operands(op)
 }
 
-/// Notes the kind of `value`, an element an element record read or stored, with `element` (`DENSE`, or `TYPED`
-/// for a typed array's record): written only where the byte lacks those kinds, so a steady site writes nothing.
+/// Notes the kind of `value`, an element an element record read or stored, with `element` (`DENSE`, or `TYPED` for a
+/// typed array's record; `NONE` for the value a field store wrote): written only where the byte lacks those kinds, so
+/// a steady site writes nothing.
 ///
 /// # Safety
-/// `ip` is an element record of the running view (`has_operand_feedback`).
+/// `ip` is a record of the running view that has a feedback byte (`has_operand_feedback`).
 #[inline(always)]
 pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
     // SAFETY: the lane owns the VM and the feedback byte is in the region.

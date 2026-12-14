@@ -337,7 +337,8 @@ fn settle_row(
     row: &Decoded,
     reprs: &mut Reprs,
 ) -> bool {
-    let also_moved = settle_also(row, reprs);
+    let site = kinds.get(k).and_then(Option::as_ref);
+    let also_moved = settle_also(row, reprs) | settle_stored(row, site, reprs);
     let Some(dst) = row.dst else {
         return also_moved;
     };
@@ -345,7 +346,6 @@ fn settle_row(
         .number_registers()
         .contains(&webs.orig[usize::from(dst)])
         || row.global.is_some_and(Access::numeric);
-    let site = kinds.get(k).and_then(Option::as_ref);
     let result = if concat_site(row, site) {
         Some(Representation::Tagged)
     } else {
@@ -377,6 +377,23 @@ fn settle_also(row: &Decoded, reprs: &mut Reprs) -> bool {
         return false;
     };
     reprs[usize::from(also)] = Some(Representation::Tagged);
+    true
+}
+
+/// Raises a field store's value to a tagged word where the store's site declines (`declines`): the store writes that
+/// word into the object's slot, so a producer that speculates an unboxed form only to box it at the store keeps the
+/// tagged one. Whether it was raised is the change.
+fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut Reprs) -> bool {
+    let Some(Source::Register(value)) = row
+        .a
+        .filter(|_| matches!(row.heap, Some(Heap::SiteStore | Heap::ThisStore)))
+    else {
+        return false;
+    };
+    if !declines(site) || reprs[usize::from(value)] >= Some(Representation::Tagged) {
+        return false;
+    }
+    reprs[usize::from(value)] = Some(Representation::Tagged);
     true
 }
 
