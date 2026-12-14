@@ -399,6 +399,8 @@ impl InstructionField {
 
 pub const WIDEST_DIRECT_ACCESS: usize = size_of::<u64>();
 
+pub const ACC_NONE: u8 = 0;
+
 pub const ACC_A: u8 = 1;
 
 pub const ACC_B: u8 = 2;

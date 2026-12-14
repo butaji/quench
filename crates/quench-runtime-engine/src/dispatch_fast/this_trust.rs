@@ -98,26 +98,20 @@ pub(crate) unsafe fn pc_in_view(base: Ip, ip: Ip) -> usize {
     unsafe { ip.offset_from(base) as usize }
 }
 
-/// The row a record takes for `row`: its trusted form while the lane trusts `this`: every
-/// activation's `this` is one a tier bound and checked once (`note_lane_this`, `CallFrame::call_this_bound`).
-#[inline]
-pub(super) fn trusted_this_handler(row: LaneRow) -> LaneRow {
-    let Some(&(_, trusted)) = TRUSTED_THIS_ROWS
-        .iter()
-        .find(|(plain, _)| plain.kind() == row.kind())
-    else {
-        return row;
-    };
+
+/// The `this`-trusted pairs a switch takes (`TRUSTED_THIS_ROWS`) while the running lane trusts `this`:
+/// every activation's `this` is one a tier bound and checked once (`note_lane_this`, `CallFrame::call_this_bound`).
+/// None outside a lane or once the lane has retired the trust.
+pub(super) fn trusted_rows() -> &'static [(LaneRow, LaneRow)] {
     let cx = context_in_lane();
     if cx.is_null() {
-        return row;
+        return &[];
     }
     // SAFETY: the running lane's context.
-    let vm = unsafe { vm(cx) };
-    if vm.lane.this_trust.get() == THIS_TRUSTED {
-        trusted
+    if unsafe { vm(cx) }.lane.this_trust.get() == THIS_TRUSTED {
+        &TRUSTED_THIS_ROWS
     } else {
-        row
+        &[]
     }
 }
 

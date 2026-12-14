@@ -32,11 +32,7 @@ impl Resumed {
     }
 }
 
-/// Which field of a record reads the accumulator: none, or the field the
-/// constant names. The view selects a reading instantiation only where the
-/// field's register is the previous record's result register and control
-/// reaches the record only by falling through from it.
-pub(super) const ACC_NONE: u8 = 0;
+pub(super) use quench_runtime::vm::engine_types::ACC_NONE;
 
 /// `LaneView::accumulator_registers` of a record that reads no accumulator.
 pub(crate) const NO_ACCUMULATOR: u16 = u16::MAX;

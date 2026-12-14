@@ -220,18 +220,7 @@ pub(super) fn loop_hold_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
     }
 }
 
-/// The site whose header record is at `ip` (`LoopSite::hookable`): the header's `call_link`
-/// is the distance, in records, to the site's backward jump, whose operand is the site
-/// (`install_loop_sites`). A held header's jump still holds it: retiring the site gives the
-/// header its own handler back first (`loop_retire_in_lane`).
-///
-/// # Safety
-/// `ip` is a held header record of a live view.
-#[inline(always)]
-pub(super) unsafe fn header_site_in_lane(ip: Ip) -> *const LoopSite {
-    // SAFETY: the jump lies `call_link` records past its header in the same view.
-    unsafe { (*ip.add(usize::from((*ip).call_link.get()))).loop_site() }
-}
+pub(super) use quench_runtime::vm::engine_types::loop_header_site as header_site_in_lane;
 
 /// Gives a loop site that will not enter native code again its plain backward jump back,
 /// so each iteration takes the jump without the site's checks.
