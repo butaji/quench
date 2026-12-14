@@ -105,21 +105,8 @@ impl<const ACC: u8> LaneFrame<ACC> {
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(u64, Boxing)> {
-        let value = match self.window {
-            // SAFETY: a window record's slot is one of its function's locals, which the window holds
-            // after its environment and slots words (`activate_environment_in_lane`).
-            Some(window) => unsafe {
-                *window.add(usize::from(crate::dispatch_fast::WINDOW_LOCALS) + usize::from(slot))
-            },
-            None => {
-                let (locals, len) = self.locals?;
-                if usize::from(slot) >= len {
-                    return None;
-                }
-                // SAFETY: `slot` is inside the activation's live local slots.
-                unsafe { *locals.add(usize::from(slot)) }
-            }
-        };
+        // SAFETY: `local_slot` addresses a live local of the running activation.
+        let value = unsafe { *self.local_slot(slot)? };
         (!value.is_deleted()).then_some((value.to_bits(), Boxing::Value))
     }
 
@@ -186,23 +173,11 @@ impl<const ACC: u8> LaneFrame<ACC> {
         value: u64,
         _miss: Option<()>,
     ) -> bool {
-        match self.window {
-            // SAFETY: as `load_local`'s read of the window's local.
-            Some(window) => unsafe {
-                *window.add(usize::from(crate::dispatch_fast::WINDOW_LOCALS) + usize::from(slot)) =
-                    Value::from_bits(value)
-            },
-            None => {
-                let Some((locals, len)) = self.locals else {
-                    return false;
-                };
-                if usize::from(slot) >= len {
-                    return false;
-                }
-                // SAFETY: `slot` is inside the activation's live local slots.
-                unsafe { *locals.add(usize::from(slot)) = Value::from_bits(value) };
-            }
-        }
+        let Some(local) = self.local_slot(slot) else {
+            return false;
+        };
+        // SAFETY: as `frame_load_local`'s read of the same local.
+        unsafe { *local = Value::from_bits(value) };
         true
     }
 
