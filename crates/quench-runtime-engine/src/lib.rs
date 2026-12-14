@@ -16,6 +16,7 @@
 
 pub(crate) mod ahead_runner;
 /// This build's stamp, which ahead images are checked against.
+#[cfg(not(quench_check))]
 mod build_id;
 // The compiled tiers live below the lane in their own crate; their modules keep their paths here.
 #[cfg(feature = "jit")]
