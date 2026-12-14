@@ -244,7 +244,6 @@ macro_rules! arithmetic_match {
     };
 }
 
-#[cfg(feature = "lane")]
 macro_rules! arithmetic_all {
     ($pick:ident; $($op:ident),*) => {
         [$($pick!($op)),*]

@@ -26,7 +26,7 @@ tier-stress = ["quench-runtime/tier-stress", "quench-compiled/tier-stress"]
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-macros = { path = "../quench-macros" }
 quench-compiled = { path = "../quench-compiled", default-features = false }
-quench-emit = { path = "../quench-emit" }
+quench-emit = { path = "../quench-emit", default-features = false }
 quench-bjit = { path = "../quench-bjit" }
 quench-stack = { path = "../quench-stack" }
 quench-rows = { path = "../quench-rows" }
