@@ -43,14 +43,21 @@ impl ExtrasRecord {
     };
 }
 
-/// Byte offsets of the record's fields, which the staged layout derives from (`OBJECT.extras_*`).
-pub(crate) const RECORD_INLINE_PROPERTIES_OFFSET: usize =
-    std::mem::offset_of!(ExtrasRecord, inline_properties);
-pub(crate) const RECORD_ARENA_START_OFFSET: usize = std::mem::offset_of!(ExtrasRecord, arena_start);
-pub(crate) const RECORD_ELEMENTS_OFFSET: usize = std::mem::offset_of!(ExtrasRecord, elements);
-pub(crate) const RECORD_ELEMENT_FACTS_OFFSET: usize =
-    std::mem::offset_of!(ExtrasRecord, element_facts);
-pub(crate) const RECORD_RARE_OFFSET: usize = std::mem::offset_of!(ExtrasRecord, rare);
+/// The record's layout is `staged::object_extras`, the single source the stencils share; these
+/// checks keep `ExtrasRecord` equal to it.
+pub(crate) use crate::staged::object_extras::{
+    RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_RARE_OFFSET, RECORD_SIZE,
+};
+const _: () = assert!(std::mem::size_of::<Value>() == std::mem::size_of::<u64>());
+const _: () = assert!(std::mem::align_of::<Value>() == std::mem::align_of::<u64>());
+const _: () = assert!(std::mem::size_of::<ExtrasRecord>() == RECORD_SIZE);
+const _: () = assert!(std::mem::align_of::<ExtrasRecord>() == crate::staged::object_extras::RECORD_ALIGN);
+const _: () = assert!(RECORD_INLINE_PROPERTIES_OFFSET == std::mem::offset_of!(ExtrasRecord, inline_properties));
+const _: () = assert!(RECORD_ARENA_START_OFFSET == std::mem::offset_of!(ExtrasRecord, arena_start));
+const _: () = assert!(RECORD_ELEMENTS_OFFSET == std::mem::offset_of!(ExtrasRecord, elements));
+const _: () = assert!(RECORD_ELEMENT_FACTS_OFFSET == std::mem::offset_of!(ExtrasRecord, element_facts));
+const _: () = assert!(RECORD_RARE_OFFSET == std::mem::offset_of!(ExtrasRecord, rare));
 
 /// The slab of `RareExtras` that a record's `rare` names. Slot 0 is never handed out, so `NO_PART`
 /// means none. A released slot is reset to the default and reused before the slab grows.
@@ -117,6 +124,11 @@ impl ExtrasArena {
         let id = self.records.alloc(1)?;
         self.records.run_mut(id, 1)[0] = ExtrasRecord::EMPTY;
         Some(id)
+    }
+
+    /// The records' base address, fixed for the arena's life: the base staged code adds `id * RECORD_SIZE` to.
+    pub(crate) fn records_base(&self) -> *const ExtrasRecord {
+        self.records.base_ptr()
     }
 
     pub(crate) fn record(&self, id: ArenaId<ExtrasRecord>) -> &ExtrasRecord {

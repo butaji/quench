@@ -149,10 +149,14 @@ pub fn plain_payload<S: Stage>(stage: &mut S, payload: S::Word) -> S::Cond {
     stage.ne_imm(tag, OBJECT.extras_tag)
 }
 
-/// The extras an object's payload word points at, once `has_extras` holds.
+/// The extras record an object's payload word names, once `has_extras` holds: the extras arena's
+/// base plus the record id's low half times the record size (`staged::object_extras`).
 #[inline(always)]
-pub fn extras_pointer<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
-    stage.and_imm(payload, !OBJECT.extras_tag_mask)
+pub fn extras_record<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
+    let id = stage.and_imm(payload, u64::from(u32::MAX));
+    let offset = stage.mul_imm(id, OBJECT.extras_record_size as u64);
+    let base = stage.table(Table::ExtrasRecords);
+    stage.add(base, offset)
 }
 
 /// The record's exact shape as every cache records it (`Object::exact_shape`): its auxiliary
@@ -343,7 +347,7 @@ fn flat_slots<S: Stage>(
 #[inline(always)]
 pub(crate) fn values_unobserved<S: Stage>(stage: &mut S, record: S::Word) -> S::Cond {
     let payload = payload_word(stage, record);
-    let extras = extras_pointer(stage, payload);
+    let extras = extras_record(stage, payload);
     let facts = stage.load_u8(
         Region::Payload.mutable(),
         extras,

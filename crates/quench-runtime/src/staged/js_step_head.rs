@@ -59,6 +59,9 @@ pub struct JsStepHead<V> {
     /// (`staged::strings::flat_string`); zero where absent. A callout may reserve it, so it is
     /// read again after one (`refresh_object_bases`).
     pub string_record_base: usize,
+    /// The extras arena's record base, whose records a staged read of an object's extras takes
+    /// (`staged::object::extras_record`); zero where absent. Read again after a callout (`refresh_object_bases`).
+    pub extras_record_base: usize,
     /// The function records' mark blocks and their count, which a store into a function's own
     /// properties reads as the object records' are (`RecordSpace::Function`).
     pub function_mark_blocks: usize,

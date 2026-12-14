@@ -94,6 +94,8 @@ heap_reads! {
     fn object_record_by_id(record_id: u32) -> &'a Object;
     /// The record arena's base, for a tier that addresses records in place (`Heap::object_record_base`).
     fn object_record_base() -> Option<*const Object>;
+    /// The extras arena's record base (`Heap::extras_record_base`).
+    fn extras_record_base() -> *const crate::heap::extras_arena::ExtrasRecord;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
     /// The property value arena's base (`Heap::arena_values_base`).

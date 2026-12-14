@@ -25,6 +25,11 @@ impl Heap {
         &mut self.extras_arena
     }
 
+    /// The extras arena's record base (`staged::Table::ExtrasRecords`).
+    pub fn extras_record_base(&self) -> *const ExtrasRecord {
+        self.extras_arena.records_base()
+    }
+
     /// The rare extras of the object `value`, where it has any.
     pub(crate) fn object_rare(&self, value: Value) -> Option<&RareExtras> {
         self.object(value)?.rare(&self.extras_arena)

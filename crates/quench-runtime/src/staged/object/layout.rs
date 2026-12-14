@@ -104,7 +104,7 @@ pub(crate) fn proved_own_layout<S: Stage>(
         }
         bits if bits == OBJECT.extras_form || bits == OBJECT.extras_form | OBJECT.inline_form => {
             let payload = payload_word(stage, shaped.record());
-            let pointer = extras_pointer(stage, payload);
+            let pointer = extras_record(stage, payload);
             if bits == OBJECT.extras_form {
                 let start = stage.load_u32(
                     Region::Payload.mutable(),
@@ -188,7 +188,7 @@ fn extras_slots<S: Stage>(
     payload: S::Word,
     inline: S::Cond,
 ) -> Slots<S::Word, S::Cond> {
-    let pointer = extras_pointer(stage, payload);
+    let pointer = extras_record(stage, payload);
     if stage.known(inline) == Some(true) {
         Slots::Flat(stage.add_imm(pointer, OBJECT.extras_inline_values_offset as u64))
     } else {

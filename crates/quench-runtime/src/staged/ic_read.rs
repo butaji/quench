@@ -6,7 +6,7 @@ use super::Shaped;
 use super::Stage;
 use super::ic::Reached;
 use super::object::{
-    Form, Layout, PackedAccess, arena_run, extras_pointer, has_extras, inline_storage, own_layout,
+    Form, Layout, PackedAccess, arena_run, extras_record, has_extras, inline_storage, own_layout,
     proto_link, read_slot_value,
 };
 use super::region::Region;
@@ -404,7 +404,7 @@ pub(super) fn prototype_slot<S: Stage>(
     );
     let extras = has_extras(stage, payload);
     stage.guard(extras, miss)?;
-    let pointer = extras_pointer(stage, payload);
+    let pointer = extras_record(stage, payload);
     let present = stage.ne_imm(pointer, 0u32);
     stage.guard(present, miss)?;
     let start = stage.load_u32(

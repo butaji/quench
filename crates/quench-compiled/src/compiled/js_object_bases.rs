@@ -93,6 +93,7 @@ impl JsStepDispatch {
             .heap_reads()
             .collection_record_base()
             .map_or(0, |base| base as usize);
+        self.extras_record_base = vm.heap_reads().extras_record_base() as usize;
         self.string_record_base = vm
             .heap_reads()
             .string_record_base()

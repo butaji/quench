@@ -22,7 +22,10 @@ use super::object_encoding::{
     RECORDS_PER_BLOCK, RecordBlock, START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS,
     WASM_GC_RECORD_CAPACITY,
 };
-use super::object_extras::ObjectExtrasWords;
+pub(crate) use super::object_extras::{
+    RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
+};
 pub(crate) use crate::staged::frame::{
     ACTIVATION_BYTES, ACTIVATION_KIND_OFFSET, CONTEXT_WORDS as FRAME_CONTEXT_WORDS,
 };
@@ -142,6 +145,9 @@ pub(crate) const JS_STEP_LOCAL_COUNT: usize =
 /// `PROPERTY_BUFFER_BASE`) and the field cache entries of the running program.
 pub(crate) const JS_STEP_OBJECT_RECORD_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_record_base);
+/// The extras arena's record base, which a staged read of an object's extras addresses.
+pub(crate) const JS_STEP_EXTRAS_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, extras_record_base);
 pub(crate) const JS_STEP_PROPERTY_BUFFER: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, property_buffer);
 /// What a store's barrier reads (`Stage::store_gate`): the object records' mark blocks and their

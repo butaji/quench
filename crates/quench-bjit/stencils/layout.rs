@@ -22,7 +22,7 @@ pub(crate) mod value_encoding;
 #[path = "../../quench-runtime/src/staged/object_encoding.rs"]
 pub(crate) mod object_encoding;
 
-/// The head of an object's extras record, instantiated with words (`ObjectExtrasWords`).
+/// The object extras record's layout, as the stencils read it (`ExtrasRecordWords`).
 #[path = "../../quench-runtime/src/staged/object_extras.rs"]
 pub(crate) mod object_extras;
 

@@ -201,7 +201,7 @@ mod budget;
 pub(crate) use budget::page_bytes;
 mod image_pages;
 pub(crate) use image_pages::ImagePages;
-mod extras_arena;
+pub(crate) mod extras_arena;
 use extras_arena::ExtrasArena;
 #[allow(dead_code)]
 mod side_arena;

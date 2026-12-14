@@ -29,7 +29,7 @@ const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 /// so a guard never fails and each `choose` runs one arm.
 #[derive(Clone, Copy)]
 pub struct Concrete {
-    tables: [u64; 1],
+    tables: [u64; 2],
     /// The heap whose store barrier `store_gate` reads; null where no store runs.
     heap: *const crate::heap::Heap,
 }
@@ -38,7 +38,7 @@ impl Concrete {
     #[inline(always)]
     pub fn new(property_values: *const crate::Value) -> Self {
         Self {
-            tables: [property_values as u64],
+            tables: [property_values as u64, 0],
             heap: std::ptr::null(),
         }
     }
@@ -69,7 +69,10 @@ impl Concrete {
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
         Self {
-            tables: [unsafe { (*heap).arena_values_base() } as u64],
+            tables: [
+                unsafe { (*heap).arena_values_base() } as u64,
+                unsafe { (*heap).extras_record_base() } as u64,
+            ],
             heap,
         }
     }
@@ -246,6 +249,7 @@ impl Stage for Concrete {
     fn table(&mut self, table: Table) -> u64 {
         match table {
             Table::PropertyValues => self.tables[0],
+            Table::ExtrasRecords => self.tables[1],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

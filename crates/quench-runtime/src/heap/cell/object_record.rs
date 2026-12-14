@@ -165,15 +165,15 @@ pub(super) const fn header_word(meta: u32, auxiliary: u32) -> u64 {
 pub(in crate::heap) const NATIVE_OBJECT_PAYLOAD_OFFSET: usize =
     std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, payload);
 
-/// Where the extras record's fields are (`ExtrasRecord`, in the side arena).
+/// Where the extras record's fields are (`ExtrasRecord`, whose layout `staged::object_extras` defines).
 pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET: usize =
-    std::mem::offset_of!(ExtrasRecord, arena_start);
+    crate::heap::extras_arena::RECORD_ARENA_START_OFFSET;
 
 pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ELEMENT_FACTS_OFFSET: usize =
-    std::mem::offset_of!(ExtrasRecord, element_facts);
+    crate::heap::extras_arena::RECORD_ELEMENT_FACTS_OFFSET;
 
 pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET: usize =
-    std::mem::offset_of!(ExtrasRecord, inline_properties);
+    crate::heap::extras_arena::RECORD_INLINE_PROPERTIES_OFFSET;
 
 pub(in crate::heap) const NATIVE_OBJECT_INLINE_STORAGE_MASK: u32 = OBJECT_INLINE_STORAGE;
 
@@ -237,7 +237,8 @@ pub(in crate::heap) const NATIVE_ARRAY_RECORD_ALIGN: usize = std::mem::align_of:
 pub(in crate::heap) const NATIVE_ARRAY_ELEMENTS_OFFSET: usize =
     std::mem::offset_of!(ArrayObject, object) + NATIVE_OBJECT_PAYLOAD_OFFSET;
 
-pub(in crate::heap) const NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET: usize = std::mem::offset_of!(ExtrasRecord, elements);
+pub(in crate::heap) const NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET: usize =
+    crate::heap::extras_arena::RECORD_ELEMENTS_OFFSET;
 
 /// Where an array record's object part (`Object`: meta, auxiliary, payload) starts.
 pub(in crate::heap) const NATIVE_ARRAY_OBJECT_OFFSET: usize =
