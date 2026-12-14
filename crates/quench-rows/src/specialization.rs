@@ -10,8 +10,28 @@ use crate::region::Instr;
 use crate::registry::Registry;
 use crate::snapshot::Proof;
 
-/// A site: the instruction a specialization is about.
-pub type Site = Instr;
+/// A site: what a specialization is about. An instruction of a function, or an inline-cache site of a program (the
+/// per-program cache index a field cache and the b-jit's decoder key loads by, shared by every function that runs it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Site {
+    Instr(Instr),
+    Cache { program: u32, site: u32 },
+}
+
+impl Site {
+    pub const fn instr(instr: Instr) -> Self {
+        Site::Instr(instr)
+    }
+    pub const fn cache(program: u32, site: u32) -> Self {
+        Site::Cache { program, site }
+    }
+}
+
+impl From<Instr> for Site {
+    fn from(instr: Instr) -> Self {
+        Site::Instr(instr)
+    }
+}
 
 /// What a site was seen to do. One lattice for every tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -123,11 +143,12 @@ impl Specialization {
 pub fn observe(
     edge: &Edge<'_>,
     registry: &impl Registry,
-    site: Site,
+    site: impl Into<Site>,
     dependency: Dep,
     fact: SiteFact,
     seen: &Observed,
 ) -> Option<Specialization> {
+    let site = site.into();
     let id = fact.id()?;
     let proven = edge.check(fact, seen)?;
     let stamp = Stamp {
