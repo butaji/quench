@@ -5,7 +5,8 @@ use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
 use quench_layers::engine::closed::Storage;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
-use quench_layers::engine::{NativeData, NativeDataAddress, NativeFunction, emit_native_module_with_sites};
+use super::statics::{Data, RootedData};
+use quench_layers::engine::{NativeFunction, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_flow::Solved;
@@ -13,7 +14,6 @@ use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::lifetime::{self, AllocationPlan};
-use quench_runtime::staged::value_encoding::ValueLayout;
 use quench_runtime::staged::{self, DecodeContext};
 use std::collections::HashMap;
 use quench_runtime::vm::native_code::NativeTarget;
@@ -66,67 +66,6 @@ pub(super) fn data_address(builder: &mut Builder<'_>, data: u32) -> ir::Value {
     quench_layers::engine::closed_code::data_address(builder, types::I64, symbol)
 }
 
-/// The data symbol of the entry's path, a string value: `process.argv[1]`.
-pub(super) const ENTRY_PATH: &str = "quench_entry_path";
-/// The data index of the root table, the record `roots_record` makes second (after the entry's path).
-pub(super) const ROOTS: u32 = 1;
-/// A word's bytes: the root table's count and each range's start and end.
-const WORD_BYTES: usize = std::mem::size_of::<u64>();
-/// Words of a root range in the root table: its start and its end.
-const RANGE_WORDS: usize = 2;
-
-/// The root table's record, placeholder bytes until `finish_roots` fills it with every writable record.
-fn roots_record() -> NativeData {
-    word_data("quench_roots".to_owned(), vec![0; WORD_BYTES], false)
-}
-
-/// Fills the root table with each writable record's start and end: a count word, then a range per record
-/// (`collector::heap_start`). Every writable record is a root, as a static record and the module's cells hold
-/// words the collector must trace.
-fn finish_roots(mut data: Vec<NativeData>) -> Vec<NativeData> {
-    let ranges: Vec<(u32, usize)> = data
-        .iter()
-        .enumerate()
-        .filter(|(_, record)| record.writable)
-        .map(|(index, record)| (index as u32, record.bytes.len()))
-        .collect();
-    let mut bytes = (ranges.len() as u64).to_le_bytes().to_vec();
-    let mut addresses = Vec::with_capacity(RANGE_WORDS * ranges.len());
-    for (record, length) in ranges {
-        let offset = bytes.len() as u32;
-        bytes.resize(bytes.len() + RANGE_WORDS * WORD_BYTES, 0);
-        addresses.push(NativeDataAddress { offset, data: record, addend: 0 });
-        addresses.push(NativeDataAddress {
-            offset: offset + WORD_BYTES as u32,
-            data: record,
-            addend: length as i64,
-        });
-    }
-    let table = &mut data[ROOTS as usize];
-    table.bytes = bytes;
-    table.data_addresses = addresses;
-    data
-}
-
-/// A string's bytes as a string value: its length word, then its bytes (`replay_support::text`'s layout).
-fn string_value(name: String, text: &str) -> NativeData {
-    let word = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
-    let mut bytes = word.to_le_bytes().to_vec();
-    bytes.extend_from_slice(text.as_bytes());
-    word_data(name, bytes, false)
-}
-
-fn word_data(name: String, bytes: Vec<u8>, writable: bool) -> NativeData {
-    NativeData {
-        name,
-        bytes,
-        alignment: quench_runtime::staged::sealed::FIELD_BYTES as u64,
-        writable,
-        function_addresses: Vec::new(),
-        data_addresses: Vec::new(),
-    }
-}
-
 impl Module<'_> {
     /// The solve's stage.
     pub(super) fn stage(&self) -> std::cell::Ref<'_, Abstract> {
@@ -151,22 +90,20 @@ pub(super) struct Module<'a> {
     pub(super) cells: Option<u32>,
     /// The lifetime each site's records have, proven from the solve, indexed by site (`lifetime::plans`).
     pub(super) plans: Vec<AllocationPlan>,
-    /// The image's data: the entry's path, the root table (`ROOTS`), then each string constant a function reads, by first read.
-    data: std::cell::RefCell<(Vec<NativeData>, Vec<Option<u32>>)>,
+    /// The image's data objects (`statics`): each writable one is declared as a root.
+    data: std::cell::RefCell<Data>,
     /// The data index of each `Lifetime::Static` site's record, declared at its first make.
     statics: std::cell::RefCell<HashMap<Site, u32>>,
 }
 
 impl Module<'_> {
-    /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and writable,
+    /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and a root,
     /// so the collector scans its words as the image's writable records.
     pub(super) fn static_record(&self, site: Site, bytes: usize) -> u32 {
         if let Some(&known) = self.statics.borrow().get(&site) {
             return known;
         }
-        let mut data = self.data.borrow_mut();
-        let at = data.0.len() as u32;
-        data.0.push(word_data(format!("quench_site_{site}"), vec![0; bytes], true));
+        let at = self.data.borrow_mut().rooted(format!("quench_site_{site}"), vec![0; bytes]).index();
         self.statics.borrow_mut().insert(site, at);
         at
     }
@@ -213,18 +150,7 @@ impl Module<'_> {
         let Some(Constant::String(text)) = self.program.constants.get(index) else {
             return None;
         };
-        let mut data = self.data.borrow_mut();
-        if let Some(Some(known)) = data.1.get(index) {
-            return Some(*known);
-        }
-        let at = data.0.len() as u32;
-        data.0
-            .push(string_value(format!("quench_string_{index}"), text));
-        if data.1.len() <= index {
-            data.1.resize(index + 1, None);
-        }
-        data.1[index] = Some(at);
-        Some(at)
+        Some(self.data.borrow_mut().string(index, text))
     }
 }
 
@@ -300,15 +226,12 @@ pub(super) fn object(
         context,
         frontend: isa.frontend_config(),
         plans,
-        data: std::cell::RefCell::new((
-            vec![string_value(ENTRY_PATH.to_owned(), entry_path), roots_record()],
-            Vec::new(),
-        )),
+        data: std::cell::RefCell::new(Data::new(entry_path)),
         statics: std::cell::RefCell::new(HashMap::new()),
     };
     let reached = declare(&mut module)?;
     let functions = define(&module, &reached)?;
-    let data = finish_roots(module.data.into_inner().0);
+    let data = module.data.into_inner().finish();
     emit_native_module_with_sites("quench_image", functions, data, isa, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
@@ -317,9 +240,8 @@ pub(super) fn object(
 /// refuses is recorded and the others are still declared.
 fn declare(module: &mut Module<'_>) -> Result<Vec<u32>, ProgramRefusal> {
     if let Some(bytes) = module.storage.cell_bytes() {
-        let mut data = module.data.borrow_mut();
-        module.cells = Some(data.0.len() as u32);
-        data.0.push(word_data("quench_module_slots".to_owned(), bytes, true));
+        let cells: RootedData = module.data.borrow_mut().rooted("quench_module_slots".to_owned(), bytes);
+        module.cells = Some(cells.index());
     }
     let reached: Vec<u32> = (0..module.solved.len() as u32)
         .filter(|&index| module.solved[index as usize].is_some())
