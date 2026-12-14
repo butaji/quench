@@ -49,10 +49,11 @@ pub(super) struct Discovery {
 }
 
 impl Discovery {
-    pub(super) fn new(out: &Path, family: Family) -> Self {
-        let args = base_args()
-            .into_iter()
+    pub(super) fn new(out: &Path, family: Family, base: &[String]) -> Self {
+        let args = base
+            .iter()
             .filter(|arg| !arg.starts_with("--emit"))
+            .cloned()
             .chain(family.args())
             .chain([SOURCE.to_owned()])
             .collect();

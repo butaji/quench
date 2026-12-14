@@ -13,7 +13,6 @@ pub(super) fn rustc() -> PathBuf {
 /// instance files, and where its object's key and IR go. Its object is `OUT_DIR/objects/<key>.o` (`object`), the key
 /// discovered from unoptimized IR when the input fingerprint changes.
 pub(super) struct Shard {
-    pub(super) cpu: Option<&'static str>,
     pub(super) family: Family,
     pub(super) args: Vec<String>,
     fingerprint: String,
@@ -150,16 +149,43 @@ pub(super) fn base_args() -> Vec<String> {
     args
 }
 
+/// The CPU-independent inputs of one shard. Each target variant specializes
+/// the same plan with its own rustc options and object store key.
+pub(super) struct ShardPlan {
+    pub(super) family: Family,
+    pub(super) inputs: cache::Inputs,
+    pub(super) weight: usize,
+}
+
+impl ShardPlan {
+    pub(super) fn new(family: Family, inputs: cache::Inputs, units: &[&[Instance]]) -> Self {
+        let weight = units
+            .iter()
+            .flat_map(|unit| unit.iter())
+            .map(|(_, (weight, _), _)| weight)
+            .sum();
+        Self {
+            family,
+            inputs,
+            weight,
+        }
+    }
+}
+
 pub(super) fn shard_job(
     out: &Path,
     shard: usize,
-    family: Family,
-    cpu: Option<&'static str>,
-    inputs: cache::Inputs,
-    weight: usize,
+    plan: &ShardPlan,
+    cpu: Option<&str>,
+    base: &[String],
 ) -> Shard {
+    let ShardPlan {
+        family,
+        inputs,
+        weight,
+    } = *plan;
     let name = cpu.unwrap_or("native");
-    let mut args = base_args();
+    let mut args = base.to_vec();
     if let Some(cpu) = cpu {
         args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
     }
@@ -176,7 +202,6 @@ pub(super) fn shard_job(
     Shard {
         history,
         fingerprint,
-        cpu,
         family,
         args,
         envs,
@@ -197,4 +222,31 @@ pub(super) fn shard_command() -> Command {
     } else {
         Command::new(rustc())
     }
+}
+
+#[test]
+fn shard_identity_binds_effective_flags_and_cpu() {
+    let plan = ShardPlan::new(Family::Fixed, cache::Inputs::new(), &[]);
+    let key = |flags: &str, cpu| {
+        shard_job(
+            Path::new("."),
+            FIXED_ROWS_SHARD,
+            &plan,
+            cpu,
+            &parse_flags(flags),
+        )
+        .fingerprint
+    };
+    let baseline = VARIANTS[0].1;
+    let flags = "-C opt-level=3\n--cfg fixed_rows";
+    let first = key(flags, baseline);
+    assert_eq!(
+        first,
+        key(
+            "# build\n-C  opt-level=3  # speed\n--cfg fixed_rows\n",
+            baseline
+        )
+    );
+    assert_ne!(first, key("-C opt-level=2\n--cfg fixed_rows", baseline));
+    assert_ne!(first, key(flags, VARIANTS[1].1));
 }

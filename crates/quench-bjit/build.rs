@@ -135,13 +135,18 @@ const VARIANTS: [(&str, Option<&str>); 2] =
     [("BASELINE", Some("x86-64-v2")), ("V3", Some("x86-64-v3"))];
 /// The flags every stencil object is built with beyond the target (`stencil-rustc-flags.txt`, next to `Cargo.toml`).
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
-/// The files beyond the stencil sources (`Discovery::sources`) whose change reruns the build script, relative to the crate.
+/// Cargo watches the generator inputs. Each shard key binds their effects via
+/// parsed compiler arguments and the generated rows of that shard.
 const EXTRA_WATCHED: [&str; 3] = ["supernodes.txt", RUSTC_FLAGS_FILE, supernodes::OPCODE_TABLE];
 
 /// The flags of `RUSTC_FLAGS_FILE` in file order: one flag or flag-and-value pair per line, `#` starts a comment.
 fn rustc_flags() -> Vec<String> {
     let path = manifest_dir().join(RUSTC_FLAGS_FILE);
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    parse_flags(&text)
+}
+
+fn parse_flags(text: &str) -> Vec<String> {
     text.lines()
         .flat_map(|line| line.split('#').next().unwrap_or("").split_whitespace())
         .map(String::from)
@@ -196,11 +201,18 @@ fn main() {
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    let sources = shard_inputs(&out, &parts);
-    let jobs = all_shard_jobs(&out, variants, &parts, &sources);
+    let args = base_args();
+    let plans = shard_inputs(&out, &parts, &args);
     let built: Vec<_> = variants
         .iter()
-        .map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu)))
+        .map(|&(name, cpu)| {
+            let jobs: Vec<_> = plans
+                .iter()
+                .enumerate()
+                .map(|(index, plan)| shard_job(&out, index, plan, cpu, &args))
+                .collect();
+            (name, compile_shards(&jobs, (arch, read)))
+        })
         .collect();
     check_wasm_routines(&built);
     fs::write(&table, tables_source(&out, &built)).unwrap();
@@ -215,37 +227,6 @@ fn declare_build_cfg(manifest: &Path) {
         println!("cargo::rerun-if-changed={}", manifest.join(extra).display());
     }
     println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
-}
-
-/// The shard jobs of every variant: each part's shard, in variant order and then shard order.
-fn all_shard_jobs(
-    out: &Path,
-    variants: &[(&'static str, Option<&'static str>)],
-    parts: &[(Family, Vec<&[Instance]>)],
-    sources: &[cache::Inputs],
-) -> Vec<Shard> {
-    variants
-        .iter()
-        .flat_map(|(_, cpu)| {
-            parts
-                .iter()
-                .enumerate()
-                .map(|(shard, (family, part))| {
-                    shard_job(
-                        out,
-                        shard,
-                        *family,
-                        *cpu,
-                        sources[shard],
-                        part.iter()
-                            .flat_map(|unit| unit.iter())
-                            .map(|(_, (weight, _), _)| weight)
-                            .sum(),
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 /// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the
@@ -299,20 +280,20 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
 
 /// Cargo watches the union. Each shard inherits its family digest and adds
 /// its generated files once, before the CPU variants diverge.
-fn shard_inputs(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) -> Vec<cache::Inputs> {
+fn shard_inputs(
+    out: &Path,
+    parts: &[(Family, Vec<&[Instance]>)],
+    args: &[String],
+) -> Vec<ShardPlan> {
     let mut files = cache::Sources::new();
     let mut watched = std::collections::BTreeSet::new();
     let mut inputs = BTreeMap::new();
-    let mut common = cache::Inputs::new();
-    for extra in EXTRA_WATCHED {
-        files.add(&mut common, &manifest_dir().join(extra));
-    }
     let families: std::collections::BTreeSet<_> = parts.iter().map(|(family, _)| *family).collect();
     for family in families {
-        let sources = Discovery::new(out, family)
+        let sources = Discovery::new(out, family, args)
             .sources(&mut files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
-        let mut digest = common;
+        let mut digest = cache::Inputs::new();
         for source in &sources {
             files.add(&mut digest, source);
         }
@@ -323,12 +304,12 @@ fn shard_inputs(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) -> Vec<cache::
     parts
         .iter()
         .enumerate()
-        .map(|(shard, (family, _))| {
+        .map(|(shard, (family, part))| {
             let mut digest = inputs[family];
             for (_, path) in generated_files(out, shard) {
                 files.add(&mut digest, &path);
             }
-            digest
+            ShardPlan::new(*family, digest, part)
         })
         .collect()
 }

@@ -3,22 +3,17 @@
 
 use super::*;
 
-/// Compiles every shard of `jobs` for `cpu` whose object is not cached (at most `shards::workers` rustc processes at
+/// Compiles every shard of this CPU variant whose object is not cached (at most `shards::workers` rustc processes at
 /// once), reads each object's rows, and merges them into the sorted library with its counts.
-pub(super) fn compile_shards(
-    jobs: &[Shard],
-    (arch, read): StencilTarget,
-    cpu: Option<&str>,
-) -> (Rows, Counts) {
-    let jobs: Vec<&Shard> = jobs.iter().filter(|job| job.cpu == cpu).collect();
+pub(super) fn compile_shards(jobs: &[Shard], (arch, read): StencilTarget) -> (Rows, Counts) {
     // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
     let parallelism = worker_count();
     // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
     // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
     // check beside the last compiles rather than ahead of them.
-    let order = compile_order(&jobs);
-    let built = compile_in_workers(&jobs, &order, parallelism, arch, read);
+    let order = compile_order(jobs);
+    let built = compile_in_workers(jobs, &order, parallelism, arch, read);
     // Every shard is checked before the build fails, so one run names every row that breaks a check.
     assert_rows_pass();
     let counts = total_counts(&built);
@@ -31,7 +26,7 @@ pub(super) fn compile_shards(
 /// Compiles the shards of `jobs` in `order` on `parallelism` workers, each reading its object's rows
 /// as `read` decodes them, and returns every worker's rows and counts.
 fn compile_in_workers(
-    jobs: &[&Shard],
+    jobs: &[Shard],
     order: &[usize],
     parallelism: usize,
     arch: Arch,
@@ -47,7 +42,7 @@ fn compile_in_workers(
                         let Some(&shard) = order.get(next.fetch_add(1, Ordering::Relaxed)) else {
                             return done;
                         };
-                        let object = fs::read(compile(jobs[shard], shard)).unwrap();
+                        let object = fs::read(compile(&jobs[shard], shard)).unwrap();
                         done.push(stencil_rows(
                             arch,
                             shards::unpack(&object).into_iter().flat_map(read),
@@ -78,7 +73,7 @@ fn worker_count() -> usize {
 
 /// The order the shards compile in: indices into `jobs`, those without an object under their key
 /// first, and heaviest first within each group.
-fn compile_order(jobs: &[&Shard]) -> Vec<usize> {
+fn compile_order(jobs: &[Shard]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..jobs.len()).collect();
     order.sort_by_key(|&shard| {
         (
