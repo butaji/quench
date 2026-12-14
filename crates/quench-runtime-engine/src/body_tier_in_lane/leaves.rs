@@ -106,16 +106,12 @@ impl LaneView {
         });
         // SAFETY: as `lane_body`; the run that ended has finished, and nothing reads its body.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        let LaneBody::Specialized {
-            recompiles, stuck, ..
-        } = body
+        let LaneBody::Specialized { .. } = body
         else {
             return;
         };
         let next = LaneBody::Unspecialized {
             entries: u32::from(self.tiers.lane_body.warmup()) - 1,
-            recompiles: *recompiles,
-            stuck: *stuck,
         };
         self.retire_body(body, next);
     }

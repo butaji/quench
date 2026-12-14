@@ -19,10 +19,6 @@ pub(crate) use offer::offer_body;
 
 #[quench_macros::ext(LoopBodyOps1)]
 impl LoopBody {
-    pub(crate) const IDLE: Self = Self::Idle {
-        stuck: LaneLeaves::NONE,
-    };
-
     /// A new loop site's body: none is planned while loop bodies are off
     /// outside `tier-stress`, which keeps compiling every eligible body,
     /// or where the process runs no Cranelift function tiers (`--b-jit`).
@@ -35,22 +31,22 @@ impl LoopBody {
 
     /// The body to run, if it is ready.
     fn ready(&mut self) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
-        let Self::Ready { method, stuck, .. } = self else {
+        let Self::Ready { method } = self else {
             return None;
         };
         let ready = method.lease();
         if ready.is_none() {
-            *self = Self::Idle { stuck: *stuck };
+            *self = Self::Idle;
         }
         ready
     }
 
-    /// The state after the work for the body (`outcome`), which `stuck` planned.
-    fn after(outcome: LaneBodyOutcome, stuck: LaneLeaves) -> Self {
+    /// The state after the work for the body (`outcome`).
+    fn after(outcome: LaneBodyOutcome) -> Self {
         match outcome {
-            LaneBodyOutcome::Published(method) => Self::Ready { method, stuck },
+            LaneBodyOutcome::Published(method) => Self::Ready { method },
             // A loop entry's body is a u-jit one: where b-jit would serve the function better, its own entries stitch it (`specialize_in_lane`).
-            LaneBodyOutcome::Base => Self::Idle { stuck },
+            LaneBodyOutcome::Base => Self::Idle,
             LaneBodyOutcome::Declined | LaneBodyOutcome::Short => Self::Declined,
         }
     }
@@ -92,9 +88,9 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let mut body = site.body.borrow_mut();
-    let Some(stuck) = take_planning_state(&mut body) else {
+    if !matches!(*body, LoopBody::Idle) {
         return;
-    };
+    }
     let function = site.function;
     // The body's registers are the activation's: a function that keeps frame locals or makes
     // closures activates another way, and its loops have no body.
@@ -106,26 +102,13 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
         return;
     }
     if waits_for_first_plan(vm, site) {
-        *body = LoopBody::Idle { stuck };
         return;
     }
-    let outcome = planned_body_outcome(cx, own, site, stuck);
-    *body = LoopBody::after(outcome, stuck);
+    *body = LoopBody::Declined;
+    let outcome = planned_body_outcome(cx, own, site);
+    *body = LoopBody::after(outcome);
     if matches!(*body, LoopBody::Ready { .. }) {
         raise_tier_up(vm, site);
-    }
-}
-
-/// The planning state of an `Idle` body, taken out to be planned. A settled body stays as it is.
-#[cfg(feature = "jit")]
-fn take_planning_state(body: &mut LoopBody) -> Option<LaneLeaves> {
-    match std::mem::replace(body, LoopBody::Declined) {
-        // The idle body's waiting is counted at its header dispatch: here its wait is over.
-        LoopBody::Idle { stuck } => Some(stuck),
-        settled => {
-            *body = settled;
-            None
-        }
     }
 }
 
@@ -139,20 +122,19 @@ fn waits_for_first_plan(vm: &Vm, site: &LoopSite) -> bool {
         && wait_for_iterations(vm, site)
 }
 
-/// The outcome of `site`'s body work: a plan from `stuck` (on view `own`).
+/// The outcome of `site`'s body work: a plan on view `own`.
 #[cfg(feature = "jit")]
 fn planned_body_outcome(
     cx: *mut LaneContext,
     own: &LaneView,
     site: &LoopSite,
-    stuck: LaneLeaves,
 ) -> LaneBodyOutcome {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let function = site.function;
     let work = LaneBodyStart {
-        generic: &stuck.listed(),
+        generic: &[],
         caller: own,
     };
     vm.body_work_in_lane(code, function, work, Some(site.header))
@@ -204,7 +186,7 @@ pub(crate) fn enter_loop_body(
         return None;
     }
     // An idle body counts its dispatches down to its plan: until then, no view or plan is touched.
-    if matches!(*site.body.borrow(), LoopBody::Idle { .. }) && site.body_waits() {
+    if matches!(*site.body.borrow(), LoopBody::Idle) && site.body_waits() {
         return None;
     }
     run_loop_body(cx, r, ip, site)

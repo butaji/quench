@@ -113,8 +113,6 @@ pub(crate) mod indexed_forwarding_primitives;
 pub(crate) mod lane_body_stats;
 pub(crate) mod proven_callees;
 pub(crate) use body_calls::{body_call_helper, body_construct_helper};
-#[path = "lane_leaves.rs"]
-pub(crate) mod lane_leaves;
 #[path = "operand_feedback.rs"]
 pub(crate) mod operand_feedback;
 use operand_feedback::note_operands;
@@ -124,7 +122,7 @@ use operand_feedback::{has_operand_feedback, seed_declared_feedback};
 pub(crate) mod body_tier_in_lane;
 #[path = "loop_tier.rs"]
 pub(crate) mod loop_tier;
-use lane_leaves::LaneLeaves;
+use quench_runtime::vm::engine_types::LaneLeaves;
 use loop_tier::loop_compile_in_lane;
 /// The context words below register 0 (`staged::frame`, the one source of the frame layout).
 use quench_runtime::staged::frame::{

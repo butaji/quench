@@ -166,11 +166,7 @@ impl LaneView {
                 demanded: true,
                 ..history
             });
-            *body = LaneBody::Unspecialized {
-                entries: 0,
-                recompiles: 0,
-                stuck: LaneLeaves::NONE,
-            };
+            *body = LaneBody::Unspecialized { entries: 0 };
             self.reclaim_for_tier();
         }
         self.warming()
@@ -194,11 +190,7 @@ impl LaneView {
         // SAFETY: as `demand_body`; the lane runs no body of this view here (it has none).
         let body = unsafe { &mut *self.tier().tier_lane.get() };
         if (history.short || history.unpaid) && matches!(body, LaneBody::Declined) {
-            *body = LaneBody::Unspecialized {
-                entries: 0,
-                recompiles: 0,
-                stuck: LaneLeaves::NONE,
-            };
+            *body = LaneBody::Unspecialized { entries: 0 };
             self.reclaim_for_tier();
         }
     }
@@ -250,8 +242,6 @@ impl LaneView {
         let body = unsafe { &mut *self.tier().tier_lane.get() };
         let LaneBody::Specialized {
             tier_prologue,
-            recompiles,
-            stuck,
             ..
         } = body
         else {
@@ -270,8 +260,6 @@ impl LaneView {
         unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Rule::Retire) };
         let next = LaneBody::Unspecialized {
             entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
-            recompiles: *recompiles,
-            stuck: *stuck,
         };
         let body_state = body.tier_state();
         let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else {

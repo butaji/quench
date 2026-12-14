@@ -28,7 +28,7 @@ pub(crate) fn offer_body(cx: *mut LaneContext, r: Registers, site: &LoopSite) ->
     if !matches!(*body, LoopBody::Declined) {
         return false;
     }
-    *body = LoopBody::IDLE;
+    *body = LoopBody::Idle;
     true
 }
 

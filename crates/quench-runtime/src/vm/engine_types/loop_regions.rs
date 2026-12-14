@@ -183,15 +183,9 @@ pub struct LoopRegion {
 
 /// What a loop site has of its body.  // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): merge this and LoopTier into one LoopSite enum (Idle, Compiling{pending,poll}, Published{method,tier}, Declined) with one wait field.
 pub enum LoopBody {
-    /// Not yet compiled: where its earlier bodies' leaves went (`stuck`) is the next one's
-    /// feedback.
-    Idle {
-        stuck: LaneLeaves,
-    },
-    /// The published body, with the places its predecessors' leaves went (`stuck`).
+    Idle,
     Ready {
         method: std::rc::Rc<PublishedLaneMethod>,
-        stuck: LaneLeaves,
     },
     Declined,
 }

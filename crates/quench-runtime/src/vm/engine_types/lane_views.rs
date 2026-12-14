@@ -336,21 +336,11 @@ impl LaneView {
         !self.tier().callers.borrow().is_empty() || self.tier().history.get().demanded
     }
 
-    /// A specialized body that went at a lifecycle edge warms again from the start, keeping
-    /// where it and its predecessors left, and its recompiles, as its successor's feedback: a call site's behavior
-    /// outlives the shape ids the edge renumbered. One no run of which completed counts as
-    /// wasted (`LaneBodyHistory`).
+    /// Start warming again after a lifecycle edge. Specialization reads current site feedback.
     pub fn drop_body(&self, body: &mut LaneBody) {
-        let LaneBody::Specialized {
-            leaves_at,
-            stuck,
-            recompiles,
-            ..
-        } = body
-        else {
+        if !matches!(body, LaneBody::Specialized { .. }) {
             return;
-        };
-        let (stuck, recompiles) = (stuck.union(leaves_at.get()), *recompiles);
+        }
         self.credit_runs();
         let history = self.tier().history.get();
         self.tier().history.set(LaneBodyHistory {
@@ -358,11 +348,7 @@ impl LaneView {
             ..history
         });
         super::tier_machine::withdraw(&self.entry, body.tier_state(), TierEvent::Demote);
-        *body = LaneBody::Unspecialized {
-            entries: 0,
-            recompiles,
-            stuck,
-        };
+        *body = LaneBody::Unspecialized { entries: 0 };
     }
 }
 

@@ -190,12 +190,9 @@ pub struct LaneDependencies {
 /// A lane view's frameless body (`LaneView::tier_lane`). Shape compaction
 /// moves a body that names shape IDs back to `Unspecialized`.
 pub enum LaneBody {
-    /// Counting its entries toward specialization; `recompiles` bodies before it were retired
-    /// for their feedback, and `stuck` the places their leaves named, which it plans generically.
+    /// Counting entries toward specialization. Site feedback lives on the records.
     Unspecialized {
         entries: u32,
-        recompiles: u8,
-        stuck: LaneLeaves,
     },
     /// The body its prologue record enters directly (the body entry row (`PrologueFrame::body_entry`)); `tier_prologue` is
     /// the handler that record had, which it takes back when the body retires. Its
@@ -204,13 +201,10 @@ pub enum LaneBody {
     Specialized {
         method: std::rc::Rc<PublishedLaneMethod>,
         tier_prologue: *const (),
-        /// Its leaves' places (`LaneLeaves`), the feedback its next body plans around.
+        /// Sites already reported for this body, each counted at most once.
         leaves_at: std::cell::Cell<LaneLeaves>,
         /// Whether a run of it completed, natively called ones included.
         completed: std::cell::Cell<bool>,
-        recompiles: u8,
-        /// Its predecessor's few leaves, where it left only there.
-        stuck: LaneLeaves,
     },
     Declined,
 }
@@ -365,11 +359,7 @@ impl LaneDependencies {
 impl Default for LaneTier {
     fn default() -> Self {
         Self {
-            tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized {
-                entries: 0,
-                recompiles: 0,
-                stuck: LaneLeaves::NONE,
-            }),
+            tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized { entries: 0 }),
             warm_since: std::cell::Cell::new(0),
             body_epoch: std::cell::Cell::new(0),
             weigh_at: std::cell::Cell::new((0, 0, 0)),
