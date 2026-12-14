@@ -6,7 +6,7 @@ use super::{Compiler, ENV_NAME, GLOBAL_ENV_NAME, capture_scan, compile_block};
 use crate::ast::{Block, CallExpr, Expr};
 use crate::parser::parse_chunk;
 use crate::stdlib::base_load::{LOAD_CHUNK_NAME, LOAD_GLOBAL};
-use quench_runtime::bytecode::{Emit as _, FunctionDraft, ResidualProgram};
+use quench_runtime::bytecode::{Emit as _, FunctionDraft};
 
 impl Compiler {
     /// Compiles `block` as a chunk's main function, whose `_ENV` is the realm's global table: its id and draft.
@@ -79,16 +79,4 @@ fn literal_load(call: &CallExpr) -> Option<&str> {
         }
         _ => None,
     }
-}
-
-/// The function `program` compiled for the chunk of literal text `text` (`Compiler::compile_literal_chunk`): the
-/// closure runtime `load(text)` answers, its `_ENV` the realm's global table.
-pub fn literal_chunk(program: &ResidualProgram, text: &str) -> Option<u32> {
-    (0..program.function_count())
-        .find(|&index| {
-            let function = program.function(index);
-            function.parent.is_none()
-                && function.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(text)
-        })
-        .map(|index| index as u32)
 }

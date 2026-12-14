@@ -75,10 +75,10 @@ pub struct UnitFacts {
 /// region, its memory policy. Only `specialize` asks this.
 fn may_compile(kind: UnitKind) -> bool {
     match kind {
-        UnitKind::Body => {
-            quench_runtime::jit_mode::tiers_allowed(&[quench_runtime::jit_mode::Tier::Base])
+        UnitKind::Body => tier_runs(&[Tier::Base]),
+        UnitKind::Region(policy) => {
+            quench_runtime::vm::tier_policy::by_policy(policy).loop_tier && tier_runs(Tier::ANY)
         }
-        UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
         UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp | UnitKind::Ahead => true,
         UnitKind::WasmEager | UnitKind::WasmModule | UnitKind::Claim => {
             unreachable!("facts decide these kinds, in `specialize`")
@@ -209,15 +209,19 @@ pub fn tier_runs(tiers: &[Tier]) -> bool {
 /// interpreter's own projection of the function, decided here as every compiled unit is.
 #[derive(Clone, Copy)]
 pub struct RecordPlan {
+    /// Only a runtime that can tier up needs counters and entry records at backward jumps.
+    pub loop_sites: bool,
     /// The int32 kinds may speculate: the interpreter retires a speculation whose `IncDec`
     /// overflows, and the lane retires them once native code, whose updates retire nothing,
     /// hands it an activation (`retire_after_native`).
     pub speculates: bool,
 }
 
-/// The record plan of every function, whatever the execution mode: the records never differ by mode.
-pub fn record_plan() -> RecordPlan {
+/// Resolve the VM's tier eligibility once, before analyzing any loops in a view.
+pub fn record_plan(vm: &Vm) -> RecordPlan {
+    use super::CompiledJsTierInline;
     RecordPlan {
+        loop_sites: vm.tier_may_run(Tier::ANY),
         speculates: crate::compiled::lane_words::speculation_allowed(),
     }
 }

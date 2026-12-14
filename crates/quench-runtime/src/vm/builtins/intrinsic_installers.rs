@@ -240,9 +240,7 @@ impl Vm {
             .iter()
             .filter(|row| row.holder == holder)
         {
-            let function = self.native_with_realm(row.native, Value::NULL, global);
-            self.set_builtin_function_name(function, row.name)?;
-            self.set_builtin_value_named(target, row.name, function)?;
+            self.install_native_method(target, row.name, row.native, Some((Value::NULL, global)))?;
         }
         Ok(())
     }

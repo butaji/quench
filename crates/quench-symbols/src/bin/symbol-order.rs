@@ -19,12 +19,10 @@
 //! first and the dense family. `--dense PATTERN` places every function whose symbol contains PATTERN
 //! (the interpreter's per-instruction lane handlers, `13dispatch_fast`): a run
 //! reaches whichever handlers its code needs, so the whole family stays packed.
-//! Profiles after `--sets` lead the order instead: every function they execute, by how many
-//! of them execute it, then by exactly which (so code a few programs share sits together),
-//! then first appearance. Profiled once with an empty compile cache and once warm, a corpus
-//! then lays the code every run needs in one block and the compiler's and each feature's
-//! code in blocks of their own (`tools/link-order.sh`; JS3 no-JIT peak text pages -15..-20%
-//! against the first-touch order).
+//! Each `--sets` group leads the groups that follow it. Within each, order functions by
+//! how many profiles use them, then exactly which ones, then first appearance. A function
+//! shared across groups lives with its earliest users. This keeps the entry paths together
+//! even when many more profiles exercise the rest of the runtime.
 //! `--foreign-first` moves the code not generated from Rust ahead, keeping its order: in a
 //! link that `llvm-bolt` rewrites, BOLT moves the Rust functions into its own hot text and
 //! leaves that code in place (`bolt-profile`), packed instead of scattered through the gaps.
@@ -37,10 +35,6 @@ const LTO_LOCAL_SUFFIX: &str = ".llvm.";
 
 /// The exit status of a usage error.
 const USAGE_ERROR_EXIT: u8 = 2;
-/// The `--sets` group of profiles, and the `--run` group of a run tier (`main`'s grouping of
-/// arguments; the start-up group is 0).
-const SETS_GROUP: u8 = 1;
-const RUN_GROUP: u8 = 2;
 
 /// A symbol's name without its LTO module hash.
 fn stable_name(name: &str) -> &str {
@@ -68,6 +62,12 @@ fn code_symbols(binary: &str) -> Result<Vec<String>, String> {
         .args(["--defined-only", binary])
         .output()
         .map_err(|error| format!("nm: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "nm {binary}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
     let text = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
     Ok(text
         .lines()
@@ -168,120 +168,93 @@ fn run_phase(profiles: &[String]) -> Result<Vec<String>, String> {
     Ok(order)
 }
 
-/// Appends the binary's copies of `names` not yet ordered.
-fn place<'a>(
-    names: impl IntoIterator<Item = String>,
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) {
-    for name in names {
-        for name in known.get(stable_name(&name)).into_iter().flatten() {
-            if seen.insert(*name) {
-                order.push(name);
+/// A stable name owns every copy the linker must place, until the earliest
+/// profile group that needs it takes them all. LTO can give each copy a new hash.
+#[derive(Default)]
+struct Layout<'a> {
+    pending: std::collections::HashMap<&'a str, Vec<&'a str>>,
+    order: Vec<&'a str>,
+}
+
+impl<'a> Layout<'a> {
+    fn new(symbols: &'a [String]) -> Self {
+        let mut layout = Self::default();
+        for name in symbols {
+            let copies = layout.pending.entry(stable_name(name)).or_default();
+            if !copies.contains(&name.as_str()) {
+                copies.push(name);
+            }
+        }
+        layout
+    }
+
+    fn place(&mut self, names: impl IntoIterator<Item = impl AsRef<str>>) {
+        for name in names {
+            if let Some(copies) = self.pending.remove(stable_name(name.as_ref())) {
+                self.order.extend(copies);
             }
         }
     }
-}
 
-/// The binary's copies of each stable name (`stable_name`): a profile may come from an earlier
-/// link of the same build, so names are matched without LTO module hashes, and the binary's
-/// current names are written. A name can belong to several local copies, which a profile cannot
-/// tell apart; every copy is ordered.
-fn known_names(symbols: &[String]) -> std::collections::HashMap<&str, Vec<&str>> {
-    let mut known: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
-    for name in symbols {
-        known.entry(stable_name(name)).or_default().push(name);
+    fn place_sets(&mut self, sets: &[Vec<String>]) -> Result<(), String> {
+        if !sets.is_empty() {
+            self.place(PROCESS_RUNTIME);
+        }
+        for group in sets {
+            if group.is_empty() {
+                return Err("--sets requires at least one profile".into());
+            }
+            self.place(by_sets(group)?);
+        }
+        Ok(())
     }
-    known
-}
 
-/// Places the process runtime, then the functions the `--sets` profiles execute.
-fn place_sets<'a>(
-    sets: &[String],
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) -> Result<(), String> {
-    place(
-        PROCESS_RUNTIME.iter().map(|name| (*name).to_owned()),
-        known,
-        seen,
-        order,
-    );
-    place(by_sets(sets)?, known, seen, order);
-    Ok(())
-}
-
-/// Places the run tiers in order: the first tier, the `--dense` family, then each later tier.
-fn place_run_tiers<'a>(
-    run: &[Vec<String>],
-    dense: &[String],
-    symbols: &[String],
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) -> Result<(), String> {
-    let (first_tier, later_tiers) = run
-        .split_first()
-        .map_or((&[][..], &[][..]), |(first, later)| {
-            (first.as_slice(), later)
-        });
-    place(run_phase(first_tier)?, known, seen, order);
-    let dense_names = symbols
-        .iter()
-        .filter(|name| dense.iter().any(|pattern| name.contains(pattern.as_str())))
-        .cloned();
-    place(dense_names, known, seen, order);
-    for tier in later_tiers {
-        place(ranked(tier)?, known, seen, order);
-    }
-    Ok(())
-}
-
-/// Places the start-up profiles' functions, each profile after the process runtime.
-fn place_startup<'a>(
-    profiles: &[String],
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) -> Result<(), String> {
-    for profile in profiles {
-        place(
-            PROCESS_RUNTIME
+    /// The first run tier, the dense family, then each later tier.
+    fn place_run_tiers(
+        &mut self,
+        run: &[Vec<String>],
+        dense: &[String],
+        symbols: &[String],
+    ) -> Result<(), String> {
+        let (first, rest) = run
+            .split_first()
+            .map_or((&[][..], &[][..]), |(first, rest)| (first.as_slice(), rest));
+        self.place(run_phase(first)?);
+        self.place(
+            symbols
                 .iter()
-                .map(|name| (*name).to_owned())
-                .chain(executed(profile)?),
-            known,
-            seen,
-            order,
+                .filter(|name| dense.iter().any(|pattern| name.contains(pattern.as_str()))),
         );
+        for tier in rest {
+            self.place(ranked(tier)?);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn run(
     binary: &str,
     out: &str,
-    profiles: &[String],
-    sets: &[String],
-    run: &[Vec<String>],
+    profiles: &Profiles,
     dense: &[String],
     foreign_first: bool,
 ) -> Result<(), String> {
     let symbols = code_symbols(binary)?;
-    let known = known_names(&symbols);
-    let mut seen = HashSet::new();
-    let mut order: Vec<&str> = Vec::new();
-    if !sets.is_empty() {
-        place_sets(sets, &known, &mut seen, &mut order)?;
+    let mut layout = Layout::new(&symbols);
+    layout.place_sets(&profiles.sets)?;
+    layout.place_run_tiers(&profiles.run, dense, &symbols)?;
+    if !profiles.startup.is_empty() {
+        layout.place(PROCESS_RUNTIME);
     }
-    place_run_tiers(run, dense, &symbols, &known, &mut seen, &mut order)?;
-    place_startup(profiles, &known, &mut seen, &mut order)?;
+    for profile in &profiles.startup {
+        layout.place(executed(profile)?);
+    }
     if foreign_first {
-        order.sort_by_key(|name| name.starts_with(RUST_SYMBOL_PREFIX));
+        layout
+            .order
+            .sort_by_key(|name| name.starts_with(RUST_SYMBOL_PREFIX));
     }
-    write_order(out, &order)
+    write_order(out, &layout.order)
 }
 
 /// Writes `order`, one symbol per line, to `out`.
@@ -293,28 +266,24 @@ fn write_order(out: &str, order: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Groups the profiles after the binary and the output by the flag that opens them: the start-up
-/// profiles, the `--sets` profiles, and each `--run` tier's profiles.
-fn group_profiles(rest: Vec<String>) -> (Vec<String>, Vec<String>, Vec<Vec<String>>) {
-    let mut profiles = Vec::new();
-    let mut sets = Vec::new();
-    let mut run_profiles: Vec<Vec<String>> = Vec::new();
-    let mut group: u8 = 0; // 0 start-up, SETS_GROUP, RUN_GROUP
+#[derive(Default)]
+struct Profiles {
+    startup: Vec<String>,
+    sets: Vec<Vec<String>>,
+    run: Vec<Vec<String>>,
+}
+
+fn group_profiles(rest: Vec<String>) -> Profiles {
+    let mut profiles = Profiles::default();
+    let mut group = &mut profiles.startup;
     for argument in rest {
         match argument.as_str() {
-            "--sets" => group = SETS_GROUP,
-            "--run" => {
-                group = RUN_GROUP;
-                run_profiles.push(Vec::new());
-            }
-            _ => match group {
-                0 => profiles.push(argument),
-                SETS_GROUP => sets.push(argument),
-                _ => run_profiles.last_mut().expect("a run tier").push(argument),
-            },
+            "--sets" => group = profiles.sets.push_mut(Vec::new()),
+            "--run" => group = profiles.run.push_mut(Vec::new()),
+            _ => group.push(argument),
         }
     }
-    (profiles, sets, run_profiles)
+    profiles
 }
 
 /// Takes the `--foreign-first` flag and the `--dense` patterns out of the arguments; the rest
@@ -341,27 +310,51 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let [binary, out, profiles @ ..] = args.as_slice() else {
         eprintln!(
-            "usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...] [--run <callgrind.out>...]..."
+            "usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...]... [--run <callgrind.out>...]..."
         );
         return ExitCode::from(USAGE_ERROR_EXIT);
     };
     let (dense, foreign_first, rest) = split_flags(profiles);
-    // Each `--run` starts a run tier and `--sets` the leading set-ordered group; profiles
-    // before either are start-up profiles.
-    let (profiles, sets, run_profiles) = group_profiles(rest);
-    match run(
-        binary,
-        out,
-        &profiles,
-        &sets,
-        &run_profiles,
-        &dense,
-        foreign_first,
-    ) {
+    match run(binary, out, &group_profiles(rest), &dense, foreign_first) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_sets_and_run_tiers_keep_their_boundaries() {
+        let args = [
+            "start", "--sets", "a", "b", "--sets", "c", "--run", "d", "--run", "e",
+        ];
+        let groups = group_profiles(args.map(String::from).into());
+        assert_eq!(groups.startup, ["start"]);
+        assert_eq!(groups.sets, [vec!["a", "b"], vec!["c"]]);
+        assert_eq!(groups.run, [vec!["d"], vec!["e"]]);
+    }
+
+    #[test]
+    fn first_use_places_all_local_copies_once() {
+        let symbols = [
+            "later",
+            "shared.llvm.42",
+            "first",
+            "shared.llvm.67",
+            "first",
+        ]
+        .map(String::from);
+        let mut layout = Layout::new(&symbols);
+        layout.place(["first", "shared.llvm.12"]);
+        layout.place(["later", "first", "shared"]);
+        assert_eq!(
+            layout.order,
+            ["first", "shared.llvm.42", "shared.llvm.67", "later"]
+        );
     }
 }

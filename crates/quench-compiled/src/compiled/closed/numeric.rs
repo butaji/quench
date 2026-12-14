@@ -10,9 +10,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             return None;
         }
         let constant = (self.context.constant_at?)(usize::from(operand.payload()))?;
-        // A string's word is the image's to place: the build holds no value for it.
-        let text = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::String);
-        (!constant.ty.is_subtype(text)).then_some(constant.value)
+        constant.immediate()
     }
 
     /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
@@ -59,14 +57,25 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         stage: &mut Emit<'_, '_>,
         [left, right]: [Operand; 2],
     ) -> Option<staged::compare::PairFact> {
-        let (Some((_, left)), Some((_, right))) =
-            (self.operand(stage, left), self.operand(stage, right))
-        else {
-            return None;
-        };
+        use staged::compare::PairFact;
+        let words = [left, right];
+        let (_, left) = self.operand(stage, left)?;
+        let (_, right) = self.operand(stage, right)?;
+        if (left, right) == (Rep::Word, Rep::Word) && self.pointer_pair(words) {
+            return Some(PairFact::Pointer);
+        }
         let absent_equal = self.plans.absence == Absence::Equal;
         staged::compare::pair_fact(pair_held(left), pair_held(right), absent_equal)
     }
+    fn pointer_equal(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operands: [Operand; 2],
+        strict: bool,
+    ) -> Option<ir::Value> {
+        self.compare_pointer(stage, operands, strict)
+    }
+
     /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`).
     fn absent_equal(
         &mut self,
@@ -149,7 +158,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.miss
     }
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
-        self.plans.number.unwrap_or(decoded)
+        decoded.by_facts(|operand| self.homes.int32_home(operand), self.plans.truncated_sum)
     }
     /// The general operator is the edge's value the plan holds (`ClosedPlans::host`).
     fn general_operators(&self) -> bool {

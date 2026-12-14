@@ -5,7 +5,7 @@ use crate::bytecode::{Op, Register};
 use crate::staged::tests::ConcreteFrame;
 use crate::staged::{
     ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans,
-    NumericFrame, PropertyFrame, Stage,
+    NumericFrame, OperandObservation, PropertyFrame, Stage,
 };
 use crate::typed_ir::Type;
 use oxc_ast::ast::BinaryOperator;
@@ -17,6 +17,8 @@ mod relation_jumps;
 struct Probe {
     registers: Vec<u64>,
     calls: Vec<GeneralBinary>,
+    observations: Vec<OperandObservation>,
+    general: bool,
     answer: Option<bool>,
     types: Vec<Option<Type>>,
     refined: Vec<(Register, Type, Edge)>,
@@ -32,6 +34,8 @@ impl Probe {
         Self {
             registers: values.iter().map(|value| value.to_bits()).collect(),
             calls: Vec::new(),
+            observations: Vec::new(),
+            general: false,
             answer: None,
             types: Vec::new(),
             refined: Vec::new(),
@@ -137,10 +141,22 @@ impl ArithFrame<Concrete> for Probe {
     fn number_operand(
         &mut self,
         _stage: &mut Concrete,
-        _operand: Operand,
+        operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
-        unreachable!("no Number operand")
+        use crate::staged::{EdgeEvent, FactEdge, Float64};
+        let value = Value::from_bits(self.registers[usize::from(operand.register_index()?)]);
+        Float64::checked(value, &FactEdge::at(EdgeEvent::Miss))
+    }
+    fn tagged_number_fact(&self) -> Option<()> {
+        Some(())
+    }
+    fn general_operators(&self) -> bool {
+        self.general
+    }
+    fn observe_operands(&mut self, _: &mut Concrete, pair: [Operand; 2], fact: OperandObservation) {
+        assert_eq!(pair, [Operand::register(0), Operand::register(1)]);
+        self.observations.push(fact);
     }
     fn prove_number(
         &mut self,

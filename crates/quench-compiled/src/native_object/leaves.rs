@@ -64,6 +64,7 @@ fn reached_blocks(function: &ir::Function) -> Vec<ir::Block> {
 fn leaf(function: &ir::Function, isa: &dyn TargetIsa) -> Option<ir::Function> {
     call_free_size(function)?;
     let mut context = Context::for_function(function.clone());
+    quench_emit::regions::declare_regions(&mut context.func);
     context.optimize(isa, &mut ControlPlane::default()).ok()?;
     (call_free_size(&context.func)? <= LEAF_MOST_INSTRUCTIONS).then_some(context.func)
 }
@@ -108,23 +109,40 @@ impl Inline for Leaves<'_> {
     }
 }
 
+/// Only a declaration named by another IR body can pay back the cost of
+/// optimizing a copy. Ignore data names and leave invalid references to validation.
+pub(super) fn targets(function: &ir::Function) -> impl Iterator<Item = usize> + '_ {
+    function.params.user_named_funcs().values()
+        .filter(|name| name.namespace == NATIVE_FUNCTION_NAMESPACE)
+        .map(|name| name.index as usize)
+}
+
 /// Splices every leaf of `functions` (`leaf`, for `isa`) into each defined function that calls it.
 pub(super) fn inline_leaves(
     functions: &mut [NativeFunction],
     isa: &dyn TargetIsa,
 ) -> Result<(), String> {
-    let leaves: Vec<Option<ir::Function>> = functions
-        .iter()
-        .map(|function| match function {
-            NativeFunction::Definition { function, .. } => leaf(function, isa),
-            _ => None,
-        })
-        .collect();
-    for function in functions.iter_mut() {
-        let NativeFunction::Definition { function, .. } = function else {
+    let mut called = quench_runtime::bitset::BitSet::new(functions.len());
+    for definition in functions.iter() {
+        if let NativeFunction::Definition { function, .. } = definition {
+            for index in targets(function) {
+                called.checked_insert(index);
+            }
+        }
+    }
+    let mut leaves = vec![None; functions.len()];
+    for index in called.iter() {
+        if let NativeFunction::Definition { function, .. } = &functions[index] {
+            leaves[index] = leaf(function, isa);
+        }
+    }
+    for definition in functions {
+        let NativeFunction::Definition { function, .. } = definition else {
             continue;
         };
-        *function = spliced(std::mem::replace(function, ir::Function::new()), &leaves)?;
+        if targets(function).any(|index| leaves.get(index).is_some_and(Option::is_some)) {
+            *function = spliced(std::mem::replace(function, ir::Function::new()), &leaves)?;
+        }
     }
     Ok(())
 }
@@ -135,6 +153,7 @@ fn spliced(
     leaves: &[Option<ir::Function>],
 ) -> Result<ir::Function, String> {
     let mut context = Context::for_function(function);
+    quench_emit::regions::declare_regions(&mut context.func);
     context
         .inline(Leaves { functions: leaves })
         .map_err(|error| format!("splicing leaves: {error}"))?;

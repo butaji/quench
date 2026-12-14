@@ -76,6 +76,9 @@ impl Abstract {
         atom: u32,
         seen: &mut Vec<Site>,
     ) -> Slot {
+        if self.typed_table(site) {
+            return undefined();
+        }
         let name = self
             .objects
             .names
@@ -107,7 +110,7 @@ impl Abstract {
         (atom, name): (u32, &str),
     ) -> Option<Slot> {
         if let Position::Host(object) = position {
-            if let Some(own) = self.host_own(object, name) {
+            if let Some(own) = self.host_own(object, atom, name) {
                 return Some(own);
             }
         }
@@ -203,6 +206,9 @@ impl Abstract {
     #[cold]
     pub(super) fn realm_global(&mut self, atom: u32) -> Option<Slot> {
         let name = self.objects.names.get(atom as usize)?.clone();
+        if self.bare.is_some() {
+            return self.host_global(&name);
+        }
         let Some(&(_, holder, _)) = GLOBAL_HOLDERS.iter().find(|(global, ..)| *global == &*name)
         else {
             return self.host_global(&name);

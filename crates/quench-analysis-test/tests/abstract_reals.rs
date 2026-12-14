@@ -141,3 +141,12 @@ fn a_binary64_relation_narrows_its_holding_edge() {
         "floor returns {reals:?}"
     );
 }
+
+#[test]
+fn widening_keeps_fractions_beyond_both_int32_bounds() {
+    let before = span(f64::from(i32::MIN), f64::from(i32::MAX));
+    let grown = span(before.low - 0.5, before.high + 0.5);
+    let widened = grown.widen(before);
+    assert_eq!(widened.hull(grown), widened);
+    assert_eq!(grown.widen(widened), widened);
+}

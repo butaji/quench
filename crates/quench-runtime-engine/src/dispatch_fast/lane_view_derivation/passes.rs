@@ -156,7 +156,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         Box<[LoopSite]>,
         Vec<(crate::compiled::RegionRejection, usize)>,
     ) {
-        if self.facts.wasm {
+        if self.facts.wasm || !self.facts.plan.loop_sites {
             return Default::default();
         }
         install_loop_sites(
@@ -196,10 +196,8 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &self.facts.decoded,
                 self.facts.constants,
                 live_masks(self.facts.live),
-                usize::from(self.facts.function.registers),
                 self.facts.resolves_names,
-                self.facts.speculates,
-                !self.facts.function.handlers.is_empty(),
+                self.facts.plan.speculates,
             )
         })
         .flatten();

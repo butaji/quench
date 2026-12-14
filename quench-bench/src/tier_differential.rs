@@ -33,10 +33,10 @@ const STDERR_TAIL_BYTES: usize = 400;
 const REFERENCE: &str = "no-jit";
 const AOT_LABEL: &str = "aot";
 const STRESS_LABEL: &str = "stress";
-const TRACE_ENV: &str = "QUENCH_TRACE";
-const TRACE_VALUE: &str = "js-jit";
+pub(crate) const TRACE_ENV: &str = "QUENCH_TRACE";
+pub(crate) const TRACE_VALUE: &str = "js-jit";
 /// The marker of the trace line that reports tier events on stderr.
-const TIER_EVENTS_MARKER: &str = "QUENCH_TIER_EVENTS ";
+pub(crate) const TIER_EVENTS_MARKER: &str = "QUENCH_TIER_EVENTS ";
 const SIGKILL: i32 = 9;
 
 /// Mode labels and the flag each adds to the command line; the reference comes first.

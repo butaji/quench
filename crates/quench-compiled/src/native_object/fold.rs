@@ -2,51 +2,64 @@
 //! callee named up to the same equivalence, are one function, compiled once and declared under the first one's
 //! symbol. A specializer's copies of one function often settle on the same facts (navier-stokes, 2026-12-05: four
 //! copies of one solver and three of another, 13.4 of its 41.5 KB of code). The equivalence is the coarsest partition
-//! that agrees with the bodies' text and is closed over callees: it starts from equal text with callees left out and
+//! that agrees with the Cranelift stencils and their data symbols. It starts with function targets left out and
 //! splits a class wherever its members' callees fall in different classes, until no class splits (Hopcroft-style
 //! refinement), so mutually recursive copies fold together.
 use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
 use cranelift_codegen::ir;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 /// The symbol the C run time enters by name: its definition is kept under its own name.
 const ENTRY_SYMBOL: &str = "main";
 
-/// A definition's counts of instructions, blocks and values, which identical bodies share: only definitions whose
-/// counts another definition shares are printed (`shape`), the printing being the fold's cost.
-fn counts(function: &NativeFunction) -> Option<(usize, usize, usize)> {
-    match function {
-        NativeFunction::Definition { name, function } if name != ENTRY_SYMBOL => Some((
-            function.dfg.num_insts(),
-            function.dfg.num_blocks(),
-            function.dfg.num_values(),
-        )),
-        _ => None,
-    }
-}
-
-/// A definition's body with its name and its callees left out (its text), and its callees in declaration order.
-fn shape(function: &NativeFunction) -> Option<(String, Vec<u32>)> {
-    let NativeFunction::Definition { function, .. } = function else {
-        return None;
-    };
-    let mut body = function.clone();
-    body.name = ir::UserFuncName::default();
-    let mut callees = Vec::new();
-    let names: Vec<_> = body
+/// CLIF prints function-local symbol indices. The same index can refer to
+/// different data in different bodies. Only function targets are abstracted
+/// here, keeping their positions for the call-graph refinement below.
+fn bindings(function: &ir::Function) -> impl Iterator<Item = Option<&ir::UserExternalName>> {
+    function
         .params
         .user_named_funcs()
-        .iter()
-        .map(|(at, name)| (at, name.clone()))
-        .collect();
-    for (at, mut name) in names {
-        if name.namespace == NATIVE_FUNCTION_NAMESPACE {
-            callees.push(name.index);
-            name.index = 0;
-            body.params.reset_user_func_name(at, name);
-        }
+        .values()
+        .map(|name| (name.namespace != NATIVE_FUNCTION_NAMESPACE).then_some(name))
+}
+
+fn fingerprint(function: &ir::Function) -> u64 {
+    let mut hash = rustc_hash::FxHasher::default();
+    function.stencil.hash(&mut hash);
+    for binding in bindings(function) {
+        binding.hash(&mut hash);
     }
-    Some((body.display().to_string(), callees))
+    hash.finish()
+}
+
+/// A hash selects candidates only. Exact structural equality and matching
+/// external bindings are required before two definitions share a class.
+fn initial(functions: &[NativeFunction]) -> Vec<usize> {
+    type Bucket<'a> = smallvec::SmallVec<[(usize, &'a ir::Function); 1]>;
+    let mut candidates = HashMap::new();
+    functions
+        .iter()
+        .enumerate()
+        .map(|(index, definition)| {
+            let NativeFunction::Definition { name, function } = definition else {
+                return index;
+            };
+            if name == ENTRY_SYMBOL {
+                return index;
+            }
+            let bucket = candidates
+                .entry(fingerprint(function))
+                .or_insert_with(Bucket::new);
+            for &(at, other) in bucket.iter() {
+                if function.stencil == other.stencil && bindings(function).eq(bindings(other)) {
+                    return at;
+                }
+            }
+            bucket.push((index, function));
+            index
+        })
+        .collect()
 }
 
 /// Folds `functions`: each callee a definition or code names becomes its representative, so no call or address
@@ -54,6 +67,9 @@ fn shape(function: &NativeFunction) -> Option<(String, Vec<u32>)> {
 #[quench_macros::test_visible]
 pub(super) fn fold(functions: &mut [NativeFunction]) -> Vec<usize> {
     let representatives = representatives(functions);
+    if representatives.iter().copied().eq(0..functions.len()) {
+        return representatives;
+    }
     // A name past the declarations stays as it is, for the reference check to report (`check_native_references`).
     let folded = |index: u32| {
         representatives
@@ -87,53 +103,34 @@ pub(super) fn fold(functions: &mut [NativeFunction]) -> Vec<usize> {
     representatives
 }
 
-/// Each definition's shape (`shape`), where another definition shares its counts (`counts`).
-fn shapes(functions: &[NativeFunction]) -> Vec<Option<(String, Vec<u32>)>> {
-    let counts: Vec<_> = functions.iter().map(counts).collect();
-    let mut seen: HashMap<(usize, usize, usize), usize> = HashMap::new();
-    counts
-        .iter()
-        .flatten()
-        .for_each(|key| *seen.entry(*key).or_default() += 1);
+/// Split a class wherever its members' callees fall in different classes.
+fn refined(functions: &[NativeFunction], class: &[usize]) -> Vec<usize> {
+    let mut first: HashMap<(usize, Vec<usize>), usize> = HashMap::new();
     functions
         .iter()
-        .zip(&counts)
-        .map(|(function, key)| {
-            key.filter(|key| seen[key] > 1)
-                .and_then(|_| shape(function))
+        .enumerate()
+        .map(|(at, definition)| {
+            let NativeFunction::Definition { function, .. } = definition else {
+                return at;
+            };
+            let classes: Vec<_> = super::leaves::targets(function)
+                .map(|callee| class.get(callee).copied().unwrap_or(callee))
+                .collect();
+            if classes.is_empty() {
+                return class[at];
+            }
+            *first.entry((class[at], classes)).or_insert(at)
         })
         .collect()
 }
 
-/// Each declaration's class, named by its first member, split wherever members' callees fall in different classes.
-fn refined(shapes: &[Option<(String, Vec<u32>)>], class: &[usize]) -> Vec<usize> {
-    let mut first: HashMap<(usize, Vec<usize>), usize> = HashMap::new();
-    (0..shapes.len())
-        .map(|at| {
-            let callees = shapes[at]
-                .as_ref()
-                .map_or(&[][..], |(_, callees)| &callees[..]);
-            // A callee past the declarations is no class: the reference check reports it.
-            let classes = callees
-                .iter()
-                .map(|callee| class.get(*callee as usize).copied().unwrap_or(usize::MAX));
-            *first.entry((class[at], classes.collect())).or_insert(at)
-        })
-        .collect()
-}
-
-/// Each declaration's representative: the first definition in its class, or itself where it folds with none.
 fn representatives(functions: &[NativeFunction]) -> Vec<usize> {
-    let shapes = shapes(functions);
-    let mut first: HashMap<&str, usize> = HashMap::new();
-    let mut class: Vec<usize> = (0..functions.len())
-        .map(|at| match &shapes[at] {
-            Some((text, _)) => *first.entry(text.as_str()).or_insert(at),
-            None => at,
-        })
-        .collect();
+    let mut class = initial(functions);
+    if class.iter().copied().eq(0..functions.len()) {
+        return class;
+    }
     loop {
-        let next = refined(&shapes, &class);
+        let next = refined(functions, &class);
         if next == class {
             return class;
         }

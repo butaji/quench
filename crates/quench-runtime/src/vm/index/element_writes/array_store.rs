@@ -25,15 +25,7 @@ impl Vm {
         }
         // An array cannot gain an index at or past a non-writable length
         // (ArrayDefineOwnProperty step 3.f), so the store fails.
-        if !existing
-            && data.is_array()
-            && self
-                .own_array_length(object)
-                .is_some_and(|length| index >= length + data.array_origin())
-            && self
-                .property_attributes(object, PropertyKey::string(self.atom.length))
-                .is_some_and(|attributes| !attributes.writable)
-        {
+        if !existing && self.index_past_read_only_length(object, index) {
             return if strict {
                 Err(self.type_error(p, "array length is not writable".into()))
             } else {
@@ -51,9 +43,8 @@ impl Vm {
         index: usize,
         value: Value,
     ) -> bool {
-        if self.heap.object(object).is_some()
-            && !self.has_own_array_index(object, index)
-            && self.set_array_element(object, index, value)
+        if !self.has_own_array_index(object, index)
+            && self.store_validated_array_element(object, index, value)
         {
             return true;
         }
@@ -271,6 +262,9 @@ impl Vm {
         let existing = self.element_present(object, data, index);
         if self.integrity_refuses_store(object, existing) {
             return Err(JsError("cannot write sealed or frozen array".into()));
+        }
+        if !existing && self.index_past_read_only_length(object, index) {
+            return Err(JsError("array length is not writable".into()));
         }
         Ok(())
     }

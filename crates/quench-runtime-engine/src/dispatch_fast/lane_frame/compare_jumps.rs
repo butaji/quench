@@ -3,26 +3,6 @@
 use super::*;
 use quench_runtime::bytecode::OperandRef;
 
-/// The operand pair of comparison jump instance `FLAG`'s record (`row_operands`), its constant from
-/// the record's `mode` where the instance fixes a register and a constant (`compare_operands`).
-#[inline(always)]
-pub(super) fn compare_jump_operands<const FLAG: u8>(
-    cx: *mut LaneContext,
-    r: Registers,
-    i: &LaneInstruction,
-) -> (Value, Value) {
-    let unread = Value::integer(0);
-    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-    // A formed instance's left operand is a register (`compare_jump_row`), read without the kind decode.
-    match const { compare_operands(FLAG) } {
-        Some(true) => (r.get(i.b & payload), Value::from_bits(i.mode)),
-        Some(false) => (r.get(i.b & payload), r.get(i.c & payload)),
-        None => (
-            crate::dispatch_fast::operand_value_in_lane(cx, r, i.b).unwrap_or(unread),
-            crate::dispatch_fast::operand_value_in_lane(cx, r, i.c).unwrap_or(unread),
-        ),
-    }
-}
 
 /// The proven instance of a comparison jump at `2 * entry + form` (`proven_compare_flag`), for the record's direction.
 pub(super) fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<LaneRow> {

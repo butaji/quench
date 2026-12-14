@@ -44,12 +44,11 @@ fn index_read(
     key: Value,
     typed: TypedRead,
 ) -> Option<Value> {
-    if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, key) {
-        return Some(value);
+    // A metatable miss must keep the original key for its hook.
+    if typed_keys(cx) {
+        return vm.typed_read_without_meta(base, key);
     }
-    if typed_keys(cx)
-        && let Some(value) = vm.typed_read_without_meta(base, key)
-    {
+    if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, key) {
         return Some(value);
     }
     let key = vm.canonical_index_key(key);
@@ -200,10 +199,13 @@ fn index_write(
     key: Value,
     value: Value,
 ) -> bool {
-    if !symbol_or_element_store(cx, vm, ip, object, key, value)
-        && !index_or_key_store(vm, object, key, value)
-        && !(typed_keys(cx) && vm.typed_store_without_meta(object, key, value))
-    {
+    let stored = if typed_keys(cx) {
+        vm.typed_store_without_meta(object, key, value)
+    } else {
+        symbol_or_element_store(cx, vm, ip, object, key, value)
+            || index_or_key_store(vm, object, key, value)
+    };
+    if !stored {
         return false;
     }
     // Appending an element or adding a property can allocate.

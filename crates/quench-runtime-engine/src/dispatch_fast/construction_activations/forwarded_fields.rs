@@ -67,6 +67,6 @@ pub(crate) fn record_forwarded_fields_in_lane(
         },
     );
     if let Some(nested) = fields.nested {
-        watch_construct_plan(vm, index, false, nested.held());
+        watch_construct_plan(vm, index, nested.held());
     }
 }

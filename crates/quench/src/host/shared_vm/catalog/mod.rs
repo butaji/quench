@@ -2,7 +2,7 @@
 //! passes the catalog on (`stream!` through `fs!`); `node_bindings!` projects the whole.
 
 use super::marked_operation;
-use super::operation_index::{self, bootstrap_abi, operation_abi, operation_bits};
+use super::operation_index::{self, bootstrap_abi, operation_abi};
 use quench_runtime::{HostCallback, HostFunctionDescriptor};
 
 mod crypto;
@@ -31,17 +31,6 @@ macro_rules! global_operation {
     (method $name:literal, $globals:ident) => {};
 }
 
-/// Whether an operation runs beside a lane's frameless activations
-/// (`host_function_runs_beside_activations`): the `beside` mark after its length.
-macro_rules! beside_flag {
-    () => {
-        false
-    };
-    (beside) => {
-        true
-    };
-}
-
 /// `callbacks`, each linked (`Some`): the operation table of a host that keeps every operation.
 const fn linked_all<const N: usize>(callbacks: &[HostCallback]) -> [Option<HostCallback>; N] {
     let mut table = [None; N];
@@ -63,17 +52,13 @@ macro_rules! node_bindings {
         pub(in crate::host::shared_vm) const OPERATION_ROWS: &[Option<quench_runtime::staged::host_rows::HostRow>] = &[
             $($($(#[$attribute])* host_row!($($kind($($argument),*))?)),*),*
         ];
-        pub(in crate::host::shared_vm) const OPERATION_DESCRIPTORS: &[HostFunctionDescriptor] = &[
-            $($($(#[$attribute])* HostFunctionDescriptor {
-                name: $name,
-                length: $length,
-                global: quench_runtime::host_functions!(@global $scope $name),
-            }),*),*
-        ];
-        const BESIDE_OPERATION_WORDS: usize = OPERATION_DESCRIPTORS.len().div_ceil(u64::BITS as usize);
-        pub(in crate::host::shared_vm) const BESIDE_OPERATIONS: [u64; BESIDE_OPERATION_WORDS] = operation_bits(&[
-            $($($(#[$attribute])* beside_flag!($($beside)?)),*),*
-        ]);
+        pub(in crate::host::shared_vm) const OPERATION_DESCRIPTORS: &[HostFunctionDescriptor] =
+            quench_runtime::host_functions!(@descriptors;
+                $($($(#[$attribute])* $scope $name ($length) => $($callback)::+),*),*
+            );
+        quench_runtime::host_functions!(@policies pub(in crate::host::shared_vm) BESIDE_OPERATIONS, OPERATION_DESCRIPTORS;
+            $($($(#[$attribute])* quench_runtime::host_functions!(@beside $($beside)?)),*),*
+        );
         pub(crate) const BOOTSTRAP_ABI: u64 = bootstrap_abi(&[
             crate::host::startup_snapshot::BOOTSTRAP_SCHEMA_VERSION,
             cfg!(quench_icu) as u64, cfg!(quench_openssl_provider) as u64,

@@ -1,65 +1,52 @@
 //! The field and object accesses of a function's rows: named reads and stores of records, the static folds that
 //! emit nothing, and a construction's record from the arena.
-use super::super::homes::{self, Registers};
+use super::super::homes;
 use super::super::module::Edge;
 use super::{Definer, solved};
 use quench_layers::engine::closed::{FieldAt, Homes, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor};
-use quench_runtime::staged::abstract_frame::AbstractFrame;
+use quench_runtime::staged::abstract_frame::Snapshot;
 
 impl Definer<'_, '_, '_> {
-    /// The places a named read or store of the program's records takes (`objects::Layouts`): `Some(Err(true))` where
-    /// the access folds (a read of a value the build holds whole, a store of one), `None` where the instruction is
-    /// no such access.
-    #[allow(clippy::type_complexity)]
+    /// Supply the shared property row with a sealed place or a value held by the solve.
     pub(super) fn field_plans(
         &self,
         pc: usize,
         instruction: WideInstruction,
-        before: &AbstractFrame,
-    ) -> Result<Option<Result<(Option<FieldAt>, Option<StoreAt>), bool>>, String> {
-        use super::super::objects::{Access, access, base_slot};
-        let Some(access) = access(instruction, self.module.context) else {
-            return Ok(None);
+        before: &Snapshot,
+    ) -> Result<(Option<FieldAt>, Option<StoreAt>), String> {
+        use quench_runtime::staged::abstract_frame::{Access, Effect};
+        let Some(Effect::Field { base, atom, access }) = before.effect else {
+            return Ok((None, None));
         };
-        let (base, atom) = match access {
-            Access::Read { base, atom, .. } | Access::Store { base, atom, .. } => (base, atom),
-        };
-        let base = base_slot(before, base);
-        if homes::host(&*self.module.stage(), base).is_some() {
-            return Ok(None);
-        }
-        match access {
-            Access::Read { destination, .. } if self.defines_static(pc, instruction, destination)? => {
-                return Ok(Some(Err(true)));
-            }
-            Access::Store { value, .. }
-                if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static)
-                    && self.module.layouts.place(&*self.module.stage().sites(base.value), atom).ok().flatten().is_none() =>
-            {
-                return Ok(Some(Ok((None, Some(StoreAt::Folded)))));
-            }
-            _ => {}
-        }
-        let name = || self.module.program.atoms.get(atom as usize).unwrap_or("?").to_owned();
-        // A read or store through `null` or `undefined` raises a TypeError, which no sealed place realizes: the
-        // solve must prove the base a record.
+        let name = || self.module.program.atoms.get(atom as usize).unwrap_or("?");
+        // The receiver must be a record even when its field has no residual word.
         let records = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object)
             .join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Function));
         if !base.ty.is_subtype(records) {
             return Err(format!("a field access of a value that may be no record (`{}`)", name()));
         }
+        if let Access::Read(destination) = access {
+            if self.defines_static(pc, instruction, destination)? {
+                return Ok((Some(FieldAt::Known(None)), None));
+            }
+        }
         let place = self
             .module
-            .layouts
+            .storage
             .place(&*self.module.stage().sites(base.value), atom)
-            .map_err(|why| format!("{why} (`{}`)", name()))?
-            .ok_or_else(|| format!("a field that keeps no word read as one (`{}`)", name()))?;
-        Ok(Some(Ok(match access {
-            Access::Read { .. } => (Some(FieldAt::Sealed(place)), None),
-            Access::Store { .. } => (None, Some(StoreAt::Sealed(place))),
-        })))
+            .map_err(|why| format!("{why} (`{}`)", name()))?;
+        match (access, place) {
+            (Access::Read(_), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
+            (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
+            (Access::Store(value), None)
+                if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static) =>
+            {
+                Ok((None, Some(StoreAt::Folded)))
+            }
+            _ => Err(format!("a field that keeps no word used as one (`{}`)", name())),
+        }
     }
 
     /// Writes `value` of representation `rep` to `register`'s home.
@@ -68,18 +55,10 @@ impl Definer<'_, '_, '_> {
         register: Register,
         value: ir::Value,
         rep: Rep,
-        before: &AbstractFrame,
+        before: &Snapshot,
     ) -> Result<(), String> {
-        let mut homes = Registers {
-            program: self.module.program,
-            vars: &self.vars,
-            reps: &self.signature.reps,
-            before,
-            refused: None,
-            this: self.this,
-            wrapped: &[],
-        };
-        homes.write(self.builder, register, value, rep);
+        let (builder, mut homes) = self.registers(before);
+        homes.write(builder, register, value, rep);
         homes.refused.map_or(Ok(()), Err)
     }
 
@@ -90,27 +69,31 @@ impl Definer<'_, '_, '_> {
         &self,
         pc: usize,
         instruction: WideInstruction,
-        before: &AbstractFrame,
+        before: &Snapshot,
     ) -> Result<bool, String> {
-        use quench_runtime::bytecode::Decoder;
-        Ok(match instruction.op().staged() {
-            Some(
-                Decoder::Call
-                | Decoder::Property
-                | Decoder::Element
-                | Decoder::Generic
-                | Decoder::Flow,
-            )
-            | None => false,
-            Some(Decoder::Names | Decoder::Local) if instruction.defined_register().is_none() => {
-                let stored = before.slots[usize::from(instruction.register_a())];
-                homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static)
-            }
-            Some(_) => match instruction.defined_register() {
-                Some(register) => self.defines_static(pc, instruction, register)?,
-                None => false,
-            },
-        })
+        use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
+        use quench_runtime::staged::abstract_frame::Effect;
+        if let Some(Effect::Open(slot)) = before.effect {
+            let program = self.module.program;
+            return Ok(program.function(solved(self.module, self.index)?.source as usize).plain_local(program, usize::from(slot)));
+        }
+        // Calls can have observable effects even when their result is static.
+        let family = instruction.op().staged();
+        if instruction.op().makes_script_call() {
+            return Ok(false);
+        }
+        let binding = matches!(family, Some(Decoder::Names | Decoder::Local));
+        if !binding && !matches!(family, Some(Decoder::Value | Decoder::Literal | Decoder::Proved)) {
+            return Ok(false);
+        }
+        if let Some(register) = instruction.defined_register() {
+            return self.defines_static(pc, instruction, register);
+        }
+        if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
+            let stored = before.slots[usize::from(instruction.register_a())];
+            return Ok(homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static));
+        }
+        Ok(false)
     }
 
     /// Whether `instruction` at `pc` defines `register` with a value the build holds whole, as the solve holds it
@@ -130,15 +113,26 @@ impl Definer<'_, '_, '_> {
     }
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
-    /// (`objects::Layouts`), its site the one the solve gives the result the construction defines.
+    /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
     pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, String> {
         let after = self.module.solved[self.index as usize]
             .as_ref()
-            .and_then(|solve| solve.before.get(pc + 1).cloned().flatten())
+            .and_then(|solve| solve.before.get(pc + 1).and_then(Option::as_ref))
             .ok_or("a construction whose result no instruction reads")?;
-        let sites = self.module.stage().sites(after.slots[usize::from(result)].value).to_vec();
-        let bytes = sites.iter().map(|&site| self.module.layouts.bytes(site)).max().ok_or("a construction of no site")?;
+        let value = after.slots[usize::from(result)].value;
+        let site = match *self.module.stage().sites(value) {
+            [site] => site,
+            _ => return Err("a construction without a unique layout".into()),
+        };
+        Ok(self.record(site))
+    }
+
+    /// The same storage backs a literal and a constructor's receiver.
+    pub(super) fn record(&mut self, site: quench_runtime::staged::abstract_stage::Site) -> ir::Value {
+        let bytes = self.module.storage.bytes(site);
         let bytes = code::constant(self.builder, types::I64, bytes as i64);
-        Ok(self.edge(Edge::Allocate, &[bytes])[0])
+        let address = self.edge(Edge::Allocate, &[bytes])[0];
+        self.module.storage.initialize(self.builder, site, address);
+        address
     }
 }

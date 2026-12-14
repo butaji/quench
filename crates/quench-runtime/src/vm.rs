@@ -89,7 +89,7 @@ use std::cell::OnceCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use vm_constants::{
-    ARGUMENTS_LIST_ARGUMENT, BYTE_LENGTH_ARGUMENT, CLOSURE_SHAPE_SLOTS, DESCRIPTOR_SHAPE_SLOTS,
+    ARGUMENTS_LIST_ARGUMENT, BYTE_LENGTH_ARGUMENT, DESCRIPTOR_SHAPE_SLOTS,
     DICTIONARY_TRIGGER_DELETION_PATTERN, DICTIONARY_TRIGGER_MODULE_NAMESPACE,
     DICTIONARY_TRIGGER_PROTOTYPE_USE, END_ARGUMENT, ITEMS_START_ARGUMENT,
     LOCALE_COMPARE_OPTIONS_ARGUMENT, MAP_THIS_ARGUMENT, NEW_TARGET_ARGUMENT, RECEIVER_ARGUMENT,
@@ -321,7 +321,7 @@ mod shape_attributes;
 pub use shape_attributes::*;
 #[path = "vm/shape_record.rs"]
 mod shape_record;
-pub(crate) use shape_record::*;
+use shape_record::*;
 #[path = "vm/vm_records.rs"]
 mod vm_records;
 pub use vm_records::*;

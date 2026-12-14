@@ -420,10 +420,10 @@ fn publish_construct_plan(
     if plan.nested.is_some() {
         plan.kind = ConstructPlanKind::Defaulted;
     }
-    vm.lane_stack.construct_plans[index] = plan.finish();
-    watch_construct_plan(vm, index, true, &[callee, plan.prototype]);
+    vm.lane_stack.construct_plans.install(index, plan.finish());
+    watch_construct_plan(vm, index, &[callee, plan.prototype]);
     if let Some(nested) = plan.nested {
-        watch_construct_plan(vm, index, false, nested.held());
+        watch_construct_plan(vm, index, nested.held());
     }
 }
 

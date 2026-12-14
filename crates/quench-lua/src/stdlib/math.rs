@@ -8,46 +8,11 @@ use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 const PRNG_DISCARD_BITS: u32 = 11;
 const PRNG_FLOAT_DIVISOR: f64 = (1_u64 << 53) as f64;
-const MATH_FUNCS: &[(&str, &str)] = &[
-    ("abs", "\0host:qlua_math_abs"),
-    ("acos", "\0host:qlua_math_acos"),
-    ("asin", "\0host:qlua_math_asin"),
-    ("atan", "\0host:qlua_math_atan"),
-    ("ceil", "\0host:qlua_math_ceil"),
-    ("cos", "\0host:qlua_math_cos"),
-    ("deg", "\0host:qlua_math_deg"),
-    ("exp", "\0host:qlua_math_exp"),
-    ("floor", "\0host:qlua_math_floor"),
-    ("fmod", "\0host:qlua_math_fmod"),
-    ("log", "\0host:qlua_math_log"),
-    ("max", "\0host:qlua_math_max"),
-    ("min", "\0host:qlua_math_min"),
-    ("modf", "\0host:qlua_math_modf"),
-    ("rad", "\0host:qlua_math_rad"),
-    ("random", "\0host:qlua_math_random"),
-    ("randomseed", "\0host:qlua_math_randomseed"),
-    ("sin", "\0host:qlua_math_sin"),
-    ("sqrt", "\0host:qlua_math_sqrt"),
-    ("tan", "\0host:qlua_math_tan"),
-    ("tointeger", "\0host:qlua_math_tointeger"),
-    ("type", "\0host:qlua_math_type"),
-    ("ult", "\0host:qlua_math_ult"),
-];
 
-pub(crate) fn install_math(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let tbl = cx.create_bare_object();
-    for &(pub_name, host_name) in MATH_FUNCS {
-        let k_h = cx.string_rooted(host_name);
-        let f_val = cx.raw_get(globals, k_h);
-        let k_p = cx.string_rooted(pub_name);
-        cx.raw_set(tbl, k_p, f_val)?;
-    }
-    install_math_constants(cx, tbl)?;
-    let math_k = cx.string_rooted("math");
-    cx.raw_set(globals, math_k, tbl)
-}
-
-fn install_math_constants(cx: &mut NativeContext<'_>, tbl: RootId) -> Result<(), RootedError> {
+pub(super) fn install_math_constants(
+    cx: &mut NativeContext<'_>,
+    tbl: RootId,
+) -> Result<(), RootedError> {
     let pi_k = cx.string_rooted("pi");
     let pi_v = cx.float64(std::f64::consts::PI);
     cx.raw_set(tbl, pi_k, pi_v)?;

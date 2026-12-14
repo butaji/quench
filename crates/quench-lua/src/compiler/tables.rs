@@ -1,8 +1,9 @@
 //! Lua 5.4 table constructor bytecode emission (record literals, 1-based sequences, and mixed tables).
 
 use super::Compiler;
+use super::expr::peel_parens;
 use super::scope::HELPER_APPEND_TAIL;
-use crate::ast::{Expr, TableField};
+use crate::ast::{Expr, LValue, LocalAttr, Stmt, TableField};
 use quench_runtime::bytecode::{Atom, ProgramBuilder, Register};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use rustc_hash::FxHashSet;
@@ -10,12 +11,79 @@ use rustc_hash::FxHashSet;
 const ONE_BASED_FLAG: u16 = 1;
 const APPEND_HELPER_ARG_COUNT: u16 = 3;
 
+/// Reserve holes only for an unobserved fresh table followed by a total dense
+/// initialization. The original loop still performs every assignment.
+pub(super) fn initial_extent(
+    names: &[(String, LocalAttr)],
+    values: &[Expr],
+    next: Option<&Stmt>,
+) -> Option<u32> {
+    let ([(name, LocalAttr::None | LocalAttr::Const)], [init]) = (names, values) else {
+        return None;
+    };
+    if !matches!(peel_parens(init), Expr::Table { fields, .. } if fields.is_empty()) {
+        return None;
+    }
+    let Stmt::ForNum {
+        var,
+        start,
+        stop,
+        step,
+        body,
+        ..
+    } = next?
+    else {
+        return None;
+    };
+    if var == name || !matches!(peel_parens(start), Expr::Int(1, _)) {
+        return None;
+    }
+    if step
+        .as_ref()
+        .is_some_and(|s| !matches!(peel_parens(s), Expr::Int(1, _)))
+    {
+        return None;
+    }
+    let Expr::Int(last, _) = peel_parens(stop) else {
+        return None;
+    };
+    // Bound eager storage to a single u16-sized sequence, even for huge literal limits.
+    let length = u16::try_from(*last).ok()?;
+    initializes_each_slot(&body.stmts, name, var).then_some(u32::from(length))
+}
+
+/// Calls, control flow and reads of the table could expose a partially filled prefix.
+fn initializes_each_slot(stmts: &[Stmt], name: &str, var: &str) -> bool {
+    let [
+        Stmt::Assign {
+            targets, values, ..
+        },
+    ] = stmts
+    else {
+        return false;
+    };
+    let ([LValue::Index { table, key, .. }], [value]) = (targets.as_slice(), values.as_slice())
+    else {
+        return false;
+    };
+    let names = |expr: &Expr, expected: &str| matches!(peel_parens(expr), Expr::Name(n, _) if n == expected);
+    let literal = matches!(
+        peel_parens(value),
+        Expr::Bool(..) | Expr::Int(..) | Expr::Float(..) | Expr::Str(..)
+    );
+    names(table, name) && names(key, var) && (literal || names(value, var))
+}
+
 impl Compiler {
+    pub(super) fn emit_table_storage(&mut self, dst: Register, length: u32) {
+        self.fn_mut()
+            .code
+            .emit_make_array(dst, 0, ONE_BASED_FLAG, length);
+    }
+
     pub(super) fn compile_table(&mut self, fields: &[TableField], dst: Register) {
         if fields.is_empty() {
-            self.fn_mut()
-                .code
-                .emit_make_array(dst, 0, ONE_BASED_FLAG, 0);
+            self.emit_table_storage(dst, 0);
             return;
         }
         if let Some(names) = unique_record_fields(fields, &mut self.prog) {
@@ -70,9 +138,7 @@ impl Compiler {
             };
             self.compile_expr_single(expr, vals + i as u16);
         }
-        self.fn_mut()
-            .code
-            .emit_make_array(dst, 0, ONE_BASED_FLAG, len as u32);
+        self.emit_table_storage(dst, len as u32);
         for i in 0..len {
             self.fn_mut()
                 .code
@@ -83,9 +149,7 @@ impl Compiler {
 
     fn compile_mixed_table(&mut self, fields: &[TableField], dst: Register) {
         let base = self.fn_mut().next_reg;
-        self.fn_mut()
-            .code
-            .emit_make_array(dst, 0, ONE_BASED_FLAG, 0);
+        self.emit_table_storage(dst, 0);
         let mut next_array_idx: i64 = 1;
         let last_idx = fields.len().saturating_sub(1);
         for (idx, field) in fields.iter().enumerate() {
@@ -186,4 +250,45 @@ fn unique_record_fields(fields: &[TableField], prog: &mut ProgramBuilder) -> Opt
         atoms.push(prog.intern(name));
     }
     Some(atoms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extent(source: &str) -> Option<u32> {
+        let block = crate::parser::parse_chunk(source.as_bytes()).unwrap();
+        let Stmt::Local { names, values, .. } = &block.stmts[0] else {
+            unreachable!()
+        };
+        initial_extent(names, values, block.stmts.get(1))
+    }
+
+    #[test]
+    fn a_total_fresh_prefix_has_a_static_extent() {
+        assert_eq!(
+            extent("local t = {} for i = 1, 81 do t[i] = i end"),
+            Some(81)
+        );
+        assert_eq!(
+            extent("local a <const> = {} for j = 1, 7, 1 do a[j] = false end"),
+            Some(7)
+        );
+    }
+
+    #[test]
+    fn only_unobserved_contiguous_writes_can_reserve_holes() {
+        for source in [
+            "local t = {} for i = 1, 20 do t[i] = #t end",
+            "local t = {} for i = 1, 20 do t[i] = next_value() end",
+            "local t = {} for i = 1, 20, 2 do t[i] = i end",
+            "local t = {} for i = 1, 20 do t[i] = i break end",
+            "local t = {} for t = 1, 20 do t[t] = t end",
+            "local t = {} for i = 1, 20 do t[i] = nil end",
+            "local t = {} for i = 1, 20 do other[i] = i end",
+            "local t = {} for i = 1, 65536 do t[i] = i end",
+        ] {
+            assert_eq!(extent(source), None, "{source}");
+        }
+    }
 }

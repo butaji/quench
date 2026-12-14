@@ -466,6 +466,8 @@ pub use residual_program::*;
 
 #[path = "bytecode/code_buffer.rs"]
 mod code_buffer;
+mod conditions;
+pub use conditions::{ConditionCompiler, ConditionExits, Test};
 pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
 pub(crate) use code_buffer::locals_to_environment;
 #[path = "bytecode/program_builder.rs"]

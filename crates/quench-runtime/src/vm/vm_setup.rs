@@ -198,8 +198,7 @@ impl Vm {
         self.proof.instanceof =
             std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
         self.proof.in_presences = [None; in_presence::IN_PRESENCES];
-        self.shape.closure = [None; CLOSURE_SHAPE_SLOTS];
-        self.shape.resolver_function = None;
+        self.shape.closure = Default::default();
         self.shape.function_name.clear();
         self.call.closure_templates.clear();
         self.shape.iterator_result_header = None;

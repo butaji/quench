@@ -14,7 +14,6 @@
 use super::{LaneExit, LoopRegion};
 use quench_bjit::call_record::BodyStatus;
 use quench_runtime::value::Value;
-use std::collections::HashMap;
 
 pub use quench_runtime::vm::engine_types::ExitKind;
 
@@ -185,47 +184,24 @@ impl ExitTable {
     /// The table of a b-jit body over `code`, its function's: a leave at each caller PC, its fact the
     /// instruction's there. Leaves inside an inlined callee have no site yet (TOD-2195 step 4b).
     pub fn of_code(code: &[quench_runtime::bytecode::WideInstruction]) -> Self {
-        let mut table = Self {
+        // Each caller PC is unique and its leave word sorts in PC order.
+        let sites = code.iter().enumerate().map(|(pc, instruction)| {
+            let id = u32::try_from(pc).expect("a function has fewer PCs than a u32 holds");
+            ExitSite {
+                word: LaneExit::At(pc).word(),
+                sig: 0,
+                id,
+                unit_pc: id,
+                fact: ExitFact::of(instruction),
+            }
+        }).collect();
+        Self {
             sigs: vec![ExitSig {
                 kind: ExitKind::At,
                 live: Box::default(),
             }],
-            ..Self::default()
-        };
-        for (pc, instruction) in code.iter().enumerate() {
-            table.add(LaneExit::At(pc), 0, pc, ExitFact::of(instruction));
+            sites,
         }
-        table
-    }
-
-    fn intern(&mut self, known: &mut HashMap<ExitSig, usize>, sig: ExitSig) -> usize {
-        if let Some(&index) = known.get(&sig) {
-            return index;
-        }
-        self.sigs.push(sig.clone());
-        known.insert(sig, self.sigs.len() - 1);
-        self.sigs.len() - 1
-    }
-
-    /// Adds the leave `exit` unless an earlier unit PC already leaves there.
-    fn add(&mut self, exit: LaneExit, sig: usize, unit_pc: usize, fact: ExitFact) {
-        let word = exit.word();
-        let Err(at) = self.sites.binary_search_by_key(&word, |site| site.word) else {
-            return;
-        };
-        let id = self.sites.len() as u32;
-        let sig = u32::try_from(sig).expect("a unit interns fewer sigs than a u32 holds");
-        let unit_pc = u32::try_from(unit_pc).expect("a unit has fewer PCs than a u32 holds");
-        self.sites.insert(
-            at,
-            ExitSite {
-                word,
-                sig,
-                id,
-                unit_pc,
-                fact,
-            },
-        );
     }
 
     /// The site at the place `exit` leaves, which only a leave at a PC has.

@@ -118,6 +118,9 @@ impl<W, P> Operation<W, P> {
     /// `undefined`, a Boolean or an object). `None` for any other operator.
     #[inline(always)]
     pub fn decode_equality(instruction: WideInstruction) -> Option<Self> {
+        if instruction.op().immediate_role() != crate::bytecode::ImmediateRole::BinaryOperator {
+            return None;
+        }
         Self::equality_of(instruction, instruction.binary_operator())
     }
 
@@ -185,7 +188,7 @@ pub(super) fn operator_step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S
             strict,
             negated,
         } => admitted_row!(KIND, super::op_kind::EQUALITY, {
-            equality(stage, frame, destination, [left, right], (strict, negated))
+            predicate::equality(stage, frame, destination, [left, right], (strict, negated))
         }),
         Operation::CompareJump { .. } => {
             admitted_row!(KIND, super::op_kind::COMPARE_JUMP, {
@@ -220,7 +223,7 @@ fn callout_operator<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
             left,
             right,
             operator,
-        } if frame.general_operators() => {
+        } => {
             binary_row::<KIND, S, F>(stage, frame, destination, [left, right], operator)
         }
         Operation::Unary {
@@ -244,6 +247,17 @@ fn binary_row<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     operator: u32,
 ) -> Step<S::Word, F::Control> {
     admitted_row!(KIND, super::op_kind::BINARY, {
+        #[cfg(not(stencil_build))]
+        if let comparison @ Comparison::ValueEquality { .. } = Comparison::of_operator(operator)
+            && let Some(step) = super::compare::stored_equality(
+                stage, frame, destination, [left, right], comparison,
+            )
+        {
+            return step;
+        }
+        if !frame.general_operators() {
+            return Step::Unresolved;
+        }
         let answer = frame.general_binary(stage, GeneralBinary { operator, left, right });
         super::callout::defining(stage, frame, answer, Some(destination))
     })
@@ -355,6 +369,7 @@ fn void<S: NumericStage, F: ArithFrame<S>>(
     let undefined = Constant {
         value: Value::UNDEFINED,
         ty: Type::UNDEFINED,
+        string_index: None,
     };
     let (value, fact) = frame.constant(stage, undefined);
     frame.write(stage, destination, value, fact);
@@ -399,68 +414,4 @@ pub(super) fn nullish<S: NumericStage>(stage: &mut S, bits: S::Word) -> S::Cond 
     let null = stage.eq_imm(bits, Value::NULL.to_bits());
     let undefined = stage.eq_imm(bits, Value::UNDEFINED.to_bits());
     stage.either(null, undefined)
-}
-
-/// The canonical boolean of the pair's equality, negated for `!=` and `!==`; the VM's where the
-/// words do not decide it.
-#[inline(always)]
-fn equality<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    [left, right]: [Operand; 2],
-    (strict, negated): (bool, bool),
-) -> Step<S::Word, F::Control> {
-    let call = GeneralBinary {
-        operator: equality_binary_operator(strict, negated),
-        left,
-        right,
-    };
-    let (Some(left_word), Some(right_word)) = (
-        frame.operand_word(stage, left),
-        frame.operand_word(stage, right),
-    ) else {
-        return equality_by_vm(stage, frame, destination, call);
-    };
-    let (decided, equal) = decide(stage, [left_word, right_word], strict);
-    let result = if negated { stage.not(equal) } else { equal };
-    let (decision, fact) = frame.boolean(stage, result);
-    let Some(value) = decided_equality(stage, frame, (decided, decision), call) else {
-        return Step::Unresolved;
-    };
-    frame.write(stage, destination, value, fact);
-    Step::Value(value)
-}
-
-/// The word of an equality `decided` settles as `decision`; where it does not, the VM's equality, which
-/// may leave (`None`).
-#[inline(always)]
-fn decided_equality<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (decided, decision): (S::Cond, S::Word),
-    call: GeneralBinary,
-) -> Option<S::Word> {
-    stage.choose_leaving(
-        decided,
-        #[inline(always)] |_| Some(decision),
-        #[inline(always)]
-        |stage| frame.general_binary(stage, call).map(|(word, _)| word),
-    )
-}
-
-/// An equality whose operands the words do not hold (a constant, a field or a local): the VM's
-/// equality where the frame takes it.
-#[inline(always)]
-fn equality_by_vm<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    call: GeneralBinary,
-) -> Step<S::Word, F::Control> {
-    if !frame.general_operators() {
-        return Step::Unresolved;
-    }
-    let answer = frame.general_binary(stage, call);
-    super::callout::defining(stage, frame, answer, Some(destination))
 }

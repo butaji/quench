@@ -45,10 +45,7 @@ pub struct ShapeLayouts {
     /// The shapes an ordinary closure's own properties step through, without and with a
     /// `prototype` (`construction::ClosureShapes`); derived from shapes, so field-cache
     /// invalidation clears it.
-    pub(super) closure: [Option<construction::ClosureShapes>; 2],
-    /// The shape a promise's resolving function's own `length` and `name` reach
-    /// (`Vm::native_with_realm`); derived from shapes, so field-cache invalidation clears it.
-    pub(super) resolver_function: Option<u32>,
+    pub(super) closure: construction::ClosureShapes,
     /// The shapes a bound function's own `length` and `name` and its environment's target,
     /// receiver and bound values reach (`Vm::bind_function`), the first one's adds recorded;
     /// derived from shapes, so field-cache invalidation clears it.
@@ -91,8 +88,7 @@ impl ShapeLayouts {
             enumerable_key_table: Default::default(),
             bound_parts_layout: std::cell::Cell::new(None),
             json_parse_cache: Default::default(),
-            closure: [None; CLOSURE_SHAPE_SLOTS],
-            resolver_function: None,
+            closure: Default::default(),
             bound_function: None,
             iterator_result_header: None,
             descriptor: [None; DESCRIPTOR_SHAPE_SLOTS],

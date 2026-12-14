@@ -160,6 +160,9 @@ const SETUP: &str = r#"
         var local = Symbol('local');
         var record = { [local]: 7, nested: { deep: [1, 2, 3] } };
         Object.defineProperty(record, 'hidden', { value: 3, enumerable: false });
+        function root() { return { snapshotPrefix: 1 }; }
+        var first = root();
+        first.original = 2;
         var bound = bump.bind(null);
         var bytes = new Uint8Array([1, 2, 3]);
         var epoch = new Date(0);
@@ -171,6 +174,11 @@ const SETUP: &str = r#"
 
 /// The entry a restored runtime runs against the setup's realm.
 const ENTRY: &str = r#"
+        const branch = root(), again = root();
+        branch.sibling = 3;
+        again.original = 4;
+        if (first.original !== 2 || branch.sibling !== 3 || again.original !== 4 ||
+            'original' in branch || 'sibling' in again) throw Error('restored shape branch');
         print(bump(), bump(), bound(), resumed);
         print(readLexical(), pattern.exec('xabbc')[1], Point.make(4).x, typeof Point, Point.has(kept), Point.has({}), kept.x, kept.twice(), Point.count);
         print(map.get(2), set.has('member'), Symbol.for('registered') === registered);

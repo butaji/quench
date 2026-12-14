@@ -4,7 +4,7 @@
 //! `Emit`): a tier that is not a projection of the staged rows does not type.
 
 use crate::Combinator;
-use crate::region::{Program, Region};
+use crate::region::Region;
 use quench_stack::projection::Sealed;
 
 /// The four tiers. `UJit` and `Aot` are one projection (`Emit`) over an open and a closed world.
@@ -41,6 +41,8 @@ pub trait Facts {
 /// A tier: specializes rows on facts. The one entry each tier has; raw emitters are private to its implementation.
 pub trait Projection: Sealed {
     const TIER: Tier;
+    /// The closed program in its native row representation, including operands and control flow.
+    type Program;
     /// What the tier makes: a residual it can install and run.
     type Residual;
     /// Why a combinator has no residual on this tier yet (a row with no projection here): data, never a fallback path.
@@ -59,7 +61,7 @@ pub trait Projection: Sealed {
     /// A whole closed program (AOT): every function's region, facts per point.
     fn project_program(
         &mut self,
-        program: &Program,
+        program: &Self::Program,
         facts: &impl Facts,
     ) -> Result<Self::Residual, Self::Refusal>;
 }

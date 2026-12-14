@@ -11,7 +11,6 @@ use super::*;
 use crate::compiled::object_slots::Emit;
 
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
-use quench_runtime::staged::machine::Lane;
 use quench_runtime::staged::DecodeContext;
 use quench_runtime::staged::abstract_frame::Slot;
 use quench_runtime::typed_ir::{IntRange, Reals, Type};
@@ -25,9 +24,17 @@ pub use element_grow::ElementGrow;
 use element_grow::{store_past_length, write_element};
 mod elements;
 mod frame;
+mod text;
+pub use text::text_word;
 mod frame_rows;
+mod locals;
+pub use locals::Locals;
 mod numeric;
 mod plans;
+mod representation;
+pub use representation::{closure, int32_slot, join, optional, parameter_homes, rep_of};
+mod storage;
+pub use storage::Storage;
 mod sealed;
 mod step;
 
@@ -59,6 +66,31 @@ pub enum Rep {
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
 pub trait Homes {
+    /// Facts proved by the abstract execution of this row, when available.
+    fn snapshot(&self) -> Option<&staged::abstract_frame::Snapshot> {
+        None
+    }
+
+    /// Resolve an interned literal to its data address when materializing a word.
+    fn string_address(&self, _builder: &mut Builder<'_>, _index: u32) -> Option<ir::Value> {
+        None
+    }
+
+    /// The content comparison of two text addresses. An absent operand
+    /// has no contents and compares false here.
+    fn text_contents_equal(
+        &self,
+        _builder: &mut Builder<'_>,
+        _words: [ir::Value; 2],
+    ) -> Option<ir::Value> {
+        None
+    }
+
+    /// Whether every use of this operand's home has an int32 representation.
+    fn int32_home(&self, _operand: Operand) -> bool {
+        false
+    }
+
     /// The representation `register` holds before the step.
     fn fact(&self, register: Register) -> Rep;
     /// The type `register`'s value is proven to have where its representation does not name it (an object's
@@ -99,25 +131,30 @@ pub trait Homes {
     fn this(&mut self, _builder: &mut Builder<'_>) -> Option<ir::Value> {
         None
     }
+    /// Storage for plain slots with no observable frame address.
+    fn locals(&mut self) -> Option<&mut Locals> {
+        None
+    }
     /// Environment local `slot`, which the caller keeps in a frame slot (a closed function's environment,
     /// scalar-replaced): its word and representation (`Rep::Static` and no meaningful word for a value the
     /// build holds whole), `None` where it keeps no such slot.
     fn local_load(
         &mut self,
-        _builder: &mut Builder<'_>,
-        _slot: u16,
+        builder: &mut Builder<'_>,
+        slot: u16,
     ) -> Option<(ir::Value, Rep)> {
-        None
+        self.locals()?.load(builder, slot)
     }
     /// Copies register `source` into local `slot`'s frame slot, with every fact it carries: the word copied
     /// (no meaningful word for a value the build holds whole).
     fn local_store(
         &mut self,
-        _builder: &mut Builder<'_>,
-        _slot: u16,
-        _source: Register,
+        builder: &mut Builder<'_>,
+        slot: u16,
+        source: Register,
     ) -> Option<ir::Value> {
-        None
+        let value = self.read(builder, Operand::register(source))?;
+        self.locals()?.store(builder, slot, value)
     }
     /// Defines local `slot`'s frame slot as `value`, in the representation the slot's fact after the step
     /// names (nothing for a slot that holds no word, as one in its temporal dead zone).
@@ -164,23 +201,26 @@ pub enum Flow {
     Table(ir::Value, u32),
 }
 
-/// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
-/// number as `f64`, `null` as the word 0; anything else is Static, no word.
-fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
-    use quench_runtime::staged::closed_numbers::{Absent, absent_word};
-    match value.number_int32() {
-        Some(int) => (
-            staged::closed_access::lane_constant(stage.machine(), Lane::I32, i64::from(int)),
-            Rep::Int32,
-        ),
-        None if value.as_number().is_some() => (
-            staged::closed_access::lane_constant(stage.machine(), Lane::F64, value.to_bits() as i64),
-            Rep::Float64,
-        ),
-        None if value.is_null() => (absent_word(stage.machine(), Absent::Null), Rep::Word),
-        None if value.is_undefined() => (absent_word(stage.machine(), Absent::Undefined), Rep::Word),
-        None => (stage.constant(0), Rep::Static),
+/// A pooled operand and a LoadConst result have the same machine encoding.
+pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Option<(ir::Value, Rep)> {
+    use closed_code::{constant, number};
+    use ir::types;
+    if let Some(int) = value.number_int32() {
+        return Some((constant(builder, types::I32, i64::from(int)), Rep::Int32));
     }
+    if let Some(real) = value.as_number() {
+        return Some((number(builder, real), Rep::Float64));
+    }
+    if let Some(boolean) = value.as_bool() {
+        return Some((constant(builder, types::I8, i64::from(boolean)), Rep::Byte));
+    }
+    use staged::closed_numbers::Absent;
+    let absent = match value {
+        _ if value.is_null() => Absent::Null,
+        _ if value.is_undefined() => Absent::Undefined,
+        _ => return None,
+    };
+    Some((closed_code::absent(builder, absent), Rep::Word))
 }
 
 /// The truthiness of an operand's `(word, representation)`: a boolean's byte, a word's (an object's address, 0 for `null`)

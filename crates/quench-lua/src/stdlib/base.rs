@@ -4,16 +4,32 @@ use super::helpers::{
     ARG_2, ARG_3, LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, format_lua_float,
     lookup_meta_field, lua_type_name, opt_float_arg, raise_msg,
 };
-use super::helpers_num::parse_lua_number_str;
+use crate::lexer::parse_lua_number_str;
 use crate::compiler::INTERNAL_HELPER_PREFIX;
+use quench_runtime::staged::host_rows::{HostRow, NumberParser};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 use std::io::Write;
 
 const HEX_BASE_MIN: i64 = 2;
 const HEX_BASE_MAX: i64 = 36;
-const TONUMBER_BASE_MIN_ARGS: usize = 2;
+
+pub(super) const PRINT_ROW: HostRow = HostRow::AsciiLine;
 
 pub(crate) fn host_print(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+    if let &[value] = args
+        && cx.value_type_rooted(value) == Some(ValueType::String)
+        && lookup_meta_field(cx, value, "__tostring").is_none()
+        && super::helpers::with_lua_bytes(cx, value, |bytes| {
+            if !PRINT_ROW.ascii_line(args, |_| bytes.is_ascii()) {
+                return false;
+            }
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(bytes).and_then(|()| out.write_all(b"\n"));
+            true
+        })? == Some(true)
+    {
+        return Ok(cx.undefined());
+    }
     let mut out = Vec::new();
     for (idx, &arg) in args.iter().enumerate() {
         if idx > 0 {
@@ -70,11 +86,16 @@ pub(crate) fn host_tostring(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     Ok(alloc_lua_bytes(cx, &bytes))
 }
 
+pub(super) static NUMBER_PARSER: NumberParser = NumberParser {
+    convert: parse_lua_number_str,
+    grammar: Some(&crate::lexer::NUMERAL),
+};
+
 pub(crate) fn host_tonumber(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tonumber", 1)?;
-    if args.len() < TONUMBER_BASE_MIN_ARGS
-        || matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null))
-    {
+    if NUMBER_PARSER.default_argument(args, |&base| {
+        matches!(cx.value_type_rooted(base), None | Some(ValueType::Undefined | ValueType::Null))
+    }).is_some() {
         if cx.is_exact_integer(val) {
             return Ok(val);
         }
@@ -83,7 +104,7 @@ pub(crate) fn host_tonumber(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
         }
         if let Some(bytes) = extract_lua_bytes(cx, val)? {
             let s = String::from_utf8_lossy(&bytes);
-            if let Some(num) = parse_lua_number_str(s.trim()) {
+            if let Some(num) = NUMBER_PARSER.parse(&s) {
                 return Ok(match num {
                     LuaNum::Int(i) => cx.exact_int64(i),
                     LuaNum::Float(f) => cx.float64(f),
@@ -283,9 +304,7 @@ pub(crate) fn host_pairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[Root
 
 pub(crate) fn host_ipairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "ipairs", 1)?;
-    let step_fn = lookup_global_fn(cx, "\0host:qlua_ipairs_next")?;
-    let zero = cx.exact_int64(0);
-    cx.return_multiple(&[step_fn, tbl, zero])
+    super::iterator_triple(cx, tbl, |host| &mut host.ipairs_next, super::base_pcall::ipairs_next)
 }
 
 fn check_table(args: &[RootId], cx: &mut NativeContext<'_>, name: &str, idx: usize) -> Result<RootId, RootedError> {

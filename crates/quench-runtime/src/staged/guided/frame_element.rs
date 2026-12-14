@@ -359,11 +359,11 @@ impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F
     fn proved_view(
         &mut self,
         stage: &mut Guided<S>,
-        base: Register,
+        (base, object): (Register, GuidedWord<S>),
         writable: bool,
     ) -> Option<DenseView<GuidedWord<S>>> {
         self.inner
-            .proved_view(stage.inner(), base, writable)
+            .proved_view(stage.inner(), (base, inner::<S>(object)), writable)
             .map(|view| map_dense(view, top::<S>))
     }
     #[cfg(not(stencil_build))]
@@ -395,6 +395,9 @@ impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F
     }
     fn index_free_chain(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.index_free_chain(stage.inner()).map(top::<S>)
+    }
+    fn addition_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
+        self.inner.addition_records(stage.inner()).map(top::<S>)
     }
     fn array_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.array_records(stage.inner()).map(top::<S>)

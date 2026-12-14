@@ -54,14 +54,48 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         stage: &mut Emit<'_, '_>,
         constant: staged::Constant,
     ) -> (ir::Value, Rep) {
-        constant_word(stage, constant.value)
+        if let Some(index) = constant.string_index {
+            if let Some(address) = self.homes.string_address(stage.builder, index) {
+                return (address, Rep::Word);
+            }
+            self.residue = true;
+            return (stage.constant(0), Rep::Static);
+        }
+        immediate(stage.builder, constant.value).unwrap_or_else(|| {
+            self.residue = true;
+            (stage.constant(0), Rep::Static)
+        })
     }
     /// A boolean's truthiness is its byte; a word's (an object's address, 0 for `null`) and an int32's whether it is
     /// not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`); a value the build holds
     /// whole has no word here.
     fn truthiness(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<ir::Value> {
         let operand = self.operand(stage, Operand::register(register))?;
+        if operand.1 == Rep::Word {
+            let ty = self.homes.proven_type(register)?;
+            return Some(text::word_truth(stage, operand.0, text_word(ty)));
+        }
         truthy(stage, operand)
+    }
+    fn truthiness_under(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+        rule: staged::TruthRule,
+    ) -> Option<ir::Value> {
+        if rule == staged::TruthRule::Coercive {
+            return self.truthiness(stage, register);
+        }
+        let ty = self.homes.proven_type(register)?;
+        let falsy = Type::NULLISH.join(Type::language(quench_runtime::ValueType::Boolean));
+        if ty.is_subtype(falsy.complement_languages()) {
+            return Some(closed_code::constant(stage.builder, ir::types::I8, 1));
+        }
+        match self.operand(stage, Operand::register(register))? {
+            (word, Rep::Word) => Some(text::word_truth(stage, word, false)),
+            (word, Rep::Byte) => Some(word),
+            _ => None,
+        }
     }
     fn branch(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> Flow {
         Flow::Branch(condition)

@@ -3,6 +3,22 @@
 use super::*;
 
 impl<'a> NativeContext<'a> {
+    /// Install a host's declared operations as ordinary own data properties.
+    /// The target is a fresh record owned by the host, as during global setup.
+    pub fn install_host_functions(
+        &mut self,
+        target: RootId,
+        members: &[(&str, HostFunctionId)],
+    ) -> Result<(), RootedError> {
+        let target = self.vm.embedding_value(target).map_err(|e| self.error(e))?;
+        for &(key, id) in members {
+            self.vm
+                .install_host_function(target, Some(key), id)
+                .map_err(|error| self.error(error))?;
+        }
+        Ok(())
+    }
+
     /// Capture a guest value as private native environment data, traced by the VM.
     pub fn host_function_with_data(
         &mut self,

@@ -131,3 +131,30 @@ fn a_remainder_by_a_positive_divisor_stays_below_it() {
     assert!(!missed);
     assert_eq!(slot.ty.int_range(), Some(IntRange { min: 0, max: 15 }));
 }
+
+#[test]
+fn value_equality_only_exposes_two_possible_objects_to_a_hook() {
+    use quench_runtime::ValueType;
+    use quench_runtime::staged::{Allocation, ArithFrame, Comparison, GeneralBinary};
+    use quench_runtime::typed_ir::Type;
+    for negated in [false, true] {
+        let operator = Comparison::ValueEquality { negated }.operator().unwrap();
+        for right in [ValueType::Undefined, ValueType::Object] {
+            let mut stage = Abstract::default();
+            let mut frame = AbstractFrame::new(REGISTERS, Slot::ANY);
+            frame.slots[0] = Slot {
+                value: stage.allocate((0, 0), Allocation::Closure { function: 7 }),
+                ty: Type::language(ValueType::Function),
+            };
+            frame.slots[1] = Slot::of_type(Type::language(right));
+            let binary = GeneralBinary {
+                operator,
+                left: Operand::register(LEFT),
+                right: Operand::register(RIGHT),
+            };
+            let (_, ty) = frame.general_binary(&mut stage, binary).unwrap();
+            assert_eq!(ty, Type::language(ValueType::Boolean));
+            assert_eq!(stage.take_released().contains(&7), right == ValueType::Object);
+        }
+    }
+}

@@ -101,19 +101,6 @@ impl Value {
         is_double_bits(self.0)
     }
 
-    #[inline(always)]
-    pub fn as_int(self) -> Option<i32> {
-        is_int_bits(self.0).then_some(self.0 as u32 as i32)
-    }
-
-    /// The int32 a Number value denotes, other than -0: `exact_int32` of its number. It reads a double-encoded
-    /// integral value too (a `Float64` constant's, which the loader keeps as a double), where `as_int` reads only
-    /// the int32 encoding. The one classification every tier's constant word asks.
-    #[inline(always)]
-    pub fn number_int32(self) -> Option<i32> {
-        exact_int32(self.as_number()?)
-    }
-
     /// The bits of a slot whose Wasm type is statically f64, for an operator
     /// whose result depends on a NaN operand only through being a NaN (float
     /// arithmetic and comparison). A boxed payload's bits are a quiet NaN, so
@@ -162,37 +149,12 @@ impl Value {
         (tags & TAG_MASK == 0).then_some((left.0 as u32 as i32, right.0 as u32 as i32))
     }
 
-    /// Whether the value is an int32, tested on the shifted tag field as `as_number` tests
-    /// it, so that after an `as_number` of the same value LLVM reuses that test (a double's
-    /// field already failed it) instead of masking the word again.
-    #[inline(always)]
-    pub(crate) fn has_int_tag_field(self) -> bool {
-        (self.0 >> TAG_SHIFT) as u32 == (TAG_INT >> TAG_SHIFT) as u32
-    }
-
-    /// The Number this value holds. Doubles are tested first: arithmetic that reaches this
-    /// conversion has already handled the integer pair.
-    #[inline(always)]
-    pub fn as_number(self) -> Option<f64> {
-        // One shifted tag field for both tests: a mask-and-compare integer test beside the
-        // range test let LLVM evaluate both with flag materializations and a select (14
-        // instructions per operand) where a double needs four.
-        let field = (self.0 >> TAG_SHIFT) as u32;
-        if !self.is_tagged() {
-            Some(f64::from_bits(self.0))
-        } else if field == (TAG_INT >> TAG_SHIFT) as u32 {
-            Some(f64::from(self.0 as u32 as i32))
-        } else {
-            None
-        }
-    }
-
     /// `as_number` without branches, for loops over many values: whether the value is a
     /// Number, whether it is an int32 (whose payload is its low 32 bits), and its bits as a
     /// double (the Number itself when it is a double).
     #[inline(always)]
     pub fn number_parts(self) -> (bool, bool, f64) {
-        let int = self.has_int_tag_field();
+        let int = is_int_bits(self.0);
         (int || !self.is_tagged(), int, f64::from_bits(self.0))
     }
 

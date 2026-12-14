@@ -44,10 +44,7 @@ impl Vm {
             target,
             signature: Rc::new(crate::wasm::WasmHostSignature { signature, owner }),
         });
-        let function = self.native_with_env(Native::WasmHost, environment);
-        self.set_builtin_function_name(function, name)?;
-        self.set_wasm_host_function_length(function, length)?;
-        Ok(function)
+        Ok(self.named_native_function(Native::WasmHost, environment, name, length as f64))
     }
 
     /// Lowers the bootstrap program that hosts Wasm functions run in, when no program exists yet.
@@ -66,21 +63,6 @@ impl Vm {
             self.initialize_shared(&bootstrap.program, super::builtins::RealmScope::Core)?;
         }
         Ok(())
-    }
-
-    /// Defines the `length` of a host function: its parameter count, read-only and configurable.
-    fn set_wasm_host_function_length(
-        &mut self,
-        function: Value,
-        length: usize,
-    ) -> Result<(), JsError> {
-        let atom = self.atom.length;
-        self.set_property_with_attributes(
-            function,
-            atom,
-            Value::number(length as f64),
-            PropertyAttributes::READ_ONLY,
-        )
     }
 
     pub(crate) fn invoke_wasm_host_function(
