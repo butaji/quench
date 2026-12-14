@@ -186,10 +186,8 @@ pub(crate) use operation::kind as op_kind;
 mod steps;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use steps::{
-    RowStep, step, step_arith, step_arith_of, step_flow, step_flow_of, step_generic,
-    step_generic_of, step_keyed, step_keyed_of, step_local, step_local_of, step_names,
-    step_names_of, step_number, step_of, step_property, step_property_of, step_value,
-    step_value_of,
+    step, step_arith_of, step_flow_of, step_generic_of, step_keyed_of, step_local_of,
+    step_names_of, step_of, step_property_of, step_value_of,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/names.rs"]
