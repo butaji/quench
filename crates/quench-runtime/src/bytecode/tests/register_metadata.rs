@@ -44,3 +44,28 @@ fn register_row_trait_tags_exactly_the_register_move_local_and_jump_rows() {
     expected.sort_by_key(|op| *op as u16);
     assert_eq!(tagged, expected);
 }
+
+#[test]
+fn implicit_receivers_are_shared_by_activations_and_arrow_chains() {
+    for (source, expected) in [
+        ("function make() { return x => { this.x = x; }; }", true),
+        ("'use strict'; function make() { return x => { this.x = x; }; }", true),
+        ("function make() { return () => this.run(); }", true),
+        ("function make() { return () => () => this.x; }", true),
+        ("function make() { return x => x + 1; }", false),
+    ] {
+        let program = crate::Engine::specialize(source, "receiver.js").unwrap();
+        let mut arrows = 0;
+        for index in 0..program.function_count() {
+            let function = program.function(index);
+            if function.is_arrow {
+                let id = index as u32;
+                assert_eq!(activation_reads_this(&program, function), expected, "{source}");
+                assert_eq!(arrow_chain_reads_implicit_bindings(&program, id), expected, "{source}");
+                assert!(!arrow_chain_reads_bindings_beside_this(&program, id), "{source}");
+                arrows += 1;
+            }
+        }
+        assert!(arrows > 0, "{source}");
+    }
+}

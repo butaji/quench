@@ -35,12 +35,9 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
 
     #[inline(always)]
     fn kind(&mut self, _: &mut Concrete, getter: Value) -> GetterKind {
-        match unsafe { vm(self.cx) }.function_record(getter) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(_),
-                ..
-            }) => GetterKind::Native,
-            _ => GetterKind::Script,
+        match super::native_calls::callee_native(unsafe { vm(self.cx) }, getter) {
+            Some(_) => GetterKind::Native,
+            None => GetterKind::Script,
         }
     }
 
@@ -232,19 +229,10 @@ fn call_native_getter(
     // A native getter can leave the lane and observe its caller, just as a
     // script getter can. Promote the reading leaf before entering the native.
     materialize_running_leaf_in_lane(cx);
-    let Some(FunctionRecord {
-        kind: FunctionKind::Native(native),
-        ..
-    }) = unsafe { vm(cx) }.function_record(getter)
-    else {
-        unreachable!("`kind` named the getter native");
-    };
-    match native_complete_in_lane(
-        cx,
-        ip,
-        i,
-        call_native_in_lane(cx, ip, *native, getter, base, &[]),
-    ) {
+    let native = super::native_calls::callee_native(unsafe { vm(cx) }, getter)
+        .expect("`kind` named the getter native");
+    let result = call_native_in_lane(cx, ip, native, getter, base, &[]);
+    match native_complete_in_lane(cx, ip, i, result) {
         Resumed::At(r, next, _) => Ok((r, next)),
         Resumed::Exit(next) => Err(next),
     }

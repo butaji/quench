@@ -9,7 +9,7 @@ use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
 use super::abstract_word::AbstractWord;
 use super::{Allocation, Constant};
-use crate::heap::Native;
+use crate::heap::{Native, TYPED_ARRAYS, TypedArrayKind};
 use crate::typed_ir::Type;
 use crate::vm::native_rows::{
     GLOBAL_HOLDERS, Global, Holder, MATH_CONSTANTS, Made, holder_native, object_prototype_has,
@@ -29,12 +29,17 @@ pub(super) enum Parent {
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
     match (allocation, position) {
         (_, Position::Intrinsic(Holder::ObjectPrototype)) => Parent::End,
+        (_, Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype)) => {
+            Parent::Opaque
+        }
         (_, Position::Intrinsic(holder)) if function_holder(holder) => {
             Parent::Realm(Holder::FunctionPrototype)
         }
         (_, Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_)) => {
             Parent::Realm(Holder::ObjectPrototype)
         }
+        // The intervening %TypedArray% constructor owns inherited methods.
+        (_, Position::Native(native)) if native.is_typed_array_kind_constructor() => Parent::Opaque,
         (_, Position::Native(_)) | (Allocation::Closure { .. }, _) => {
             Parent::Realm(Holder::FunctionPrototype)
         }
@@ -62,6 +67,11 @@ fn function_site(allocation: Allocation, position: Position) -> bool {
 /// Whether a holder is a constructor the realm binds, whose chain goes on at `Function.prototype`.
 fn function_holder(holder: Holder) -> bool {
     matches!(holder.global(), Some(Global::Constructor(..)))
+}
+
+fn constant_slot(number: Value) -> Slot {
+    let (value, ty) = constant_word(Constant::untyped(number));
+    Slot { value, ty }
 }
 
 impl Abstract {
@@ -133,6 +143,23 @@ impl Abstract {
         if function_site(allocation, position) && matches!(name, "name" | "length") {
             return Some(Slot::ANY);
         }
+        self.intrinsic_own(position, prototype, name)
+    }
+
+    fn intrinsic_own(&mut self, position: Position, prototype: bool, name: &str) -> Option<Slot> {
+        // Uint8Array has additional native rows on its own holders.
+        let kind = match position {
+            Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype) => {
+                TypedArrayKind::Uint8
+            }
+            Position::Native(native) => TypedArrayKind::of_constructor(native)?,
+            Position::Intrinsic(holder) => return self.holder_own(holder, (prototype, name)),
+            _ => return None,
+        };
+        let (key, width) = crate::vm::typed_array_install::element_width(kind);
+        if key == name {
+            return Some(constant_slot(width));
+        }
         match position {
             Position::Intrinsic(holder) => self.holder_own(holder, (prototype, name)),
             _ => None,
@@ -160,8 +187,7 @@ impl Abstract {
             .iter()
             .find(|(constant, _)| *constant == name);
         if let (Holder::Math, Some((_, value))) = (holder, constant) {
-            let (value, ty) = constant_word(Constant::untyped(Value::number(*value)));
-            return Some(Slot { value, ty });
+            return Some(constant_slot(Value::number(*value)));
         }
         match holder.global() {
             Some(Global::Constructor(Some(object), _)) if prototype => {
@@ -208,7 +234,10 @@ impl Abstract {
         }
         let Some(&(_, holder, _)) = GLOBAL_HOLDERS.iter().find(|(global, ..)| *global == &*name)
         else {
-            return self.host_global(&name);
+            return match TYPED_ARRAYS.iter().find(|row| row.name == &*name) {
+                Some(row) => Some(self.native_value(row.native)),
+                None => self.host_global(&name),
+            };
         };
         Some(self.holder_object(holder))
     }
