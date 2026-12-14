@@ -226,7 +226,7 @@ impl StoppedRecordSweep<'_> {
                 RecordSweep::Dead(_record_id, collection) => {
                     self.properties
                         .release_ordinary(collection.object.properties(self.extras));
-                    collection.entries.record().release(self.collection_arenas);
+                    collection.entries.release(self.collection_arenas);
                 }
             })
     }
