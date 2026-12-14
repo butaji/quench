@@ -35,7 +35,7 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 #[derive(Default)]
 pub struct Specializations {
     registry: Dependencies,
-    installed: Memo<LaneRow>,
+    installed: Memo<Key, LaneRow>,
 }
 
 impl Specializations {
@@ -59,17 +59,20 @@ impl Specializations {
         combinator: Combinator,
         build: impl FnOnce(&Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
-        let key = Key::new(combinator, vec![specialization.stamp()]);
+        let key = Key::single(combinator, specialization.stamp());
         let mut budget = NO_CODE;
         self.installed
-            .get_or_specialize(&mut self.registry, &QUICKENED, &mut budget, key, || build(&snapshot))
+            .get_or_specialize(&mut self.registry, &QUICKENED, &mut budget, key, || {
+                let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
+                build(&snapshot)
+            })
             .ok()
             .map(|entry| *entry.residual())
     }
 
     /// Retires every installed row resting on `change`'s dependency: the frames the engine requickens generic.
     pub fn retire(&mut self, change: &Change) -> AffectedFrames {
-        self.installed.retire(&mut self.registry, change)
+        let (affected, _rows) = self.installed.retire(&mut self.registry, change);
+        affected
     }
 }

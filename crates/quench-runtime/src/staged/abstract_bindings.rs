@@ -101,7 +101,7 @@ impl Abstract {
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
-    fn host_lacks(&self, atom: u32) -> bool {
+    pub(super) fn host_lacks(&self, atom: u32) -> bool {
         let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom as usize))
         else {
             return false;

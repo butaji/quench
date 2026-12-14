@@ -97,6 +97,10 @@ fn numbers_and_legacy_heap_references_round_trip() {
         let round = Value::number(value).as_number().unwrap();
         assert!(round == value || round.is_nan() && value.is_nan());
     }
+    for value in [Value::NULL, Value::UNDEFINED, Value::TRUE, Value::FALSE, Value::heap(42)] {
+        assert_eq!(value.as_number(), None);
+        assert_eq!(value.number_int32(), None);
+    }
     assert_eq!(Value::TRUE.as_bool(), Some(true));
     assert_eq!(Value::heap(42).heap_index(), Some(42));
     assert_eq!(

@@ -76,11 +76,11 @@ impl Slot {
     }
 }
 
-/// A Number constant as its machine word (an int32's low bits, else its binary64), as the closed
-/// frame holds it; any other constant as its value's bits, typed as its value alone types it where
-/// the constant keeps no type.
+/// Preserve the loaded representation. An integral binary64 still occupies a double word.
+/// Only a tagged int32 proves that reading the low bits yields the integer. Other constants
+/// retain their value bits and any type supplied by the decoder.
 pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
-    match constant.value.number_int32() {
+    match constant.value.as_int() {
         Some(int) => (
             AbstractValue::constant(u64::from(int as u32)),
             Type::int(IntRange::singleton(int)),

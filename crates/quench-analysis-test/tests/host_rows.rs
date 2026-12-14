@@ -389,3 +389,9 @@ fn optional_numbers_do_not_decide_equality_by_their_tags() {
     ";
     assert_eq!(lines(source), 2);
 }
+
+#[test]
+fn a_missing_row_is_not_proof_of_a_missing_global() {
+    let source = "if (root.unknown) root.send('yes'); else root.send('no');";
+    assert_eq!(lines(source), 2);
+}

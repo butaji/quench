@@ -484,3 +484,6 @@ fn number_choices_preserve_zero_fraction_and_absence() {
         }
     }
 }
+
+#[path = "projected_calls/globals.rs"]
+mod globals;

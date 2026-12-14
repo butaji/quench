@@ -205,7 +205,7 @@ pub enum Flow {
 pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Option<(ir::Value, Rep)> {
     use closed_code::{constant, number};
     use ir::types;
-    if let Some(int) = value.number_int32() {
+    if let Some(int) = value.as_int() {
         return Some((constant(builder, types::I32, i64::from(int)), Rep::Int32));
     }
     if let Some(real) = value.as_number() {

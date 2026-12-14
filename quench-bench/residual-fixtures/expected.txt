@@ -135,3 +135,5 @@ number_pair.lua a|0|different|aot
 number_pair.lua a b|0|same|aot
 number_equal.lua|0|missing|aot
 number_equal.lua yes|0|zero|aot
+missing_global.lua|0|missing|aot
+missing_global.lua yes|0|present|aot

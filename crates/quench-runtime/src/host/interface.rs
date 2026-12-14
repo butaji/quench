@@ -202,6 +202,14 @@ pub trait Host: core::any::Any {
         None
     }
 
+    /// Other global names installed by a bare host, beyond its global
+    /// functions, bodies, strings, argument table and global alias.
+    /// Return a complete list only for a realm with no implicit bindings
+    /// or inherited globals. An open realm cannot prove a name absent.
+    fn additional_globals(&self) -> Option<Vec<&'static str>> {
+        None
+    }
+
     /// Global closures whose bytecode is also available to the program.
     fn global_bodies(&self) -> &'static [crate::bytecode::GlobalBody] {
         &[]
