@@ -17,7 +17,7 @@ pub struct Prototypes {
     /// %Promise% of the current realm (`Vm::intrinsic_promise_constructor`), kept beside the
     /// intrinsics table's entry and following the active realm with `promise_proto`.
     pub(super) promise_constructor: Value,
-    /// %Number.prototype% of the main realm: a number primitive's field read takes it
+    /// %Number.prototype% of the current realm: a number primitive's field read takes it
     /// through the site's cache as a string's takes `string_proto`.
     pub(super) number: Value,
     /// The metadata descriptors (Lua metatables) of string and number primitives. A

@@ -93,7 +93,7 @@ impl Vm {
     }
 
     /// `realm`'s `Object.prototype`: the VM field for the active realm, which follows it
-    /// (`REALM_FOLLOWING_PROTOTYPES`), and the intrinsics table for any other.
+    /// (`RealmPrototypes`), and the intrinsics table for any other.
     #[inline]
     pub fn realm_object_prototype(&self, realm: Value) -> Value {
         if realm == self.realm.globals {
@@ -121,7 +121,7 @@ impl Vm {
     }
 
     /// `realm`'s `Array.prototype`. The active realm's is the field that follows it
-    /// (`Vm::realm_prototype_field`), read without the table.
+    /// (`RealmPrototypes`), read without the table.
     #[inline(always)]
     pub fn array_prototype_for_realm(&self, realm: Value) -> Value {
         if realm == self.realm.globals {
