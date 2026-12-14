@@ -46,6 +46,7 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
+        let stage = crate::staged::Concrete::reading(self);
         let Self {
             slots,
             properties,
@@ -66,7 +67,7 @@ impl Heap {
             // Carries the exotic bit: a match proves it ordinary.
             return false;
         }
-        let stored = store_exact_slot(data, properties, extras, elements, slot, value, layout, referent);
+        let stored = store_exact_slot(stage, data, properties, extras, elements, slot, value, layout, referent);
         if stored && value.heap_index().is_some() {
             self.remember(index);
         }
@@ -83,6 +84,7 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
+        let stage = crate::staged::Concrete::reading(self);
         let Self {
             array_records,
             object_records,
@@ -97,7 +99,7 @@ impl Heap {
         let data = unsafe { array_records.get_live_mut_storing(id, value) };
         // Carries the exotic bit: a match proves the store ordinary.
         data.exact_shape() == shape
-            && store_exact_slot(data, properties, extras, elements, slot, value, layout, referent)
+            && store_exact_slot(stage, data, properties, extras, elements, slot, value, layout, referent)
     }
 
     /// Appends `value` as the next property of `object`, which moves to `shape`, whose

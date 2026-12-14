@@ -282,7 +282,6 @@ pub mod mutation;
 mod object_storage;
 mod property_adds;
 mod property_reads;
-pub use property_reads::PropertyTables;
 mod property_stores;
 mod property_writes;
 mod setup;

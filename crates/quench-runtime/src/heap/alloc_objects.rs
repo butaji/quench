@@ -248,7 +248,8 @@ impl Heap {
     #[inline(always)]
     pub(super) fn admit_object_contents(&mut self, object: &Object) {
         if self.properties.tracks() {
-            join_object_slot_values(object, &mut self.properties, &self.object_records, &self.extras_arena);
+            let stage = crate::staged::Concrete::reading(self);
+            join_object_slot_values(object, &mut self.properties, &self.object_records, &self.extras_arena, stage);
         }
     }
 }

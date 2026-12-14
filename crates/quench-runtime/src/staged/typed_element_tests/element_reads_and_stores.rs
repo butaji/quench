@@ -37,8 +37,9 @@ fn a_read_leaves_past_the_elements_at_a_negative_index_and_for_a_kind_without_a_
         registers: [0, Value::integer(0).to_bits(), 0],
         view,
     };
+    let heap = crate::heap::Heap::new();
     assert!(matches!(
-        step(&mut Concrete::new(), &mut frame, READ),
+        step(&mut Concrete::reading(&heap), &mut frame, READ),
         Step::Unresolved
     ));
 }

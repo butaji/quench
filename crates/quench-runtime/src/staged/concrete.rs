@@ -30,6 +30,25 @@ const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 #[derive(Clone, Copy)]
 pub struct Arenas([u64; 4]);
 
+impl Arenas {
+    /// The four bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, extras records, element runs and environment runs.
+    #[inline(always)]
+    pub(crate) fn of(
+        values: &crate::value_vec::ValueArena,
+        extras: &crate::heap::extras_arena::ExtrasArena,
+        elements: &crate::heap::ElementArena,
+        environment: &crate::heap::EnvironmentRuns,
+    ) -> Self {
+        Self([
+            values.values_base() as u64,
+            extras.records_base() as u64,
+            elements.runs_base() as u64,
+            environment.base() as u64,
+        ])
+    }
+}
+
 /// No arena bases: a stage that resolves no arena id. An id row on it does not compile.
 #[derive(Clone, Copy)]
 pub struct NoArenas;
@@ -53,6 +72,12 @@ impl Concrete<NoArenas> {
     }
 }
 
+impl Default for Concrete<NoArenas> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<A> Concrete<A> {
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
     #[inline(always)]
@@ -70,19 +95,25 @@ impl<A> Concrete<A> {
 }
 
 impl Concrete<Arenas> {
+    /// The stage of reads over `arenas`: the bases an operation resolves an arena id against.
+    #[inline(always)]
+    pub(crate) fn over(arenas: Arenas) -> Self {
+        Self {
+            arenas,
+            heap: std::ptr::null(),
+        }
+    }
+
     /// The stage of reads from `heap`'s arenas: the property values, extras records, element runs and
     /// environment runs an operation resolves an id against. No store barrier: a caller takes its own.
     #[inline(always)]
     pub fn reading(heap: &crate::heap::Heap) -> Self {
-        Self {
-            arenas: Arenas([
-                heap.arena_values_base() as u64,
-                heap.extras_record_base() as u64,
-                heap.element_run_base() as u64,
-                heap.environment_run_base() as u64,
-            ]),
-            heap: std::ptr::null(),
-        }
+        Self::over(Arenas::of(
+            &heap.properties,
+            &heap.extras_arena,
+            &heap.element_arena,
+            &heap.environment_runs,
+        ))
     }
 
     /// `storing` over the running VM's heap.
@@ -99,17 +130,6 @@ impl Concrete<Arenas> {
         let mut stage = Self::reading(unsafe { &*heap });
         stage.heap = heap;
         stage
-    }
-}
-
-#[cfg(test)]
-impl Concrete<Arenas> {
-    /// A stage over the environment runs at `runs` alone, for the environment tests' standalone runs.
-    pub(crate) fn for_environment_runs(runs: *const u64) -> Self {
-        Self {
-            arenas: Arenas([0, 0, 0, runs as u64]),
-            heap: std::ptr::null(),
-        }
     }
 }
 

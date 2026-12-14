@@ -203,8 +203,10 @@ impl Heap {
         }
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
         let referent = self.record_stored_referent(record_id, slot, value);
+        let stage = crate::staged::Concrete::reading(self);
         let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
         store_exact_slot(
+            stage,
             data,
             &mut self.properties,
             &mut self.extras_arena,
@@ -240,8 +242,10 @@ impl Heap {
     ) -> bool {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
         let referent = self.record_stored_referent(record_id, slot, value);
+        let stage = crate::staged::Concrete::reading(self);
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
         store_exact_slot(
+            stage,
             data,
             &mut self.properties,
             &mut self.extras_arena,

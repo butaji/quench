@@ -354,7 +354,7 @@ pub unsafe fn concrete_environment_slot_store(
 mod tests {
     use super::*;
     use crate::Value;
-    use crate::heap::{EnvironmentRun, EnvironmentRuns};
+    use crate::heap::{ElementArena, EnvironmentRun, EnvironmentRuns};
 
     #[test]
     fn a_dense_capture_reads_ordinary_values_and_leaves_past_the_run_or_at_a_marker() {
@@ -391,6 +391,17 @@ mod tests {
         assert_eq!((first.holes, second.holes), (vec![2, 16], vec![9, 72]));
     }
 
+    /// A stage over the environment runs of `runs` alone. The other bases are of arenas this stage
+    /// never reads: an environment read touches the environment base only.
+    fn environment_stage(runs: &EnvironmentRuns) -> Concrete<Arenas> {
+        let (values, extras, elements) = (
+            crate::value_vec::ValueArena::default(),
+            crate::heap::extras_arena::ExtrasArena::default(),
+            ElementArena::default(),
+        );
+        Concrete::over(Arenas::of(&values, &extras, &elements, runs))
+    }
+
     fn runs_of(values: impl ExactSizeIterator<Item = Value>) -> (EnvironmentRuns, EnvironmentRun) {
         let mut runs = EnvironmentRuns::default();
         let run = runs.from_values(values);
@@ -403,7 +414,7 @@ mod tests {
         let (runs, run) = runs_of([Value::number(7.0), Value::DELETED].into_iter());
         let store = |slot| unsafe {
             concrete_environment_slot_store(
-                &mut Concrete::for_environment_runs(runs.base()),
+                &mut environment_stage(&runs),
                 run.storage_word(),
                 slot,
                 Value::number(9.0),
@@ -428,7 +439,7 @@ mod tests {
         for slot in 0..4u16 {
             // SAFETY: `runs` is live.
             let read = unsafe {
-                concrete_environment_slot(&mut Concrete::for_environment_runs(runs.base()), run.storage_word(), slot)
+                concrete_environment_slot(&mut environment_stage(&runs), run.storage_word(), slot)
             };
             assert_eq!(
                 read.map(Value::to_bits),
@@ -466,7 +477,7 @@ mod tests {
         let (mut runs, run) = iteration_copy_with_a_shared_slot();
         let define = |runs: &EnvironmentRuns, slot| unsafe {
             concrete_environment_slot_define(
-                &mut Concrete::for_environment_runs(runs.base()),
+                &mut environment_stage(&runs),
                 run.storage_word(),
                 slot,
                 Value::number(9.0),
@@ -477,7 +488,7 @@ mod tests {
         assert!(!define(&runs, 2), "a shared slot is the helper's");
         assert!(!define(&runs, 3), "past the run leaves");
         // SAFETY: as above.
-        assert!(unsafe { concrete_environment_slot_open(&mut Concrete::for_environment_runs(runs.base()), run.storage_word(), 0) });
+        assert!(unsafe { concrete_environment_slot_open(&mut environment_stage(&runs), run.storage_word(), 0) });
         assert_eq!(runs.dense_plain(run, 0).map(Value::to_bits), None, "the dead zone is open");
         assert_eq!(
             runs.dense_plain(run, 1).map(Value::to_bits),

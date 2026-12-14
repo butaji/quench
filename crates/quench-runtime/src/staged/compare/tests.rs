@@ -4,7 +4,7 @@ use crate::ValueType;
 use crate::bytecode::{Op, Register};
 use crate::staged::tests::ConcreteFrame;
 use crate::staged::{
-    ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans,
+    Arenas, ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GlobalFrame, NoPlans,
     NumericFrame, OperandObservation, PropertyFrame, Stage,
 };
 use crate::typed_ir::Type;
@@ -46,7 +46,7 @@ impl Probe {
     }
 }
 
-impl Frame<Concrete> for Probe {
+impl Frame<Concrete<Arenas>> for Probe {
     type Fact = ();
     type Control = Edge;
     fn fact(&self, _register: Register) {}
@@ -56,52 +56,52 @@ impl Frame<Concrete> for Probe {
     fn refine(&mut self, register: Register, ty: Type, edge: Edge) {
         self.refined.push((register, ty, edge));
     }
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         self.registers[usize::from(register)]
     }
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
+    fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
         self.registers[usize::from(register)] = value;
     }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+    fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
-    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
+    fn define_this(&mut self, _stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
         self.registers[usize::from(destination)] = this;
     }
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
+    fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
     }
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
+    fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, _register: Register) -> Option<bool> {
         None
     }
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
+    fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> Edge {
         if condition {
             Edge::Target
         } else {
             Edge::Following
         }
     }
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
+    fn jump(&mut self, _stage: &mut Concrete<Arenas>) -> Edge {
         Edge::Target
     }
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
+    fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
 
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         self.records
     }
 }
 
-impl crate::staged::HostStepFrame<Concrete> for Probe {}
+impl crate::staged::HostStepFrame<Concrete<Arenas>> for Probe {}
 
-impl GlobalFrame<Concrete> for Probe {}
+impl GlobalFrame<Concrete<Arenas>> for Probe {}
 
-impl EnvironmentFrame<Concrete> for Probe {}
+impl EnvironmentFrame<Concrete<Arenas>> for Probe {}
 
-impl crate::staged::CallFrame<Concrete> for Probe {}
-impl crate::staged::ElementFrame<Concrete> for Probe {}
-impl PropertyFrame<Concrete> for Probe {
+impl crate::staged::CallFrame<Concrete<Arenas>> for Probe {}
+impl crate::staged::ElementFrame<Concrete<Arenas>> for Probe {}
+impl PropertyFrame<Concrete<Arenas>> for Probe {
     type Plans = NoPlans;
     fn plans(&self) -> NoPlans {
         NoPlans
@@ -109,17 +109,17 @@ impl PropertyFrame<Concrete> for Probe {
 
 }
 
-impl crate::staged::AllocationFrame<Concrete> for Probe {}
+impl crate::staged::AllocationFrame<Concrete<Arenas>> for Probe {}
 
-impl ArithFrame<Concrete> for Probe {
-    fn general_decision(&mut self, _stage: &mut Concrete, binary: GeneralBinary) -> Option<(u64, ())> {
+impl ArithFrame<Concrete<Arenas>> for Probe {
+    fn general_decision(&mut self, _stage: &mut Concrete<Arenas>, binary: GeneralBinary) -> Option<(u64, ())> {
         self.calls.push(binary);
         self.answer
             .map(|holds| (Value::boolean(holds).to_bits(), ()))
     }
     fn int_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
@@ -127,7 +127,7 @@ impl ArithFrame<Concrete> for Probe {
     }
     fn int32_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
@@ -140,7 +140,7 @@ impl ArithFrame<Concrete> for Probe {
     }
     fn number_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
@@ -154,13 +154,13 @@ impl ArithFrame<Concrete> for Probe {
     fn general_operators(&self) -> bool {
         self.general
     }
-    fn observe_operands(&mut self, _: &mut Concrete, pair: [Operand; 2], fact: OperandObservation) {
+    fn observe_operands(&mut self, _: &mut Concrete<Arenas>, pair: [Operand; 2], fact: OperandObservation) {
         assert_eq!(pair, [Operand::register(0), Operand::register(1)]);
         self.observations.push(fact);
     }
     fn prove_number(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _register: Register,
         _miss: (),
     ) -> Option<()> {
@@ -170,14 +170,14 @@ impl ArithFrame<Concrete> for Probe {
     fn html_dda_possible(&self) -> bool {
         self.html_dda
     }
-    fn stable_prototype(&mut self, _stage: &mut Concrete, _constructor: Register) -> Option<u64> {
+    fn stable_prototype(&mut self, _stage: &mut Concrete<Arenas>, _constructor: Register) -> Option<u64> {
         self.prototype
     }
     fn int_fact(&self) {}
     fn number_fact(&self) {}
 }
 
-impl NumericFrame<Concrete> for Probe {}
+impl NumericFrame<Concrete<Arenas>> for Probe {}
 
 /// The step of the comparison jump of registers 0 and 1 over `frame`.
 fn run(frame: &mut Probe, comparison: Comparison, negate: bool) -> Step<u64, Edge> {
@@ -187,7 +187,8 @@ fn run(frame: &mut Probe, comparison: Comparison, negate: bool) -> Step<u64, Edg
         right: Operand::register(1),
         negate,
     };
-    crate::staged::step(&mut Concrete::new(), frame, operation)
+    let heap = crate::heap::Heap::new();
+    crate::staged::step(&mut Concrete::reading(&heap), frame, operation)
 }
 
 /// The edge a comparison jump of registers 0 and 1 takes on the interpreter's stage.

@@ -61,7 +61,7 @@ fn assert_unrolled_walk_matches_loop(world: &World) {
     for start in world.objects {
         for target in targets {
             for links in 0..6 {
-                let mut stage = Concrete::new();
+                let mut stage = Concrete::reading(&world.heap);
                 let looped =
                     stage.walk_prototypes(world.records(), world.record(start), target, links);
                 let unrolled = crate::staged::object::walk_prototypes(
@@ -78,9 +78,9 @@ fn assert_unrolled_walk_matches_loop(world: &World) {
 }
 
 fn assert_walk_answers(world: &World) {
-    let mut stage = Concrete::new();
+    let mut stage = Concrete::reading(&world.heap);
     let [leaf, middle, root, other] = world.objects;
-    let walk = |stage: &mut Concrete, start, prototype, links| {
+    let walk = |stage: &mut Concrete<crate::staged::Arenas>, start, prototype, links| {
         stage.walk_prototypes(
             world.records(),
             world.record(start),

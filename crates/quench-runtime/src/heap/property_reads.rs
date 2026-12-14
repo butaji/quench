@@ -2,20 +2,6 @@
 
 use super::*;
 
-/// The two address spaces an own-property layout can select. Capture both
-/// from the owning heap before projecting any property operation.
-#[derive(Clone, Copy)]
-pub struct PropertyTables {
-    pub(crate) values: *const Value,
-    pub(crate) extras: *const u8,
-}
-
-impl PropertyTables {
-    pub(super) fn of(values: &ValueArena, extras: &ExtrasArena) -> Self {
-        Self { values: values.values_base(), extras: extras.records_base().cast() }
-    }
-}
-
 impl Heap {
     #[inline]
     pub(crate) fn sparse_get(&self, object: Value, index: usize) -> Option<Value> {
@@ -120,7 +106,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
-        unsafe { read_exact_slot(object, self, slot) }
+        unsafe { read_exact_slot(object, crate::staged::Concrete::reading(self), slot) }
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety
