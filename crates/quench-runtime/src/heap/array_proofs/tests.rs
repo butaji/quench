@@ -1,7 +1,7 @@
 //! Tests of array storage proofs: copy-on-write, retirement and lane scopes.
 
-use crate::heap::mutation::Integrity;
 use super::*;
+use crate::heap::mutation::Integrity;
 use crate::heap::{ArrayObject, Object};
 
 fn array(heap: &mut Heap) -> Value {
@@ -9,6 +9,57 @@ fn array(heap: &mut Heap) -> Value {
         Object::new(Value::NULL),
         [Value::integer(1), Value::integer(2)],
     ))
+}
+
+#[test]
+fn a_reused_slot_cannot_carry_permission_or_origin_across_bases() {
+    let mut heap = Heap::new();
+    let zero = array(&mut heap);
+    let one = heap.alloc_fresh_array(
+        Value::NULL,
+        ArrayElements::from_fn_one_based(3, |_| Value::integer(1)),
+    );
+    let mut proofs = Box::new(ArrayStorageProofs::new());
+    let _scope = LaneProofScope::enter();
+    let alias = ARRAY_PROOF_SLOTS as u16;
+    assert!(!proofs.holds(alias, zero));
+    assert!(!proofs.declines(alias, zero));
+    for base in [one, zero, one] {
+        assert!(heap.prove_array_storage(&mut proofs, alias, base));
+        let (address, len, writes, origin) = heap.array_storage_span(base).unwrap();
+        assert_eq!(origin, i64::from(base == one));
+        assert_eq!(writes, len);
+        let span = Some((address, len, origin as u8));
+        assert_eq!(proofs.span(0, base, true), span);
+        assert_eq!(proofs.span(alias, base, false), span);
+        let other = if base == one { zero } else { one };
+        assert!(proofs.span(0, other, true).is_none());
+        assert!(proofs.span(0, other, false).is_none());
+    }
+}
+
+#[test]
+fn a_decline_replaces_a_live_span_and_retires_with_it() {
+    let mut heap = Heap::new();
+    let base = array(&mut heap);
+    let inline = heap
+        .alloc_fresh_inline_array(
+            Value::NULL,
+            [Value::integer(1); crate::staged::object_encoding::INLINE_PROPERTY_COUNT],
+            false,
+        )
+        .unwrap();
+    let mut proofs = Box::new(ArrayStorageProofs::new());
+    let _scope = LaneProofScope::enter();
+    assert!(heap.prove_array_storage(&mut proofs, 0, base));
+    assert!(!heap.prove_array_storage(&mut proofs, 0, inline));
+    assert!(proofs.declines(0, inline));
+    assert!(!proofs.declines(0, base));
+    assert!(!proofs.holds(0, base));
+    assert!(!proofs.holds(0, inline));
+    proofs.retire();
+    assert!(!proofs.declines(0, inline));
+    assert!(!proofs.holds(0, inline));
 }
 
 #[test]
