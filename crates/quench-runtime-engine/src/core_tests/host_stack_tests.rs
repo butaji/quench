@@ -1,4 +1,4 @@
-use crate::{Engine, Host, NativeContext, RootId, RootedError, Runtime};
+use quench_runtime::{Engine, Host, NativeContext, RootId, RootedError, Runtime};
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
@@ -37,8 +37,8 @@ impl Host for StackHost {
             )
             .map(Some)
     }
-    fn functions(&self) -> &[crate::HostFunction] {
-        crate::host_functions![method "collect" (0) => collect]
+    fn functions(&self) -> &[quench_runtime::HostFunction] {
+        quench_runtime::host_functions![method "collect" (0) => collect]
     }
     fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
         let formatter = context.evaluate_script_rooted(
@@ -54,7 +54,7 @@ impl Host for StackHost {
         )?;
         let global = context.global_root()?;
         let key = context.string_rooted("collect");
-        let collect = context.host_function(crate::HostFunctionId(0))?;
+        let collect = context.host_function(quench_runtime::HostFunctionId(0))?;
         context.define_data_property_rooted(global, key, collect, true, true, true)?;
         let formatter = context.retain(formatter)?;
         context.host_as::<Self>().formatter = Some(formatter);

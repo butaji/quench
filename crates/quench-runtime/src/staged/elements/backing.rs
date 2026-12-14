@@ -116,7 +116,7 @@ fn backed_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{ENCODED_LEN, LEN_FLAGS_MASK, Origin};
+    use crate::heap::ENCODED_LEN;
     let flags = stage.and_imm(length, u64::from(ENCODED_LEN));
     let encoded = stage.ne_imm(flags, 0u32);
     stage.choose_leaving(
@@ -125,10 +125,8 @@ fn backed_element<S: Stage>(
         |stage| inline_backing::encoded_element(stage, values, length, index, miss),
         #[inline(always)]
         |stage| {
-            let shifted = stage.shr_imm(length, Origin::header_shift());
-            let origin = stage.and_imm(shifted, 1u32);
+            let (count, origin) = length_and_origin(stage, length);
             let slot = stage.sub(index, origin);
-            let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
             dense_element(stage, values, count, slot, miss).map(|(_, value)| value)
         },
     )

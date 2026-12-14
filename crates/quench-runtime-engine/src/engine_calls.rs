@@ -126,7 +126,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_report_l
 fn quench_engine_vm_rebind_lane_field_entries(this: &Vm) {
     <Vm as CompiledVm3>::rebind_lane_field_entries(this)
 }
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_rebind_lane_field_entries =
+const _: quench_runtime::vm::layer_hooks::signatures::rebind_lane_field_entries =
     quench_engine_vm_rebind_lane_field_entries;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_finish_lane_callback(this: &mut Vm, prepared: PreparedLaneCallback) {
@@ -317,12 +317,6 @@ fn quench_engine_fn_names_dead_callee(
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_names_dead_callee =
     quench_engine_fn_names_dead_callee;
-#[unsafe(no_mangle)]
-fn quench_engine_fn_jit_wasm_selective_enabled() -> bool {
-    crate::compiled::jit_wasm_selective_enabled()
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_jit_wasm_selective_enabled =
-    quench_engine_fn_jit_wasm_selective_enabled;
 #[unsafe(no_mangle)]
 fn quench_engine_fn_candidate_rejection_reason(
     program: &ResidualProgram,

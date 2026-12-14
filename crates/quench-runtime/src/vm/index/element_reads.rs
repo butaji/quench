@@ -14,7 +14,7 @@ impl Vm {
             _ if value.as_number().is_some()
                 || matches!(self.heap.get(value), Some(Cell::ExactInt64(_))) =>
             {
-                Native::Number
+                return (!self.proto.number.is_null()).then_some(self.proto.number);
             }
             _ => return None,
         };
@@ -23,10 +23,6 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, native))
             .copied()
-            .or_else(|| {
-                (native == Native::Number && !self.proto.number.is_null())
-                    .then_some(self.proto.number)
-            })
     }
 
     pub(in crate::vm) fn require_object_coercible(

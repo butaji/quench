@@ -254,6 +254,9 @@ pub use wasm_emitter::*;
 pub mod wasm_entries;
 pub use wasm_entries::*;
 pub mod wasm_jit_modes;
+#[cfg(not(feature = "test-support"))]
+use wasm_jit_modes::*;
+#[cfg(feature = "test-support")]
 pub use wasm_jit_modes::*;
 pub mod wasm_offers;
 pub use wasm_offers::*;

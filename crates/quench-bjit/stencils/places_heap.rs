@@ -35,8 +35,10 @@ fn record_table(payload_base: usize) -> Option<u64> {
 impl ElementFrame<Concrete> for Places {
     /// The array record table the activation's dispatch payload holds.
     #[inline(always)]
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        record_table(payload(&self.s))
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+        let dispatch = payload(&self.s);
+        stage.bind_dispatch(dispatch);
+        record_table(dispatch)
     }
 
     /// The int32 index of the key register: the place's int32 (`places::index_of`), as its low
@@ -167,7 +169,7 @@ impl Places {
         stage: &mut Concrete,
         source: Register,
     ) -> Option<(u64, Representation)> {
-        let records = record_table(payload(&self.s))?;
+        let records = self.array_records(stage)?;
         let base = self.tagged(stage, source);
         let length = elements::array_length(stage, records, base, ())?;
         Some((length, Representation::Tagged))
@@ -201,7 +203,7 @@ impl Places {
         if !(is_int_bits(value) || is_double_bits(value)) {
             return None;
         }
-        let records = record_table(payload(&self.s))?;
+        let records = self.array_records(stage)?;
         let base = self.tagged(stage, array);
         let backing = elements::array_backing(stage, records, base, ())?;
         elements::writable_backing(stage, backing, ())?;

@@ -8,7 +8,6 @@ use crate::codes::{
     CALLEE_CAPTURE_ROW, CAPTURE_ROW, CAPTURE_SET_ROW, ENV_ROW, ENV_SET_ROW, GLOBAL_READ_ROW,
     GLOBAL_STORE_ROW, LEXICAL_READ_ROW, LEXICAL_WRITE_ROW,
 };
-use crate::layout::{JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
 use crate::places::{DEST, LEFT, Places, settle, tagged_place};
 use crate::places_property::run_lexical;
@@ -19,7 +18,6 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Stage, StagedRecordSpace, op_kind, step_names_of};
 use crate::words::{hole, hole64};
-use crate::words::word_at;
 
 /// The depth-0 capture slot (holes 1 and 2): read into the destination (`LoadCapture`), or, where `WRITE`, the value operand
 /// (hole 0, the frame's destination place `P`) stored into it, where the run's slots admit every direct store
@@ -59,8 +57,7 @@ fn env_row<const WRITE: bool, const P: u8, const DEFINE: bool>(s: S) -> Out {
 /// with no binding fact about the name (`GlobalBinding::Dynamic`), whose global read the frame answers.
 #[inline(always)]
 fn global_read_row<const D: u8>(s: S, payload: usize) -> Out {
-    let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
-    let mut stage = StencilStage::with_values(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE));
+    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut frame = Places::new::<D, 0, 0>(s);
     let step = step_names_of::<{ op_kind::LOAD_NAME }, _, _>(&mut stage, &mut frame, name_read_row(DEST));
     settle(frame, step, Out::Next)
@@ -72,8 +69,7 @@ fn global_read_row<const D: u8>(s: S, payload: usize) -> Out {
 /// before the staged `GlobalWrite`, which leaves at the same edge where the layout fails.
 #[inline(always)]
 fn global_store_row<const A: u8, const GATED: bool>(s: S, payload: usize) -> Out {
-    let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
-    let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
+    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     if GATED {
         let open = stage.store_gate(
             StagedRecordSpace::Object,

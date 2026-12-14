@@ -1,10 +1,21 @@
-//! The numeric length overload has a fresh backing. Other overloads can
-//! share storage, iterate a source, or invoke user conversions.
+//! Views share the original allocation's backing across arbitrary windows.
 use super::*;
 use crate::heap::TypedArrayKind;
 use crate::staged::abstract_frame::Effect;
 use crate::staged::abstract_host::numbers::exact_number;
 use crate::vm::typed_array::accessors::{geometry_getter, geometry_value};
+use crate::vm::typed_array_construct::buffer_views::{aligned_offset, view_length};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::staged) struct View {
+    pub(in crate::staged) backing: Site,
+    offset: usize,
+    pub(in crate::staged) length: Option<usize>,
+}
+
+fn index(slot: Slot) -> Option<usize> {
+    crate::units::to_index(exact_number(slot)?.as_number()?)
+}
 
 impl Abstract {
     pub(in crate::staged) fn view_kind(&self, position: Position) -> Option<TypedArrayKind> {
@@ -33,39 +44,99 @@ impl Abstract {
         args: &[Slot],
     ) -> Option<(Effect, Slot)> {
         let kind = self.view_constructor(callee)?;
-        let length = match args {
-            [] => Some(0),
+        let (source, offset, length) = match args {
+            [] => (None, 0, Some(0)),
             [size] if size.ty.is_subtype(Type::NUMBER) => {
-                exact_number(*size).and_then(|n| crate::units::to_index(n.as_number()?))
+                let length = index(*size).filter(|n| {
+                    n.checked_mul(kind.width())
+                        .is_some_and(|b| i32::try_from(b).is_ok())
+                });
+                (None, 0, length)
             }
-            _ => return None,
+            [buffer, rest @ ..] => self.window(kind.width(), *buffer, rest)?,
         };
-        let position = Position::View(at.0, at.1, kind.native());
+        let position = Position::View(at.0, at.1, kind.native(), source);
         let site = self.site_at(position, Allocation::Empty);
-        let value = self.record_of(site, super::super::abstract_word::AbstractWord::TOP);
-        let record = Slot {
-            value,
-            ty: Type::language(ValueType::Object),
-        };
-        // Limit virtual allocations to byte counts in the signed index
-        // domain. Keep larger requests on the throwing allocation path.
-        let fixed = length.filter(|n| {
-            n.checked_mul(kind.width())
-                .is_some_and(|b| i32::try_from(b).is_ok())
-        });
-        self.join_view(site, fixed);
-        let effect = match fixed {
+        let backing =
+            source.unwrap_or_else(|| self.site_at(Position::Backing(site), Allocation::Empty));
+        self.join_view(
+            site,
+            View {
+                backing,
+                offset,
+                length,
+            },
+        );
+        let effect = match length {
             Some(_) => Effect::FreshView(site),
             None => Effect::Callee(callee),
         };
-        Some((effect, record))
+        Some((effect, self.view_record(site)))
     }
 
-    fn join_view(&mut self, site: Site, length: Option<usize>) {
-        let old = self.objects.views.entry(site).or_insert(length);
-        if old.is_some() && *old != length {
-            *old = None;
+    fn window(
+        &mut self,
+        width: usize,
+        buffer: Slot,
+        rest: &[Slot],
+    ) -> Option<(Option<Site>, usize, Option<usize>)> {
+        if buffer.ty != Type::language(ValueType::Object) {
+            return None;
+        }
+        let &[backing] = self.sites(buffer.value) else {
+            return None;
+        };
+        let bytes = self.backing_bytes(backing)?;
+        let (offset, requested) = match rest {
+            [] => (0, None),
+            [offset] => (index(*offset)?, None),
+            [offset, length] => (index(*offset)?, Some(index(*length)?)),
+            _ => return None,
+        };
+        let offset = aligned_offset(width, offset).ok()?;
+        let length = view_length(width, offset, bytes, requested, false).ok()?;
+        Some((Some(backing), offset, Some(length)))
+    }
+
+    fn backing_bytes(&mut self, backing: Site) -> Option<usize> {
+        let Position::Backing(root) = self.sites[backing as usize].0 else {
+            return None;
+        };
+        let Position::View(_, _, native, None) = self.sites[root as usize].0 else {
+            return None;
+        };
+        self.watch(Location::Structure(backing));
+        self.watch(Location::Structure(root));
+        if self.objects.released.contains(backing as usize) {
+            return None;
+        }
+        let kind = TypedArrayKind::of_constructor(native)?;
+        self.objects
+            .views
+            .get(&root)?
+            .length?
+            .checked_mul(kind.width())
+    }
+
+    fn view_record(&mut self, site: Site) -> Slot {
+        Slot {
+            value: self.record_of(site, super::super::abstract_word::AbstractWord::TOP),
+            ty: Type::language(ValueType::Object),
+        }
+    }
+
+    fn join_view(&mut self, site: Site, view: View) {
+        let old = self.objects.views.entry(site).or_insert(view);
+        if old.length.is_some() && *old != view {
+            old.length = None;
             self.changed(Location::Object(site));
+        }
+    }
+
+    pub(in crate::staged) fn backing(&self, site: Site) -> Option<Site> {
+        match self.sites[site as usize].0 {
+            Position::Backing(_) => Some(site),
+            _ => Some(self.objects.views.get(&site)?.backing),
         }
     }
 
@@ -81,21 +152,20 @@ impl Abstract {
         site: Site,
         native: Native,
         name: &str,
-    ) -> Option<Value> {
+    ) -> Option<Slot> {
         self.watch(Location::ViewPrototype);
         if self.objects.exposed_view_prototype {
             return None;
         }
-        let length = self.objects.views.get(&site).copied().flatten()?;
-        let kind = TypedArrayKind::of_constructor(native)?;
-        length.checked_mul(kind.width())?;
-        let getter = geometry_getter(name)?;
-        let value = geometry_value(getter, kind, 0, Some(length));
-        if value.is_none() {
-            // A buffer reference can detach the backing through another
-            // alias. Wake this site's dimension readers before reusing it.
-            self.join_view(site, None);
-        }
-        value
+        let view = *self.objects.views.get(&site)?;
+        self.backing_bytes(view.backing)?;
+        geometry_value(
+            geometry_getter(name)?,
+            TypedArrayKind::of_constructor(native)?,
+            view.offset,
+            Some(view.length?),
+            || self.view_record(view.backing),
+            super::super::abstract_realm::constant_slot,
+        )
     }
 }
