@@ -5,23 +5,25 @@ use super::*;
 
 use super::raw::{jump_targets, raw_out_link};
 use crate::dispatch_fast::rewrite;
+use quench_runtime::staged::{family_count, family_indices, fusion_family, table_family};
 
-// Pair entries' rows for their step family, expanded from `staged::with_fused_rows!`.
+// Pair entries' rows for their table family, expanded from `staged::with_fused_rows!`. The family is derived
+// (`fusion_family`); a window pair's table record is its plain record (`table_family`).
 macro_rules! pairs {
-    ($(($a:path, $b:path, $mode:path)),* $(,)?) => {
+    ($(($a:path, $b:path)),* $(,)?) => {
         [$((
-            $mode,
+            const { fusion_family($a, $b) },
             // Both rows are Number operators: a raw `A` result is then only a Number's operand.
             const { $a.keeps_raw_number() && $b.keeps_raw_number() },
             // `B` is a Number operator, so its result may be a raw-out (`MODE_RAW_OUT`) producer.
             const { $b.keeps_raw_number() },
-            [fused_row::<{ $a as u16 }, { $b as u16 }, { $mode }>(false),
-                fused_row::<{ $a as u16 }, { $b as u16 }, { $mode }>(true)],
+            [fused_row::<{ $a as u16 }, { $b as u16 }, { table_family(fusion_family($a, $b)) }>(false),
+                fused_row::<{ $a as u16 }, { $b as u16 }, { table_family(fusion_family($a, $b)) }>(true)],
         )),*]
     };
 }
 // The window pairs: a pair whose first row is a window local's installs its window record
-// (`FUSED_WINDOW`). The indices name `FUSED_ROWS` (its plain local-read and local-store pairs with a jump).
+// (`FUSED_WINDOW`). The indices name `FUSED_ROWS` entries (`window_pair_table` names them in order).
 macro_rules! window_pairs {
     ($($pair:expr),*) => {
         [$(
@@ -31,8 +33,12 @@ macro_rules! window_pairs {
     };
 }
 
-/// The `FUSED_ROWS` pairs a window local's row may head (`window_pairs!`).
-const WINDOW_PAIRS: [usize; 4] = [31, 34, 35, 63];
+/// The number of `FUSED_ROWS` pairs whose family is `FUSED_WINDOW` (`fusion_family`).
+const WINDOW_PAIR_COUNT: usize = family_count(quench_runtime::staged::FUSED_WINDOW);
+
+/// The `FUSED_ROWS` pairs a window local's row may head: the entries whose family is `FUSED_WINDOW`, in table order.
+const WINDOW_PAIRS: [usize; WINDOW_PAIR_COUNT] =
+    family_indices(quench_runtime::staged::FUSED_WINDOW);
 
 /// The window pairs as `FUSED_ROWS` bits, the candidates `window_pair_record` tests.
 const WINDOW_PAIR_BITS: u128 = {
@@ -45,14 +51,10 @@ const WINDOW_PAIR_BITS: u128 = {
     bits
 };
 
-/// The window pairs' install table (`window_pairs!`).
-fn window_pair_table() -> [WindowPair; WINDOW_PAIRS.len()] {
-    window_pairs!(
-        WINDOW_PAIRS[0],
-        WINDOW_PAIRS[1],
-        WINDOW_PAIRS[2],
-        WINDOW_PAIRS[3]
-    )
+/// The window pairs' install table (`window_pairs!`): one record pair per `WINDOW_PAIRS` entry, in order. The
+/// argument count is `WINDOW_PAIR_COUNT`; a change to the family column that changes it is a type error here.
+fn window_pair_table() -> [WindowPair; WINDOW_PAIR_COUNT] {
+    window_pairs!(WINDOW_PAIRS[0], WINDOW_PAIRS[1], WINDOW_PAIRS[2])
 }
 
 /// The fused pairs' install table: derived directly from `staged::with_fused_rows!`.
