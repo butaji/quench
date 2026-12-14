@@ -5,6 +5,7 @@ mod cell_read;
 mod cell_write;
 mod environment;
 mod extras;
+pub(in crate::heap) use environment::{read_environment_scope, write_environment_scope};
 pub(in crate::heap) use extras::{read_rare_table, write_rare_table};
 pub(in crate::heap) use promise::{read_promise_rare, write_promise_rare};
 mod iterator;

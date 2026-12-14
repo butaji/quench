@@ -32,7 +32,7 @@ impl Vm {
                 self.push_visible_homes(
                     environment,
                     p,
-                    scope.program(),
+                    self.heap.scope_view(*scope).program(),
                     *function,
                     slots.len(),
                     &home_atoms,

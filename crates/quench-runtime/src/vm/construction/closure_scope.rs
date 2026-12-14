@@ -88,19 +88,15 @@ impl Vm {
         if with_objects.is_empty() {
             return env;
         }
+        let scope = self.heap.intern_scope(crate::heap::EnvironmentScope {
+            program: None,
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: Vec::new().into(),
+            with_objects: with_objects.into_boxed_slice(),
+        });
         self.heap
-            .alloc_environment(
-                env,
-                u32::MAX,
-                Vec::<Value>::new().into_boxed_slice().into(),
-                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                    program: None,
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: Vec::new().into(),
-                    with_objects: with_objects.into_boxed_slice(),
-                }),
-            )
+            .alloc_environment(env, u32::MAX, Vec::<Value>::new().into_boxed_slice().into(), scope)
             .0
     }
 

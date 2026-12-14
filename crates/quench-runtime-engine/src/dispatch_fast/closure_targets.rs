@@ -239,11 +239,12 @@ impl Vm {
         else {
             return false;
         };
-        let (old, old_program) = (*old, old_scope.program());
+        let heap = self.heap_reads();
+        let (old, old_program) = (*old, heap.scope_view(*old_scope).program());
         matches!(
-            self.heap_reads().reachable_environment(env),
+            heap.reachable_environment(env),
             Some(quench_runtime::tier_surface::EnvironmentRecord { function, scope, .. })
-                if *function == old && scope.program() == old_program
+                if *function == old && heap.scope_view(*scope).program() == old_program
         )
     }
 

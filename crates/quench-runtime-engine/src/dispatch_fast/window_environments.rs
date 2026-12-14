@@ -33,7 +33,7 @@ pub(super) unsafe fn window_environment(
         }
         let slots = window_slots_taken(entries);
         let bindings = window_bindings(vm, code, function, this, bindings);
-        let scope = window_scope_ref(program, bindings);
+        let scope = window_scope_ref(vm, program, bindings);
         let (environment, storage) = vm.allocate_environment(parent, function, slots, scope);
         link_parent_storage(vm, parent, storage);
         write_window_environment(entries, environment, storage);
@@ -171,21 +171,20 @@ unsafe fn delete_captured_locals(locals: *mut Value, mut remaining: u64) {
 /// The scope of a window's environment: its program's alone, which needs no allocation, or
 /// holding the dynamic `bindings` it takes over.
 pub(super) fn window_scope_ref(
+    vm: &mut Vm,
     program: ProgramId,
     bindings: Vec<(quench_runtime::bytecode::Atom, Value)>,
 ) -> quench_runtime::tier_surface::EnvironmentScopeRef {
     if bindings.is_empty() {
         return quench_runtime::tier_surface::EnvironmentScopeRef::of_program(program.raw());
     }
-    quench_runtime::tier_surface::EnvironmentScopeRef::new(
-        quench_runtime::tier_surface::EnvironmentScope {
-            program: Some(program.raw()),
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: bindings.into(),
-            with_objects: Box::default(),
-        },
-    )
+    vm.intern_environment_scope(quench_runtime::tier_surface::EnvironmentScope {
+        program: Some(program.raw()),
+        root_eval_scope: false,
+        binding_site_pc: None,
+        dynamic_bindings: bindings.into(),
+        with_objects: Box::default(),
+    })
 }
 
 /// The body of [[Construct]] for a constructor that only stores its parameters into fields

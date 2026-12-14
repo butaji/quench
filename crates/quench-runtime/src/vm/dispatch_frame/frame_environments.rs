@@ -53,18 +53,14 @@ impl Vm {
             .and_then(|code| code.function_get(function as usize))
             .and_then(|function| function.selective_capture_slots.as_deref());
         let slots = captured_slots(locals, selective);
-        self.heap.alloc_environment(
-            parent,
-            function,
-            slots,
-            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: Some(program.raw()),
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: bindings.into(),
-                with_objects: Box::default(),
-            }),
-        )
+        let scope = self.heap.intern_scope(crate::heap::EnvironmentScope {
+            program: Some(program.raw()),
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: bindings.into(),
+            with_objects: Box::default(),
+        });
+        self.heap.alloc_environment(parent, function, slots, scope)
     }
 
     pub fn clone_frame_environment(
@@ -136,8 +132,8 @@ impl Vm {
         let Some(record) = self.heap.environment(source) else {
             return Err(JsError("invalid environment clone".into()));
         };
-        let (parent, function) = (record.parent, record.function);
-        let scope_ref = iteration_scope(&record.scope, owner);
+        let (parent, function, source_scope) = (record.parent, record.function, record.scope);
+        let scope_ref = iteration_scope(&mut self.heap, source_scope, owner);
         Ok(self
             .heap
             .alloc_environment(parent, function, slots, scope_ref)
@@ -255,23 +251,26 @@ impl Vm {
 }
 
 /// The scope of an iteration copy of the environment whose scope is `source`, sharing the dynamic
-/// bindings of `owner` (owning none when `None`). A scope that names only its program stays the
-/// one word it was, with nothing built.
+/// bindings of `owner` (owning none when `None`). A scope that names only its program stays
+/// shared, with nothing built.
 fn iteration_scope(
-    source: &crate::heap::EnvironmentScopeRef,
+    heap: &mut crate::heap::Heap,
+    source: crate::heap::EnvironmentScopeRef,
     owner: Option<Value>,
 ) -> crate::heap::EnvironmentScopeRef {
-    if let (None, Some(program)) = (owner, source.program())
-        && names_only_program(source)
+    let view = heap.scope_view(source);
+    if let (None, Some(program)) = (owner, view.program())
+        && names_only_program(view)
     {
         return crate::heap::EnvironmentScopeRef::of_program(program);
     }
-    general_iteration_scope(source, owner)
+    let scope = general_iteration_scope(view, owner);
+    heap.intern_scope(scope)
 }
 
 /// Whether `scope` holds nothing but its program and dynamic bindings: no root eval scope, no
 /// binding site and no `with` object.
-fn names_only_program(scope: &crate::heap::EnvironmentScopeRef) -> bool {
+fn names_only_program(scope: crate::heap::ScopeView<'_>) -> bool {
     !scope.root_eval_scope() && scope.binding_site_pc().is_none() && scope.with_objects().is_empty()
 }
 
@@ -279,17 +278,17 @@ fn names_only_program(scope: &crate::heap::EnvironmentScopeRef) -> bool {
 /// a `with`, a direct eval's scope or an activation holding dynamic bindings makes one.
 #[cold]
 fn general_iteration_scope(
-    source: &crate::heap::EnvironmentScopeRef,
+    scope: crate::heap::ScopeView<'_>,
     owner: Option<Value>,
-) -> crate::heap::EnvironmentScopeRef {
-    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-        program: source.program(),
-        root_eval_scope: source.root_eval_scope(),
-        binding_site_pc: source.binding_site_pc(),
+) -> crate::heap::EnvironmentScope {
+    crate::heap::EnvironmentScope {
+        program: scope.program(),
+        root_eval_scope: scope.root_eval_scope(),
+        binding_site_pc: scope.binding_site_pc(),
         dynamic_bindings: owner.map_or_else(
             || crate::heap::EnvironmentBindings::Owned(Vec::new()),
             crate::heap::EnvironmentBindings::Shared,
         ),
-        with_objects: source.with_objects().into(),
-    })
+        with_objects: scope.with_objects().into(),
+    }
 }

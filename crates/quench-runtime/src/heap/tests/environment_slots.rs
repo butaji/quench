@@ -5,13 +5,7 @@ use crate::heap::mutation::Integrity;
 
 /// A scope with no program, eval root, binding site, dynamic bindings or `with` objects.
 fn plain_scope() -> crate::heap::EnvironmentScopeRef {
-    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-        program: None,
-        root_eval_scope: false,
-        binding_site_pc: None,
-        dynamic_bindings: Vec::new().into(),
-        with_objects: Box::default(),
-    })
+    crate::heap::EnvironmentScopeRef::shared(None)
 }
 
 #[test]
@@ -142,13 +136,7 @@ fn environment(heap: &mut Heap, slots: EnvironmentSlots) -> Value {
         parent: Value::NULL,
         function: 0,
         slots,
-        scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: Some(0),
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: Vec::new().into(),
-            with_objects: Box::default(),
-        }),
+        scope: crate::heap::EnvironmentScopeRef::of_program(0),
     })
 }
 

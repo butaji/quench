@@ -18,6 +18,9 @@ pub struct Heap {
     pub(super) promise_records: PromiseRecordSpace,
     /// The rare parts of promises (`PromiseRare`), named by the records' ids.
     pub(crate) promise_rare: Slab<PromiseRare>,
+    /// The owned scopes of environment records (`OWNED_SCOPE_TAG`), by slot: a record names its
+    /// slot, and a sweep of the record frees it (`release_scope`).
+    pub(crate) environment_scopes: Slab<EnvironmentScope>,
     pub(super) await_records: AwaitRecordSpace,
     pub(super) iterator_records: IteratorRecordSpace,
     /// The helper states of iterators, by id (`IteratorExt::helper`), each boxed so its address

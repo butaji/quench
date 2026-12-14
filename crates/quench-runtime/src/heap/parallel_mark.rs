@@ -29,7 +29,8 @@ use crate::vm::activation::GeneratorRecord;
 use super::element_arena::{ElementRead, ElementReader};
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
-    ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
+    ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentScope,
+    EnvironmentTrace,
     FunctionRecord, GcTraceKind, Heap, IteratorHelper, IteratorRecord, MarkBits, Object,
     PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
@@ -78,6 +79,8 @@ macro_rules! parallel_mark_view {
             string_parts: &'heap StringParts,
             /// The rare parts of promises, read by a promise's trace.
             promise_rare: &'heap PromiseRareTable,
+            /// The owned scopes of environments (`Heap::environment_scopes`), read by an environment's trace.
+            environment_scopes: &'heap super::slab::Slab<EnvironmentScope>,
             /// The helper states and generator records iterators name (`IteratorExt`), read by an
             /// iterator's trace.
             iterator_helpers: &'heap BoxSlab<IteratorHelper>,
@@ -107,6 +110,7 @@ macro_rules! parallel_mark_view {
                     marks: &heap.marks,
                     string_parts: heap.string_parts.get_mut(),
                     promise_rare: &heap.promise_rare,
+                    environment_scopes: &heap.environment_scopes,
                     iterator_helpers: &heap.iterator_helpers,
                     generators: &heap.generators,
                     $($view: heap.$field.parallel_marks(),)*

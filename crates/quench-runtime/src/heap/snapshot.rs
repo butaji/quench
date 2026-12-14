@@ -4,7 +4,10 @@
 //! remembered, and pacing planned from the live count.
 
 use super::box_slab::BoxSlab;
-use super::cell::{read_promise_rare, read_rare_table, write_promise_rare, write_rare_table};
+use super::cell::{
+    read_environment_scope, read_promise_rare, read_rare_table, write_environment_scope,
+    write_promise_rare, write_rare_table,
+};
 use super::slab::{read_slab, write_slab};
 use super::side_arena::ArenaKind;
 use super::*;
@@ -107,6 +110,7 @@ impl Heap {
             .write_snapshot(writer, |writer, record| record.snap(writer))?;
         write_image_index(writer, &self.iterator_records);
         write_image_index(writer, &self.collection_records);
+        write_slab(writer, &self.environment_scopes, write_environment_scope)?;
         write_records(writer, &self.environment_records, |writer, record| {
             record.write_snapshot(writer, extras)
         })?;
@@ -223,6 +227,7 @@ impl Heap {
         })?;
         read_image_index(reader, &mut heap.iterator_records, &images.iterators)?;
         read_image_index(reader, &mut heap.collection_records, &images.collections)?;
+        heap.environment_scopes = read_slab(reader, read_environment_scope, "environment scopes")?;
         read_records(
             reader,
             &mut heap.environment_records,

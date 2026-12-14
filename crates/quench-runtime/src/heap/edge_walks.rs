@@ -138,15 +138,11 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn environment_children(
         environment: &EnvironmentRecord,
+        scope: ScopeView<'_>,
         work: &mut Vec<Value>,
         last_proto: &mut PushedProtos,
     ) {
-        let EnvironmentRecord {
-            parent,
-            slots,
-            scope,
-            ..
-        } = environment;
+        let EnvironmentRecord { parent, slots, .. } = environment;
         if last_proto.first_shared(*parent) {
             work.push(*parent);
         }

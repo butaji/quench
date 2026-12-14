@@ -3,6 +3,7 @@
 //! and pacing phases in `collect_finish`.
 
 use super::collect_mark::Cycle;
+use super::environment_scopes::release_scope;
 use super::stopped_records::{StoppedRecordSweep, SweepFlags, SweepLists};
 use super::*;
 
@@ -214,8 +215,19 @@ impl Heap {
     /// The environment, symbol and Wasm GC record sweeps, and the external bytes the dead symbols
     /// and Wasm GC objects release. Returns their live count.
     fn sweep_side_records(&mut self, full: bool, age: PromotionAge) -> usize {
-        // An environment owns no arena storage; dropping a dead one frees its slots.
-        let (environment_live, _) = self.environment_records.sweep(full, age, false, |_| {});
+        // An environment owns no arena storage: dropping a dead one frees its slots, and the
+        // owned scope it names, which is the one slab slot a record can hold.
+        let scopes = &mut self.environment_scopes;
+        let (environment_live, _) = self.environment_records.sweep_disposing(
+            full,
+            age,
+            false,
+            |_, record| {
+                release_scope(scopes, record.scope);
+                true
+            },
+            |_| {},
+        );
         // A dead symbol releases its description's run and the external bytes `alloc_symbol`
         // charged for it.
         let arenas = &self.string_arenas;

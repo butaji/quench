@@ -89,6 +89,16 @@ impl Vm {
     pub fn allocate_array_of(&mut self, prototype: Value, values: &[Value]) -> Value {
         self.heap.alloc_array_of(prototype, values)
     }
+    /// The handle of `scope`, an environment's scope (`Heap::intern_scope`): shared when it names
+    /// only its program, else owned by the heap until the environment dies.
+    #[inline(always)]
+    pub fn intern_environment_scope(
+        &mut self,
+        scope: crate::heap::EnvironmentScope,
+    ) -> crate::heap::EnvironmentScopeRef {
+        self.heap.intern_scope(scope)
+    }
+
     /// A new environment and its slots' storage (`Heap::alloc_environment`).
     #[inline(always)]
     pub fn allocate_environment(

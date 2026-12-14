@@ -196,7 +196,7 @@ impl Vm {
                 function, scope, ..
             }) => Ok((
                 *function,
-                scope.program(),
+                self.heap.scope_view(*scope).program(),
                 self.heap
                     .environment_slot(env, usize::from(slot))
                     .is_some_and(Value::is_deleted),

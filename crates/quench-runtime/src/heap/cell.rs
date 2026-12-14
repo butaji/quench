@@ -27,7 +27,10 @@ mod modes;
 mod prototype_values;
 mod shape_id;
 mod snapshot;
-pub(super) use snapshot::{read_promise_rare, read_rare_table, write_promise_rare, write_rare_table};
+pub(super) use snapshot::{
+    read_environment_scope, read_promise_rare, read_rare_table, write_environment_scope,
+    write_promise_rare, write_rare_table,
+};
 mod typed_array_kind;
 mod wasm_fields;
 pub use cell_variants::*;
@@ -78,10 +81,9 @@ pub(crate) use environment_record::ENVIRONMENT_PREFIX_WORDS;
 pub use environment_record::EnvironmentBindings;
 pub use environment_record::EnvironmentRecord;
 pub use environment_record::EnvironmentScope;
-pub use environment_record::EnvironmentScopeRef;
+pub use environment_record::{DecodedScope, EnvironmentScopeRef, OWNED_SCOPE_TAG, ScopeView};
 pub use environment_record::EnvironmentSlots;
 pub use environment_record::IN_PLACE_SLOTS_WORDS;
-use environment_record::INLINE_SCOPE_TAG;
 #[quench_macros::test_visible]
 pub(crate) use environment_record::SPARSE_CLONE_MIN_SLOTS;
 use environment_record::SPARSE_ENTRIES_START;
@@ -266,8 +268,6 @@ const _: () = assert!(INLINE_PROPERTY_COUNT * u32::BITS as usize == u64::BITS as
 // memory-layout change.
 const _: () = assert!(std::mem::size_of::<EnvironmentRecord>() == 32);
 const _: () = assert!(std::mem::size_of::<EnvironmentSlots>() == std::mem::size_of::<usize>());
-const _: () = assert!(std::mem::size_of::<EnvironmentScopeRef>() == std::mem::size_of::<usize>());
-
-const _: () = assert!(align_of::<EnvironmentScope>() > INLINE_SCOPE_TAG);
+const _: () = assert!(std::mem::size_of::<EnvironmentScopeRef>() == 8);
 
 const _: () = assert!(size_of::<FunctionRecord>() == 32);

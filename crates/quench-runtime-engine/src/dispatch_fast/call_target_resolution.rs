@@ -408,6 +408,7 @@ impl Vm {
         else {
             return std::ptr::null();
         };
+        let scope = self.heap_reads().scope_view(*scope);
         // A root environment's slot may project a global var, a global lexical binding or an
         // import, which reads go through; a strict eval's bindings are read as any other.
         if *function == u32::MAX

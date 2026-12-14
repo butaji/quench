@@ -15,14 +15,8 @@ fn install_uninitialized_module_environment(vm: &mut Vm, program: &ResidualProgr
             vec![Value::DELETED; program.function(0).local_atoms.len()]
                 .into_boxed_slice()
                 .into(),
-            quench_runtime::heap::EnvironmentScopeRef::new(
-                quench_runtime::heap::EnvironmentScope {
-                    program: Some(super::super::program_store::ProgramId::MAIN.raw()),
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: vec![].into(),
-                    with_objects: Box::default(),
-                },
+            quench_runtime::heap::EnvironmentScopeRef::of_program(
+                super::super::program_store::ProgramId::MAIN.raw(),
             ),
         )
         .0;

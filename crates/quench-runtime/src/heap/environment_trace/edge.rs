@@ -4,7 +4,11 @@
 
 use super::{ClosureReadSource, EnvironmentTrace, FUNCTION_LESS_LAYER, PartialEnvironment};
 use crate::bytecode::{Atom, EnvironmentDemand};
-use crate::heap::{EnvironmentBindings, EnvironmentRecord, EnvironmentSlotState, Heap};
+use crate::heap::environment_scopes::scope_view_in;
+use crate::heap::{
+    EnvironmentBindings, EnvironmentRecord, EnvironmentScope, EnvironmentScopeRef,
+    EnvironmentSlotState, Heap, ScopeView, Slab,
+};
 use crate::value::Value;
 
 /// What one edge into an environment needs of it.
@@ -110,6 +114,7 @@ fn is_redundant(trace: &mut EnvironmentTrace<'_>, edge: EnvironmentEdge, index: 
 struct Reached<'r> {
     environment: Value,
     record: &'r EnvironmentRecord,
+    scope: ScopeView<'r>,
     partial: &'r mut PartialEnvironment,
     pending: &'r mut Vec<EnvironmentEdge>,
     source: Option<&'r dyn ClosureReadSource>,
@@ -121,11 +126,13 @@ impl EnvironmentTrace<'_> {
         &'r mut self,
         environment: Value,
         record: &'r EnvironmentRecord,
+        scope: ScopeView<'r>,
         entry: usize,
     ) -> Reached<'r> {
         Reached {
             environment,
             record,
+            scope,
             partial: &mut self.partial[entry],
             pending: &mut self.pending,
             source: self.source,
@@ -247,7 +254,7 @@ impl Reached<'_> {
         }
         let source = self.source.expect("edges are traced only with a source");
         let record = self.record;
-        let program = record.scope.program();
+        let program = self.scope.program();
         match record.slots.default_owner() {
             Some(owner) => {
                 for slot in record
@@ -294,8 +301,7 @@ impl Reached<'_> {
         if std::mem::replace(&mut self.partial.lexical_this, true) {
             return;
         }
-        let record = self.record;
-        match record.scope.dynamic_bindings() {
+        match self.scope.dynamic_bindings() {
             EnvironmentBindings::Owned(bindings) => work.extend(
                 bindings
                     .iter()
@@ -355,13 +361,14 @@ impl Heap {
             return;
         };
         let record = self.live_record(index);
+        let scope = self.live_scope(record.scope);
         if is_redundant(trace, edge, index) {
             return;
         }
         // A closure edge resolves against the environment's layout: the slots its table names
         // when the environment is the activation the table expects there, its chain whole
         // otherwise. A function-less layer passes the edge on, as captures pass it.
-        let demand = closure_demand(trace, edge, record.function, record.scope.program());
+        let demand = closure_demand(trace, edge, record.function, scope.program());
         if matches!(demand, Some(ClosureDemand::Unmatched)) {
             work.push(environment);
             return;
@@ -369,11 +376,11 @@ impl Heap {
         let lexical_this = trace.source.map(|source| source.lexical_this());
         let Some(entry) = trace
             .entry(index)
-            .or_else(|| self.enter_environment(trace, edge, index, record, lexical_this, work))
+            .or_else(|| self.enter_environment(trace, edge, index, record, scope, lexical_this, work))
         else {
             return;
         };
-        let mut reached = trace.reached(environment, record, entry);
+        let mut reached = trace.reached(environment, record, scope, entry);
         let Some(read_lexical_this) = reached.read_edge(edge, demand, work) else {
             return;
         };
@@ -395,6 +402,15 @@ impl Heap {
         unsafe { &*std::ptr::from_ref(self.environment_records.get_live(index)) }
     }
 
+    /// The scope a live record names, as a view that outlives the borrow of `self`.
+    fn live_scope<'r>(&self, scope: EnvironmentScopeRef) -> ScopeView<'r> {
+        // SAFETY: a trace inserts no scope, so the slab's slots stay where they are while the
+        // environments it reads are live, as their records do.
+        let scopes: &'r Slab<EnvironmentScope> =
+            unsafe { &*std::ptr::from_ref(&self.environment_scopes) };
+        scope_view_in(scopes, scope)
+    }
+
     /// Marks an environment that an edge reaches first, keeps what it names alive, and gives
     /// its dynamic bindings and with-objects to the work list. `None` when it was marked
     /// already, so traced whole with no entry.
@@ -404,6 +420,7 @@ impl Heap {
         edge: EnvironmentEdge,
         index: u32,
         record: &EnvironmentRecord,
+        scope: ScopeView<'_>,
         lexical_this: Option<Atom>,
         work: &mut Vec<Value>,
     ) -> Option<usize> {
@@ -417,8 +434,8 @@ impl Heap {
                 .is_some_and(|index| !records.is_marked(index))
         };
         keep_named_environments(trace, edge, record, &unmarked);
-        give_dynamic_bindings(trace, record, lexical_this, &unmarked, work);
-        work.extend(record.scope.with_objects().iter().copied());
+        give_dynamic_bindings(trace, scope, lexical_this, &unmarked, work);
+        work.extend(scope.with_objects().iter().copied());
         Some(trace.insert(index, PartialEnvironment::new(record.slots.len())))
     }
 }
@@ -456,12 +473,12 @@ fn keep_named_environments(
 /// work list, and a shared owner of them is kept.
 fn give_dynamic_bindings(
     trace: &mut EnvironmentTrace<'_>,
-    record: &EnvironmentRecord,
+    scope: ScopeView<'_>,
     lexical_this: Option<Atom>,
     unmarked: &impl Fn(Value) -> bool,
     work: &mut Vec<Value>,
 ) {
-    match record.scope.dynamic_bindings() {
+    match scope.dynamic_bindings() {
         EnvironmentBindings::Owned(bindings) => work.extend(
             bindings
                 .iter()

@@ -329,11 +329,13 @@ impl Vm {
                 slots,
                 scope,
             } = self.heap.environment(environment)?;
-            if self.scope_shadows_capture(environment, scope, view_atom)? {
+            if self.scope_shadows_capture(environment, self.heap.scope_view(*scope), view_atom)? {
                 return None;
             }
             if environment == owner_environment {
-                let owner_program_id = super::program_store::ProgramId::from_raw(scope.program()?);
+                let owner_program_id = super::program_store::ProgramId::from_raw(
+                    self.heap.scope_view(*scope).program()?,
+                );
                 let owner_program = self.programs.get(owner_program_id)?;
                 if !self.owner_declares_atom(&owner_program, *owner_function, view_atom)?
                     || self.local_binding_slot(&owner_program, *owner_function, view_atom)?
@@ -353,7 +355,7 @@ impl Vm {
     fn scope_shadows_capture(
         &self,
         environment: Value,
-        scope: &crate::heap::EnvironmentScopeRef,
+        scope: crate::heap::ScopeView<'_>,
         view_atom: Atom,
     ) -> Option<bool> {
         Some(
@@ -394,7 +396,9 @@ impl Vm {
         } = self.heap.environment(environment)?;
         let program = self
             .programs
-            .get(super::program_store::ProgramId::from_raw(scope.program()?))?;
+            .get(super::program_store::ProgramId::from_raw(
+                self.heap.scope_view(*scope).program()?,
+            ))?;
         program
             .function_get(*function as usize)?
             .local_atoms

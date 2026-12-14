@@ -201,15 +201,7 @@ fn alloc_empty_environment(vm: &mut Vm) -> Value {
             quench_runtime::Value::NULL,
             u32::MAX,
             Vec::<Value>::new().into_boxed_slice().into(),
-            quench_runtime::heap::EnvironmentScopeRef::new(
-                quench_runtime::heap::EnvironmentScope {
-                    program: None,
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: vec![].into(),
-                    with_objects: Box::default(),
-                },
-            ),
+            quench_runtime::heap::EnvironmentScopeRef::shared(None),
         )
         .0
 }

@@ -95,19 +95,23 @@ impl Vm {
         else {
             return Err(JsError("invalid eval scope environment".into()));
         };
-        let record = crate::heap::EnvironmentRecord {
-            parent: *parent,
-            function: *function,
-            slots,
-            scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: scope.program(),
-                root_eval_scope: scope.root_eval_scope(),
-                binding_site_pc: Some(binding_site_pc),
-                dynamic_bindings: crate::heap::EnvironmentBindings::Shared(owner),
-                with_objects: scope.with_objects().into(),
-            }),
+        let (parent, function, source_scope) = (*parent, *function, *scope);
+        // The copy's scope is its own (a handle names one record's scope), built from the source's.
+        let view = self.heap.scope_view(source_scope);
+        let copied = crate::heap::EnvironmentScope {
+            program: view.program(),
+            root_eval_scope: view.root_eval_scope(),
+            binding_site_pc: Some(binding_site_pc),
+            dynamic_bindings: crate::heap::EnvironmentBindings::Shared(owner),
+            with_objects: view.with_objects().into(),
         };
-        Ok(record)
+        let scope = self.heap.intern_scope(copied);
+        Ok(crate::heap::EnvironmentRecord {
+            parent,
+            function,
+            slots,
+            scope,
+        })
     }
 
     pub(super) fn validate_eval_arguments_context(

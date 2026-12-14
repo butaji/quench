@@ -2,7 +2,7 @@
 //! and no method writes.
 
 use super::*;
-use crate::heap::{ArrayElements, MemoryPolicy, WasmGcRecord};
+use crate::heap::{ArrayElements, EnvironmentScopeRef, MemoryPolicy, ScopeView, WasmGcRecord};
 use crate::staged::string_layout::StringBases;
 use crate::vm::wtf16::Units;
 
@@ -116,6 +116,8 @@ heap_reads! {
     fn environment(value: Value) -> Option<&'a EnvironmentRecord>;
     /// An environment reachable from a closure (`Heap::reachable_environment`).
     fn reachable_environment(value: Value) -> Option<&'a EnvironmentRecord>;
+    /// The scope an environment record names (`Heap::scope_view`).
+    fn scope_view(scope: EnvironmentScopeRef) -> ScopeView<'a>;
     /// An environment slot's value (`Heap::environment_slot`).
     fn environment_slot(environment: Value, slot: usize) -> Option<Value>;
     /// An array's record (`Heap::array`).

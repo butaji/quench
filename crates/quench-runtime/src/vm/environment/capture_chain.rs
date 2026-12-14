@@ -31,19 +31,20 @@ impl Vm {
             scope,
         }) = self.heap.environment(env)
         {
+            let view = self.heap.scope_view(*scope);
             if *function != u32::MAX {
-                debug_assert!(scope.with_objects().is_empty());
+                debug_assert!(view.with_objects().is_empty());
                 break;
             }
             // Only a slotless, non-eval layer can be a lexical-this wrapper, so its dynamic
             // bindings are read only after those field checks pass.
-            let lexical_this_wrapper = !scope.root_eval_scope() && slots.is_empty() && {
+            let lexical_this_wrapper = !view.root_eval_scope() && slots.is_empty() && {
                 let dynamic_bindings = self.heap.environment_bindings(env)?;
                 dynamic_bindings.is_empty()
                     || (dynamic_bindings.len() == 1
                         && dynamic_bindings[0].0 == self.atom.runtime.lexical_this)
             };
-            if scope.with_objects().is_empty() && !lexical_this_wrapper {
+            if view.with_objects().is_empty() && !lexical_this_wrapper {
                 break;
             }
             env = *parent;
@@ -135,7 +136,7 @@ impl Vm {
     fn capture_root_program(
         &self,
         function: u32,
-        scope: &crate::heap::EnvironmentScopeRef,
+        scope: crate::heap::ScopeView<'_>,
     ) -> Option<Option<u32>> {
         (function == super::super::ROOT_FUNCTION_ID)
             .then(|| scope.program())
@@ -174,7 +175,7 @@ impl Vm {
             if remaining == 0 {
                 // A root whose every slot is the binding (an import-free module's, a strict
                 // eval's) is read as any function environment: its dense slots, no projection.
-                let root = self.capture_root_program(*function, scope);
+                let root = self.capture_root_program(*function, self.heap.scope_view(*scope));
                 return Some((slots, root));
             }
             remaining -= 1;

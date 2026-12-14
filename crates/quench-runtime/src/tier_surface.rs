@@ -24,7 +24,8 @@ pub use crate::heap::{
 
 /// Environment storage, which a lane addresses in place.
 pub use crate::heap::{
-    EnvironmentRecord, EnvironmentScope, EnvironmentScopeRef, EnvironmentSlots,
+    DecodedScope, EnvironmentRecord, EnvironmentScope, EnvironmentScopeRef, EnvironmentSlots,
+    ScopeView,
     absent_environment_storage,
 };
 

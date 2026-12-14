@@ -14,6 +14,7 @@ impl Heap {
         self.slots.clear();
         self.reset_record_spaces();
         self.promise_rare = Slab::default();
+        self.environment_scopes = Slab::default();
         self.small_views = small_strings::SmallViews::default();
         self.small_templates = small_strings::SmallTemplates::default();
         self.clear_string_atoms();

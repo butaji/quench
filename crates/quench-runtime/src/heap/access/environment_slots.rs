@@ -4,7 +4,7 @@ use super::*;
 
 impl Heap {
     pub(crate) fn environment_binding_owner(&self, environment: Value) -> Option<Value> {
-        match self.environment(environment)?.scope.dynamic_bindings() {
+        match self.environment_scope(environment)?.dynamic_bindings() {
             EnvironmentBindings::Owned(_) => Some(environment),
             EnvironmentBindings::Shared(owner) => Some(*owner),
         }
@@ -12,7 +12,7 @@ impl Heap {
 
     pub(crate) fn environment_bindings(&self, environment: Value) -> Option<&Vec<(Atom, Value)>> {
         let owner = self.environment_binding_owner(environment)?;
-        match self.environment(owner)?.scope.dynamic_bindings() {
+        match self.environment_scope(owner)?.dynamic_bindings() {
             EnvironmentBindings::Owned(bindings) => Some(bindings),
             EnvironmentBindings::Shared(_) => None,
         }
@@ -23,12 +23,7 @@ impl Heap {
         environment: Value,
     ) -> Option<&mut Vec<(Atom, Value)>> {
         let owner = self.environment_binding_owner(environment)?;
-        match &mut self
-            .environment_mut(owner)?
-            .scope
-            .make_mut()
-            .dynamic_bindings
-        {
+        match &mut self.environment_scope_mut(owner)?.dynamic_bindings {
             EnvironmentBindings::Owned(bindings) => Some(bindings),
             EnvironmentBindings::Shared(_) => None,
         }

@@ -349,8 +349,9 @@ impl Vm {
         while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
             self.heap.environment(env)
         {
-            if !scope.with_objects().is_empty() {
-                layers.push(scope.with_objects().to_vec());
+            let with_objects = self.heap.scope_view(*scope).with_objects();
+            if !with_objects.is_empty() {
+                layers.push(with_objects.to_vec());
             }
             env = *parent;
             if env.is_null() {

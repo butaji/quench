@@ -247,20 +247,16 @@ impl Vm {
         } else {
             Vec::new()
         };
+        let scope = self.heap.intern_scope(crate::heap::EnvironmentScope {
+            program: None,
+            root_eval_scope: run.root_scope,
+            binding_site_pc: None,
+            dynamic_bindings: dynamic_bindings.into(),
+            with_objects: Box::default(),
+        });
         Ok(self
             .heap
-            .alloc_environment(
-                parent,
-                u32::MAX,
-                Vec::<Value>::new().into_boxed_slice().into(),
-                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                    program: None,
-                    root_eval_scope: run.root_scope,
-                    binding_site_pc: None,
-                    dynamic_bindings: dynamic_bindings.into(),
-                    with_objects: Box::default(),
-                }),
-            )
+            .alloc_environment(parent, u32::MAX, Vec::<Value>::new().into_boxed_slice().into(), scope)
             .0)
     }
 

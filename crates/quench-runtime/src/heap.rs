@@ -179,6 +179,7 @@ pub use dependencies::{
 mod buffer_bytes;
 mod cell_access;
 mod collection_entries;
+mod environment_scopes;
 mod environment_trace;
 mod this_holders;
 mod view_holders;
