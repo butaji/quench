@@ -148,10 +148,11 @@ fn check_body(
         let Some(row) = &body.before[pc] else {
             continue;
         };
-        let allowed = candidate(stage, body, (pc, instruction), row).map(|(site, effect)| {
-            edit(pc, site, effect);
-            site
-        });
+        let allowed =
+            candidate(stage, program, body, (pc, instruction), row).map(|(site, effect)| {
+                edit(pc, site, effect);
+                site
+            });
         let (reads, _) = transfer(
             instruction,
             program,
@@ -170,10 +171,14 @@ fn check_body(
 
 fn candidate(
     stage: &Abstract,
+    program: &ResidualProgram,
     body: &Solved,
     (pc, instruction): (usize, WideInstruction),
     row: &Snapshot,
 ) -> Option<(Site, Effect)> {
+    if instruction.op() == Op::GetIndex {
+        return element(stage, program, instruction, row);
+    }
     if let Some(Effect::FreshView(site)) = row.effect {
         return Some((stage.backing(site)?, Effect::Virtual));
     }
@@ -223,4 +228,21 @@ fn getter(
         return Some((backing, Effect::Virtual));
     }
     Some((backing, Effect::Constant(exact_number(result)?)))
+}
+
+fn element(
+    stage: &Abstract,
+    program: &ResidualProgram,
+    instruction: WideInstruction,
+    row: &Snapshot,
+) -> Option<(Site, Effect)> {
+    let base = instruction.operand_b().register_index()?;
+    let key = instruction.operand_c().register_index()?;
+    let site = single(stage, *row.slots.get(usize::from(base))?)?;
+    let range = row.slots.get(usize::from(key))?.ty.int_range()?;
+    if range.min != range.max {
+        return None;
+    }
+    let number = stage.initial_read(program, site, usize::try_from(range.min).ok()?)?;
+    Some((stage.backing(site)?, Effect::Constant(number)))
 }

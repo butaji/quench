@@ -102,6 +102,9 @@ impl Abstract {
     }
 
     fn general_key(&mut self, base: Slot, key: Slot, stored: &[Stored]) -> Slot {
+        if let Some(read) = self.view_read(base, key) {
+            return read;
+        }
         if !key.ty.is_subtype(index().join(Type::NULLISH)) {
             return self.any_property(base);
         }
