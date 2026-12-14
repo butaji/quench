@@ -25,12 +25,14 @@ impl Vm {
     }
 
     /// Applies `placement` to `value`, the object a site just allocated: a static object is pinned as a root, an
-    /// activation's is recorded in the running activation's region, and a collector object is left as it is.
+    /// activation's is recorded in the running activation's region, and a collector object is left as it is. A
+    /// scalar-replaced (`Placement::Register`) object keeps its heap record here, so it is region-recorded like an
+    /// activation's.
     pub fn place_allocated(&mut self, placement: Placement, value: Value) -> Value {
         match placement {
             Placement::Collector => {}
             Placement::StaticData => self.heap.pin_static(value),
-            Placement::ActivationFrame => self.record_region(value),
+            Placement::ActivationFrame | Placement::Register => self.record_region(value),
         }
         value
     }

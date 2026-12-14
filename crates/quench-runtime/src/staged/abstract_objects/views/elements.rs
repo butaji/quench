@@ -70,7 +70,7 @@ impl Abstract {
     /// with different element widths. Never materialize the entire array.
     pub(in crate::staged) fn initial_read(
         &self,
-        program: &ResidualProgram,
+        context: crate::staged::DecodeContext<'_>,
         site: Site,
         range: IntRange,
     ) -> Option<Value> {
@@ -93,7 +93,7 @@ impl Abstract {
                 let source = self.element_kind(root)?;
                 let mut word = [0; size_of::<f64>()];
                 let bytes = &mut word[..kind.width()];
-                literal_bytes(program, first, source, start, bytes)?;
+                literal_bytes(context, first, source, start, bytes)?;
                 element_number(kind, bytes, NATIVE_LITTLE_ENDIAN)
             }
         };
@@ -101,8 +101,9 @@ impl Abstract {
     }
 }
 
+/// The bytes of the constants from pool index `first`, as the decode `context` types them.
 fn literal_bytes(
-    program: &ResidualProgram,
+    context: crate::staged::DecodeContext<'_>,
     first: u32,
     kind: TypedArrayKind,
     mut start: usize,
@@ -110,7 +111,7 @@ fn literal_bytes(
 ) -> Option<()> {
     let width = kind.width();
     while !bytes.is_empty() {
-        let constant = Constant::from_pool(program, first as usize + start / width)?;
+        let constant = context.constant(first as usize + start / width)?;
         let word = element_word(kind, constant.value.as_number()?);
         let offset = start % width;
         let count = bytes.len().min(width - offset);
