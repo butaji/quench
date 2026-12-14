@@ -212,7 +212,8 @@ fn subscribe_publication_reader(heap: &mut Heap) -> Rc<dyn DependentCode> {
         SlotDependency {
             shape: 1,
             slot: 0,
-            ty: Type::INT32
+            ty: Type::INT32,
+            layout: None,
         },
         &reader
     ));

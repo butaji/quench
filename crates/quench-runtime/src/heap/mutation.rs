@@ -55,6 +55,7 @@ impl Mutation<'_> {
     pub fn set_prototype(&mut self, proto: Value) {
         self.object.note_constant_write();
         self.object.note_prototype_layout_change();
+        self.object.note_shape_layout_change();
         self.object.set_proto(proto);
     }
 
@@ -63,6 +64,7 @@ impl Mutation<'_> {
     pub fn set_integrity(&mut self, integrity: Integrity) {
         self.object.note_prototype_layout_change();
         self.object.note_global_layout_change();
+        self.object.note_shape_layout_change();
         retire_array_storage_proofs();
         self.object.set_integrity(integrity);
     }

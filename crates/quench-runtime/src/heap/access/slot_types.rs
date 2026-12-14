@@ -47,6 +47,15 @@ impl Heap {
         self.properties.slot_observation(shape, slot).ty()
     }
 
+    /// The layout every value of `slot` of `shape` is a direct object of, where one layout holds
+    /// them all; `None` when tracking is disabled, the slot is absent, or no single layout holds.
+    pub fn slot_layout(&self, shape: u32, slot: usize) -> Option<u32> {
+        if !self.properties.tracks() || slot >= self.properties.shape_length(shape) {
+            return None;
+        }
+        self.properties.slot_observation(shape, slot).layout()
+    }
+
     #[quench_macros::test_visible]
     /// The slots of live object records whose value its owner's representation does not hold
     /// (`ValueArena::slot_observation`): zero while every write joins its value's class;

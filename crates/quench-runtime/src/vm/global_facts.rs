@@ -312,10 +312,12 @@ impl Vm {
     /// dependency on it where that type is one code folds under (`None` for any value or none).
     fn observed_slot_type(&self, receiver: u32, slot: u16) -> (Type, Option<SlotDependency>) {
         let ty = self.heap.slot_type(receiver, usize::from(slot));
+        let layout = self.heap.slot_layout(receiver, usize::from(slot));
         let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
             shape: receiver,
             slot,
             ty,
+            layout,
         });
         (ty, dependency)
     }

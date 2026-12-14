@@ -149,11 +149,13 @@ fn typed_dependency_pair() -> (
         shape: 7,
         slot: 2,
         ty: Type::NUMBER,
+        layout: None,
     };
     let object = quench_runtime::code_dependencies::SlotDependency {
         shape: 7,
         slot: 2,
         ty: Type::DIRECT_OBJECT_FAMILY,
+        layout: None,
     };
     (number, object)
 }

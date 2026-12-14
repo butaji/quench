@@ -38,7 +38,6 @@ impl Object {
         // SAFETY: a tagged payload owns a live `ObjectExtras` for the object's lifetime.
         self.extras_pointer().map(|extras| unsafe { &*extras })
     }
-
     pub(super) fn extras_mut(&mut self) -> &mut ObjectExtras {
         let extras = match self.extras_pointer() {
             Some(extras) => extras,
@@ -70,6 +69,7 @@ impl Object {
             ..ObjectExtras::default()
         }));
         // Extras are never dropped while the object lives, so the bit only sets.
+        self.note_shape_layout_change();
         self.set_aux(self.aux() | crate::value_vec::EXTRAS_FORM);
         self.extras_pointer().expect("extras just installed")
     }

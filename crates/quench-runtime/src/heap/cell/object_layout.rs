@@ -185,6 +185,15 @@ impl Object {
         }
     }
 
+    /// A change of this object's layout that keeps its shape (a prototype link, integrity, storage
+    /// form, constant mark, extras), made once the object is published: the readers of its shape
+    /// retire, as a shape departure retires them, because a reader relying on a layout
+    /// (`Referent::Layout`) holds that shape's dependency. Construction notifies nothing.
+    #[inline(always)]
+    pub(in crate::heap) fn note_shape_layout_change(&self) {
+        crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, self.shape());
+    }
+
     #[inline(never)]
     fn note_watched_layout_change(&self) {
         prototype_values::note_layout_change(self.exact_shape());
@@ -248,6 +257,7 @@ impl Object {
     /// word that held an inline value, so callers move inline values out first.
     pub(crate) fn set_properties(&mut self, properties: ValueVec, arena: &mut ValueArena) {
         arena.note_shape_transition(self.shape(), properties.auxiliary());
+        self.note_shape_layout_change();
         self.initialize_properties(properties);
     }
 

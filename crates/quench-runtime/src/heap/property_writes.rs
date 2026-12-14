@@ -330,9 +330,9 @@ impl Heap {
     }
 }
 
-/// The referent a store of `value` joins, read from the object records `records`: the exact shape
-/// of a direct object, `Mixed` where it is a dictionary object's (whose shape names no layout), and
-/// `Unseen` for any other value.
+/// The referent a store of `value` joins, read from the object records `records`: the layout and
+/// exact shape of a direct object, `Mixed` where it is a dictionary object's (whose shape names no
+/// layout), and `Unseen` for any other value.
 #[inline]
 pub(super) fn direct_referent(records: &ObjectRecordSpace, value: Value) -> Referent {
     let Some(record_id) = value.direct_object_index() else {
@@ -342,7 +342,10 @@ pub(super) fn direct_referent(records: &ObjectRecordSpace, value: Value) -> Refe
     let object = unsafe { records.get_live(record_id) };
     let shape = object.exact_shape();
     if shape == object.shape() {
-        Referent::Shape(shape)
+        Referent::Layout {
+            layout: object.layout_id(),
+            shape,
+        }
     } else {
         Referent::Mixed
     }

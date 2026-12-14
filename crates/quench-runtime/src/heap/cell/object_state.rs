@@ -237,6 +237,9 @@ impl Object {
     /// it (`note_constant_write`). The caller subscribes its reader under `exact_shape`, which
     /// the mark leaves unchanged.
     pub(crate) fn mark_constant(&mut self) {
+        if !self.holds_constant_mark() {
+            self.note_shape_layout_change();
+        }
         self.set_aux(self.aux() | crate::value_vec::CONSTANT_FORM);
     }
 
@@ -254,6 +257,7 @@ impl Object {
     #[inline(never)]
     pub(super) fn clear_constant_mark(&mut self) {
         prototype_values::retire(self.exact_shape());
+        self.note_shape_layout_change();
         self.set_aux(self.aux() & !crate::value_vec::CONSTANT_FORM);
     }
     #[inline(always)]
