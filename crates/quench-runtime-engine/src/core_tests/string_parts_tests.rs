@@ -1,6 +1,6 @@
 //! Strings concatenated as parts (`vm::wtf16::Parts`) read as the flat text, however they are
 //! first used and across collections.
-use crate::subset_tests::output;
+use super::subset_tests::output;
 
 /// A concatenation held as parts keeps its pieces alive through collections, and reads the
 /// same as the flat text as a key, in `===`, as a length, and as a part of another one.

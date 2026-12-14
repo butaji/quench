@@ -82,7 +82,7 @@ fn assert_tdz_bindings_run_under_numeric_dispatch() {
             std::process::id()
         ));
         program.write_binary(&path).unwrap();
-        let decoded = crate::ResidualProgram::read_binary(&path).unwrap();
+        let decoded = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         let generic = Engine::specialize_unspecialized(&source, "numeric-tdz.js").unwrap();
         for program in [&program, &decoded, &generic] {

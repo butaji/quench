@@ -194,7 +194,6 @@ crate::vm::layer_hooks::engine_hooks! {
         pending: &mut Vec<PendingGeneralCall>,
     ) -> Result<JobEnd, JobResume>;
     safe fn quench_engine_vm_report_lane_plan(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_rebind_lane_field_entries(this: &Vm) -> ();
     safe fn quench_engine_vm_finish_lane_callback(
         this: &mut Vm,
         prepared: PreparedLaneCallback,

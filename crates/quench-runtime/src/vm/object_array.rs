@@ -251,6 +251,7 @@ impl Vm {
 
     /// Finds an existing canonical index atom without allocating. An absent
     /// atom proves that no string-keyed property for this index can exist.
+    #[quench_macros::test_visible]
     pub(super) fn lookup_array_index_atom(&self, index: usize) -> Option<Atom> {
         match u32::try_from(index) {
             Ok(index) if index < u32::MAX => self.atom.array_index.get(index),

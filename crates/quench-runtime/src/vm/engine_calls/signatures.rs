@@ -131,8 +131,6 @@ pub type quench_engine_vm_run_chained_lane_job = fn(
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_report_lane_plan = fn(&mut Vm) -> ();
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_rebind_lane_field_entries = fn(&Vm) -> ();
-#[allow(non_camel_case_types)]
 pub type quench_engine_vm_finish_lane_callback = fn(&mut Vm, PreparedLaneCallback) -> ();
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_call_prepared_lane =
@@ -250,8 +248,6 @@ const _: signatures::quench_engine_vm_kept_native_module_program =
     quench_engine_vm_kept_native_module_program;
 const _: signatures::quench_engine_vm_run_chained_lane_job = quench_engine_vm_run_chained_lane_job;
 const _: signatures::quench_engine_vm_report_lane_plan = quench_engine_vm_report_lane_plan;
-const _: signatures::quench_engine_vm_rebind_lane_field_entries =
-    quench_engine_vm_rebind_lane_field_entries;
 const _: signatures::quench_engine_vm_finish_lane_callback = quench_engine_vm_finish_lane_callback;
 const _: signatures::quench_engine_vm_call_prepared_lane = quench_engine_vm_call_prepared_lane;
 const _: signatures::quench_engine_vm_prepare_lane_callback =

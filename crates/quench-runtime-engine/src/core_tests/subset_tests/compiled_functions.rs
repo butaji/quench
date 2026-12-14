@@ -44,7 +44,7 @@ fn residual_binary_round_trip_preserves_execution() {
     ).unwrap();
     assert!(program.disassemble().contains("StoreVarBinding"));
     program.write_binary(&path).unwrap();
-    let decoded = crate::ResidualProgram::read_binary(&path).unwrap();
+    let decoded = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
     std::fs::remove_file(path).unwrap();
     let host = TestHost::default();
     let view = host.clone();
@@ -95,7 +95,7 @@ fn native_stack_scopes_are_ordered_truthful_and_unwind_safe() {
     let global = runtime.global_root().unwrap();
     let key = runtime.string_rooted("capture");
     let capture = runtime.get_property_rooted(global, key).unwrap();
-    let undefined = runtime.root(crate::Value::UNDEFINED);
+    let undefined = runtime.root(quench_runtime::Value::UNDEFINED);
     let result = runtime
         .with_native_stack_frame("outer", |runtime| {
             runtime.with_native_stack_frame("inner", |runtime| {
@@ -147,7 +147,7 @@ fn throw_preserves_identity_without_hooks_and_retains_source_through_binary() {
         let path =
             std::env::temp_dir().join(format!("quench-throw-snapshot-{}.qbc", std::process::id()));
         program.write_binary(&path).unwrap();
-        let restored = crate::ResidualProgram::read_binary(&path).unwrap();
+        let restored = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         let error = runtime.execute(&restored).unwrap_err();
         let (file, line, column, text) = error.source_location().unwrap();
