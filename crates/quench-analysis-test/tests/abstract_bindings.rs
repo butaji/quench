@@ -233,3 +233,32 @@ fn returning_from_a_store_cannot_initialize_another_instance() {
     ).returned;
     assert!(Type::language(ValueType::Undefined).is_subtype(result.ty));
 }
+
+#[test]
+fn captured_constant_overwrites_the_marker_before_the_first_observer() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let source = "function step() {
+        let x = 7;
+        class C { static read() { return x; } }
+        return C.read();
+    }";
+    let solve = common::solved(source, "step");
+    let open = solve.before[0].as_ref().unwrap();
+    assert!(matches!(open.effect, Some(Effect::Virtual)), "{:?}", open.effect);
+    assert!(solve.before.iter().flatten().any(|row| {
+        matches!(row.effect, Some(Effect::Environment { write: true, .. }))
+    }));
+    common::returns_number(solve, "step", 7);
+}
+
+#[test]
+fn an_early_capture_read_keeps_the_marker_even_on_one_branch() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    for init in ["read()", "flag ? read() : 7", "flag ? 7 : read()"] {
+        let source = format!(
+            "function step(flag) {{ let x = {init}; function read() {{return x}} return read(); }}"
+        );
+        let solve = common::solved(&source, "step");
+        assert!(matches!(solve.before[0].as_ref().unwrap().effect, Some(Effect::Open(_))), "{init}");
+    }
+}

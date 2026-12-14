@@ -14,7 +14,7 @@ use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, Instr, Specialization, Stamp};
+use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -56,7 +56,7 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 /// The memo. Private: a row is installed only through `install`.
 #[derive(Default)]
 pub struct Specializations {
-    installed: Memo<Key, LaneRow>,
+    installed: Memo<Key<GuardedLeaf>, LaneRow>,
     /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry. The
     /// residual names its site, so a retirement reports which sites it evicted.
     facts: Memo<Site, (Site, SiteFact)>,
@@ -92,16 +92,17 @@ impl Specializations {
     pub fn install<F>(
         &mut self,
         specialization: &Specialization,
-        combinator: Combinator,
-        build: impl FnOnce(&Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
+        leaf: RowRef,
+        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        let key = Key::single(combinator, specialization.stamp());
+        let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
+        let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
         registry(|registry| {
             self.installed
                 .get_or_specialize(registry, &QUICKENED, &mut budget, key, || {
                     let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
-                    build(&snapshot)
+                    build(&request, &snapshot)
                 })
                 .ok()
                 .map(|entry| *entry.residual())

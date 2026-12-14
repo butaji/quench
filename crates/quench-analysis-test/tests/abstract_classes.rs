@@ -78,3 +78,34 @@ fn a_fused_prototype_read_exposes_the_result_before_return() {
     assert_eq!(value, body.returned);
     assert_eq!(value.ty, Type::language(quench_runtime::ValueType::Function));
 }
+
+#[test]
+fn static_and_instance_methods_with_the_same_key_have_distinct_cells() {
+    let source = "function run() {
+        let x = 3;
+        class A { static read() { return x; } read() { return 4; } }
+        class B { static read() { return 5; } }
+        return A.read() + A.prototype.read() + B.read();
+    } run();";
+    returns_number(solved_from_script(source, "run"), "run", 12);
+}
+
+#[test]
+fn static_method_proof_requires_a_known_ordinary_definition() {
+    for definition in ["static get read() { return 7; }", "static [key]() { return 7; }"] {
+        let source = format!("function run(key) {{ class C {{ {definition} }} return C.read; }}");
+        assert_eq!(common::solved(&source, "run").returned.ty, Type::ANY);
+    }
+}
+
+#[test]
+fn a_write_through_an_alias_revokes_a_static_method_target() {
+    let source = "function run(flag) {
+        class C { static read() { return 7; } }
+        let alias = C;
+        if (flag) alias.read = undefined;
+        return C.read;
+    }";
+    let ty = common::solved(source, "run").returned.ty;
+    assert!(!ty.is_subtype(Type::language(quench_runtime::ValueType::Function)));
+}

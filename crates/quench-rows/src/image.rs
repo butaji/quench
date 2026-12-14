@@ -210,6 +210,11 @@ impl RowImage {
         RowRef::new(NAMED_OP, ((self.0 >> BODY_SHIFT) & FORM_MASK) as u16)
     }
 
+    pub fn guarded_leaf(self) -> Option<crate::GuardedLeaf> {
+        let (op, fact, form) = self.as_guard()?;
+        Some(crate::GuardedLeaf { fact, leaf: Self::leaf_ref(op, form) })
+    }
+
     /// The combinator this image packs: a leaf, `seq` of leaves for a pair or chain, `kernel` over a head.
     pub fn combinator(self) -> Combinator {
         match self.shape() {
@@ -220,10 +225,7 @@ impl RowImage {
                 let (_, op, form) = self.as_leaf().expect("a leaf image");
                 Combinator::leaf(Self::leaf_ref(op, form))
             }
-            Some(Shape::Guard) => {
-                let (op, fact, form) = self.as_guard().expect("a guard image");
-                Combinator::guard(fact, Combinator::leaf(Self::leaf_ref(op, form)))
-            }
+            Some(Shape::Guard) => self.guarded_leaf().expect("a guard image").combinator(),
             Some(Shape::Pair) => {
                 let (a, b) = self.as_pair().expect("a pair image");
                 Combinator::sequence([a, b].into_iter().map(|op| Self::leaf_ref(op, 0)))
@@ -255,6 +257,11 @@ mod tests {
         assert_eq!(chain.as_chain(), Some([1, 2, 3, NO_OP]));
         assert_eq!(RowImage::NONE.shape(), None);
         let guard = RowImage::guard(65, 5, 0x0301);
+        let key = crate::GuardedLeaf { fact: 5, leaf: RowRef::new(65, 0x0301) };
+        assert_eq!(guard.guarded_leaf(), Some(key));
+        assert_eq!(key.combinator().guarded_leaf(), Some(key));
+        assert_eq!(Combinator::guard(5, key.combinator()).guarded_leaf(), None);
+        assert_eq!(leaf.guarded_leaf(), None);
         assert_eq!(guard.as_guard(), Some((65, 5, 0x0301)));
         assert!(matches!(
             guard.combinator(),

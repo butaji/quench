@@ -158,14 +158,10 @@ pub enum SharedInput {
     },
 }
 
-/// The mode an entry runs in unless told otherwise: native tiers on. `--no-jit` selects the
-/// interpreter alone.
-const DEFAULT_MODE: quench_runtime::ExecutionMode = quench_runtime::ExecutionMode::Compiled;
-
-/// Execute one entry through the shared VM and the canonical `NodeHost`, in the default
-/// mode (`DEFAULT_MODE`).
+/// Execute with the same default tier policy as the command line.
 pub fn execute_shared(input: SharedInput, argv: Vec<String>) -> Result<SharedCompletion, String> {
-    execute_shared_with_execution_mode(input, argv, DEFAULT_MODE)
+    let mode = quench_runtime::JitMode::default().execution_mode();
+    execute_shared_with_execution_mode(input, argv, mode)
 }
 
 /// Execute through the shared VM with the selected interpreter/JIT tier mode.
