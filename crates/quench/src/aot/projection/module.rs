@@ -14,6 +14,7 @@ use super::statics::{Data, RootedData};
 use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::Constant;
+use quench_runtime::staged::abstract_bindings::ImportAccess;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleSeed, seeds_of};
@@ -257,10 +258,6 @@ pub(super) fn object(
 ) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
     let several = files.len() > 1;
-    if several && files.iter().any(|file| !file.linked.imports.is_empty()) {
-        let reason = "several files, one with import bindings: their cells are not lowered yet";
-        return Err(Rule::Link(reason.to_owned()).into());
-    }
     let quick = quench_emit::jit_backend::relocatable_isa_level(target, CompileLevel::Quick).map_err(Rule::Isa)?;
     let image = Image {
         call_conv: isa.default_call_conv(),
@@ -299,6 +296,9 @@ fn file_functions(
     };
     let seeds = seeds_of(&linked);
     let (entry, solved) = solve(&mut stage, program, context, &seeds);
+    if let Some(access) = stage.import_access() {
+        return Err(Rule::Link(import_refusal(access)).into());
+    }
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
     let plans = lifetime::plans(program, &stage, &solved, &placed);
@@ -383,6 +383,15 @@ fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, P
     match refusals.is_empty() {
         true => Ok(functions),
         false => Err(ProgramRefusal::Functions(refusals)),
+    }
+}
+
+/// Why a file whose solve reads or stores one of its import bindings refuses. A read needs the exporter's cell, which
+/// the image does not lower yet; a store is a TypeError at run time (an import is never stored).
+fn import_refusal(access: ImportAccess) -> String {
+    match access {
+        ImportAccess::Read => "a read of an import binding: its exporter's cell is not lowered yet".to_owned(),
+        ImportAccess::Stored => "a store to an import binding: a TypeError at run time".to_owned(),
     }
 }
 

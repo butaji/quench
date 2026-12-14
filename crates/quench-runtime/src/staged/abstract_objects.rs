@@ -325,11 +325,11 @@ impl Abstract {
 
 impl AbstractFrame {
     /// The base a named read's lookup reads from: a register, `this`, or a local slot.
-    fn base(&self, stage: &mut Abstract, base: FieldBase) -> Slot {
+    fn base(&mut self, stage: &mut Abstract, base: FieldBase) -> Slot {
         match (base.register_index(), base.local_index()) {
             (Some(register), _) => self.slot(register),
             _ if base == FieldBase::THIS => self.this,
-            (None, Some(slot)) => self.local(stage, slot),
+            (None, Some(slot)) => self.local_read(stage, slot),
             (None, None) => Slot::ANY,
         }
     }
