@@ -145,6 +145,12 @@ pub(crate) mod heap {
     /// The environment arena's runs, which the stencils address by base and id (`Table::EnvironmentRuns`).
     pub(crate) struct EnvironmentRuns;
     pub(crate) struct Heap;
+    /// The property arena's bases the interpreter's property reads take (`heap::PropertyTables`).
+    #[derive(Clone, Copy)]
+    pub(crate) struct PropertyTables {
+        pub(crate) values: *const crate::Value,
+        pub(crate) extras: *const u8,
+    }
     /// The object layout table (`heap::layouts`) at its fixed address (`LAYOUT_TABLE_BASE`).
     pub(crate) mod layouts {
         use crate::layout::LAYOUT_CAPACITY;

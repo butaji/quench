@@ -113,6 +113,7 @@ pub fn dense_immediate_capture_store<S: Stage>(
 ///
 /// # Safety
 /// As `concrete_environment_slot_store`.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) unsafe fn concrete_environment_slot_open(
     runs: *const u64,
@@ -127,6 +128,7 @@ pub(crate) unsafe fn concrete_environment_slot_open(
 ///
 /// # Safety
 /// As `concrete_environment_slot_store`.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_environment_slot_define(
     runs: *const u64,
@@ -317,6 +319,7 @@ pub fn step_open_environment_slot_of<S: EnvironmentSlotOpen>(stage: &mut S, slot
 ///
 /// # Safety
 /// `storage` addresses a live environment storage.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub(crate) unsafe fn concrete_environment_slot(
     runs: *const u64,
@@ -331,6 +334,7 @@ pub(crate) unsafe fn concrete_environment_slot(
 ///
 /// # Safety
 /// `storage` addresses a live environment storage no other reference reads, and the caller owns the store's barrier.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_environment_slot_store(
     runs: *const u64,

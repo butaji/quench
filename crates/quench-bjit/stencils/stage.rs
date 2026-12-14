@@ -364,7 +364,7 @@ impl Stage for StencilStage {
                 JS_STEP_EXTRAS_RECORD_BASE as i32,
             ),
             // The element arena's base, which the dispatch head holds beside the extras base.
-            Table::ElementRuns => self.load_u64(
+            Table::ElementRuns | Table::ElementWords => self.load_u64(
                 Region::Dispatch.mutable(),
                 self.payload,
                 JS_STEP_ELEMENT_RUN_BASE as i32,

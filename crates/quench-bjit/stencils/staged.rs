@@ -88,6 +88,10 @@ pub(crate) mod entry;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/environment.rs"]
 pub(crate) mod environment;
+pub(crate) use crate::layout::environment_run_layout;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/counted_loop.rs"]
+pub(crate) mod counted_loop;
 #[path = "../../quench-runtime/src/staged/frame.rs"]
 pub(crate) mod frame;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]

@@ -15,6 +15,7 @@ use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
 use super::string_layout::StringBases;
 
+#[cfg(not(stencil_build))]
 #[path = "ic/concrete.rs"]
 mod concrete;
 #[path = "ic/ops.rs"]
@@ -26,6 +27,7 @@ use ops::run_op;
 pub(crate) use concrete::concrete_site_read;
 #[cfg(not(stencil_build))]
 pub use concrete::concrete_site_store;
+#[cfg(not(stencil_build))]
 pub use concrete::{
     concrete_global_field_hit, concrete_hinted_own_field_hit, concrete_own_field_hit,
     concrete_site_own_chain, concrete_site_own_read,

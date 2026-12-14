@@ -300,6 +300,7 @@ pub fn decode_narrow_through<S: Stage>(
 /// # Safety
 /// `object` is a live record whose exact shape covers `slot`, and `tables` belong to
 /// the same live heap as the object.
+#[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_own_read(
     object: &crate::heap::Object,

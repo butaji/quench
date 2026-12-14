@@ -6,6 +6,10 @@ use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
 use crate::typed_ir::Representation;
+#[cfg(stencil_build)]
+use super::super::elements::from_values;
+#[cfg(stencil_build)]
+use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 
 /// Stores `value` at `slot` of the object record at `record`, whose shape the caller proved and
 /// whose store gate (`Stage::store_gate`) admitted the write: a packed slot takes the value's
