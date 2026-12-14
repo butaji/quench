@@ -151,11 +151,11 @@ impl Vm {
         slot: u16,
         value: Value,
         specialization: Specialization,
-        cache: u32,
+        site_cache: u32,
     ) -> crate::vm::engine_types::NativeFieldLoad {
         crate::vm::engine_types::NativeFieldLoad {
             specialization,
-            cache,
+            cache: site_cache,
             holder: Some(holder.exact_shape()),
             slot,
             storage_len: usize::from(slot) + 1,

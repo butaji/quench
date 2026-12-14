@@ -206,7 +206,7 @@ impl Flow<'_> {
     /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
     /// A call the solve does not resolve to one body (a native, a polymorphic or unknown callee, an open world's
     /// callee) may throw any word; a proven line writes none.
-    fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
+    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
         if !call || matches!(self.effect_at(pc), Some(Effect::Line)) {
             return;
         }
@@ -219,7 +219,7 @@ impl Flow<'_> {
 
     /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
     /// row always raises (`Effect::Abrupt`).
-    fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
+    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
         if let Some(AbstractControl::Raise(register)) = control {
             self.escape(block, frame.slot(register));
         }

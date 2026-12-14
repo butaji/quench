@@ -1,5 +1,7 @@
 // The body of `generated_row`, included once per shard module (`lane_frame::generated_rows_*`,
 // `generated_row_handler`): each module is its own codegen unit.
+use crate::dispatch_fast::operand_feedback::OperandKinds;
+
 include!("generated_row_store_miss.rs");
 include!("generated_row_store.rs");
 view_handler! {

@@ -299,6 +299,15 @@ impl JsEntryFacts {
     }
 }
 
+impl EntryCell {
+    /// The body's completions and leaves since it specialized: the tier model's one reader.
+    #[inline]
+    pub fn evidence(&self) -> (u64, u64) {
+        let word = self.counters.get();
+        (word >> EVIDENCE.half_bits, word & EVIDENCE.half_mask())
+    }
+}
+
 pub const JIT_NATIVE_ENTRY_SAMPLE_INTERVAL: u64 = 256;
 
 impl EntryCell {

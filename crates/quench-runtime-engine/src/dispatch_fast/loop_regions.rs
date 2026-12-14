@@ -172,7 +172,7 @@ pub(super) fn loop_run_left_in_lane(
     if nested {
         return region_left_in_lane(cx, r, site.function, exit);
     }
-    loop_exit_in_lane(cx, r, site, region, code, exit)
+    loop_exit_in_lane(cx, r, region, code, exit)
 }
 
 /// The entry guard of a native run missed: registers are untouched, so the backward jump runs in the
@@ -194,7 +194,6 @@ fn loop_entry_missed_in_lane(
 fn loop_exit_in_lane(
     cx: *mut LaneContext,
     r: Registers,
-    site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     code: &std::rc::Rc<crate::compiled::CompiledOsrRegion>,
     exit: crate::compiled::LaneExit,

@@ -116,7 +116,7 @@ fn continuation_left(
     let script = |next| LaneBodyLeft::Resume(r, next, Carried::script(cx));
     match continuation {
         // A run whose entry guards missed continues in the interpreter at `pc` (`loop_entry_missed_in_lane`).
-        LoopContinuation::Jump => script(at(pc)),
+        LoopContinuation::Jump | LoopContinuation::Compiling => script(at(pc)),
         LoopContinuation::Resume(next) | LoopContinuation::Exit(next) => script(at(next)),
         // The backward jump's own record polls the interrupt.
         LoopContinuation::Safepoint => script(at(region.backedge)),

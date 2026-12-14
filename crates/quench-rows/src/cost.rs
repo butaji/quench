@@ -101,7 +101,7 @@ pub enum CostKind {
 
 impl CostKind {
     /// The number of kinds, one value each in a `CostTable`.
-    pub const COUNT: usize = Self::ExitReplay as usize + 1;
+    pub const COUNT: usize = Self::BytesPerOpFull as usize + 1;
 }
 
 /// Each kind's name in `cost_table.txt`: the enum's variant name.

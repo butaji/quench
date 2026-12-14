@@ -56,16 +56,20 @@ pub fn select(chosen: &mut Option<DepthCap>, flag: &str) -> Result<(), String> {
     }
 }
 
+/// The build controls whether a run-time compiler exists. On AArch64 a stitched
+/// region entered mid-loop still starts its induction at zero (TOD-1202).
+/// Ahead images may use their prebuilt bodies independently of this capability.
+pub(crate) const BASE_AVAILABLE: bool = cfg!(all(feature = "jit", not(target_arch = "aarch64")));
+
 /// Whether a run under `cap` may run `tier`: the one table every tier question reads.
 pub fn allows(cap: DepthCap, tier: Tier) -> bool {
     match tier {
         // An AOT image's body is compiled before the run, so no cap gates it: it publishes in every
         // mode, `--no-jit` included (the image is the program's specialization, not a run-time tier).
         Tier::Ahead => true,
-        // AArch64's stitched region starts an induction at 0 when it is entered mid-loop, so no run
-        // compiles a base tier there; the interpreter gives the exact results the gate compares. Debt (TOD-1202).
-        Tier::Base if cfg!(target_arch = "aarch64") => false,
-        Tier::Base => cap.allows(Depth::Stencil),
+        // No run compiles a base tier where the build has no compiler (see `BASE_AVAILABLE`); the
+        // interpreter gives the exact results the gate compares.
+        Tier::Base => BASE_AVAILABLE && cap.allows(Depth::Stencil),
     }
 }
 

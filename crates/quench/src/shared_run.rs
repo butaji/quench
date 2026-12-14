@@ -160,7 +160,7 @@ pub enum SharedInput {
 
 /// Execute with the same default tier policy as the command line.
 pub fn execute_shared(input: SharedInput, argv: Vec<String>) -> Result<SharedCompletion, String> {
-    let mode = quench_runtime::JitMode::default().execution_mode();
+    let mode = quench_runtime::jit_mode::execution_mode(quench_runtime::DepthCap::default());
     execute_shared_with_execution_mode(input, argv, mode)
 }
 

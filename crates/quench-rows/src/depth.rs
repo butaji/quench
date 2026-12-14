@@ -36,7 +36,7 @@ impl DepthCap {
 
     /// Whether a run under this cap may use depth `d`.
     pub const fn allows(self, d: Depth) -> bool {
-        d <= self.0
+        d as u8 <= self.0 as u8
     }
 }
 

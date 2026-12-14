@@ -171,6 +171,7 @@ impl LaneMethod {
             invalidation,
             _code: None,
             entry,
+            resumes: crate::compiled::base_region::ResumeTable::empty(),
             recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&[]), scratch),
             fault_poll: false,
             names_shapes: false,
