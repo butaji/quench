@@ -19,6 +19,21 @@ pub(super) fn of(object: &[u8]) -> Value {
     }
 }
 
+/// The Jones residual census of the image of `object` (`checks_certificate::b_jit_exits`' line, one per function):
+/// every function keeps no exit edge, since the projection refuses a row whose guard the facts leave open
+/// (`closed::step`), so its count is the residual's own and no runtime check stands for it.
+pub(super) fn census(object: &[u8]) -> String {
+    functions(object).map_or_else(
+        |_| String::new(),
+        |functions| {
+            functions
+                .iter()
+                .map(|function| format!("QUENCH_BJIT_EXITS function={} kind=image head=0 exits=0 bytes={}\n", function.name, function.bytes))
+                .collect()
+        },
+    )
+}
+
 /// What a relocation in a function's code names: a support edge (a symbol the object leaves undefined), another
 /// residual function, or the residual's data (a string, a static record).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
