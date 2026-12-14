@@ -8,6 +8,8 @@ use quench_layers::engine::closed::{ElementAt, ElementStore, ElementWrite, Field
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::staged::abstract_stage::Site;
+use quench_runtime::staged::lifetime::Lifetime;
 use quench_runtime::staged::sealed::Held;
 
 /// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
@@ -159,18 +161,28 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The record of an array literal at `site` (`Effect::Allocated`): its elements' place must be one the storage keeps.
-    pub(super) fn allocate_array(&mut self, site: quench_runtime::staged::abstract_stage::Site) -> Result<ir::Value, String> {
+    pub(super) fn allocate_array(&mut self, site: Site) -> Result<ir::Value, String> {
         match self.module.storage.element_place(&[site])? {
             Some(_) => Ok(self.record(site)),
             None => Err("an array literal whose elements keep no place".into()),
         }
     }
 
-    /// The same storage backs a literal and a constructor's receiver.
-    pub(super) fn record(&mut self, site: quench_runtime::staged::abstract_stage::Site) -> ir::Value {
+    /// The same storage backs a literal and a constructor's receiver. The site's proven lifetime picks where its words
+    /// live: static data, the activation's stack frame, or the arena.
+    pub(super) fn record(&mut self, site: Site) -> ir::Value {
         let bytes = self.module.storage.bytes(site);
-        let bytes = code::constant(self.builder, types::I64, bytes as i64);
-        let address = self.edge(Edge::Allocate, &[bytes])[0];
+        let address = match self.module.plans[site as usize].lifetime() {
+            Lifetime::Static => {
+                let data = self.module.static_record(site, bytes);
+                super::super::module::data_address(self.builder, data)
+            }
+            Lifetime::Region => code::record_slot(self.builder, types::I64, bytes as u32),
+            Lifetime::Heap => {
+                let bytes = code::constant(self.builder, types::I64, bytes as i64);
+                self.edge(Edge::Allocate, &[bytes])[0]
+            }
+        };
         self.module.storage.initialize(self.builder, site, address);
         address
     }
