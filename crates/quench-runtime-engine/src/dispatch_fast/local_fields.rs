@@ -50,7 +50,7 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
         // SAFETY: the context is the running lane's, and the object records it binds are live for the run.
         unsafe { (*cx).binding.object_base = base };
     }
-    set_field_hint(ip, vm.form_hint(entry, object));
+    set_field_hint(cx, ip, vm.form_hint(entry, object));
     requicken(
         cx,
         ip,

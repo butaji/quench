@@ -395,9 +395,7 @@ view_handler! {
                 let script: *mut LaneContext = view.memory.bytes.cast();
                 // The form the VM's own-field store left for the record (`field_store_host`).
                 if let Some(hint) = frame.stored {
-                    // The store's shape is published as the site's fact before the record keeps its hint copy.
-                    crate::dispatch_fast::quickening::field_site_at(cx, ip).publish_shape(hint.receiver);
-                    set_field_hint(ip, hint);
+                    set_field_hint(cx, ip, hint);
                     // A tracked runtime's own store completes through the VM's own-field hit each time from the
                     // plain row (its layout store observes no representation): the record takes the tracked
                     // site's hinted store, as a refused one does (`store_miss!`), and stops asking the site.
@@ -427,7 +425,7 @@ view_handler! {
                         && !unsafe { vm(script) }.heap_reads().tracks_slot_representations())
                         .then(|| unsafe { vm(script) }.cell_own_hint(r.get(i.b), i.c)).flatten();
                     if let Some((layout, slot)) = cell {
-                        set_record_hint(ip, layout, slot);
+                        set_record_hint(cx, ip, layout, slot);
                         requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE), rewrite::Rule::Quicken);
                     } else {
                         crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout, frame.stored.is_none());

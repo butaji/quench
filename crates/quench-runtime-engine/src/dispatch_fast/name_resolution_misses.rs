@@ -131,7 +131,7 @@ script_handler! {
         else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
-        set_field_hint(ip, hint);
+        set_field_hint(cx, ip, hint);
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
@@ -159,7 +159,7 @@ script_handler! {
         match vm.global_name_read(code, atom, i.c) {
             quench_runtime::vm::field_cache::GlobalNameRead::Value(_, hint) => {
                 if let Some(hint) = hint {
-                    set_field_hint(ip, hint);
+                    set_field_hint(cx, ip, hint);
                 } else if !SCOPED
                     && let Some(index) = vm.realm.binding_index(atom)
                     && let Ok(index) = u16::try_from(index)
@@ -167,7 +167,7 @@ script_handler! {
                 {
                     // A declared name's read names its binding by index (`FLAG_NAME_LEXICAL`'s row),
                     // which the global lexical bindings never move.
-                    set_field_hint(ip, quench_runtime::vm::FieldCache::own(atom, index));
+                    set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(atom, index));
                     let load = match KIND {
                         LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
                         LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,

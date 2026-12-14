@@ -74,7 +74,7 @@ pub(super) unsafe fn nested_hit_in_lane(
     let site = unsafe { code.field_sites.get_unchecked(i.imm() as usize) };
     let base = unsafe { field_base_in_lane(cx, r, site.base) }?;
     (unsafe { vm(cx) }).nested_field_without_guest(code, site, base, i.field_hint(), |entry| {
-        set_field_hint(ip, entry)
+        set_field_hint(cx, ip, entry)
     })
 }
 

@@ -141,11 +141,12 @@ impl LaneView {
         self.clear_hints(&self.name_records);
     }
 
-    /// Resets the field hint of the record at `pc` to generic, if it is a field access record
-    /// (`rewrite::field_hint`): the site's fact it rested on retired.
+    /// Resets the hint of the record at `pc` to generic, if it is a field access or by-name record
+    /// (`rewrite::field_hint`): the site's fact it rested on retired. A by-name record's hint is a
+    /// global-object hint, which `set_field_hint` publishes as well.
     #[inline]
     pub(in crate::vm) fn reset_field_hint(&self, pc: u32) {
-        if self.field_records.contains(&pc) {
+        if self.field_records.contains(&pc) || self.name_records.contains(&pc) {
             self.clear_hints(&[pc]);
         }
     }

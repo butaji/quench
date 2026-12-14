@@ -205,7 +205,7 @@ script_handler! {
             let probe = vm.probe_own_constant(i.c, i.imm(), id, value, NO_CALL_LINK);
             if !matches!(probe, OwnConstantProbe::Ordinary) {
                 if let OwnConstantProbe::Constant(index) = probe {
-                    set_record_hint(ip, OWN_CONSTANT_HINT, index);
+                    set_record_hint(cx, ip, OWN_CONSTANT_HINT, index);
                     requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER), rewrite::Rule::Quicken);
                 }
                 r.set(i.a, value);
@@ -232,7 +232,7 @@ script_handler! {
         }
         // The hit is the read's value: the record only moves to the receiver's layout, with no
         // step (receivers of one shape under two prototypes alternate layouts at one site).
-        set_field_hint(ip, hint);
+        set_field_hint(cx, ip, hint);
         requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)), rewrite::Rule::Quicken);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }

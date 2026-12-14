@@ -57,7 +57,7 @@ script_handler! {
                     let vm = vm(cx);
                     let value = single_field_base_in_lane(cx, r, i.b).and_then(|object| {
                         if KIND == RETURNING_FIELD_POLYMORPHIC {
-                            polymorphic_read(vm, code, ip, object).map(|(value, _)| value)
+                            polymorphic_read(cx, vm, code, ip, object).map(|(value, _)| value)
                         } else {
                             returning_field_hit::<KIND>(vm, code, object, i.c)
                         }
@@ -171,7 +171,7 @@ script_handler! {
             if let Some(value) = vm.primary_own_field_hit(code, object, i.c) {
                 if object.direct_object_index().is_some() {
                     // The row compares layout ids (`form_hint`), not the entry's exact shape.
-                    set_field_hint(ip, vm.form_hint(vm.field_cache_entry(i.c), object));
+                    set_field_hint(cx, ip, vm.form_hint(vm.field_cache_entry(i.c), object));
                 }
                 lane_return_value!(cx, ip, value, LEAF);
             }

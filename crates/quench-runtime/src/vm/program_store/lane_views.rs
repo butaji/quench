@@ -75,8 +75,8 @@ impl ProgramStore {
         }
     }
 
-    /// Resets the field hint of the record at `pc` of `function`'s lane view, in every program that derived one, to
-    /// generic (`rewrite::field_hint`, `Rule::Retire`): a store site whose fact retired.
+    /// Resets the hint of the record at `pc` of `function`'s lane view, in every program that derived one, to generic
+    /// (`rewrite::field_hint`, `Rule::Retire`): a field or by-name site whose fact retired.
     pub(in crate::vm) fn reset_field_hint(&self, function: u32, pc: u32) {
         for entry in self.programs.iter().flatten() {
             if let Some(view) = entry.views_in_lane.derived(function) {

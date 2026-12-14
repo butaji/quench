@@ -477,7 +477,7 @@ const GETTER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
 
 /// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the
 /// `GetField` record at `ip`, in place of the one it holds; whether the record holds it.
-pub(crate) fn set_getter_hint(vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot: u16) -> bool {
+pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot: u16) -> bool {
     if holds_loop_site(ip) {
         return false;
     }
@@ -487,6 +487,6 @@ pub(crate) fn set_getter_hint(vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot
     let Some(index) = vm.hold_getter_hint(owned, atom, base, slot, NO_CALL_LINK) else {
         return false;
     };
-    set_record_hint(ip, GETTER_HINT, index);
+    set_record_hint(cx, ip, GETTER_HINT, index);
     true
 }

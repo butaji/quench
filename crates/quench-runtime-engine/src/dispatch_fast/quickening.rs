@@ -118,11 +118,21 @@ impl FieldSite {
     /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
     /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
     pub(super) fn publish_shape(self, shape: u32) -> bool {
+        self.publish(Dep::shape(shape), SiteFact::Shape(shape), Observed::Shape(shape))
+    }
+
+    /// Publishes the site's target fact (`SiteFact::Target`) naming hint entry `index`, for a hint whose encoding is
+    /// no shape (`INHERITED_HINT`, `HOLDER_HINT`, ...). It rests on the program text, so only the meta assumptions
+    /// (`META_ASSUMPTIONS`) retire it.
+    pub(super) fn publish_target(self, index: u32) -> bool {
+        self.publish(PROGRAM_TEXT, SiteFact::Target(index), Observed::Target(index))
+    }
+
+    fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {
         // SAFETY: the context's VM outlives the lane run.
         let vm = unsafe { &*(*self.cx).vm };
         let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(self.cx));
-        let Some(specialization) = edge.observe(self.pc, Dep::shape(shape), SiteFact::Shape(shape), Observed::Shape(shape))
-        else {
+        let Some(specialization) = edge.observe(self.pc, dependency, fact, seen) else {
             return false;
         };
         vm.specializations().borrow_mut().publish_fact(&specialization)

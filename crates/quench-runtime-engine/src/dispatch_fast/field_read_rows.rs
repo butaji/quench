@@ -30,7 +30,7 @@ script_handler! {
         else {
             sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch(), r, ip, Carried::script_in(cx, view))
         };
-        set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK));
+        set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -46,7 +46,7 @@ script_handler! {
         let Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten() else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
-        set_prototype_hint(ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK));
+        set_prototype_hint(cx, ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -77,7 +77,7 @@ script_handler! {
         let Some(value) = vm.cell_holder_field_hit(code, base, i.c) else {
             sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch(), r, ip, Carried::script_in(cx, view))
         };
-        set_prototype_hint(ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK));
+        set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -261,7 +261,7 @@ script_handler! {
             {
                 match base.and_then(|object| (unsafe { vm(cx) }).cell_own_hint(object, i.c)) {
                     Some((layout, slot)) if !holds_loop_site(ip) => {
-                        set_record_hint(ip, layout, slot);
+                        set_record_hint(cx, ip, layout, slot);
                         // A tagged arena run is a fixed form: the row folds the layout's form test and the slot load.
                         use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
                         let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
