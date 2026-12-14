@@ -180,7 +180,7 @@ pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
 pub use numeric::{
     ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
-    Overflow,
+    OperandObservation, Overflow,
 };
 pub use spread::{GatheredCall, OperandValues, Passing};
 pub mod add;

@@ -9,7 +9,8 @@ pub use crate::heap::{
     NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
     NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT, NATIVE_TYPED_ARRAY_LAYOUT,
     OTHERS_FROM_VALUES, OTHERS_UNKNOWN, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TYPED_ARRAYS,
-    armed_proofs_address, buffer_relocations_address, index_free_chain_link_address, layouts,
+    armed_proofs_address, buffer_relocations_address, index_free_chain_link,
+    index_free_chain_link_address, layouts,
 };
 
 /// The records a tier reads through `HeapReads` and the kinds it matches on.

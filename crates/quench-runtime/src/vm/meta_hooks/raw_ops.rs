@@ -110,13 +110,8 @@ impl Vm {
     /// raw store (no `NewIndex` hook can claim it): `false` for a key the store would refuse
     /// (`validate_table_key`) and for any other receiver, which the general write takes.
     pub fn typed_store_without_meta(&mut self, object: Value, key: Value, value: Value) -> bool {
-        let refused = key.is_undefined()
-            || key.is_deleted()
-            || key.as_number().is_some_and(f64::is_nan);
-        !refused
-            && self
-                .object_data(object)
-                .is_some_and(|data| !self.has_metatable(data))
+        self.object_data(object)
+            .is_some_and(|data| !self.has_metatable(data))
             && self.raw_set_value(None, object, key, value).is_ok()
     }
 
@@ -141,19 +136,19 @@ impl Vm {
         let text = self.heap.string(key).expect("checked string").clone();
         let atom = self.intern_js_atom(&text);
         let prop_key = PropertyKey::string(atom);
-        self.note_meta_descriptor_write(target, prop_key);
         if value.is_undefined() {
             self.delete_typed_named_property(target, atom);
             return;
         }
-        let existing = self
-            .object_data(target)
-            .and_then(|data| self.property_shape_slot(data.shape(), prop_key));
-        if let Some(slot) = existing {
+        let Some(shape) = self.object_data(target).map(Object::shape) else {
+            return;
+        };
+        if let Some(slot) = self.property_shape_slot(shape, prop_key) {
             self.write_shape_slot(target, prop_key, slot, value);
         } else {
-            let _ = self.add_named_data_property(
+            let _ = self.add_shape_data_slot(
                 target,
+                shape,
                 prop_key,
                 value,
                 super::super::DEFAULT_DATA_ATTRIBUTES,
@@ -166,7 +161,7 @@ impl Vm {
         target: Value,
         norm: NormalizedKey,
         key: Value,
-    ) -> Option<(bool, usize, usize, bool, bool)> {
+    ) -> Option<(bool, usize, usize, bool)> {
         let array = self.heap.array(target)?;
         let one_based = array.is_one_based();
         let slot = if one_based {
@@ -174,9 +169,8 @@ impl Vm {
         } else {
             key.as_int().and_then(|n| usize::try_from(n).ok())?
         };
-        let has_value_keys = array.has_value_keys();
-        let in_map = has_value_keys && array.value_key_get(norm).is_some();
-        Some((one_based, slot, array.element_len(), has_value_keys, in_map))
+        let in_map = array.has_value_keys() && array.value_key_get(norm).is_some();
+        Some((one_based, slot, array.element_len(), in_map))
     }
 
     fn try_raw_set_dense(
@@ -186,33 +180,28 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> bool {
-        let Some((one_based, slot, dense_len, has_value_keys, in_map)) =
+        let Some((one_based, slot, dense_len, in_map)) =
             self.raw_dense_set_slot(target, norm, key)
         else {
             return false;
         };
         let index = slot + usize::from(one_based);
         if slot < dense_len {
-            if has_value_keys {
+            if in_map {
                 self.raw_set_value_key_map(target, norm, key, Value::UNDEFINED);
             }
-            let stored = if one_based && value.is_undefined() {
-                Value::DELETED
-            } else {
-                value
-            };
-            self.store_validated_array_element(target, index, stored);
-            return true;
-        }
-        if value.is_undefined() && one_based {
-            self.raw_set_value_key_map(target, norm, key, value);
-            return true;
-        }
-        if !in_map && slot <= dense_len.saturating_add(MAX_DENSE_GAP) {
             self.store_validated_array_element(target, index, value);
             return true;
         }
-        false
+        if in_map || (one_based && value.is_undefined()) || slot > dense_len.saturating_add(MAX_DENSE_GAP) {
+            return false;
+        }
+        // A contiguous append establishes the same storage and prototype
+        // proofs as the indexed store.
+        if slot != dense_len || !self.append_dense_element(target, index, value) {
+            self.store_validated_array_element(target, index, value);
+        }
+        true
     }
 
     fn raw_set_value_key_map(

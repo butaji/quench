@@ -364,7 +364,8 @@ fn propagate(
         let source = calls.source(index as u32);
         let body = bodies[source as usize].get_or_insert_with(|| {
             stage.prepare_scope(program, source as usize);
-            Box::new(Body::new(program.function(source as usize), context))
+            let function = program.function(source as usize);
+            Box::new(Body::new(function, context, function.instructions().collect()))
         });
         let function = body.solve(
             stage,

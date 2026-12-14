@@ -15,16 +15,12 @@ mod prototype_lookup;
 mod realm_records;
 mod shortcut;
 
-/// The shapes an ordinary closure's own properties step through as `Vm::closure_in_realm`
-/// defines them, each with its final attributes: `length`, then `name`, then for a
-/// constructor `prototype`, paired with its prototype object's shape once `constructor` is
-/// defined. Recorded from the first such closure built property by property; a later one
-/// is allocated with its values under them (`Vm::finished_closure_object`).
-#[derive(Clone, Copy)]
+/// The shared length and name shape of a fresh callable, and the two shapes an
+/// ordinary constructor adds for its prototype and that object's constructor.
+#[derive(Default)]
 pub(super) struct ClosureShapes {
-    length: u32,
-    name: u32,
-    prototype: Option<(u32, u32)>,
+    info: Option<u32>,
+    constructor: Option<(u32, u32)>,
 }
 
 /// A `super(...)` pushed in place (`Vm::inline_super_construct_target`): the parent's program,

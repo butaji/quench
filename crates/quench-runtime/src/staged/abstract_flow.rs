@@ -23,6 +23,7 @@ mod propagation;
 mod results;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
 pub use results::{Count, Extra};
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
@@ -46,33 +47,23 @@ pub struct Solved {
     pub speculated: Vec<u32>,
 }
 
-/// The open-world solve of `function` (index `index` of its program), as the interpreter runs it:
-/// entered with `entry`, on `stage` (`Abstract::open`), every call's result any word. One fact
-/// engine serves the interpreter's views and the closed projection (`solve`).
-#[cold]
-pub fn solve_open(
-    stage: &mut Abstract,
-    function: &crate::bytecode::Function,
-    context: DecodeContext<'_>,
-    (index, entry): (u32, AbstractFrame),
-) -> Solved {
-    Body::new(function, context).solve(stage, context, (index, entry), None)
-}
-
 /// Function data independent of the incoming frame and shared store.
 /// A closed solve prepares it when a function first becomes reachable.
-pub(super) struct Body {
-    code: Vec<WideInstruction>,
+pub(super) struct Body<'code> {
+    code: Cow<'code, [WideInstruction]>,
     blocks: Blocks,
     constants: Constants,
     masks: LiveMasks,
 }
 
-impl Body {
+impl<'code> Body<'code> {
     #[cold]
-    pub(super) fn new(function: &crate::bytecode::Function, context: DecodeContext<'_>) -> Self {
-        let code: Vec<_> = function.instructions().collect();
-        let blocks = Blocks::of(&Successors::of_code(function), code.len());
+    pub(super) fn new(
+        function: &crate::bytecode::Function,
+        context: DecodeContext<'_>,
+        code: Cow<'code, [WideInstruction]>,
+    ) -> Self {
+        let blocks = Blocks::of(&Successors::of(function, &code), code.len());
         let constants = constants(&code, context);
         Self { code, blocks, constants, masks: LiveMasks::new() }
     }
@@ -161,7 +152,7 @@ struct Flow<'a> {
 impl<'a> Flow<'a> {
     #[cold]
     fn new(
-        body: &'a Body,
+        body: &'a Body<'_>,
         context: DecodeContext<'a>,
         stage: &'a mut Abstract,
         entry: AbstractFrame,

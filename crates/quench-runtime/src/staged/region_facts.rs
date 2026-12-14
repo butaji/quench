@@ -15,11 +15,11 @@
 //! not take it does not: the two solves of one engine, not two analyses.
 
 use super::DecodeContext;
-use super::abstract_flow::{self, Solved};
+use super::abstract_flow::{Body, Solved};
 use super::int32_facts::Int32Facts;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
-use crate::bytecode::Function;
+use crate::bytecode::{Function, WideInstruction};
 use crate::typed_ir::BindingTime;
 
 /// One function's facts at every instruction, by binding time. It keeps each solve's int32 bits
@@ -33,24 +33,19 @@ pub struct RegionFacts {
 }
 
 impl RegionFacts {
-    /// The open-world region of `function` (index `index` of its program), entered with any word
-    /// in each register `entry_live` names and no value in the others (an instruction defines
-    /// them before any reads them). With `speculate`, it takes Stable facts too.
+    /// The open solve starts every register unknown until a staged row defines it.
+    /// Both solves borrow the same instructions the interpreter has already decoded.
     #[cold]
     pub fn solve_open(
         (function, index): (&Function, u32),
         context: DecodeContext<'_>,
-        entry_live: &dyn Fn(usize) -> bool,
+        decoded: &[WideInstruction],
         speculate: bool,
     ) -> Self {
-        let entry = || entry_frame(usize::from(function.registers), entry_live);
+        let body = Body::new(function, context, decoded.into());
         let solve = |speculate| {
-            abstract_flow::solve_open(
-                &mut Abstract::open(speculate),
-                function,
-                context,
-                (index, entry()),
-            )
+            let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
+            body.solve(&mut Abstract::open(speculate), context, (index, entry), None)
         };
         let Solved { int32, speculated, .. } = solve(speculate);
         if speculated.is_empty() {
@@ -88,16 +83,4 @@ impl RegionFacts {
             .map_or(&self.proved, |(assumed, _)| assumed)
             .reaches(pc)
     }
-}
-
-/// The frame an open solve enters with: any word in each of its `registers` that `entry_live`
-/// names, and in the others too, until an instruction defines them.
-fn entry_frame(registers: usize, entry_live: &dyn Fn(usize) -> bool) -> AbstractFrame {
-    let mut frame = AbstractFrame::new(registers, Slot::ANY);
-    for register in 0..registers {
-        if entry_live(register) {
-            frame.slots[register] = Slot::ANY;
-        }
-    }
-    frame
 }

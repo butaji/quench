@@ -92,10 +92,7 @@ pub(in crate::vm) fn rebuild_owned_dictionary(
         facts_with(shapes[parent as usize].facts, &slots),
         Box::new(ShapeLookupIndex::from_slots(&slots)),
     );
-    push_child(
-        shapes,
-        owned_dictionary_shape(parent, facts, slots.len(), index),
-    );
+    shapes.push(owned_dictionary_shape(parent, facts, slots.len(), index));
     Some(u32::try_from(shapes.len() - 1).expect("object shape table exhausted"))
 }
 
@@ -211,8 +208,7 @@ impl Vm {
         if let Some(key) = key.filter(|_| !is_owned(&self.shapes[next as usize])) {
             self.shape
                 .transitions
-                .insert(&self.shapes, shape, key, next);
-            self.shapes[shape as usize].last_child.set(next);
+                .insert(&mut self.shapes, shape, key, next);
         }
         next
     }
@@ -305,7 +301,7 @@ impl Vm {
             values.len(),
             index,
         );
-        push_child(&mut self.shapes, child);
+        self.shapes.push(child);
         self.heap.register_property_shape(
             packed_shape,
             values.len(),

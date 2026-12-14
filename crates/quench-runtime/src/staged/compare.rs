@@ -14,6 +14,7 @@ mod nullish;
 pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
 
+use super::numeric::OperandObservation;
 use super::{ArithFrame, Domain, GeneralBinary, NumericStage, Operation, Step};
 use crate::bytecode::Operand;
 #[cfg(not(stencil_build))]
@@ -178,11 +179,22 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
         return Step::Unresolved;
     };
     let holds = match outcome(stage, frame, comparison, [left, right], negate) {
-        Some(holds) => holds,
-        None => match by_vm(stage, frame, comparison, [left, right]) {
-            Some(holds) => holds,
-            None => return Step::Unresolved,
-        },
+        // A numeric relation already observed its binary64 path. Its int32 path
+        // established both tags, so the branch has nothing more to record.
+        Some(holds) if matches!(comparison, Comparison::Relation { .. }) => holds,
+        answer => {
+            // Keep the miss in the row. A closure here spills the interpreter
+            // frame on every int32 hit to pass it to the cold arm.
+            let holds = match answer {
+                Some(holds) => holds,
+                None => match by_vm(stage, frame, comparison, [left, right]) {
+                    Some(holds) => holds,
+                    None => return Step::Unresolved,
+                },
+            };
+            frame.observe_operands(stage, [left, right], OperandObservation::GeneralComparison);
+            holds
+        }
     };
     let taken = if negate { stage.not(holds) } else { holds };
     Step::Control(frame.branch(stage, taken))

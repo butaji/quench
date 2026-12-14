@@ -17,13 +17,13 @@ pub(crate) mod string_pattern;
 pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
-pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
 pub use base::error_location;
+use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
+use registry::LUA_HOST_FUNCTIONS;
+pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
 pub use registry::{
     ERROR_ID, LOAD_ID, METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID, function_intrinsic, global_function,
 };
-use registry::LUA_HOST_FUNCTIONS;
-use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use std::time::Instant;
 
 const PRNG_INIT_SEED_0: u64 = 0x853C_49E6_748F_EA9B;
@@ -92,7 +92,7 @@ impl Host for LuaHost {
     }
 
     fn host_function_runs_beside_activations(&self, index: usize) -> bool {
-        registry::runs_beside_activations(index)
+        registry::BESIDE_OPERATIONS.contains(index)
     }
 
     fn global_bodies(&self) -> &'static [quench_runtime::bytecode::GlobalBody] {
@@ -140,10 +140,6 @@ impl Host for LuaHost {
         }
         install_arg_table(cx, globals)?;
         base_pcall::install_yieldable_pcall_xpcall(cx, globals)?;
-        math::install_math(cx, globals)?;
-        string::install_string(cx, globals)?;
-        table_co::install_table_and_coroutine(cx, globals)?;
-        os_io_utf8::install_io_os_utf8(cx, globals)?;
         package::install_package(cx, globals)?;
         Ok(())
     }

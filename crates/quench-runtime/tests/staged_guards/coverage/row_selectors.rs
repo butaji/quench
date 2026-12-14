@@ -59,6 +59,17 @@ fn decodes_move_and_return_rows() {
         ),
         "MOVE_ROW"
     );
+    // The return selector belongs to the opcode catalog. It must identify
+    // exactly the same single row as the catalog's representative.
+    let returns = (0..Op::COUNT).filter_map(Op::from_index).filter(|op| op.is_return());
+    assert!(returns.eq([quench_runtime::bytecode::RETURN_ROW]));
+    assert!(
+        matches!(
+            decoded(quench_runtime::bytecode::RETURN_ROW as u16, 1, 0, 0, 0),
+            Some(Operation::Return { source: 1 })
+        ),
+        "RETURN_ROW"
+    );
 }
 
 /// The argument row decodes to an argument read for some slot.

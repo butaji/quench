@@ -141,11 +141,10 @@ pub fn holding_construct_plan(vm: &Vm, callee: Value) -> Option<ConstructPlan> {
 #[inline(always)]
 pub fn holding_construct_plan_index(vm: &Vm, callee: Value) -> Option<usize> {
     let index = construct_plan_index(callee)?;
-    (vm.lane_stack.construct_plans[index].callee == callee
-        && vm.lane_stack.construct_watches[index]
-            .as_ref()
-            .is_some_and(|watch| watch.is_published()))
-    .then_some(index)
+    vm.lane_stack
+        .construct_plans
+        .holds(index, callee)
+        .then_some(index)
 }
 
 /// The one register `registers` names, when they name exactly one.

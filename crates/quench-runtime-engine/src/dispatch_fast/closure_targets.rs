@@ -103,8 +103,7 @@ impl Vm {
         // SAFETY: no program is installed or retired while a call resolves.
         let code = unsafe { &*std::ptr::from_ref(self.programs.residual(program)?) };
         let target = self.closure_target(code, program, callee, env, known)?;
-        self.lane_stack
-            .remember_script_target(target, self.heap_reads().memory_policy());
+        self.remember_target(target, false, false);
         self.script_call_index(callee)
     }
 

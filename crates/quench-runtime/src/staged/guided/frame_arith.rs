@@ -50,8 +50,13 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         };
         Some(number_pair::<S>(number, value))
     }
-    fn note_beyond_int32(&mut self, stage: &mut Guided<S>, left: Operand, right: Operand) {
-        self.inner.note_beyond_int32(stage.inner(), left, right)
+    fn observe_operands(
+        &mut self,
+        stage: &mut Guided<S>,
+        pair: [Operand; 2],
+        fact: crate::staged::OperandObservation,
+    ) {
+        self.inner.observe_operands(stage.inner(), pair, fact)
     }
     fn held_int(&mut self, stage: &mut Guided<S>, operand: Operand) -> Option<IntOf<Guided<S>>> {
         let int = self.inner.held_int(stage.inner(), operand)?;

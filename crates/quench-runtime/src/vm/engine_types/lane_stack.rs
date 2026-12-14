@@ -72,11 +72,7 @@ pub struct LaneStack {
     /// The call targets and memos resolved once and read at each later call (`ResolvedCalls`).
     pub resolved: ResolvedCalls,
     /// Constructors' plans (`initialize_fields_in_lane`, `planned_receiver_in_lane`).
-    pub construct_plans: Box<[ConstructPlan; CONSTRUCT_PLANS]>,
-    /// Per plan, the one dependency its proof is (`watch_construct_plan`): published while
-    /// every object the plan read keeps its values and layout, and the chains above them their
-    /// layouts.
-    pub construct_watches: Box<[Option<crate::heap::PrototypeValueWatch>; CONSTRUCT_PLANS]>,
+    pub construct_plans: ConstructPlans,
     /// The store sites a general store called a setter at (`setters::met_setter`), one bit per
     /// cache index modulo `SETTER_SITE_BITS`; empty until the first such call, so a
     /// VM that never meets a setter holds none of it. Only a filter: a clear bit sends the
@@ -174,13 +170,6 @@ pub struct ResolvedCalls {
     /// calls only activate (`Vm::resolve_script_call_target`): one per callee serves every
     /// other program, apart from the target its own program's calls use.
     pub cross_targets: ScriptTargets,
-    /// The last target resolved for a closure of each function (`FUNCTION_TARGETS`), under
-    /// its generation and program: every field but the closure's own (`callee`, `env`,
-    /// `capture`, an arrow's `lexical_this`) depends on the function alone.
-    pub function_targets: Box<[ScriptCallTarget; FUNCTION_TARGETS]>,
-    /// `function_targets` of other programs' callees (`cross_targets`), whose closures a
-    /// program's code makes afresh as often as its own.
-    pub cross_function_targets: Box<[ScriptCallTarget; FUNCTION_TARGETS]>,
     /// The reads call sites answered (`ReadMemo`), each in the slot its record names
     /// (`CallOperand::memo`).
     pub read_memos: Vec<ReadMemo>,
@@ -193,8 +182,6 @@ impl Default for ResolvedCalls {
         Self {
             script_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
             cross_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
-            function_targets: Box::new([EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS]),
-            cross_function_targets: Box::new([EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS]),
             read_memos: Vec::new(),
             native_identities: NativeIdentities::new(),
         }
@@ -253,8 +240,7 @@ impl Default for LaneStack {
             noted: Box::new([const { std::cell::Cell::new(None) }; NOTED_SITE_CALLEES]),
             linked: unlinked_site_callees(),
             resolved: ResolvedCalls::default(),
-            construct_plans: Box::new([EMPTY_CONSTRUCT_PLAN; CONSTRUCT_PLANS]),
-            construct_watches: Box::new([const { None }; CONSTRUCT_PLANS]),
+            construct_plans: ConstructPlans::default(),
             setter_sites: Vec::new(),
             native_stack: crate::stack::StackLimit::CLOSED,
             steps: Vec::new(),
@@ -288,8 +274,6 @@ impl LaneStack {
     pub fn clear_script_targets(&mut self) {
         self.resolved.script_targets.clear();
         self.resolved.cross_targets.clear();
-        *self.resolved.function_targets = [EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS];
-        *self.resolved.cross_function_targets = [EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS];
         self.resolved.read_memos.clear();
     }
 

@@ -321,6 +321,10 @@ impl Vm {
             {
                 return Err(SnapshotError("snapshot shape follows no parent".into()));
             }
+            let child = shape.last_child.get();
+            if child != NO_LAST_CHILD && !(id + 1..records.len()).contains(&(child as usize)) {
+                return Err(SnapshotError("snapshot shape names no child".into()));
+            }
             shapes.push(shape);
         }
         if shapes.is_empty() {

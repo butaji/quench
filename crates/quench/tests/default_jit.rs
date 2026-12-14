@@ -44,6 +44,7 @@ fn a_hot_loop_compiles_by_default_and_not_under_no_jit() {
         "no flag: the hot loop must run compiled code"
     );
     assert_eq!(compiles(&["--no-jit"]), 0, "--no-jit: nothing compiles");
+    assert_eq!(function_attempts_and_region_runs("--no-jit"), (0, 0));
 }
 
 /// Run `quench` with the flags and a trivial program; the exit status and stderr.
@@ -62,7 +63,7 @@ fn run_flags(arguments: &[&str]) -> (bool, String) {
 
 #[test]
 fn the_jit_mode_flags_select_one_mode_and_the_old_flag_is_gone() {
-    for flag in ["--no-jit", "--b-jit", "--q-jit", "--u-jit"] {
+    for flag in ["--no-jit", "--b-jit", "--u-jit"] {
         assert!(run_flags(&[flag]).0, "{flag} runs");
     }
     assert!(
@@ -85,10 +86,7 @@ fn the_jit_mode_flags_select_one_mode_and_the_old_flag_is_gone() {
             "--b-jit: the hot number loop runs from stencils"
         );
     }
-    assert!(
-        compiles(&["--q-jit"]) > 0,
-        "--q-jit: the hot loop runs quick-compiled code"
-    );
+    assert!(!run_flags(&["--q-jit"]).0, "--q-jit is removed");
     assert!(
         compiles(&["--u-jit"]) > 0,
         "--u-jit: the hot loop runs compiled code"
@@ -208,7 +206,7 @@ fn osr_transitions_between_tiers_keep_the_output() {
         expected.1
     );
     // `--` ends the options: the default mode, every tier on.
-    for flag in ["--b-jit", "--q-jit", "--u-jit", "--"] {
+    for flag in ["--b-jit", "--u-jit", "--"] {
         assert_eq!(
             run_fixture(flag, "osr_transitions.js"),
             expected,

@@ -1,8 +1,8 @@
-//! Differential integration tests comparing `quench-lua` in every JIT mode byte-for-byte against `/usr/bin/lua5.4`.
+//! Differential integration tests comparing `quench-lua` in every JIT mode byte-for-byte against `lua5.4`.
 
 use std::process::{Command, Output};
 
-const LUA_ORACLE: &str = "/usr/bin/lua5.4";
+const LUA_ORACLE: &str = "lua5.4";
 const QUENCH_LUA: &str = env!("CARGO_BIN_EXE_quench-lua");
 
 fn run_bin(bin: &str, args: &[&str]) -> Output {

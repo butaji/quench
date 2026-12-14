@@ -41,7 +41,7 @@ use quench_runtime::vm::dispatch_frame::PendingGeneralCall;
 use quench_runtime::vm::engine_types::{
     ACC_A, ACC_B, ACC_C, ActivationKind, ActivationShape, Admission, CONSTRUCT_PLANS, CallOperand,
     CallbackHeader, CallbackTrampoline, CalleeLeave, Completion, EMPTY_SCRIPT_CALL_TARGET,
-    EnvironmentWindow, FIXED_ARGUMENT_COPIES, FUNCTION_TARGETS, FieldOperand, ForOfTest,
+    EnvironmentWindow, FIXED_ARGUMENT_COPIES, FieldOperand, ForOfTest,
     ForwardedResolution, FrameStorage, IndirectSlot, Ip, LANE_STACK_ACTIVATIONS, LaneBinding,
     LaneBody, LaneContext, LaneOperand, LaneWalks, LeafCall, LeafForm, MemoLeaf, MemoRead,
     MemoryView, NO_CALL_LINK, NO_FORWARDED_METHOD, NOTED_SITE_CALLEES, NativeBoundary, OuterWalk,

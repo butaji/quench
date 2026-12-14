@@ -76,6 +76,19 @@ impl Vm {
             .object_data(object)
             .ok_or_else(|| JsError("property write on non-object".into()))?
             .shape();
+        self.add_shape_data_slot(object, shape, key, value, attributes)
+    }
+
+    /// Adds an absent named key to the receiver's known shape. Key classification
+    /// is complete, so a numeric spelling here still denotes a name.
+    pub(in crate::vm) fn add_shape_data_slot(
+        &mut self,
+        object: Value,
+        shape: u32,
+        key: PropertyKey,
+        value: Value,
+        attributes: DataAttributes,
+    ) -> Result<(), JsError> {
         self.check_property_key_write(object, key, false)?;
         let next_shape = self.transition_data_property_shape(shape, key, attributes);
         let before = self.prototype_mutations_before_add();

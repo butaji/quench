@@ -157,7 +157,7 @@ impl ScriptTargets {
     /// Record `target` first in its set, the entry it displaces moving second; a cache that
     /// has displaced more live targets than it holds grows, empty, before recording it, up to
     /// `most` entries.
-    fn remember(&mut self, mut target: ScriptCallTarget, most: usize) {
+    fn remember(&mut self, mut target: ScriptCallTarget, numeric: bool, most: usize) {
         // No entry is proved before a plain call's link proves it (`Admission::UNPROVEN`).
         target.admission.0 |= Admission::UNPROVEN;
         let Some(set) = self.set(target.callee) else {
@@ -167,17 +167,15 @@ impl ScriptTargets {
             if self.entries[set | 1].generation() == target.generation() {
                 self.displaced += 1;
             }
-            self.entries[set | 1] = self.entries[set];
+            self.displace(set);
         }
-        self.entries[set] = target;
+        self.record(set, target, numeric);
         if self.displaced > self.entries.len() && self.entries.len() < most {
             *self = Self::with_len(self.entries.len() * SCRIPT_CALL_TARGETS_GROWTH);
-            self.remember(target, most);
+            self.remember(target, numeric, most);
         }
     }
 }
-
-const _: () = assert!(FUNCTION_TARGETS.is_power_of_two());
 
 // A plan's values fill a receiver's inline slots (`ConstructPlan::allocate`).
 const _: () = assert!(INLINE_PROPERTY_COUNT <= CONSTRUCT_PLAN_FIELDS);

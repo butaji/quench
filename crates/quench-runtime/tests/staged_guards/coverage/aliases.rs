@@ -20,7 +20,6 @@ pub(super) const ALIAS_SELECTORS: &[&str] = &[
     "calls",
     "calls_array",
     "jumps",
-    "returns",
     "reads_capture",
     "reads_name",
     "reads_environment_slot",

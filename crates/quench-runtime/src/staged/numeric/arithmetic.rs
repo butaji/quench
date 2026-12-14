@@ -95,7 +95,7 @@ fn canonical_number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
         #[inline(always)]
         |stage| {
             let number = float_operation(stage, frame, (left, right), operation)?;
-            frame.note_beyond_int32(stage, left, right);
+            frame.observe_operands(stage, [left, right], OperandObservation::Widened);
             Some(stage.box_number(Float64::of_row(number)))
         },
     )
@@ -168,7 +168,7 @@ fn exact_float_word<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberArithmetic,
 ) -> Option<S::Word> {
     let number = float_operation(stage, frame, operands, operation)?;
-    frame.note_beyond_int32(stage, operands.0, operands.1);
+    frame.observe_operands(stage, operands.into(), OperandObservation::Widened);
     Some(stage.box_float(Float64::of_row(number)))
 }
 
@@ -199,7 +199,7 @@ fn float_into<S: NumericStage, F: ArithFrame<S>>(
     mode: ArithmeticMode,
 ) -> Option<S::Word> {
     let result = float_operation(stage, frame, (left, right), operation)?;
-    frame.note_beyond_int32(stage, left, right);
+    frame.observe_operands(stage, [left, right], OperandObservation::Widened);
     let (word, fact) = match frame
         .tagged_number_fact()
         .filter(|_| mode == ArithmeticMode::Exact)

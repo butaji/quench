@@ -17,6 +17,7 @@
 //! which the view's own constraints give: no dynamic scope access (a direct `eval` or `with`),
 //! no superinstructions (whose nested writes the solve does not decode), and a liveness mask that
 //! names the entry-live registers precisely (not windowed).
+use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::staged::{meaning_facts::reads_int32_facts, region_facts::RegionFacts};
@@ -33,30 +34,24 @@ pub(crate) use crate::compiled::lane_words::note_retired;
 /// 920 by 158, cost ~650M Ir a row; the hot functions of the rows stay under 76K).
 const MOST_SOLVED: usize = 1 << 17;
 
-/// The int32 facts of a function's registers: for each register some instruction reads as an
-/// int32 (`followed`), its binding time before each pc.
+/// The solve owns the facts. The view only selects registers whose facts it may use.
 pub(crate) struct IntKinds {
-    followed: Vec<u16>,
-    /// Each pc's binding times of `followed`, `followed.len()` per pc.
-    at: Vec<BindingTime>,
-    /// The registers whose int32 fact is `Stable` at some pc.
-    speculative: Vec<u16>,
+    region: RegionFacts,
+    permitted: BitSet,
+    speculative: BitSet,
 }
 
 impl IntKinds {
-    /// When `register` is known an int32 before the instruction at `pc`.
     pub(crate) fn of(&self, pc: usize, register: u16) -> BindingTime {
-        self.followed
-            .iter()
-            .position(|&followed| followed == register)
-            .and_then(|slot| self.at.get(pc * self.followed.len() + slot))
-            .copied()
-            .unwrap_or(BindingTime::Dynamic)
+        if self.permitted.contains(usize::from(register)) {
+            self.region.int32(pc, usize::from(register))
+        } else {
+            BindingTime::Dynamic
+        }
     }
 
-    /// The registers whose int32 fact is `Stable` at some pc.
     pub(crate) fn speculative(&self) -> impl Iterator<Item = u16> + '_ {
-        self.speculative.iter().copied()
+        self.speculative.iter().map(|register| register as u16)
     }
 
     /// Whether `register` holds an int32 before the instruction at `pc` while speculation stands.
@@ -81,20 +76,17 @@ pub(crate) fn covered(masks: &RegisterMasks) -> Option<usize> {
 /// `constants`, with its liveness `masks`; `None` where the function admits none (module
 /// documentation), where no row of it reads one (`reads_int32_facts`), where its solve would cost
 /// more than `MOST_SOLVED`, or where none is proved. `speculate` admits `Stable` facts; with
-/// `handlers` (exception edges, which the solve does not follow) a register is followed only where
+/// handlers (exception edges, which the solve does not follow) a register is followed only where
 /// its fact holds at every reached pc.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze(
     (function, index): (&Function, u32),
     decoded: &[WideInstruction],
     constants: &[Value],
     masks: Option<&RegisterMasks>,
-    registers: usize,
     dynamic_scope: bool,
     speculate: bool,
-    handlers: bool,
 ) -> Option<IntKinds> {
-    let entry = masks?.get(0)?;
+    let registers = usize::from(function.registers);
     let width = covered(masks?)?.min(registers);
     if dynamic_scope
         || decoded.is_empty()
@@ -106,21 +98,15 @@ pub(crate) fn analyze(
     {
         return None;
     }
-    let entry_live = |register| register >= width || entry.contains(register);
-    let region = solve((function, index), constants, &entry_live, speculate);
-    let facts =
-        |register| (0..decoded.len()).map(|pc| region.int32(pc, register)).collect();
-    kinds_of(&region, width, handlers, facts)
+    let region = solve((function, index), constants, decoded, speculate);
+    kinds_of(region, width, decoded.len(), !function.handlers.is_empty())
 }
 
-/// The open-world region of `function` (index `index`) over its program's `constants`, entered
-/// with any word in each register `entry_live` names, with Stable facts where `speculate`. The
-/// pool's immediates (Numbers, Booleans, `null`, `undefined`) are the solve's constants; a heap
-/// value is any word to it.
+/// Only immediate constants can enter the open solve as known words.
 fn solve(
     (function, index): (&Function, u32),
     constants: &[Value],
-    entry_live: &dyn Fn(usize) -> bool,
+    decoded: &[WideInstruction],
     speculate: bool,
 ) -> RegionFacts {
     let constant_at = |at: usize| {
@@ -138,42 +124,40 @@ fn solve(
         constant_at: Some(&constant_at),
         ..quench_runtime::staged::DecodeContext::EMPTY
     };
-    RegionFacts::solve_open((function, index), context, entry_live, speculate)
+    RegionFacts::solve_open((function, index), context, decoded, speculate)
 }
 
-/// The `IntKinds` of `width` registers whose facts at each pc `facts` gives.
-fn kinds_of(
-    region: &RegionFacts,
-    width: usize,
-    handlers: bool,
-    facts: impl Fn(usize) -> Vec<BindingTime>,
-) -> Option<IntKinds> {
-    let (mut followed, mut columns) = (Vec::new(), Vec::new());
-    for register in 0..width {
-        let column = facts(register);
-        let proved = column.iter().any(|fact| *fact != BindingTime::Dynamic);
-        let everywhere = column
-            .iter()
-            .enumerate()
-            .all(|(pc, fact)| *fact != BindingTime::Dynamic || !region.reaches(pc));
-        if proved && (!handlers || everywhere) {
-            followed.push(register as u16);
-            columns.push(column);
+/// A handler can enter without following a solved edge. In that case one
+/// reachable, unproved position rules out the register for this entire view.
+fn register_kind(region: &RegionFacts, register: usize, pcs: usize, handlers: bool) -> BindingTime {
+    let mut kind = BindingTime::Dynamic;
+    for pc in 0..pcs {
+        match region.int32(pc, register) {
+            BindingTime::Dynamic if handlers && region.reaches(pc) => return BindingTime::Dynamic,
+            BindingTime::Dynamic => continue,
+            BindingTime::Stable => kind = BindingTime::Stable,
+            fact if kind == BindingTime::Dynamic => kind = fact,
+            _ => {}
+        }
+        if !handlers && (kind == BindingTime::Stable || region.speculated().is_empty()) {
+            break;
         }
     }
-    let pcs = columns.first()?.len();
-    let at = (0..pcs)
-        .flat_map(|pc| columns.iter().map(move |column| column[pc]))
-        .collect();
-    let speculative = followed
-        .iter()
-        .zip(&columns)
-        .filter(|(_, column)| column.contains(&BindingTime::Stable))
-        .map(|(&register, _)| register)
-        .collect();
-    Some(IntKinds {
-        followed,
-        at,
+    kind
+}
+
+fn kinds_of(region: RegionFacts, width: usize, pcs: usize, handlers: bool) -> Option<IntKinds> {
+    let mut speculative = BitSet::new(width);
+    let permitted = BitSet::from_fn(width, |register| {
+        let kind = register_kind(&region, register, pcs, handlers);
+        if kind == BindingTime::Stable {
+            speculative.insert(register);
+        }
+        kind != BindingTime::Dynamic
+    });
+    (!permitted.is_empty()).then_some(IntKinds {
+        region,
+        permitted,
         speculative,
     })
 }

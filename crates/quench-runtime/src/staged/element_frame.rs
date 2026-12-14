@@ -50,12 +50,13 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
 
     /// The dense view of the array in base register `base` that the frame's array storage proofs
     /// hold, its readable elements, or its writable ones where `writable` (a store replacing in
-    /// place). A frame that proves no storage answers `None`, and the access takes its own proof.
+    /// place). A proved span has a full-width length at most i32::MAX, origin zero or one
+    /// and keeps its bounds check, which also proves the key's tag (`span_access`).
     #[inline]
     fn proved_view(
         &mut self,
         _stage: &mut S,
-        _base: Register,
+        _base: (Register, S::Word),
         _writable: bool,
     ) -> Option<DenseView<S::Word>> {
         None
@@ -112,6 +113,13 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     #[inline]
     fn array_records(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
+    }
+
+    /// An addition needs the live length and prototype even when a span proves
+    /// replacement. A frame can supply these records without rebuilding a view.
+    #[inline(always)]
+    fn addition_records(&mut self, stage: &mut S) -> Option<S::Word> {
+        self.array_records(stage)
     }
 
     /// The base of the object record table, where an element read finds a direct object's indexed

@@ -33,8 +33,9 @@ impl std::fmt::Display for SnapshotError {
 
 pub(crate) type SnapshotResult<T> = Result<T, SnapshotError>;
 
-/// The first bytes of every snapshot.
-const MAGIC: &[u8; 8] = b"QUENCHSS";
+/// In this format the transition slots hold branches only. Earlier snapshots
+/// counted unshared children and cannot use the inline child as the sole index.
+const MAGIC: &[u8; 8] = b"QUENCHS2";
 /// The most items a decoded length reserves up front, so a corrupt length reserves little.
 const MAX_PREALLOCATED_ITEMS: usize = 1 << 20;
 /// The bytes a snapshot writer reserves before its first write: one mebibyte.
