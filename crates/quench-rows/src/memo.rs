@@ -14,7 +14,7 @@ use std::collections::hash_map::Entry as Slot;
 use std::hash::Hash;
 
 use crate::admission::{Admission, CodeBudget, Declined, admit};
-use crate::binding::Stamp;
+use crate::binding::{Evidence, Stamp};
 use crate::combinator::Combinator;
 use crate::lifecycle::{self, AffectedFrames, Change, Decline, Entry, Live, Pending, Plan, Stale};
 use crate::registry::{FrameId, Registry};
@@ -27,14 +27,6 @@ pub struct Key<C = Combinator> {
     evidence: Evidence,
 }
 
-/// A quickened site's single stamp fits inside the key, including in
-/// reverse-index entries. Only a group of dependencies needs a slice.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum Evidence {
-    One(Stamp),
-    Group(Box<[Stamp]>),
-}
-
 impl<C> Key<C> {
     pub fn single(combinator: C, stamp: Stamp) -> Self {
         Self { combinator, evidence: Evidence::One(stamp) }
@@ -42,19 +34,13 @@ impl<C> Key<C> {
 
     pub fn new(combinator: C, evidence: Vec<Stamp>) -> Self {
         let stamps = Stamp::canonical(evidence);
-        match stamps.as_slice() {
-            [stamp] => Self::single(combinator, *stamp),
-            _ => Self { combinator, evidence: Evidence::Group(stamps.into_boxed_slice()) },
-        }
+        Self { combinator, evidence: Evidence::new(stamps.into()) }
     }
     pub fn combinator(&self) -> &C {
         &self.combinator
     }
     pub fn evidence(&self) -> &[Stamp] {
-        match &self.evidence {
-            Evidence::One(stamp) => std::slice::from_ref(stamp),
-            Evidence::Group(stamps) => stamps,
-        }
+        self.evidence.stamps()
     }
 }
 
