@@ -83,7 +83,9 @@ impl EnvironmentScopeRef {
         }
     }
 
-    fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+    fn read_snapshot(
+        reader: &mut Reader<'_>,
+    ) -> SnapshotResult<Self> {
         let tag = reader.u8()?;
         let has_program = reader.bool()?;
         let program = reader.u32()?;

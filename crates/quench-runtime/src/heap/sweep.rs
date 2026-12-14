@@ -5,6 +5,7 @@ use super::*;
 struct CellRelease<'heap> {
     properties: &'heap mut ValueArena,
     extras: &'heap mut ExtrasArena,
+    element_arena: &'heap mut ElementArena,
     external_bytes: &'heap mut usize,
     payload_bytes: &'heap mut usize,
     abandoned_contexts: &'heap mut AbandonedHostContexts,
@@ -174,7 +175,7 @@ impl Heap {
         for batch in slabs.chunks_mut(PARALLEL_SWEEP_SLAB_BATCH_SIZE) {
             let results = {
                 let marks = &self.marks;
-                let extras = &self.extras_arena;
+                let extras = &*settlement.extras;
                 pool.install(|| {
                     batch
                         .par_iter_mut()
@@ -247,6 +248,7 @@ impl<'heap> SerialSweep<'heap> {
             release: CellRelease {
                 properties: &mut heap.properties,
                 extras: &mut heap.extras_arena,
+                element_arena: &mut heap.element_arena,
                 external_bytes: &mut heap.external_bytes,
                 payload_bytes: &mut heap.payload_bytes,
                 abandoned_contexts: &mut heap.abandoned_contexts,

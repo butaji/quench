@@ -69,10 +69,10 @@ pub const SMALL_STRING_ID_MASK: u32 = !(STRING_RECORD_HOLE - 1);
 pub const SMALL_STRING_ID_BASE: u32 = STRING_RECORD_HOLE;
 /// The byte offsets from a backing's first value to its `len` and `others` words: the head
 /// `ArrayHeaderHead` is the backing's header, and its values follow it.
-pub(crate) const LENGTH_FROM_VALUES: i32 =
+pub const LENGTH_FROM_VALUES: i32 =
     core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len) as i32
         - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
-pub(crate) const OTHERS_FROM_VALUES: i32 =
+pub const OTHERS_FROM_VALUES: i32 =
     core::mem::offset_of!(super::record_heads::ArrayHeaderHead, others) as i32
         - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
 

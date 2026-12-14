@@ -22,7 +22,7 @@ impl Heap {
                 None => writer.bool(false),
                 Some(cell) => {
                     writer.bool(true);
-                    cell.write_snapshot(writer, &self.extras_arena)?;
+                    cell.write_snapshot(writer, &self.extras_arena, &self.element_arena)?;
                 }
             }
         }
@@ -37,17 +37,18 @@ impl Heap {
     /// snapshot cannot keep: suspended async functions, Wasm vectors and Wasm GC objects.
     fn write_object_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let extras = &self.extras_arena;
+        let elements = &self.element_arena;
         write_records(writer, &self.object_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer, extras, elements)
         })?;
         write_records(writer, &self.array_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer, extras, elements)
         })?;
         write_records(writer, &self.function_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer, extras, elements)
         })?;
         write_records(writer, &self.promise_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer, extras, elements)
         })?;
         if self.await_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("a suspended async function"));
@@ -65,17 +66,18 @@ impl Heap {
     /// `read_record_spaces` reads them.
     fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let extras = &self.extras_arena;
+        let elements = &self.element_arena;
         write_records(writer, &self.iterator_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras, elements)
         })?;
         write_records(writer, &self.collection_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras, elements)
         })?;
         write_records(writer, &self.environment_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer)
         })?;
         write_records(writer, &self.symbol_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer)
         })?;
         write_records(writer, &self.string_records, |writer, record| {
             record.write_snapshot(writer);
@@ -141,7 +143,7 @@ impl Heap {
     /// Restores one slot: its cell, and the marks and free bitmap that name it.
     fn read_slot(heap: &mut Self, reader: &mut Reader<'_>, index: usize) -> SnapshotResult<()> {
         let cell = if reader.bool()? {
-            Some(Cell::read_snapshot(reader)?)
+            Some(Cell::read_snapshot(reader, &mut heap.extras_arena, &mut heap.element_arena)?)
         } else {
             None
         };
@@ -174,40 +176,19 @@ impl Heap {
 
     /// Restores every record space in the order `write_snapshot` wrote them.
     fn read_record_spaces(heap: &mut Self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        read_records(reader, &mut heap.object_records, Object::read_snapshot)?;
-        read_records(reader, &mut heap.array_records, ArrayObject::read_snapshot)?;
-        read_records(
-            reader,
-            &mut heap.function_records,
-            FunctionRecord::read_snapshot,
-        )?;
-        read_records(
-            reader,
-            &mut heap.promise_records,
-            PromiseCell::read_snapshot,
-        )?;
-        read_records(
-            reader,
-            &mut heap.iterator_records,
-            IteratorRecord::read_snapshot,
-        )?;
-        read_records(
-            reader,
-            &mut heap.collection_records,
-            CollectionRecord::read_snapshot,
-        )?;
-        read_records(
-            reader,
-            &mut heap.environment_records,
-            EnvironmentRecord::read_snapshot,
-        )?;
-        read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
+        let (extras, arena) = (&mut heap.extras_arena, &mut heap.element_arena);
+        read_records(reader, &mut heap.object_records, extras, arena, Object::read_snapshot)?;
+        read_records(reader, &mut heap.array_records, extras, arena, ArrayObject::read_snapshot)?;
+        read_records(reader, &mut heap.function_records, extras, arena, FunctionRecord::read_snapshot)?;
+        read_records(reader, &mut heap.promise_records, extras, arena, PromiseCell::read_snapshot)?;
+        read_records(reader, &mut heap.iterator_records, extras, arena, IteratorRecord::read_snapshot)?;
+        read_records(reader, &mut heap.collection_records, extras, arena, CollectionRecord::read_snapshot)?;
+        read_records(reader, &mut heap.environment_records, extras, arena, |reader, _, _| EnvironmentRecord::read_snapshot(reader))?;
+        read_records(reader, &mut heap.symbol_records, extras, arena, |reader, _, _| SymbolData::read_snapshot(reader))?;
         heap.string_parts.get_mut().clear();
-        read_records(reader, &mut heap.string_records, StringRecord::read_snapshot)?;
-        read_records(reader, &mut heap.small_strings, |reader| {
-            Ok(small_strings::SmallParts::written(JsString::read_snapshot(
-                reader,
-            )?))
+        read_records(reader, &mut heap.string_records, extras, arena, |reader, _, _| StringRecord::read_snapshot(reader))?;
+        read_records(reader, &mut heap.small_strings, extras, arena, |reader, _, _| {
+            Ok(small_strings::SmallParts::written(JsString::read_snapshot(reader)?))
         })?;
         Ok(())
     }
@@ -346,12 +327,14 @@ fn write_records<T, const CAPACITY: usize, const HOLE: usize>(
 fn read_records<T, const CAPACITY: usize, const HOLE: usize>(
     reader: &mut Reader<'_>,
     space: &mut records::RecordSpace<T, CAPACITY, HOLE>,
-    mut read: impl FnMut(&mut Reader<'_>) -> SnapshotResult<T>,
+    extras: &mut ExtrasArena,
+    arena: &mut ElementArena,
+    mut read: impl FnMut(&mut Reader<'_>, &mut ExtrasArena, &mut ElementArena) -> SnapshotResult<T>,
 ) -> SnapshotResult<()> {
     let live = reader.len()?;
     for _ in 0..live {
         let id = reader.u32()?;
-        let record = read(reader)?;
+        let record = read(reader, extras, arena)?;
         if !space.insert_snapshot(id, record) {
             return Err(SnapshotError("snapshot record out of order".into()));
         }

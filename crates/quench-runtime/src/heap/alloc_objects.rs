@@ -189,12 +189,14 @@ impl Heap {
         let Self {
             object_records,
             properties,
+            extras_arena: extras,
+            element_arena: elements,
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
-        if !data.properties().has_inline_property_storage()
-            || !data.store_inline_narrow(slot, value)
+        if !data.properties(extras).has_inline_property_storage()
+            || !data.store_inline_narrow(extras, elements, slot, value)
         {
             return self.property_set(object, slot, value);
         }
@@ -211,7 +213,7 @@ impl Heap {
     #[inline]
     pub(super) fn prototype_flagged(&self, prototype: Value) -> bool {
         self.object(prototype)
-            .is_none_or(|object| object.was_used_as_prototype(self.extras_arena))
+            .is_none_or(|object| object.was_used_as_prototype(&self.extras_arena))
     }
 
     /// The record of `object`, an ordinary object's only allocation, charged as one allocation

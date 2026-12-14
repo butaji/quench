@@ -192,9 +192,9 @@ impl<'heap> ParallelMarkView<'heap> {
         trace_kind: GcTraceKind,
     ) -> bool {
         array.has_extras()
-            || !array.properties().holds_no_values()
-            || !array.holds_only_int32_elements()
-            || array.was_used_as_prototype()
+            || !array.properties(self.extras).holds_no_values()
+            || !array.holds_only_int32_elements(self.extras, self.element_arena)
+            || array.was_used_as_prototype(self.extras)
             || !roots.adds_nothing(trace_kind, array.shape())
             || self.ephemerons.awaits_key(value)
     }

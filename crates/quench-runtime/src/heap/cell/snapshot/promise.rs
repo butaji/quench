@@ -7,6 +7,7 @@ impl crate::heap::PromiseCell {
         &self,
         writer: &mut Writer,
         extras: &ExtrasArena,
+        elements: &ElementArena,
     ) -> SnapshotResult<()> {
         let record = &self.record;
         let (state, result, rejection, host_context) = (
@@ -20,7 +21,7 @@ impl crate::heap::PromiseCell {
         if record.module_evaluation {
             return Err(SnapshotError::unsupported("a module evaluation promise"));
         }
-        write_object(writer, extras, &self.object)?;
+        write_object(writer, extras, elements, &self.object)?;
         promise_state::write(writer, state);
         writer.value(result);
         writer.len(record.reactions().count());
@@ -43,8 +44,12 @@ impl crate::heap::PromiseCell {
         Ok(())
     }
 
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let object = read_object(reader)?;
+    pub(crate) fn read_snapshot(
+        reader: &mut Reader<'_>,
+        extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
+    ) -> SnapshotResult<Self> {
+        let object = read_object(reader, extras, arena)?;
         let state = promise_state::read(reader)?;
         let result = reader.value()?;
         let reactions = read_list(reader, read_promise_reaction)?;

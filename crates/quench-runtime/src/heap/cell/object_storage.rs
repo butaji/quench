@@ -23,13 +23,18 @@ impl Object {
         extras: &mut ExtrasArena,
         elements: &mut ElementArena,
     ) {
-        // An array's sweep releases its properties (`ValueArena::release_ordinary`).
-        debug_assert!(!self.is_array());
+        self.release_values(values, extras);
         if let Some(id) = self.extras_id() {
-            let run = std::mem::replace(&mut extras.record_mut(id).elements, ArrayElements::EMPTY);
-            run.release(elements);
+            elements.release(extras.record(id).elements.run());
             extras.release(id);
         }
+    }
+
+    /// Releases a dead object's values in `values`, read through `extras` before its extras
+    /// record goes (`release_storage`). An object with inline values holds no arena words.
+    pub(crate) fn release_values(&self, values: &mut ValueArena, extras: &ExtrasArena) {
+        // An array's sweep releases its properties (`ValueArena::release_ordinary`).
+        debug_assert!(!self.is_array());
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
             return;
         }
@@ -561,7 +566,7 @@ impl Object {
     ) -> ValueVec {
         let previous = self.properties(extras);
         properties.preserve_integrity_from(previous);
-        self.set_properties(properties, arena, extras);
+        self.set_properties(properties, arena, extras, elements);
         // Arena storage keeps its position in the payload word (or the extras) instead.
         if properties.has_inline_property_storage() {
             self.store_inline_values(extras, elements, inline_properties);
@@ -580,7 +585,7 @@ impl Object {
         elements: &mut ElementArena,
     ) -> ValueVec {
         let previous = self.properties(extras);
-        self.set_properties(properties, arena, extras);
+        self.set_properties(properties, arena, extras, elements);
         if properties.has_inline_property_storage() {
             let values = source.inline_values(extras);
             self.store_inline_values(extras, elements, values);

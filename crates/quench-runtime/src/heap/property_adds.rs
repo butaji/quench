@@ -51,6 +51,7 @@ impl Heap {
             properties,
             object_records,
             extras_arena: extras,
+            element_arena: elements,
             ..
         } = &mut *self;
         let referent = joined_referent(object_records, properties, shape, slot, value);
@@ -65,7 +66,7 @@ impl Heap {
             // Carries the exotic bit: a match proves it ordinary.
             return false;
         }
-        let stored = store_exact_slot(data, properties, extras, slot, value, layout, referent);
+        let stored = store_exact_slot(data, properties, extras, elements, slot, value, layout, referent);
         if stored && value.heap_index().is_some() {
             self.remember(index);
         }
@@ -87,6 +88,7 @@ impl Heap {
             object_records,
             properties,
             extras_arena: extras,
+            element_arena: elements,
             ..
         } = &mut *self;
         let referent = joined_referent(object_records, properties, shape, slot, value);
@@ -95,7 +97,7 @@ impl Heap {
         let data = unsafe { array_records.get_live_mut_storing(id, value) };
         // Carries the exotic bit: a match proves the store ordinary.
         data.exact_shape() == shape
-            && store_exact_slot(data, properties, extras, slot, value, layout, referent)
+            && store_exact_slot(data, properties, extras, elements, slot, value, layout, referent)
     }
 
     /// Appends `value` as the next property of `object`, which moves to `shape`, whose
@@ -112,16 +114,17 @@ impl Heap {
                 object_records,
                 properties,
                 extras_arena: extras,
+                element_arena: elements,
                 ..
             } = &mut *self;
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
-            append_property(data, properties, extras, slot, value, shape, 0, referent);
+            append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
         } else {
-            let (data, properties, extras) = self
-                .object_and_arena_mut(object)
+            let (data, properties, extras, elements) = self
+                .object_arenas_mut(object)
                 .expect("property owner is an object");
-            append_property(data, properties, extras, slot, value, shape, 0, referent);
+            append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
         }
     }
 
@@ -164,12 +167,13 @@ impl Heap {
             object_records,
             properties,
             extras_arena: extras,
+            element_arena: elements,
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         debug_assert_eq!(slot, properties.len(data.properties(extras)));
-        append_property(data, properties, extras, slot, value, shape, want, referent);
+        append_property(data, properties, extras, elements, slot, value, shape, want, referent);
     }
 
     /// `record_property_add_at` out of line, for an add whose storage moves or whose store

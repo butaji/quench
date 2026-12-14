@@ -32,6 +32,11 @@ impl Heap {
         &mut self.extras_arena
     }
 
+    /// Both arenas a header or record is built in, for one write to each.
+    pub(crate) fn arenas_mut(&mut self) -> (&mut ExtrasArena, &mut ElementArena) {
+        (&mut self.extras_arena, &mut self.element_arena)
+    }
+
     /// The extras arena's record base (`staged::Table::ExtrasRecords`).
     pub fn extras_record_base(&self) -> *const ExtrasRecord {
         self.extras_arena.records_base()
@@ -213,7 +218,7 @@ impl Heap {
 
     /// Drops a metatable's hooks, as a write of one of them does (`Object::drop_descriptor_hooks`).
     pub(crate) fn drop_object_descriptor_hooks(&mut self, value: Value) -> Option<()> {
-        self.with_object_extras(value, |object, extras, elements| object.drop_descriptor_hooks(extras))
+        self.with_object_extras(value, |object, extras, _| object.drop_descriptor_hooks(extras))
     }
 
     /// Sets the bindings of a module namespace object (`Object::set_module_bindings`).
@@ -251,7 +256,7 @@ impl Heap {
 
     /// Records the lane activation depth of an arguments object's window (`Object::set_window_depth`).
     pub(crate) fn set_object_window_depth(&mut self, value: Value, depth: usize) -> Option<()> {
-        self.with_object_extras(value, |object, extras, elements| object.set_window_depth(extras, depth))
+        self.with_object_extras(value, |object, extras, _| object.set_window_depth(extras, depth))
     }
 
     /// Sets the external address of a host object (`Object::set_external_address`).

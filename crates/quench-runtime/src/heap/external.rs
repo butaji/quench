@@ -1,3 +1,4 @@
+use super::element_arena::ElementArena;
 use super::extras_arena::ExtrasArena;
 use super::{Cell, Heap};
 

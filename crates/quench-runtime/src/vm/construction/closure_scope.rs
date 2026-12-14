@@ -285,6 +285,8 @@ impl Vm {
             return;
         }
         let prototype = parts.function_object_prototype;
+        let (extras, elements) = self.heap.arenas_mut();
+        let run_header = crate::heap::InlineObjectHeader::of_run(prototype, shape, extras, elements);
         self.call.closure_templates[closure_template_index(self.active.program, parts.id)] =
             Some(ClosureTemplate {
                 program: self.active.program,
@@ -292,7 +294,7 @@ impl Vm {
                 realm: parts.realm,
                 function_prototype: prototype,
                 header: crate::heap::InlineObjectHeader::of(prototype, shape),
-                run_header: crate::heap::InlineObjectHeader::of_run(prototype, shape),
+                run_header,
                 length: parts.length_value,
                 name: parts.name_value,
                 kind: FunctionKind::User(self.active.program, parts.id),

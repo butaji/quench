@@ -11,7 +11,7 @@ impl Heap {
     /// cannot hold does, so each slot has an address native code can write
     /// (`flat_property_mut_ptr_unchecked`). It may grow the arena: take no slot address first.
     pub fn spill_inline_properties(&mut self, object: Value) {
-        let Some((data, properties, extras)) = self.object_and_arena_mut(object) else {
+        let Some((data, properties, extras, elements)) = self.object_arenas_mut(object) else {
             return;
         };
         let length = properties.len(data.properties(extras));
@@ -23,8 +23,8 @@ impl Heap {
 
     #[cold]
     pub(super) fn widen_inline_property(&mut self, object: Value, slot: usize, value: Value) {
-        let (data, properties, extras) = self
-            .object_and_arena_mut(object)
+        let (data, properties, extras, elements) = self
+            .object_arenas_mut(object)
             .expect("property owner is an object");
         let length = properties.len(data.properties(extras));
         widen_inline_storage(data, properties, extras, elements, data.shape(), length, slot, value);

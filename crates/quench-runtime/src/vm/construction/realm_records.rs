@@ -16,7 +16,9 @@ impl Vm {
     /// The creation realm of a function record: its override, else the main realm.
     #[inline(always)]
     pub fn record_realm(&self, record: &FunctionRecord) -> Value {
-        record.realm_override().unwrap_or(self.proto.main_realm)
+        record
+            .realm_override(self.heap.extras_arena())
+            .unwrap_or(self.proto.main_realm)
     }
 
     /// `record` as a function created in `realm`: only a realm other than the main one (and an

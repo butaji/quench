@@ -72,7 +72,7 @@ impl Heap {
         if let Some(values) = inline {
             Self::push_inline_values(values, work, &mut mark_leaf, last_proto);
         } else {
-            properties.append_heap_references(object.properties(), work);
+            properties.append_heap_references(object.properties(extras), work);
         }
     }
 
@@ -93,7 +93,7 @@ impl Heap {
             trace_kind,
             owner,
             object.shape(),
-            object.was_used_as_prototype(),
+            object.was_used_as_prototype(extras),
             work,
         );
         object.visit_extras_roots(extras, |value| work.push(value));

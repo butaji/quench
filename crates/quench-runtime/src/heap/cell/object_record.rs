@@ -49,24 +49,36 @@ impl InlineObjectHeader {
 
     #[inline]
     pub fn of(proto: Value, shape: u32) -> Self {
-        Self::of_storage(proto, ValueVec::inline_property_storage(shape))
+        // Undefined values are narrow, so inline storage of them has no extras or arena to make.
+        let object = Object::with_inline_values(proto, shape, &[])
+            .expect("undefined inline values are narrow");
+        Self {
+            layout: object.layout,
+        }
     }
 
     /// The header words of an object with prototype `proto` whose `shape`'s values live in an
     /// arena run (`Object::from_run_header`), as `Object::with_property_storage` sets them
     /// apart from the run's position.
     #[inline]
-    pub fn of_run(proto: Value, shape: u32) -> Self {
-        Self::of_storage(proto, ValueVec::from_parts(0, shape))
+    pub fn of_run(proto: Value, shape: u32, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
+        Self::of_storage(proto, ValueVec::from_parts(0, shape), extras, elements)
     }
 
-    pub(super) fn of_storage(proto: Value, storage: ValueVec) -> Self {
+    pub(super) fn of_storage(
+        proto: Value,
+        storage: ValueVec,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) -> Self {
         // Its inline values are `undefined`, which the payload word holds, so the object has
         // no extras and nothing to drop.
         let object = std::mem::ManuallyDrop::new(Object::with_property_storage(
             proto,
             storage,
             [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+            extras,
+            elements,
         ));
         Self {
             layout: object.layout,

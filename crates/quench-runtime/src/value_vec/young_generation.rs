@@ -174,31 +174,6 @@ impl ValueArena {
         self.young_run_slow(capacity)
     }
 
-    /// A young run for the elements of a new array of `len` values (`ArrayElements::young`):
-    /// a header and the values, bumped from the nursery, which grows as `young_run_slow`
-    /// grows it; `None` for an empty array or one longer than `YOUNG_ELEMENTS_MAX`, once the
-    /// nursery cannot take the run, or where the arena's values may move as it grows, which
-    /// would move the run beneath its array. Never an ordinary run: a young array's death
-    /// releases nothing, and the collection it survives copies its elements out
-    /// (`ArrayElements::leave_nursery`).
-    #[inline(always)]
-    pub(crate) fn young_elements(&mut self, len: usize) -> Option<std::ptr::NonNull<Value>> {
-        // An empty array holds the shared empty header.
-        if len.wrapping_sub(1) >= YOUNG_ELEMENTS_MAX || !self.values.keeps_addresses() {
-            return None;
-        }
-        let capacity = crate::heap::ARRAY_HEADER_VALUES + len;
-        let start = self.nursery.top;
-        let start = if capacity <= self.nursery.end - start {
-            self.nursery.top = start + capacity;
-            start
-        } else {
-            self.grow_nursery(capacity)?
-        };
-        // SAFETY: the run lies within the arena's initialized values.
-        Some(unsafe { std::ptr::NonNull::new_unchecked(self.values.as_mut_ptr().add(start)) })
-    }
-
     /// `young_run` past the nursery's end. A released run of its class comes first: it is
     /// resident already, where the nursery's growth extends the arena. While the free lists
     /// held what a full collection released, a nursery that kept growing extended the arena

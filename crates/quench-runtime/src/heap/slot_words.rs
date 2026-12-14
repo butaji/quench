@@ -23,7 +23,7 @@ impl Heap {
     /// owners hold the same types (`encodings_match`). `false`, before any effect, for a source
     /// whose values are not one compact wide run.
     pub(crate) fn copy_slot_words(&mut self, target: Value, source: Value, shape: u32) -> bool {
-        let Some(source_vector) = self.object(source).map(|object| object.properties(self.extras_arena)) else {
+        let Some(source_vector) = self.object(source).map(|object| object.properties(&self.extras_arena)) else {
             return false;
         };
         let len = self.properties.shape_length(shape);
@@ -38,13 +38,15 @@ impl Heap {
         let Some(vector) = self.properties.copy_run(source_vector, len, shape) else {
             return false;
         };
-        let (object, arena, extras) = self
-            .object_and_arena_mut(target)
+        let (object, arena, extras, elements) = self
+            .object_arenas_mut(target)
             .expect("property owner is an object");
         let previous = object.replace_property_storage(
             vector,
             [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
             arena,
+            extras,
+            elements,
         );
         arena.release(previous);
         true

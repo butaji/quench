@@ -43,7 +43,7 @@ impl<'o> Mutation<'o> {
     pub(crate) fn sparse_elements(&mut self) -> &mut SparseElements {
         self.object.note_prototype_elements_change(self.extras);
         self.object.mark_sparse_elements(self.extras, self.elements);
-        self.object.sparse_mut(self.extras)
+        self.object.sparse_mut(self.extras, self.elements)
     }
 
     /// Takes the object's sparse part away, leaving it none (`Object::take_sparse`).

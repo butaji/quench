@@ -75,6 +75,7 @@ impl Heap {
             slots,
             properties,
             extras_arena: extras,
+            element_arena: elements,
             ..
         } = self;
         let Some(data) = slots
@@ -207,6 +208,7 @@ impl Heap {
             data,
             &mut self.properties,
             &mut self.extras_arena,
+            &mut self.element_arena,
             slot,
             value,
             layout,
@@ -243,6 +245,7 @@ impl Heap {
             data,
             &mut self.properties,
             &mut self.extras_arena,
+            &mut self.element_arena,
             slot,
             value,
             layout,

@@ -110,7 +110,6 @@ pub(super) fn outgrow_inline_storage(
 pub(super) fn join_object_slot_values(
     object: &Object,
     properties: &mut ValueArena,
-    extras: &ExtrasArena,
     records: &ObjectRecordSpace,
 ) {
     let shape = object.exact_shape();
@@ -208,10 +207,10 @@ pub(super) fn store_by_storage(
         ExactStorage::Extended { inline } => {
             data.note_value_write(extras, slot);
             // SAFETY: as above.
-            unsafe { store_extended_slot(data, properties, extras, elements, slot, value, inline) };
+            unsafe { store_extended_slot(data, properties, extras, slot, value, inline) };
         }
         ExactStorage::Narrow => {
-            if !store_narrow_run(data, properties, extras, slot, value, layout) {
+            if !store_narrow_run(data, properties, extras, elements, slot, value, layout) {
                 return false;
             }
         }
@@ -251,7 +250,6 @@ pub(super) unsafe fn store_extended_slot(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
-    elements: &mut ElementArena,
     slot: usize,
     value: Value,
     inline: bool,

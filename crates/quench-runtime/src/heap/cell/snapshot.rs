@@ -84,7 +84,9 @@ impl Native {
         writer.u16(self as u16);
     }
 
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(
+        reader: &mut Reader<'_>,
+    ) -> SnapshotResult<Self> {
         let index = reader.u16()?;
         Self::from_discriminant(index)
             .ok_or_else(|| SnapshotError("invalid snapshot native".into()))
@@ -140,7 +142,9 @@ impl JsString {
         }
     }
 
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(
+        reader: &mut Reader<'_>,
+    ) -> SnapshotResult<Self> {
         Ok(match reader.u8()? {
             0 => {
                 let bytes = reader.bytes()?;
@@ -158,7 +162,12 @@ impl JsString {
     }
 }
 
-fn write_object(writer: &mut Writer, extras: &ExtrasArena, object: &Object) -> SnapshotResult<()> {
+fn write_object(
+    writer: &mut Writer,
+    extras: &ExtrasArena,
+    elements: &ElementArena,
+    object: &Object,
+) -> SnapshotResult<()> {
     writer.u32(object.meta());
     writer.u32(object.aux());
     match object.extras_id() {
@@ -178,13 +187,14 @@ fn write_object(writer: &mut Writer, extras: &ExtrasArena, object: &Object) -> S
             writer.u32(record.raw());
         }
     }
-    writer.values(&object.elements(extras).values_cow());
+    writer.values(&object.elements(extras).values_cow(elements));
     Ok(())
 }
 
 /// An object and its elements, which an array's record attaches (`ArrayObject::attach`).
 fn read_object_and_elements(
     reader: &mut Reader<'_>,
+    arena: &mut ElementArena,
 ) -> SnapshotResult<(Object, crate::heap::ArrayElements)> {
     let meta = reader.u32()?;
     let auxiliary = reader.u32()?;
@@ -196,15 +206,15 @@ fn read_object_and_elements(
         ),
         _ => return Err(SnapshotError("invalid snapshot object".into())),
     };
-    let elements = crate::heap::ArrayElements::from(reader.values()?);
+    let elements = crate::heap::ArrayElements::from_slice(arena, &reader.values()?);
     Ok((Object::from_header(meta, auxiliary, payload), elements))
 }
 
 /// An object that is no array, its elements in its extras.
-fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
-    let (mut object, elements) = read_object_and_elements(reader)?;
-    if !elements.is_empty() {
-        *object.elements_raw_mut_where(false) = elements;
+fn read_object(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Object> {
+    let (mut object, elements) = read_object_and_elements(reader, arena)?;
+    if !elements.is_empty(arena) {
+        *object.elements_raw_mut_where(false, extras, arena) = elements;
     }
     Ok(object)
 }

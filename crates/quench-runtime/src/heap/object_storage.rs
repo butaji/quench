@@ -40,8 +40,14 @@ impl Heap {
         // Values the inline slots cannot hold take a run of the smallest class, as a planned
         // receiver's do (`alloc_object_from_run_header`).
         let padded = [first, second, Value::UNDEFINED, Value::UNDEFINED];
+        let header = InlineObjectHeader::of_run(
+            proto,
+            shape,
+            &mut self.extras_arena,
+            &mut self.element_arena,
+        );
         self.alloc_object_from_run_header(
-            InlineObjectHeader::of_run(proto, shape),
+            header,
             proto,
             &padded,
             INLINE_PROPERTY_COUNT,
@@ -102,8 +108,13 @@ impl Heap {
         values: &[Value],
     ) -> Value {
         let (properties, inline_properties) = self.initial_object_storage(shape, values, false);
-        let previous =
-            array.replace_property_storage(properties, inline_properties, &mut self.properties);
+        let previous = array.replace_property_storage(
+            properties,
+            inline_properties,
+            &mut self.properties,
+            &mut self.extras_arena,
+            &mut self.element_arena,
+        );
         self.properties.release(previous);
         self.alloc_array(array)
     }
@@ -123,10 +134,10 @@ impl Heap {
         self.properties.note_shape_values(shape, values, &referents);
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {
-            let (object, arena, extras) = self
-                .object_and_arena_mut(owner)
+            let (object, arena, extras, elements) = self
+                .object_arenas_mut(owner)
                 .expect("property owner is an object");
-            object.replace_property_storage(properties, inline_properties, arena, extras)
+            object.replace_property_storage(properties, inline_properties, arena, extras, elements)
         };
         self.properties.release(previous);
     }
@@ -181,25 +192,24 @@ impl Heap {
     /// object records, which name the referents of the values they hold.
     pub(super) fn visit_live_objects(
         &mut self,
-        mut visit: impl FnMut(&Object, &mut ValueArena, &ExtrasArena, &ObjectRecordSpace),
+        mut visit: impl FnMut(&Object, &mut ValueArena, &ObjectRecordSpace),
     ) {
         let properties = &mut self.properties;
-        let extras = &self.extras_arena;
         let records = &self.object_records;
-        records.for_each_live(|_, object| visit(object, properties, extras, records));
+        records.for_each_live(|_, object| visit(object, properties, records));
         self.array_records
-            .for_each_live(|_, array| visit(array, properties, extras, records));
+            .for_each_live(|_, array| visit(array, properties, records));
         self.function_records
-            .for_each_live(|_, function| visit(&function.object, properties, extras, records));
+            .for_each_live(|_, function| visit(&function.object, properties, records));
         self.promise_records
-            .for_each_live(|_, promise| visit(&promise.object, properties, extras, records));
+            .for_each_live(|_, promise| visit(&promise.object, properties, records));
         self.iterator_records
-            .for_each_live(|_, iterator| visit(&iterator.object, properties, extras, records));
+            .for_each_live(|_, iterator| visit(&iterator.object, properties, records));
         self.collection_records
-            .for_each_live(|_, collection| visit(&collection.object, properties, extras, records));
+            .for_each_live(|_, collection| visit(&collection.object, properties, records));
         for slot in self.slots.iter() {
             if let Some(object) = slot.cell.as_ref().and_then(Cell::object) {
-                visit(object, properties, extras, records);
+                visit(object, properties, records);
             }
         }
     }

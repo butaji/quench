@@ -7,6 +7,7 @@ impl IteratorRecord {
         &self,
         writer: &mut Writer,
         extras: &ExtrasArena,
+        elements: &ElementArena,
     ) -> SnapshotResult<()> {
         let Self {
             object,
@@ -23,7 +24,7 @@ impl IteratorRecord {
             helper_phase,
             generator,
         } = ext;
-        write_object(writer, extras, object)?;
+        write_object(writer, extras, elements, object)?;
         writer.value(*source);
         iterator_kind::write(writer, *kind);
         writer.u32(*index);
@@ -35,9 +36,13 @@ impl IteratorRecord {
         generator.snap(writer)
     }
 
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(
+        reader: &mut Reader<'_>,
+        extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
+    ) -> SnapshotResult<Self> {
         Ok(Self {
-            object: read_object(reader)?,
+            object: read_object(reader, extras, arena)?,
             source: reader.value()?,
             kind: iterator_kind::read(reader)?,
             index: reader.u32()?,

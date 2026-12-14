@@ -218,6 +218,7 @@ mod string_alloc;
 mod string_arena;
 mod string_record;
 pub(crate) use string_record::StringRecord;
+pub use crate::staged::layout_offsets::{LENGTH_FROM_VALUES, OTHERS_FROM_VALUES};
 use string_arena::StringArenas;
 mod string_atoms;
 #[allow(unused_imports)]

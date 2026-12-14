@@ -65,14 +65,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 }
 
-/// Starts loading the element backing a dead array's drop will free (`RecordSpace::warm`): a
-/// hint, so it may name the shared empty backing or a young run.
+/// Starts loading a dead array's record, which its drop reads first (`RecordSpace::warm`): a
+/// hint, so it reads nothing and never faults.
 #[inline(always)]
-pub(in crate::heap) fn warm_array_elements(array: &ArrayObject) {
-    let Some(elements) = array.elements_if_backed() else {
-        return;
-    };
-    let address = elements.as_ptr();
+pub(in crate::heap) fn warm_array_record(array: &ArrayObject) {
+    let address = std::ptr::from_ref(array);
     #[cfg(target_arch = "x86_64")]
     // SAFETY: a prefetch hint reads nothing and never faults.
     unsafe {

@@ -7,7 +7,7 @@ impl Heap {
     #[inline]
     pub(super) fn note_prototype_elements(&self, array: Value) {
         if let Some(object) = self.object(array) {
-            object.note_prototype_elements_change();
+            object.note_prototype_elements_change(&self.extras_arena);
         }
     }
 

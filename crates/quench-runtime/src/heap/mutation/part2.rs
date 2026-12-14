@@ -35,7 +35,7 @@ impl Mutation<'_> {
 
     /// Stores `value` under the raw-table key `key`, or removes the key when `value` is undefined.
     pub fn set_value_key(&mut self, norm: NormalizedKey, key: Value, value: Value) {
-        self.object.value_key_set(self.extras, norm, key, value);
+        self.object.value_key_set(self.extras, self.elements, norm, key, value);
     }
 
     /// Records which descriptor kinds the object now holds: side, indexed and length.

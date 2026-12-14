@@ -112,7 +112,7 @@ impl LiveCensus {
         }
         let payload =
             live_payload_bytes(heap, identity, &flags, object_record, array, cell, string.as_ref());
-        self.count_storage(payload, string.as_ref(), array, cell);
+        self.count_storage(heap, payload, string.as_ref(), array, cell);
     }
 
     fn count_environment(&mut self, heap: &Heap, identity: Value) {
@@ -156,6 +156,7 @@ impl LiveCensus {
     /// elements, or an ArrayBuffer's backing store, each once per identity.
     fn count_storage(
         &mut self,
+        heap: &Heap,
         payload: usize,
         string: Option<&JsString>,
         array: Option<&ArrayObject>,
