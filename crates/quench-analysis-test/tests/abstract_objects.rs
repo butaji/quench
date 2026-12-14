@@ -114,3 +114,15 @@ fn a_field_a_constructor_stores_on_every_path_is_its_own() {
     let returned = solved_from_script(source, "run").returned;
     assert!(returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER), "run returns {returned:?}");
 }
+
+#[test]
+fn an_element_below_a_dense_literal_length_is_present() {
+    let returned = solved_from_script("function f() { var a = [1, 2, 3]; return a[1]; } f();", "f").returned;
+    assert!(returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER), "f returns {returned:?}");
+}
+
+#[test]
+fn a_store_past_the_elements_may_leave_a_hole() {
+    let returned = solved_from_script("function g() { var a = [1, 2, 3]; a[7] = 4; return a[1]; } g();", "g").returned;
+    assert!(!returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER), "g returns {returned:?}");
+}
