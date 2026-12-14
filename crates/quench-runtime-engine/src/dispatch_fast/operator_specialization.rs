@@ -265,7 +265,7 @@ const fn operator_forms<const OP: u8, const ACC: u8>() -> [LaneRow; lane_frame::
     rows
 }
 
-fn operator_candidates(operator: u32, index: usize, form: u8) -> &'static [LaneRow] {
+fn operator_candidate(operator: u32, index: usize, form: u8) -> Option<LaneRow> {
     macro_rules! rows {
         ($op:expr) => {
             const { &[
@@ -275,9 +275,9 @@ fn operator_candidates(operator: u32, index: usize, form: u8) -> &'static [LaneR
             ] }
         };
     }
-    let Some(forms) = arithmetic_operators!(operator, rows) else { return &[] };
+    let forms = arithmetic_operators!(operator, rows)?;
     let base = form & !lane_frame::OPERANDS_NOTED;
-    forms[index].get(usize::from(base)).map_or(&[], std::slice::from_ref)
+    forms[index].get(usize::from(base)).copied()
 }
 
 /// The interpreter's projection of `guard(form, Binary at acc and operator)`: the quickened operator row
@@ -293,9 +293,9 @@ fn project_operator(
     let specialization =
         edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
     let op = quench_runtime::bytecode::BINARY_ROW as u16;
-    let forms = operator_candidates(site.operator, acc, form);
+    let candidate = operator_candidate(site.operator, acc, form)?;
     let acc = OPERATOR_ACCS[acc];
-    edge.quicken(forms, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
+    edge.quicken(candidate, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
 }
 
 /// An operator record's site: its pc and its operator, observed at the edge its function is.
