@@ -7,7 +7,7 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
     let mut heap = Heap::new();
     assert!(heap.array_record_base().is_none());
 
-    let array = heap.alloc_array(ArrayObject::new(plain_object(), vec![Value::integer(7)]));
+    let array = heap.alloc_new_array(plain_object(), vec![Value::integer(7)]);
     let id = array
         .direct_array_index()
         .expect("ordinary array uses a direct record");
@@ -23,7 +23,7 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
     ));
 
     let shared_elements = heap.array_elements(array).expect("array elements").clone();
-    let shared = heap.alloc_array(ArrayObject::new(plain_object(), shared_elements));
+    let shared = heap.alloc_new_array(plain_object(), shared_elements);
     heap.array_elements_mut(array)
         .expect("array elements")
         .make_mut()
@@ -46,7 +46,7 @@ fn far_sparse_writes_over_a_holey_dense_prefix_stay_sparse() {
     let mut heap = Heap::new();
     let mut prefix = vec![Value::DELETED; MAX_DENSE_ARRAY_HOLE_LENGTH];
     prefix[0] = Value::number(1.0);
-    let array = heap.alloc_array(ArrayObject::new(plain_object(), prefix));
+    let array = heap.alloc_new_array(plain_object(), prefix);
     let index = 2 * MAX_DENSE_ARRAY_HOLE_LENGTH;
     heap.sparse_set(array, index, Value::number(2.0));
     assert_eq!(heap.sparse_length(array), Some(index + 1));
@@ -60,7 +60,7 @@ fn far_sparse_writes_over_a_holey_dense_prefix_stay_sparse() {
 #[test]
 fn sparse_array_metadata_is_removed_before_a_slot_is_reused() {
     let mut heap = Heap::new();
-    let array = heap.alloc_array(ArrayObject::new(plain_object(), Vec::new()));
+    let array = heap.alloc_new_array(plain_object(), Vec::new());
     let slot = array.heap_index().unwrap();
     let index = MAX_DENSE_ARRAY_HOLE_LENGTH + 1;
     heap.sparse_set(array, index, Value::number(7.0));
@@ -68,7 +68,7 @@ fn sparse_array_metadata_is_removed_before_a_slot_is_reused() {
 
     heap.collect([]);
 
-    let reused = heap.alloc_array(ArrayObject::new(plain_object(), Vec::new()));
+    let reused = heap.alloc_new_array(plain_object(), Vec::new());
     assert_eq!(reused.heap_index(), Some(slot));
     assert_eq!(heap.sparse_get(reused, index), None);
     assert_eq!(heap.sparse_length(reused), None);
@@ -81,8 +81,8 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     let first_child = heap.alloc(Cell::Error("first".into()));
     let second_child = heap.alloc(Cell::Error("second".into()));
     let shared = ArrayElements::from(vec![first_child, Value::number(1.0)]);
-    let first = heap.alloc_array(ArrayObject::new(plain_object(), shared.clone()));
-    let second = heap.alloc_array(ArrayObject::new(plain_object(), shared.clone()));
+    let first = heap.alloc_new_array(plain_object(), shared.clone());
+    let second = heap.alloc_new_array(plain_object(), shared.clone());
     drop(shared);
 
     assert!(first.direct_array_index().is_some());
@@ -117,7 +117,7 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
 #[test]
 fn direct_array_records_trace_and_remove_sparse_elements() {
     let mut heap = Heap::new();
-    let array = heap.alloc_array(ArrayObject::new(plain_object(), Vec::new()));
+    let array = heap.alloc_new_array(plain_object(), Vec::new());
     let child = heap.alloc(Cell::Error("sparse child".into()));
     let index = MAX_DENSE_ARRAY_HOLE_LENGTH + 1;
     heap.sparse_set(array, index, child);

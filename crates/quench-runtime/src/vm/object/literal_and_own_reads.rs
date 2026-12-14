@@ -184,10 +184,10 @@ impl Vm {
     /// which it takes off the stack.
     fn template_array_step(&mut self, values: &mut Vec<Value>, count: usize) -> Value {
         let elements = values.split_off(values.len() - count);
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_new_array(
             Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
             elements,
-        ))
+        )
     }
 
     /// The object a `LiteralStep::Object` step makes of the site's last values on the build stack,
@@ -371,8 +371,8 @@ impl Vm {
     #[inline(always)]
     pub fn string_length_value(&self, object: Value) -> Option<Value> {
         // The row inline, the other forms out of line, so the hit is a straight line.
-        if let Some(length) = self.heap.string_record_base().and_then(|records| {
-            crate::staged::string_length::concrete_string_length(records, object)
+        if let Some(length) = self.heap.string_bases().and_then(|bases| {
+            crate::staged::string_length::concrete_string_length(bases, object)
         }) {
             return Some(length);
         }
@@ -392,7 +392,7 @@ impl Vm {
     pub fn direct_array_or_string_length(&self, object: Value) -> Option<Value> {
         let (arrays, strings) = (
             self.heap.array_record_base()?,
-            self.heap.string_record_base()?,
+            self.heap.string_bases()?,
         );
         crate::staged::string_length::concrete_length_of(arrays, strings, object)
     }

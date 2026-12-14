@@ -247,10 +247,10 @@ impl Vm {
         key_atom: Option<Atom>,
         value: Value,
     ) -> Result<(), JsError> {
-        let group = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let group = self.heap.alloc_new_array(
             Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
             vec![value],
-        ));
+        );
         match kind {
             GroupByKind::Object => match key_atom {
                 Some(atom) => {

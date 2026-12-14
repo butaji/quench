@@ -3,7 +3,11 @@
 use super::*;
 
 impl crate::heap::PromiseCell {
-    pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut Writer,
+        extras: &ExtrasArena,
+    ) -> SnapshotResult<()> {
         let record = &self.record;
         let (state, result, rejection, host_context) = (
             record.state(),
@@ -16,7 +20,7 @@ impl crate::heap::PromiseCell {
         if record.module_evaluation {
             return Err(SnapshotError::unsupported("a module evaluation promise"));
         }
-        write_object(writer, &self.object)?;
+        write_object(writer, extras, &self.object)?;
         promise_state::write(writer, state);
         writer.value(result);
         writer.len(record.reactions().count());

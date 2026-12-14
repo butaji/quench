@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::bitset::{BitSet, INLINE_WORDS};
+use crate::heap::extras_arena::ExtrasRecord;
+use crate::heap::side_arena::ArenaId;
 
 /// A prototype starts in setup mode; named native-info lookup makes its
 /// accessor layout observable through getter-free diagnostic reads.
@@ -13,40 +15,17 @@ pub(super) enum PrototypeLookupState {
     Ready,
 }
 
-/// An object's extras. The head native code reads comes first (`staged::object_extras`), and `Deref`
-/// forwards its fields, so `extras.arena_start` and the rest read as before.
+/// The extras of exotic, branded, host and module objects, and of prototypes (their lookup state
+/// and watch), which the object's `ExtrasRecord` names by index (`RareTable`). The watch holds a
+/// table's address, so it lives here and not in the relocatable record.
 #[derive(Clone, Debug, Default)]
-#[repr(C)]
-pub(super) struct ObjectExtras {
-    pub(super) head: ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
+pub(crate) struct RareExtras {
+    /// A prototype starts in setup mode; named native-info lookup makes its accessor layout
+    /// observable through getter-free diagnostic reads.
     pub(super) prototype_lookup: PrototypeLookupState,
     /// A prototype's subject in its heap's dependency table, which its layout and element
     /// changes retire (`Object::note_prototype_layout_change`).
     pub(super) watch: super::super::dependencies::Watch,
-    /// What few objects carry (`RareExtras`), behind one more pointer: most extras belong to
-    /// arrays with named properties (typescript-lib's NodeArrays with `pos` and `end`), which
-    /// carry none of it, and the whole set inline made each such array's extras 368 bytes.
-    pub(super) rare: Option<Box<RareExtras>>,
-}
-
-impl std::ops::Deref for ObjectExtras {
-    type Target = ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>;
-    #[inline]
-    fn deref(&self) -> &Self::Target {
-        &self.head
-    }
-}
-
-impl std::ops::DerefMut for ObjectExtras {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.head
-    }
-}
-
-/// The extras of exotic, branded, host and module objects (`ObjectExtras::rare`).
-#[derive(Clone, Debug, Default)]
-pub(crate) struct RareExtras {
     /// An arguments object's mapping of its first arguments to parameters: argument `i` aliases
     /// parameter `i` while bit `i` is set (a deletion clears it); bits past the set are unmapped.
     pub(super) arguments_map: Option<BitSet>,
@@ -86,23 +65,6 @@ pub(crate) struct DescriptorHooks {
     pub(crate) hooks: crate::vm::HookSet,
 }
 
-impl ObjectExtras {
-    #[inline]
-    pub(super) fn rare(&self) -> Option<&RareExtras> {
-        self.rare.as_deref()
-    }
-
-    #[inline]
-    pub(super) fn rare_mut_existing(&mut self) -> Option<&mut RareExtras> {
-        self.rare.as_deref_mut()
-    }
-
-    #[inline]
-    pub(super) fn rare_mut(&mut self) -> &mut RareExtras {
-        self.rare.get_or_insert_with(Box::default)
-    }
-}
-
 /// How structured serialization treats an object (HTML [[Serializable]] and
 /// [[Transferable]] host objects).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,13 +76,6 @@ pub(crate) enum StructuredSerialization {
     Forbidden,
     /// Serializable only when listed for transfer (a MessagePort).
     TransferRequired,
-}
-
-impl ObjectExtras {
-    #[inline]
-    pub(super) fn allocated_bytes(&self) -> usize {
-        std::mem::size_of::<Self>() + self.rare().map_or(0, RareExtras::allocated_bytes)
-    }
 }
 
 /// The heap bytes of an arguments mapping: its words, which exist on the heap only once they
@@ -162,21 +117,18 @@ impl RareExtras {
 }
 
 impl Object {
-    pub(super) fn tag_extras(extras: Box<ObjectExtras>) -> u64 {
-        let address = Box::into_raw(extras) as usize as u64;
-        assert_eq!(
-            address & EXTRAS_TAG_MASK,
-            0,
-            "object extras outside 48-bit space"
-        );
-        EXTRAS_TAG | address
+    /// The payload word that names an object's extras record: `EXTRAS_TAG` and the record's id.
+    pub(super) fn tag_extras(record: ArenaId<ExtrasRecord>) -> u64 {
+        EXTRAS_TAG | u64::from(record.raw())
     }
 
+    /// The extras record the payload word names, when the object has extras.
     #[inline]
-    pub(super) fn extras_pointer(&self) -> Option<*mut ObjectExtras> {
-        let word = self.payload;
-        (word & EXTRAS_TAG_MASK == EXTRAS_TAG)
-            .then_some((word & !EXTRAS_TAG_MASK) as usize as *mut ObjectExtras)
+    pub(crate) fn extras_id(&self) -> Option<ArenaId<ExtrasRecord>> {
+        if self.payload & EXTRAS_TAG_MASK != EXTRAS_TAG {
+            return None;
+        }
+        ArenaId::from_raw(self.payload as u32)
     }
 }
 

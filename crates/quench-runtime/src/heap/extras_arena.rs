@@ -21,6 +21,8 @@ pub(crate) struct ExtrasRecord {
     pub(crate) elements: u32,
     /// What has been recorded about the object's properties (`ElementFacts`).
     pub(crate) element_facts: u8,
+    /// Zeroed padding up to the record's alignment, so `image()` never reads uninitialised bytes.
+    pub(crate) pad: [u8; 3],
     /// The index of the record's `RareExtras` in `RareTable` (`NO_PART` for none).
     pub(crate) rare: u32,
 }
@@ -36,18 +38,26 @@ impl ExtrasRecord {
         arena_start: 0,
         elements: NO_PART,
         element_facts: 0,
+        pad: [0; 3],
         rare: NO_PART,
     };
 }
 
-/// Byte offsets of the record's fields, which the staged layout derives from (`OBJECT.extras_*`).
-pub(crate) const RECORD_INLINE_PROPERTIES_OFFSET: usize =
-    std::mem::offset_of!(ExtrasRecord, inline_properties);
-pub(crate) const RECORD_ARENA_START_OFFSET: usize = std::mem::offset_of!(ExtrasRecord, arena_start);
-pub(crate) const RECORD_ELEMENTS_OFFSET: usize = std::mem::offset_of!(ExtrasRecord, elements);
-pub(crate) const RECORD_ELEMENT_FACTS_OFFSET: usize =
-    std::mem::offset_of!(ExtrasRecord, element_facts);
-pub(crate) const RECORD_RARE_OFFSET: usize = std::mem::offset_of!(ExtrasRecord, rare);
+/// The record's layout is `staged::object_extras`, the single source the stencils share; these
+/// checks keep `ExtrasRecord` equal to it.
+pub(crate) use crate::staged::object_extras::{
+    RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_RARE_OFFSET, RECORD_SIZE,
+};
+const _: () = assert!(std::mem::size_of::<Value>() == std::mem::size_of::<u64>());
+const _: () = assert!(std::mem::align_of::<Value>() == std::mem::align_of::<u64>());
+const _: () = assert!(std::mem::size_of::<ExtrasRecord>() == RECORD_SIZE);
+const _: () = assert!(std::mem::align_of::<ExtrasRecord>() == crate::staged::object_extras::RECORD_ALIGN);
+const _: () = assert!(RECORD_INLINE_PROPERTIES_OFFSET == std::mem::offset_of!(ExtrasRecord, inline_properties));
+const _: () = assert!(RECORD_ARENA_START_OFFSET == std::mem::offset_of!(ExtrasRecord, arena_start));
+const _: () = assert!(RECORD_ELEMENTS_OFFSET == std::mem::offset_of!(ExtrasRecord, elements));
+const _: () = assert!(RECORD_ELEMENT_FACTS_OFFSET == std::mem::offset_of!(ExtrasRecord, element_facts));
+const _: () = assert!(RECORD_RARE_OFFSET == std::mem::offset_of!(ExtrasRecord, rare));
 
 /// The slab of `RareExtras` that a record's `rare` names. Slot 0 is never handed out, so `NO_PART`
 /// means none. A released slot is reset to the default and reused before the slab grows.
@@ -116,6 +126,11 @@ impl ExtrasArena {
         Some(id)
     }
 
+    /// The records' base address, fixed for the arena's life: the base staged code adds `id * RECORD_SIZE` to.
+    pub(crate) fn records_base(&self) -> *const ExtrasRecord {
+        self.records.base_ptr()
+    }
+
     pub(crate) fn record(&self, id: ArenaId<ExtrasRecord>) -> &ExtrasRecord {
         &self.records.run(id, 1)[0]
     }
@@ -140,10 +155,52 @@ impl ExtrasArena {
         self.rare.get_mut(index)
     }
 
+    /// The record's rare extras for a change, where it has any (`rare_mut` without the first use).
+    pub(crate) fn rare_existing_mut(&mut self, id: ArenaId<ExtrasRecord>) -> Option<&mut RareExtras> {
+        let index = self.record(id).rare;
+        (index != NO_PART).then(|| self.rare.get_mut(index))
+    }
+
     /// Frees the record and its rare extras, for reuse by `alloc`.
     pub(crate) fn release(&mut self, id: ArenaId<ExtrasRecord>) {
         let index = self.record(id).rare;
         self.rare.release(index);
         self.records.release(id, 1);
+    }
+
+    /// A copy of the record and of its rare extras, as a new record that owns its own rare slot.
+    /// The caller owns the copy's `elements` run: this arena does not count its owners.
+    pub(crate) fn duplicate(&mut self, id: ArenaId<ExtrasRecord>) -> Option<ArenaId<ExtrasRecord>> {
+        let copy_id = self.alloc()?;
+        let mut record = *self.record(id);
+        record.rare = NO_PART;
+        if let Some(rare) = self.rare(id).cloned() {
+            let index = self.rare.take()?;
+            *self.rare.get_mut(index) = rare;
+            record.rare = index;
+        }
+        *self.record_mut(copy_id) = record;
+        Some(copy_id)
+    }
+
+    /// The rare slots, first to last, slot 0 included, for a snapshot's rare section.
+    pub(crate) fn rare_slots(&self) -> &[RareExtras] {
+        &self.rare.slots
+    }
+
+    /// The free rare slots, which a snapshot keeps so restored records reuse them in order.
+    pub(crate) fn rare_free(&self) -> &[u32] {
+        &self.rare.free
+    }
+
+    /// Rebuilds the rare table from a snapshot's slots and free list. `None` where there is no
+    /// slot 0, or a free index names no slot or slot 0.
+    pub(crate) fn restore_rare(&mut self, slots: Vec<RareExtras>, free: Vec<u32>) -> Option<()> {
+        let count = u32::try_from(slots.len()).ok()?;
+        if count == 0 || free.iter().any(|&index| index == NO_PART || index >= count) {
+            return None;
+        }
+        self.rare = RareTable { slots, free };
+        Some(())
     }
 }

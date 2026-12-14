@@ -44,6 +44,7 @@ impl Heap {
             value,
             object,
             &self.properties,
+            &self.extras_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
@@ -69,6 +70,7 @@ impl Heap {
             value,
             array,
             &self.properties,
+            &self.extras_arena,
             |string| string_parts::mark_flat(string_records, string),
             ctx.work,
             ctx.object_roots,
@@ -98,6 +100,7 @@ impl Heap {
             value,
             function,
             &self.properties,
+            &self.extras_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
@@ -117,7 +120,7 @@ impl Heap {
             return;
         }
         if self.string_records.mark(record_id) {
-            string_parts::trace_parts(&mut self.string_records, record_id, work);
+            string_parts::trace_parts(&mut self.string_records, self.string_parts.get_mut(), record_id, work);
         }
     }
 
@@ -168,6 +171,7 @@ impl Heap {
             value,
             &iterator.object,
             &self.properties,
+            &self.extras_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
@@ -195,6 +199,7 @@ impl Heap {
             value,
             &collection.object,
             &self.properties,
+            &self.extras_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,

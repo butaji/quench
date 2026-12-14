@@ -3,14 +3,14 @@
 use super::*;
 
 /// A global's cold facts, boxed with its object part so the cell stays compact.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct WasmGlobalHeader {
     pub(crate) object: Object,
     pub(crate) declarations: crate::WasmTypes,
 }
 
 /// A memory's cold facts, boxed with its object part so the cell stays compact.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct WasmMemoryHeader {
     pub(crate) object: Object,
     pub ty: wasmparser::MemoryType,

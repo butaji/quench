@@ -125,7 +125,7 @@ impl Vm {
         await_result: bool,
     ) -> Result<(), JsError> {
         let entries = self.stack_entries(stack)?;
-        let entry = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let entry = self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             vec![
                 callback,
@@ -133,7 +133,7 @@ impl Vm {
                 Value::integer(mode),
                 Value::boolean(await_result),
             ],
-        ));
+        );
         let Some(elements) = self.heap.array_elements_mut(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };

@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::heap::{ArrayElements, MemoryPolicy, WasmGcRecord};
+use crate::staged::string_layout::StringBases;
+use crate::vm::wtf16::Units;
 
 /// A shared, read-only view of the heap (`Vm::heap_reads`). Each query is the heap's own; there is no
 /// method that writes, so a tier holding one cannot change a cell behind an invalidation.
@@ -40,14 +42,14 @@ heap_reads! {
     fn collection_record_base() -> Option<*const u8>;
     /// The function record arena's base (`Heap::function_record_base`).
     fn function_record_base() -> Option<*const FunctionRecord>;
-    /// The string record arena's base (`Heap::string_record_base`).
-    fn string_record_base() -> Option<*const JsString>;
+    /// The string bases native code reads a string by (`Heap::string_bases`).
+    fn string_bases() -> Option<StringBases<u64>>;
     /// The one-unit ASCII strings' base (`Heap::ascii_unit_strings_base`).
     fn ascii_unit_strings_base() -> Option<*const Value>;
     /// The live array records (`Heap::live_array_records`).
     fn live_array_records() -> *const ArrayObject;
-    /// The live string records (`Heap::live_string_records`).
-    fn live_string_records() -> *const JsString;
+    /// The live string bases (`Heap::live_string_bases`).
+    fn live_string_bases() -> StringBases<u64>;
     /// The native object allocation cursor (`Heap::native_object_cursor`).
     fn native_object_cursor() -> usize;
     /// The native array allocation cursor (`Heap::native_array_cursor`).
@@ -94,6 +96,8 @@ heap_reads! {
     fn object_record_by_id(record_id: u32) -> &'a Object;
     /// The record arena's base, for a tier that addresses records in place (`Heap::object_record_base`).
     fn object_record_base() -> Option<*const Object>;
+    /// The extras arena's record base (`Heap::extras_record_base`).
+    fn extras_record_base() -> *const crate::heap::extras_arena::ExtrasRecord;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
     /// The property value arena's base (`Heap::arena_values_base`).
@@ -101,7 +105,7 @@ heap_reads! {
     /// The native property values (`Heap::native_property_values`).
     fn native_property_values() -> (*const Value, usize);
     /// A string's contents (`Heap::string`).
-    fn string(value: Value) -> Option<&'a JsString>;
+    fn string(value: Value) -> Option<JsString>;
     /// Whether `value` is a heap string (`Heap::is_string`).
     fn is_string(value: Value) -> bool;
     /// An environment's record (`Heap::environment`).
@@ -145,7 +149,16 @@ impl<'a> HeapReads<'a> {
     /// # Safety
     /// As `Heap::string_record_by_id`: `record_id` names a live string record.
     #[inline(always)]
-    pub unsafe fn string_record_by_id(self, record_id: u32) -> &'a JsString {
+    pub unsafe fn string_record_by_id(self, record_id: u32) -> JsString {
         unsafe { self.0.string_record_by_id(record_id) }
+    }
+
+    /// The units of the string `record_id` names, borrowed from its arena (`Heap::record_units`).
+    ///
+    /// # Safety
+    /// As `Heap::record_units`: `record_id` names a live string retained by a reachable Value.
+    #[inline(always)]
+    pub unsafe fn string_units_by_id(self, record_id: u32) -> Units<'a> {
+        unsafe { self.0.record_units(record_id) }
     }
 }

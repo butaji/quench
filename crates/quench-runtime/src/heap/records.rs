@@ -10,7 +10,6 @@ pub(super) mod sweep_support;
 mod vacancy_tests;
 use crate::bitset::BitSet;
 use crate::value::Value;
-use crate::vm::wtf16::JsString;
 use crate::heap::budget::Reserved;
 use reservation::Reservation;
 use std::mem::MaybeUninit;
@@ -52,7 +51,7 @@ pub(super) type WasmGcRecordSpace = RecordSpace<super::WasmGcRecord, WASM_GC_REC
 /// The ids `[STRING_RECORD_HOLE, 2 * STRING_RECORD_HOLE)` are never this space's: they name the
 /// records of small strings (`super::small_strings`), which stay below the narrow index limit.
 pub(super) type StringRecordSpace =
-    RecordSpace<JsString, STRING_RECORD_CAPACITY, STRING_RECORD_HOLE>;
+    RecordSpace<super::string_record::StringRecord, STRING_RECORD_CAPACITY, STRING_RECORD_HOLE>;
 pub(super) const STRING_RECORD_CAPACITY: usize = super::MAX_HEAP_CELLS;
 pub(super) const STRING_RECORD_HOLE: usize =
     crate::staged::layout_offsets::STRING_RECORD_HOLE as usize;

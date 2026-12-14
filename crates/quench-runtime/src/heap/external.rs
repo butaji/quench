@@ -1,3 +1,4 @@
+use super::extras_arena::ExtrasArena;
 use super::{Cell, Heap};
 
 impl Cell {
@@ -17,9 +18,9 @@ impl Cell {
 
 /// Element storage an array owns.
 #[inline]
-pub(super) fn array_payload_bytes(array: &super::ArrayObject) -> usize {
+pub(super) fn array_payload_bytes(array: &super::ArrayObject, extras: &ExtrasArena) -> usize {
     array
-        .elements_if_backed()
+        .elements_if_backed(extras)
         .map_or(0, super::ArrayElements::value_bytes)
 }
 

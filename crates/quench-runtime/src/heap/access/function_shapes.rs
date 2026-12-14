@@ -28,7 +28,7 @@ mod tests {
         heap.alloc_object_with_properties(Value::NULL, 1, &[Value::integer(1)]);
         let (properties, inline) =
             heap.initial_object_storage(2, &[Value::integer(1), Value::integer(2)], false);
-        let object = Object::with_property_storage(Value::NULL, properties, inline);
+        let object = heap.object_with_storage(Value::NULL, properties, inline);
         heap.alloc_function(
             FunctionRecord {
                 object,

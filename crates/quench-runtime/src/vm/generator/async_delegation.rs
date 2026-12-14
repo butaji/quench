@@ -217,7 +217,7 @@ impl Vm {
         adapter: bool,
         async_from_sync: bool,
     ) -> Value {
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             vec![
                 generator,
@@ -230,7 +230,7 @@ impl Vm {
                     Value::FALSE
                 },
             ],
-        ))
+        )
     }
 
     /// A failed delegation step: an async-from-sync delegate's failure settles the request's promise

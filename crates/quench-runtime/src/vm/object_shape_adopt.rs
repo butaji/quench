@@ -96,7 +96,7 @@ impl Vm {
             && !data.is_arguments_object()
             && !data.is_module_namespace()
             && !data.has_side_descriptors()
-            && !data.was_used_as_prototype()
+            && !self.heap.object_was_used_as_prototype(target)
             && !self.shape_is_dictionary(data.shape())
             && self.shapes[data.shape() as usize].parent().is_none()
     }

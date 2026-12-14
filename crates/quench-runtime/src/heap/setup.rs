@@ -248,9 +248,9 @@ impl Heap {
         // takes the recent entry when its run is still wide: no exclusive access, which
         // widens and barriers.
         if self.object(prototype).is_some_and(|object| {
-            object.was_used_as_prototype()
-                && object.watched_subject().is_some()
-                && !object.properties().is_narrow()
+            object.was_used_as_prototype(&self.extras_arena)
+                && object.watched_subject(&self.extras_arena).is_some()
+                && !object.properties(&self.extras_arena).is_narrow()
         }) {
             self.marked_prototypes.rotate_right(1);
             self.marked_prototypes[0] = Some(prototype);
@@ -258,7 +258,7 @@ impl Heap {
         }
         let Some(unwatched) = self
             .prototype_object_mut(prototype)
-            .map(|object| object.watched_subject().is_none())
+            .map(|(object, extras)| object.watched_subject(extras).is_none())
         else {
             return;
         };
@@ -266,12 +266,12 @@ impl Heap {
         // prototypes watch nothing) takes one, which its extras keep.
         let watch = unwatched.then(|| self.dependencies.watch());
         let subject = watch.as_ref().and_then(dependencies::Watch::subject);
-        let object = self
+        let (object, extras) = self
             .prototype_object_mut(prototype)
             .expect("the prototype just read");
-        object.mutation().mark_as_prototype();
+        object.mutation(extras).mark_as_prototype();
         if let Some(watch) = watch {
-            object.watch_as(watch);
+            object.watch_as(extras, watch);
         }
         if let Some(subject) = subject {
             self.prototypes.push((prototype, subject));
@@ -282,21 +282,24 @@ impl Heap {
 
     /// The object `mark_prototype` marks: a record's, or a cell's.
     #[inline]
-    pub(super) fn prototype_object_mut(&mut self, prototype: Value) -> Option<&mut Object> {
+    pub(super) fn prototype_object_mut(
+        &mut self,
+        prototype: Value,
+    ) -> Option<(&mut Object, &mut ExtrasArena)> {
         // A flag, not an edge: no write barrier for record prototypes.
         match prototype.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             Some(record_id) => {
                 let object = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
                 // A prototype takes extras (`Object::mark_as_prototype`), which hold wide runs.
-                access::widen_narrow_run(object, &mut self.properties);
-                Some(object)
+                access::widen_narrow_run(object, &mut self.properties, &mut self.extras_arena);
+                Some((object, &mut self.extras_arena))
             }
             // A cell's object (a function marked as a constructor's dependency) widens as well.
             None => {
-                let (object, properties) = self.object_and_arena_mut(prototype)?;
-                access::widen_narrow_run(object, properties);
-                Some(object)
+                let (object, properties, extras) = self.object_and_arena_mut(prototype)?;
+                access::widen_narrow_run(object, properties, extras);
+                Some((object, extras))
             }
         }
     }

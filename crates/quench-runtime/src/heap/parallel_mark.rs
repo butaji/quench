@@ -34,7 +34,7 @@ use super::{
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
-use crate::vm::wtf16::JsString;
+use super::extras_arena::ExtrasArena;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -66,8 +66,11 @@ macro_rules! parallel_mark_view {
         struct ParallelMarkView<'heap> {
             slots: &'heap SlotArena,
             properties: &'heap ValueArena,
+            extras: &'heap ExtrasArena,
             collection_arenas: &'heap CollectionArenas,
             marks: &'heap [AtomicU64],
+            /// The parts of the strings of parts (`string_parts`), read by a string's trace.
+            string_parts: &'heap StringParts,
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
             ephemerons: &'heap weak::EphemeronWork,
@@ -87,8 +90,10 @@ macro_rules! parallel_mark_view {
                 Self {
                     slots: &heap.slots,
                     properties: &heap.properties,
+                    extras: &heap.extras_arena,
                     collection_arenas: &heap.collection_arenas,
                     marks: &heap.marks,
+                    string_parts: heap.string_parts.get_mut(),
                     $($view: heap.$field.parallel_marks(),)*
                     ephemerons,
                     reads_closures,

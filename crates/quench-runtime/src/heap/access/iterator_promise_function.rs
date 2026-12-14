@@ -112,21 +112,22 @@ impl Heap {
         }
     }
 
-    /// The string `value` names, if it is one.
+    /// The string `value` names, if it is one: a copy of its text (`string_record_by_id`).
     #[inline(always)]
-    pub fn string(&self, value: Value) -> Option<&crate::vm::wtf16::JsString> {
+    pub fn string(&self, value: Value) -> Option<crate::vm::wtf16::JsString> {
         let record_id = value.direct_string_index()?;
         // SAFETY: string Values come only from `alloc_string` and stay live while reachable.
         Some(unsafe { self.string_record_by_id(record_id) })
     }
 
-    /// A string whose record identity was already resolved.
+    /// The text of a string whose record identity was already resolved, copied out of its
+    /// arena run (`record_units` reads it in place where a reader needs only the units).
     ///
     /// # Safety
     /// `record_id` names a live string, retained by a reachable Value.
     #[inline(always)]
-    pub unsafe fn string_record_by_id(&self, record_id: u32) -> &crate::vm::wtf16::JsString {
-        unsafe { self.written_out_string(record_id) }
+    pub unsafe fn string_record_by_id(&self, record_id: u32) -> crate::vm::wtf16::JsString {
+        crate::vm::wtf16::JsString::from_unit_run(unsafe { self.record_units(record_id) })
     }
 
     /// Whether `value` is a string.

@@ -184,10 +184,10 @@ impl Vm {
         length: u32,
     ) -> Result<Value, JsError> {
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        let v = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let v = self.heap.alloc_new_array(
             Self::empty_object(prototype),
             Vec::new(),
-        ));
+        );
         self.set_array_length(p, v, Value::number(length as f64))?;
         Ok(v)
     }

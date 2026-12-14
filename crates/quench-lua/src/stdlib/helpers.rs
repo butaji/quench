@@ -1,35 +1,15 @@
 //! Shared Lua value conversions, string byte codecs, error raising, and compiler runtime helpers.
 
-use quench_runtime::vm::wtf16::Units;
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
-pub(crate) fn alloc_lua_bytes(cx: &mut NativeContext<'_>, bytes: &[u8]) -> RootId {
-    if bytes.iter().all(u8::is_ascii) {
-        let text = std::str::from_utf8(bytes).expect("verified ascii");
-        return cx.string_rooted(text);
-    }
-    let units: Vec<u16> = bytes.iter().map(|&b| u16::from(b)).collect();
-    cx.string_units_rooted(&units)
-}
+pub(crate) use quench_runtime::string_patterns::helpers::{
+    LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, float_as_exact_i64, format_lua_float,
+    lookup_meta_field, lua_type_name, raise_msg, to_lua_integer, with_lua_bytes,
+};
+pub(super) use quench_runtime::string_patterns::helpers::{ARG_2, ARG_3, I64_BOUND_F64, I64_MIN_F64};
 
-/// `read` of the Lua bytes of the string at `root`, in place for a one-byte string; a wide
-/// one's are its units where each fits a byte, else its UTF-8. `None` for a non-string.
-pub(crate) fn with_lua_bytes<R>(
-    cx: &mut NativeContext<'_>,
-    root: RootId,
-    read: impl FnOnce(&[u8]) -> R,
-) -> Result<Option<R>, RootedError> {
-    cx.string_units_with(root, |units| match units {
-        Units::Ascii(bytes) | Units::Latin1(bytes) => read(bytes),
-        Units::Wide(wide) if wide.iter().all(|&u| u <= u16::from(u8::MAX)) => {
-            read(&wide.iter().map(|&u| u as u8).collect::<Vec<u8>>())
-        }
-        Units::Wide(wide) => read(String::from_utf16_lossy(wide).as_bytes()),
-    })
-}
-
-pub(crate) fn extract_lua_bytes(cx: &mut NativeContext<'_>, root: RootId) -> Result<Option<Vec<u8>>, RootedError> {
-    with_lua_bytes(cx, root, <[u8]>::to_vec)
+pub(crate) fn opt_lua_num(cx: &mut NativeContext<'_>, val: RootId) -> Result<Option<LuaNum>, RootedError> {
+    quench_runtime::string_patterns::helpers::opt_lua_num(cx, val, &super::base::NUMBER_PARSER)
 }
 
 /// `read` of argument `idx` of `fn_name` as Lua bytes: a string's (`with_lua_bytes`) or a
@@ -65,10 +45,6 @@ pub(crate) fn coerce_bytes_arg(
     with_bytes_arg(cx, arg, fn_name, idx, <[u8]>::to_vec)
 }
 
-pub(crate) fn format_lua_float(v: f64) -> String {
-    quench_runtime::vm::exact_float_text(v)
-}
-
 pub(crate) fn opt_float_arg(
     cx: &mut NativeContext<'_>,
     val: RootId,
@@ -89,101 +65,7 @@ pub(crate) fn opt_float_arg(
     Ok(None)
 }
 
-pub(crate) use quench_runtime::staged::host_rows::ParsedNumber as LuaNum;
-
-pub(crate) fn opt_lua_num(
-    cx: &mut NativeContext<'_>,
-    val: RootId,
-) -> Result<Option<LuaNum>, RootedError> {
-    if let Some(i) = cx.from_exact_int64(val) {
-        return Ok(Some(LuaNum::Int(i)));
-    }
-    if cx.value_type_rooted(val) == Some(ValueType::Number) {
-        return Ok(Some(LuaNum::Float(cx.to_number(val)?)));
-    }
-    if let Some(bytes) = extract_lua_bytes(cx, val)? {
-        return Ok(super::base::NUMBER_PARSER.parse(&String::from_utf8_lossy(&bytes)));
-    }
-    Ok(None)
-}
-
-pub(crate) fn to_lua_integer(cx: &mut NativeContext<'_>, val: RootId) -> Option<i64> {
-    if let Some(i) = cx.from_exact_int64(val) {
-        return Some(i);
-    }
-    if cx.value_type_rooted(val) == Some(ValueType::Number)
-        && let Ok(f) = cx.to_number(val)
-    {
-        return float_as_exact_i64(f);
-    }
-    None
-}
-
-pub(super) const ARG_2: usize = 2;
-pub(super) const ARG_3: usize = 3;
 pub(super) const ARG_4: usize = 4;
-pub(super) const I64_MIN_F64: f64 = -9223372036854775808.0;
-pub(super) const I64_BOUND_F64: f64 = 9223372036854775808.0;
-
-pub(crate) fn float_as_exact_i64(f: f64) -> Option<i64> {
-    if f.is_finite() && f.fract() == 0.0 && (I64_MIN_F64..I64_BOUND_F64).contains(&f) {
-        Some(f as i64)
-    } else {
-        None
-    }
-}
-
-pub(crate) fn lua_type_name(cx: &NativeContext<'_>, val: RootId) -> &'static str {
-    if cx.is_coroutine_rooted(val) {
-        return "thread";
-    }
-    match cx.value_type_rooted(val) {
-        Some(ValueType::Undefined | ValueType::Null) | None => "nil",
-        Some(ValueType::Boolean) => "boolean",
-        Some(ValueType::Number) => "number",
-        Some(ValueType::String) => "string",
-        Some(ValueType::Function) => "function",
-        Some(_) => "table",
-    }
-}
-
-pub(crate) fn raise_msg(cx: &mut NativeContext<'_>, msg: &str) -> RootedError {
-    let err = cx.string_rooted(msg);
-    cx.throw(err)
-}
-
-pub(crate) fn bad_arg(
-    cx: &mut NativeContext<'_>,
-    fn_name: &str,
-    idx: usize,
-    msg: &str,
-) -> RootedError {
-    raise_msg(cx, &format!("bad argument #{idx} to '{fn_name}' ({msg})"))
-}
-
-pub(crate) fn check_arg(args: &[RootId], cx: &mut NativeContext<'_>, fn_name: &str, idx: usize) -> Result<RootId, RootedError> {
-    args.get(idx - 1)
-        .copied()
-        .ok_or_else(|| bad_arg(cx, fn_name, idx, "value expected"))
-}
-
-pub(crate) fn lookup_meta_field(
-    cx: &mut NativeContext<'_>,
-    val: RootId,
-    field: &str,
-) -> Option<RootId> {
-    let mt = cx.get_meta_descriptor(val);
-    if matches!(cx.value_type_rooted(mt), None | Some(ValueType::Undefined | ValueType::Null)) {
-        return None;
-    }
-    let key = cx.string_rooted(field);
-    let hook = cx.raw_get(mt, key);
-    if matches!(cx.value_type_rooted(hook), None | Some(ValueType::Undefined | ValueType::Null)) {
-        None
-    } else {
-        Some(hook)
-    }
-}
 
 pub(crate) fn host_ret(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     cx.return_multiple(args)

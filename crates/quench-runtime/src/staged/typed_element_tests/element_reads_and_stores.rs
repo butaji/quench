@@ -174,10 +174,10 @@ fn the_proof_refuses_another_kind_shared_bytes_to_a_store_a_stale_or_withdrawn_v
         "another kind"
     );
     refused_after_publication(&mut heap, array);
-    let plain = heap.alloc_array(crate::heap::ArrayObject::new(
+    let plain = heap.alloc_new_array(
         Object::new(Value::NULL),
         Vec::<Value>::new(),
-    ));
+    );
     for other in [
         Value::integer(1),
         Value::number(1.5),

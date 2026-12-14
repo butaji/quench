@@ -136,8 +136,7 @@ impl Heap {
         let string_worker = self.string_sweep_worker(full);
         let (mut string_out, records_live) =
             self.sweep_beside_strings(string_worker, flags, lists, live_payload_bytes);
-        // The strings that share an `Rc` die on the collector thread.
-        drop(std::mem::take(&mut string_out.rc_strings));
+        // The small strings that share an `Rc` die on the collector thread.
         drop(std::mem::take(&mut string_out.rc_small));
         self.payload_bytes = self.payload_bytes.saturating_sub(string_out.dead_bytes);
         *live_payload_bytes += string_out.live_bytes;
@@ -178,6 +177,8 @@ impl Heap {
     ) -> (StringSweepOutput, usize) {
         let strings = StoppedStringSweep {
             records: &mut self.string_records,
+            arenas: &mut self.string_arenas,
+            parts: self.string_parts.get_mut(),
             small: &mut self.small_strings,
             atoms: &mut self.string_atoms,
             full: flags.full,
@@ -196,6 +197,7 @@ impl Heap {
             collection_arenas: &mut self.collection_arenas,
             array_records: &mut self.array_records,
             properties: &mut self.properties,
+            extras: &mut self.extras_arena,
             payload_bytes: &mut self.payload_bytes,
             live_payload_bytes: &mut *live_payload_bytes,
             abandoned_contexts: &mut self.abandoned_contexts,

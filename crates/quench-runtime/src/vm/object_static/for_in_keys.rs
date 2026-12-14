@@ -194,7 +194,7 @@ impl Vm {
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
         let object =
-            crate::heap::ArrayObject::fresh(self.proto.array, ArrayElements::from_slice(&elements));
+            self.heap.fresh_array(self.proto.array, ArrayElements::from_slice(&elements));
         self.heap.alloc_array(object)
     }
 
@@ -371,8 +371,8 @@ impl Vm {
         self.heap.ordinary_object(object).filter(|data| {
             !data.has_side_descriptors()
                 && !data.is_module_namespace()
-                && data.boxed_primitive().is_none()
-                && data.deferred_module().is_none()
+                && self.heap.object_boxed_primitive(object).is_none()
+                && self.heap.object_deferred_module(object).is_none()
         })
     }
 
@@ -470,9 +470,9 @@ impl Vm {
         keys: crate::heap::ArrayElements,
         prototype: Value,
     ) -> Value {
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_new_array(
             Self::empty_object(prototype),
             keys,
-        ))
+        )
     }
 }

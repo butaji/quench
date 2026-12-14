@@ -8,10 +8,11 @@ fn values(array: &ArrayObject) -> Vec<Value> {
     array.elements().as_slice().to_vec()
 }
 
-/// The backing header the staged reader finds for `array` (`staged::elements::array_header`).
-fn staged_header(array: &ArrayObject) -> u64 {
+/// The backing header the staged reader finds for `array` (`staged::elements::array_header`), or
+/// `None` where it leaves to the residual (an array whose element store is in its extras).
+fn staged_header(array: &ArrayObject) -> Option<u64> {
     let mut stage = crate::staged::Concrete::new(std::ptr::null());
-    crate::staged::elements::array_header(&mut stage, array as *const ArrayObject as u64)
+    crate::staged::elements::array_header(&mut stage, array as *const ArrayObject as u64, ())
 }
 
 #[test]
@@ -20,7 +21,7 @@ fn an_array_without_extras_keeps_its_backing_in_its_payload_word() {
     let array = ArrayObject::new(Object::new(Value::NULL), elements.clone());
     assert!(!array.has_extras());
     assert_eq!({ array.object.payload }, elements.as_ptr() as u64);
-    assert_eq!(staged_header(&array), elements.as_ptr() as u64);
+    assert_eq!(staged_header(&array), Some(elements.as_ptr() as u64));
     assert_eq!(
         array.properties().into_parts().0 & VALUE_VEC_START_BITS,
         EMPTY_POSITION
@@ -51,7 +52,7 @@ fn extras_take_an_arrays_backing_with_them() {
     array.watch_as(Default::default());
     assert!(array.has_extras() && array.needs_drop());
     assert_eq!(values(&array), [Value::integer(3)]);
-    assert_eq!(staged_header(&array), elements.as_ptr() as u64);
+    assert_eq!(staged_header(&array), None);
     assert_eq!(elements.owner_count(), 2);
     let copy = array.clone();
     assert!(copy.has_extras());
@@ -59,7 +60,7 @@ fn extras_take_an_arrays_backing_with_them() {
     array.elements_mut().make_mut().push(Value::integer(4));
     assert_eq!(values(&array), [Value::integer(3), Value::integer(4)]);
     assert_eq!(values(&copy), [Value::integer(3)]);
-    assert_eq!(staged_header(&array), array.elements().as_ptr() as u64);
+    assert_eq!(staged_header(&array), None);
     assert_eq!(elements.owner_count(), 2);
     // A new array of an array's object with extras takes the new backing in them.
     let rebuilt = ArrayObject::new(

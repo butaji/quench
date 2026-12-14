@@ -8,6 +8,8 @@ use crate::host::HostIntrinsic;
 use crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
 use std::io::Write;
 
+mod string_fast;
+
 const APPEND_ARG_COUNT: usize = 2;
 const CONCAT_MAX_ARGS: usize = 4;
 const CONCAT_SEP_ARG: usize = 1;
@@ -79,6 +81,8 @@ impl Vm {
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
             HostIntrinsic::TakeFirstExtraReturn => Some(self.take_first_extra_return()),
             HostIntrinsic::PackTrailingReturns => self.intrinsic_pack_trailing_returns(args),
+            HostIntrinsic::FloatRemainderTruncated => self.intrinsic_float_remainder(args),
+            HostIntrinsic::FloatSplit => self.intrinsic_float_split(args),
             _ => None,
         }
     }
@@ -102,6 +106,12 @@ impl Vm {
             HostIntrinsic::SequenceRemoveOneBased => self.intrinsic_sequence_remove_one_based(args),
             HostIntrinsic::SequenceUnpackOneBased => self.intrinsic_sequence_unpack_one_based(args),
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
+            HostIntrinsic::RestCount => self.intrinsic_rest_count(args),
+            HostIntrinsic::RestFrom => self.intrinsic_rest_from(args),
+            HostIntrinsic::StringLen => self.intrinsic_string_len(args),
+            HostIntrinsic::StringByte => self.intrinsic_string_byte(args),
+            HostIntrinsic::StringChar => self.intrinsic_string_char(args),
+            HostIntrinsic::StringRep => self.intrinsic_string_rep(args),
             HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
             _ => None,
         }
@@ -235,7 +245,7 @@ impl Vm {
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
             || self.has_metatable(arr)
-            || arr.has_value_keys()
+            || self.heap.object_has_value_keys(tbl)
             || arr.has_indexed_descriptors()
             || arr.is_frozen()
             || self.heap.sparse_length(tbl).is_some()
@@ -256,7 +266,7 @@ impl Vm {
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
             || self.has_metatable(arr)
-            || arr.has_value_keys()
+            || self.heap.object_has_value_keys(tbl)
             || arr.has_indexed_descriptors()
             || arr.is_frozen()
             || !arr.is_extensible()
@@ -330,7 +340,7 @@ impl Vm {
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
             || self.has_metatable(arr)
-            || arr.has_value_keys()
+            || self.heap.object_has_value_keys(tbl)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;

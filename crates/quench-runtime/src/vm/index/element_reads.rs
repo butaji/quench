@@ -145,9 +145,9 @@ impl Vm {
     pub(in crate::vm) fn own_state_decides_index(&self, holder: Value, data: &Object) -> bool {
         data.has_exotic_access()
             || data.has_indexed_descriptors()
-            || data.boxed_primitive().is_some()
-            || data.deferred_module().is_some()
-            || data.has_value_keys()
+            || self.heap.object_boxed_primitive(holder).is_some()
+            || self.heap.object_deferred_module(holder).is_some()
+            || self.heap.object_has_value_keys(holder)
             || self.has_metatable(data)
             || (self.heap.array(holder).is_none() && self.heap.ordinary_object(holder).is_none())
     }

@@ -476,8 +476,8 @@ pub fn immediate_typeof_index(value: Value) -> Option<usize> {
 #[inline(never)]
 pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
     if let Some(length) = heap
-        .string_record_base()
-        .and_then(|records| crate::staged::string_length::concrete_string_length(records, v))
+        .string_bases()
+        .and_then(|bases| crate::staged::string_length::concrete_string_length(bases, v))
     {
         return length != Value::integer(0);
     }

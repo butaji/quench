@@ -99,7 +99,7 @@ fn array_element<S: Stage>(
         |stage| inline_backing::inline_array_element(stage, object, index, None, miss),
         #[inline(always)]
         |stage| {
-            let Backing { values, length, .. } = record_backing(stage, record);
+            let Backing { values, length, .. } = record_backing(stage, record, miss)?;
             backed_element(stage, values, length, index, miss)
         },
     )
@@ -149,7 +149,7 @@ pub(super) fn flagged_backing<S: Stage>(
     let inline = super::super::object::inline_storage(stage, object);
     let backed = stage.not(inline);
     stage.guard(backed, miss)?;
-    Some(record_backing(stage, record))
+    record_backing(stage, record, miss)
 }
 
 /// The header of the indexed store of `base`: a direct array's among the array records at
@@ -179,9 +179,9 @@ pub(crate) fn indexed_header<S: Stage>(
     )
 }
 
-/// The header of the direct object `base`'s indexed store, in its extras (the same
-/// `ObjectExtrasHead::elements` an array with extras keeps); `None` (leaving at `miss`) for any
-/// other value or an object without extras.
+/// The header of the direct object `base`'s indexed store, in its extras (`ExtrasRecord::elements`).
+/// Until element runs are staged (`element_run_unstaged`), this always leaves at `miss`; `None` for
+/// any other value or an object without extras.
 #[inline(always)]
 fn object_header<S: Stage>(
     stage: &mut S,
@@ -189,7 +189,7 @@ fn object_header<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+    use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
     let (_, record) =
         super::super::object::direct_object_record(stage, base, object_records, miss)?;
     let payload = stage.load_u64(
@@ -199,12 +199,7 @@ fn object_header<S: Stage>(
     );
     let extras = super::super::object::has_extras(stage, payload);
     stage.guard(extras, miss)?;
-    let extras = super::super::object::extras_pointer(stage, payload);
-    Some(stage.load_u64(
-        Region::Payload.mutable(),
-        extras,
-        (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
-    ))
+    element_run_unstaged(stage, miss)
 }
 
 /// The first value and the flagged length word (`ENCODED_LEN`) of `base`'s indexed store
@@ -309,49 +304,53 @@ pub fn array_record<S: Stage>(stage: &mut S, record_base: S::Word, base: S::Word
 /// The backing of the array record `record`: its header is one load (`array_header`), its
 /// length word another, a narrow or double backing's flags (`ENCODED_LEN`) left in.
 #[inline(always)]
-pub fn record_backing<S: Stage>(stage: &mut S, record: S::Word) -> Backing<S::Word> {
+pub fn record_backing<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    miss: S::Miss,
+) -> Option<Backing<S::Word>> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let header = array_header(stage, record);
+    let header = array_header(stage, record, miss)?;
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
         ARRAY.header_length_offset as i32,
     );
     let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
-    Backing {
+    Some(Backing {
         record,
         header,
         values,
         length,
-    }
+    })
 }
 
-/// The backing's header of the array record at `record`. Without extras, the record's object
-/// keeps the header pointer as its payload word; with extras (an array with named properties,
-/// a prototype, sparse or arguments facts), the word points at them and they hold it.
+/// The backing's header of the array record at `record`: its object's payload word, where the word
+/// is plain. An array with extras (named properties, a prototype, sparse or arguments facts) keeps its
+/// element store in its extras record, as an ElementRun id that staged code cannot address yet
+/// (`element_run_unstaged`), so it leaves at `miss`.
 #[inline(always)]
-pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let word = stage.load_u64(
         Region::Payload.mutable(),
         record,
         (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
     );
-    let extras = super::super::object::has_extras(stage, word);
-    stage.choose(
-        extras,
-        #[inline(always)]
-        |stage| {
-            let extras = super::super::object::extras_pointer(stage, word);
-            stage.load_u64(
-                Region::Payload.mutable(),
-                extras,
-                (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
-            )
-        },
-        #[inline(always)]
-        |_| word,
-    )
+    let plain = super::super::object::plain_payload(stage, word);
+    stage.guard(plain, miss)?;
+    Some(word)
+}
+
+/// Leaves at `miss`, always. An extras record names its element store by an ElementRun id, and the
+/// element arena's base is not a staged table yet (`Table` has no element runs), so no staged read
+/// may address the store; the residual takes it.
+#[inline(always)]
+pub(crate) fn element_run_unstaged<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
+    let never = stage.constant(0);
+    let held = stage.ne_imm(never, 0u32);
+    stage.guard(held, miss)?;
+    None
 }
 
 /// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no

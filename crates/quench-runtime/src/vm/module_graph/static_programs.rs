@@ -365,7 +365,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let bindings = self
             .object_data(namespace)
-            .map(|object| object.module_bindings().to_vec())
+            .map(|_| self.heap.object_module_bindings(namespace).to_vec())
             .unwrap_or_default();
         for (atom, program, slot) in bindings {
             let Some(environment) = self.programs.module_environment(program) else {

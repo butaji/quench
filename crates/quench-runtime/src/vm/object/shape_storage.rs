@@ -240,7 +240,7 @@ impl Vm {
     ) -> bool {
         !data.has_indexed_descriptors()
             && !self.own_element_present(holder, index)
-            && (data.boxed_primitive().is_none()
+            && (self.heap.object_boxed_primitive(holder).is_none()
                 || self
                     .string_wrapper_length(holder)
                     .is_none_or(|length| index >= length))

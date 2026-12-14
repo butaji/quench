@@ -5,6 +5,7 @@ pub mod specializations;
 pub mod fact_edge;
 pub mod native_code;
 mod host_intrinsic;
+mod host_intrinsic_values;
 pub mod lazy_table;
 #[cfg(feature = "native-execution")]
 pub mod native_operands;

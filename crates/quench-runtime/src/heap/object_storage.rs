@@ -3,6 +3,27 @@
 use super::*;
 
 impl Heap {
+    /// `alloc_object` of `Object::with_property_storage`, with the object's extras taken from the arena.
+    pub(crate) fn alloc_object_with_storage(
+        &mut self,
+        proto: Value,
+        properties: ValueVec,
+        inline: [Value; INLINE_PROPERTY_COUNT],
+    ) -> Value {
+        let object = self.object_with_storage(proto, properties, inline);
+        self.alloc_object(object)
+    }
+
+    /// `Object::with_property_storage`, with the extras arena this heap owns.
+    pub(crate) fn object_with_storage(
+        &mut self,
+        proto: Value,
+        properties: ValueVec,
+        inline: [Value; INLINE_PROPERTY_COUNT],
+    ) -> Object {
+        Object::with_property_storage(proto, properties, inline, &mut self.extras_arena)
+    }
+
     /// Inline into the literal-pair paths (`Vm::object_pair`): as a call, its frame cost ~21
     /// Ir of the ~120 an allocation took.
     #[inline(always)]
@@ -39,11 +60,11 @@ impl Heap {
             return self.alloc_object(object);
         }
         let properties = self.properties.with_values(shape, values);
-        self.alloc_object(Object::with_property_storage(
+        self.alloc_object_with_storage(
             proto,
             properties,
             [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-        ))
+        )
     }
     /// A literal's object of `header` (its prototype `proto` and shape) holding `values`: inline where they fit, else
     /// over a young run (`young_literal_run`) of `slots` values, so the adds its shape predicts
@@ -102,10 +123,10 @@ impl Heap {
         self.properties.note_shape_values(shape, values, &referents);
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {
-            let (object, arena) = self
+            let (object, arena, extras) = self
                 .object_and_arena_mut(owner)
                 .expect("property owner is an object");
-            object.replace_property_storage(properties, inline_properties, arena)
+            object.replace_property_storage(properties, inline_properties, arena, extras)
         };
         self.properties.release(previous);
     }

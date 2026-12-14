@@ -1,6 +1,6 @@
 //! The native readers' views of the fixed record layouts: where an array, function, object or environment
 //! record keeps the words generated code reads, each derived from the storage types themselves.
-use super::{array_elements, cell, records, thin_slice};
+use super::{array_elements, cell, extras_arena, records, thin_slice};
 use crate::staged::layout_offsets as L;
 pub use crate::staged::layout_offsets::{
     NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT,
@@ -111,6 +111,9 @@ const _: () = assert!(
     L::NATIVE_OBJECT_LAYOUT.extras_inline_values_offset
         == cell::NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET
 );
+const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.extras_record_size == extras_arena::RECORD_SIZE);
+const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.extras_arena_start_offset == extras_arena::RECORD_ARENA_START_OFFSET);
+const _: () = assert!(L::NATIVE_ARRAY_LAYOUT.extras_elements_offset == extras_arena::RECORD_ELEMENTS_OFFSET);
 const _: () =
     assert!(L::NATIVE_OBJECT_LAYOUT.inline_storage_mask == cell::NATIVE_OBJECT_INLINE_STORAGE_MASK);
 const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.array_mask == cell::NATIVE_OBJECT_ARRAY_MASK);

@@ -182,10 +182,6 @@ pub(crate) mod vm {
             Latin1(&'a [u8]),
             Wide(&'a [u16]),
         }
-        pub(crate) mod native_string {
-            pub(crate) use crate::layout::shared_words::string_tag::*;
-            pub(crate) use crate::layout::string_form::*;
-        }
     }
 }
 

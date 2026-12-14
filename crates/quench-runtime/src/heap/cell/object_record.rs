@@ -115,7 +115,7 @@ impl std::ops::DerefMut for Object {
     }
 }
 
-/// Inline property values held by `ObjectExtras`; undefined until an object moves its own in.
+/// Inline property values held by an `ExtrasRecord`; undefined until an object moves its own in.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct DisplacedInline(pub(super) [Value; INLINE_PROPERTY_COUNT]);
 
@@ -165,24 +165,15 @@ pub(super) const fn header_word(meta: u32, auxiliary: u32) -> u64 {
 pub(in crate::heap) const NATIVE_OBJECT_PAYLOAD_OFFSET: usize =
     std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, payload);
 
-/// Where the extras head's fields are: the head is the record's first field (`ObjectExtras::head`).
-pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET: usize = std::mem::offset_of!(
-    ObjectExtras,
-    head
-) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>, arena_start);
+/// Where the extras record's fields are (`ExtrasRecord`, whose layout `staged::object_extras` defines).
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET: usize =
+    crate::heap::extras_arena::RECORD_ARENA_START_OFFSET;
 
 pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_ELEMENT_FACTS_OFFSET: usize =
-    std::mem::offset_of!(ObjectExtras, head)
-        + std::mem::offset_of!(
-            ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
-            element_facts
-        );
+    crate::heap::extras_arena::RECORD_ELEMENT_FACTS_OFFSET;
 
-pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET: usize = std::mem::offset_of!(
-    ObjectExtras,
-    head
-) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>, inline_properties)
-    + std::mem::offset_of!(DisplacedInline, 0);
+pub(in crate::heap) const NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET: usize =
+    crate::heap::extras_arena::RECORD_INLINE_PROPERTIES_OFFSET;
 
 pub(in crate::heap) const NATIVE_OBJECT_INLINE_STORAGE_MASK: u32 = OBJECT_INLINE_STORAGE;
 
@@ -204,13 +195,16 @@ pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_BASE: u32 = PROTO_OBJECT_RE
 
 pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_END: u32 = PROTO_ARRAY_RECORD_BASE;
 
-impl Clone for Object {
-    fn clone(&self) -> Self {
-        // The word copies bit for bit; a copy with extras gets its own.
-        let payload = match self.extras() {
-            Some(extras) => Self::tag_extras(Box::new(extras.clone())),
+impl Object {
+    /// A copy of this object: the word copies bit for bit, and a copy with extras owns a new
+    /// record and rare slot (`ExtrasArena::duplicate`). Objects own their extras, so there is no
+    /// `Clone` for them, and no `Drop`: a dead object's record is released by its sweep
+    /// (`release_storage`).
+    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena) -> Self {
+        let payload = match self.extras_id() {
+            Some(id) => Self::tag_extras(extras.duplicate(id).expect("the object extras arena's range")),
             // An array's word is its element backing, which the object alone does not own
-            // (`ArrayObject::clone` copies it).
+            // (`ArrayObject::duplicate` copies it).
             None if self.meta() & OBJECT_ARRAY != 0 => u64::from(EMPTY_POSITION),
             None => self.payload,
         };
@@ -222,17 +216,6 @@ impl Clone for Object {
         }
     }
 }
-
-impl Drop for Object {
-    fn drop(&mut self) {
-        if let Some(extras) = self.extras_pointer() {
-            // SAFETY: the pointer came from `Box::into_raw` in `extras_mut` and is owned by
-            // this object alone.
-            drop(unsafe { Box::from_raw(extras) });
-        }
-    }
-}
-
 /// An array: its object, which keeps named properties in the arena, and its dense element
 /// backing. The backing has no field of its own: without extras, the object's payload word
 /// is its header pointer (`ArrayElements::into_raw`), as an array without extras holds no
@@ -254,10 +237,8 @@ pub(in crate::heap) const NATIVE_ARRAY_RECORD_ALIGN: usize = std::mem::align_of:
 pub(in crate::heap) const NATIVE_ARRAY_ELEMENTS_OFFSET: usize =
     std::mem::offset_of!(ArrayObject, object) + NATIVE_OBJECT_PAYLOAD_OFFSET;
 
-pub(in crate::heap) const NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET: usize = std::mem::offset_of!(
-    ObjectExtras,
-    head
-) + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>, elements);
+pub(in crate::heap) const NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET: usize =
+    crate::heap::extras_arena::RECORD_ELEMENTS_OFFSET;
 
 /// Where an array record's object part (`Object`: meta, auxiliary, payload) starts.
 pub(in crate::heap) const NATIVE_ARRAY_OBJECT_OFFSET: usize =

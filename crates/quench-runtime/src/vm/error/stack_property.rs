@@ -190,9 +190,8 @@ impl Vm {
     pub(super) fn capture_constructed_error_stack(&mut self, error: Value, constructor_opt: Value) {
         let data = self.captured_stack_data(constructor_opt);
         self.heap
-            .object_mutation(error)
-            .expect("a constructed error is an object")
-            .set_stack_data(data);
+            .set_object_stack_data(error, data)
+            .expect("a constructed error is an object");
     }
 
     pub(super) fn define_error_stack_property(
@@ -237,9 +236,8 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.define_error_stack_property(program, target)?;
         self.heap
-            .object_mutation(target)
-            .expect("stack target remains object-like")
-            .set_stack_data(data);
+            .set_object_stack_data(target, data)
+            .expect("stack target remains object-like");
         Ok(())
     }
 
@@ -281,7 +279,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let holds_stack = matches!(
-            self.object_data(receiver).and_then(|object| object.stack_data()),
+            self.heap.object_stack_data(receiver),
             Some(StackData::Captured { .. } | StackData::Formatted(_))
         );
         if holds_stack

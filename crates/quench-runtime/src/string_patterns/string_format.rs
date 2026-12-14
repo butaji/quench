@@ -1,11 +1,11 @@
 //! Lua 5.4 `string.format` engine supporting `%d/%i/%u/%o/%x/%X/%f/%e/%E/%g/%G/%a/%A/%s/%q/%c/%p/%%`.
 
 use super::helpers::{
-    LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, format_lua_float,
-    opt_lua_num,
+    LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, float_as_exact_i64, format_lua_float,
+    opt_lua_num, tostring_bytes,
 };
-use super::base::tostring_bytes;
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use crate::staged::host_rows::NumberParser;
+use crate::{NativeContext, RootId, RootedError, ValueType};
 
 struct FmtSpec {
     left: bool,
@@ -26,7 +26,7 @@ const G_SCI_MIN_EXP: i32 = -4;
 const ASCII_CTRL_MAX: u8 = 0x1F;
 const ASCII_DEL: u8 = 0x7F;
 
-pub(crate) fn host_str_format(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub fn host_str_format(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId], numbers: &NumberParser) -> Result<RootId, RootedError> {
     let fmt_val = check_arg(args, cx, "format", 1)?;
     let fmt = extract_lua_bytes(cx, fmt_val)?.ok_or_else(|| bad_arg(cx, "format", 1, "string expected"))?;
     let mut out = Vec::with_capacity(fmt.len() + FMT_BUF_SLACK);
@@ -48,7 +48,7 @@ pub(crate) fn host_str_format(cx: &mut NativeContext<'_>, _this: RootId, args: &
         i = next_i;
         let arg = args.get(arg_idx).copied().ok_or_else(|| bad_arg(cx, "format", arg_idx + 1, "no value"))?;
         arg_idx += 1;
-        apply_spec(cx, &spec, arg, arg_idx, &mut out)?;
+        apply_spec(cx, numbers, &spec, arg, arg_idx, &mut out)?;
     }
     Ok(alloc_lua_bytes(cx, &out))
 }
@@ -96,16 +96,17 @@ fn parse_dec_opt(fmt: &[u8], i: &mut usize) -> Option<usize> {
 
 fn apply_spec(
     cx: &mut NativeContext<'_>,
+    numbers: &NumberParser,
     spec: &FmtSpec,
     arg: RootId,
     arg_pos: usize,
     out: &mut Vec<u8>,
 ) -> Result<(), RootedError> {
     match spec.conv {
-        b'd' | b'i' => fmt_signed_int(cx, spec, arg, arg_pos, out),
-        b'u' | b'o' | b'x' | b'X' => fmt_unsigned_int(cx, spec, arg, arg_pos, out),
-        b'f' | b'e' | b'E' | b'g' | b'G' => fmt_float(cx, spec, arg, arg_pos, out),
-        b'c' => fmt_char_spec(cx, spec, arg, arg_pos, out),
+        b'd' | b'i' => fmt_signed_int(cx, numbers, spec, arg, arg_pos, out),
+        b'u' | b'o' | b'x' | b'X' => fmt_unsigned_int(cx, numbers, spec, arg, arg_pos, out),
+        b'f' | b'e' | b'E' | b'g' | b'G' => fmt_float(cx, numbers, spec, arg, arg_pos, out),
+        b'c' => fmt_char_spec(cx, numbers, spec, arg, arg_pos, out),
         b's' => fmt_str_spec(cx, spec, arg, out),
         b'q' => fmt_quoted(cx, arg, arg_pos, out),
         b'p' => {
@@ -118,12 +119,13 @@ fn apply_spec(
 
 fn fmt_char_spec(
     cx: &mut NativeContext<'_>,
+    numbers: &NumberParser,
     spec: &FmtSpec,
     arg: RootId,
     arg_pos: usize,
     out: &mut Vec<u8>,
 ) -> Result<(), RootedError> {
-    let v = req_int_for_fmt(cx, arg, arg_pos)?;
+    let v = req_int_for_fmt(cx, numbers, arg, arg_pos)?;
     pad_bytes(&[(v & LOW_BYTE_MASK) as u8], spec, out);
     Ok(())
 }
@@ -155,17 +157,17 @@ fn fmt_ptr_spec(cx: &NativeContext<'_>, spec: &FmtSpec, arg: RootId, out: &mut V
     pad_bytes(s.as_bytes(), spec, out);
 }
 
-fn req_int_for_fmt(cx: &mut NativeContext<'_>, arg: RootId, pos: usize) -> Result<i64, RootedError> {
-    match opt_lua_num(cx, arg)? {
+fn req_int_for_fmt(cx: &mut NativeContext<'_>, numbers: &NumberParser, arg: RootId, pos: usize) -> Result<i64, RootedError> {
+    match opt_lua_num(cx, arg, numbers)? {
         Some(LuaNum::Int(i)) => Ok(i),
-        Some(LuaNum::Float(f)) => super::helpers::float_as_exact_i64(f)
+        Some(LuaNum::Float(f)) => float_as_exact_i64(f)
             .ok_or_else(|| bad_arg(cx, "format", pos, "number has no integer representation")),
         None => Err(bad_arg(cx, "format", pos, "number expected")),
     }
 }
 
-fn fmt_signed_int(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
-    let v = req_int_for_fmt(cx, arg, pos)?;
+fn fmt_signed_int(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+    let v = req_int_for_fmt(cx, numbers, arg, pos)?;
     let neg = v < 0;
     let abs_u = v.unsigned_abs();
     let mut digits = if spec.prec == Some(0) && abs_u == 0 {
@@ -191,8 +193,8 @@ fn fmt_signed_int(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: 
     Ok(())
 }
 
-fn fmt_unsigned_int(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
-    let v = req_int_for_fmt(cx, arg, pos)? as u64;
+fn fmt_unsigned_int(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+    let v = req_int_for_fmt(cx, numbers, arg, pos)? as u64;
     let mut digits = if spec.prec == Some(0) && v == 0 {
         Vec::new()
     } else {
@@ -227,8 +229,8 @@ fn unsigned_alt_prefix(conv: u8) -> &'static [u8] {
     }
 }
 
-fn fmt_float(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
-    let num = opt_lua_num(cx, arg)?.ok_or_else(|| bad_arg(cx, "format", pos, "number expected"))?;
+fn fmt_float(cx: &mut NativeContext<'_>, numbers: &NumberParser, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+    let num = opt_lua_num(cx, arg, numbers)?.ok_or_else(|| bad_arg(cx, "format", pos, "number expected"))?;
     let val = match num {
         LuaNum::Int(i) => i as f64,
         LuaNum::Float(f) => f,

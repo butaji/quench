@@ -13,7 +13,10 @@ use super::object_encoding::{
     RecordBlock,
     START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS, WASM_GC_RECORD_CAPACITY,
 };
-use super::object_extras::ObjectExtrasWords;
+use super::object_extras::{
+    RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
+};
 
 /// The native reader's view of an ordinary object record and its out-of-line property words.
 ///
@@ -32,6 +35,8 @@ pub struct NativeObjectLayout {
     pub meta_offset: usize,
     pub auxiliary_offset: usize,
     pub payload_offset: usize,
+    /// The extras record's size, which the extras arena indexes by (`staged::object_extras`).
+    pub extras_record_size: usize,
     pub extras_arena_start_offset: usize,
     pub extras_element_facts_offset: usize,
     /// The auxiliary bit of exotic property access (`object_encoding::EXOTIC_ACCESS`).
@@ -78,12 +83,13 @@ pub const NATIVE_OBJECT_LAYOUT: NativeObjectLayout = NativeObjectLayout {
     meta_offset: META_OFFSET,
     auxiliary_offset: 0,
     payload_offset: core::mem::offset_of!(super::record_heads::ObjectHead, payload),
-    extras_arena_start_offset: core::mem::offset_of!(ObjectExtrasWords, arena_start),
-    extras_element_facts_offset: core::mem::offset_of!(ObjectExtrasWords, element_facts),
+    extras_record_size: RECORD_SIZE,
+    extras_arena_start_offset: RECORD_ARENA_START_OFFSET,
+    extras_element_facts_offset: RECORD_ELEMENT_FACTS_OFFSET,
     exotic_access_mask: EXOTIC_ACCESS,
     replace_blocking_facts: INDEXED_DESCRIPTORS_FACT | PROTOTYPE_FACT,
     observed_values_fact: OBSERVED_VALUES_FACT,
-    extras_inline_values_offset: core::mem::offset_of!(ObjectExtrasWords, inline_properties),
+    extras_inline_values_offset: RECORD_INLINE_PROPERTIES_OFFSET,
     inline_storage_mask: OBJECT_INLINE_STORAGE,
     array_mask: OBJECT_ARRAY,
     storage_start_mask: START_MASK,
@@ -169,7 +175,7 @@ pub const NATIVE_ARRAY_LAYOUT: NativeArrayLayout = NativeArrayLayout {
     record_size: size_of::<super::record_heads::ObjectHead>(),
     record_align: align_of::<super::record_heads::ObjectHead>(),
     elements_offset: core::mem::offset_of!(super::record_heads::ObjectHead, payload),
-    extras_elements_offset: core::mem::offset_of!(ObjectExtrasWords, elements),
+    extras_elements_offset: RECORD_ELEMENTS_OFFSET,
     elements_header_offset: 0,
     header_length_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len),
     header_values_offset: size_of::<super::record_heads::ArrayHeaderHead>(),

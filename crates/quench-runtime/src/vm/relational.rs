@@ -354,7 +354,7 @@ impl Vm {
         let mut current = object;
         loop {
             let data = self.heap.ordinary_object(current)?;
-            if data.is_module_namespace() || data.deferred_module().is_some() {
+            if data.is_module_namespace() || self.heap.object_deferred_module(current).is_some() {
                 return None;
             }
             if self.property_shape_slot(data.shape(), property).is_some() {

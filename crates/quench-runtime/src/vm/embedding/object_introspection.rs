@@ -12,7 +12,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn boxed_primitive_value(&self, value: Value) -> Option<Value> {
-        self.object_data(value)?.boxed_primitive()
+        self.heap.object_boxed_primitive(value)
     }
 
     pub(in crate::vm) fn boxed_primitive_data(

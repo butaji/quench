@@ -4,7 +4,7 @@ use super::*;
 
 /// A Map or a Set: its ordinary object and its entries. The heap keeps it in the collection
 /// record family (`Heap::map_entries`, `Heap::set_entries`).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct CollectionRecord {
     pub(crate) object: Object,
     pub(crate) entries: CollectionStorage,
@@ -63,7 +63,7 @@ impl CollectionRecord {
 
 /// An iterator object: built-in iterators, iterator helpers and generators. The heap keeps
 /// it in the iterator record family (`Heap::iterator`).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct IteratorRecord {
     pub object: Object,
     pub source: Value,
@@ -127,7 +127,7 @@ impl FunctionRecord {
 /// together so the view cell keeps four words. The native prefix comes first: a typed array's
 /// table entry (`TypedViewTable`) addresses it, and `NATIVE_TYPED_ARRAY_LAYOUT` names its fields.
 #[quench_macros::test_visible]
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 #[repr(C)]
 pub(crate) struct BufferViewObject {
     pub(crate) native: super::super::typed_view::NativeView,

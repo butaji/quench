@@ -39,12 +39,13 @@ impl Vm {
             return dense_len as i64;
         }
         if dense_len == 0 {
-            let has_keys = array.has_value_keys();
+            let has_keys = self.heap.object_has_value_keys(value);
             return if !has_keys { 0 } else { self.binary_search_border(value, 0) };
         }
         if array.element_at(dense_len - 1).is_some_and(|v| !v.is_deleted())
-            && array
-                .value_key_get(NormalizedKey::Int((dense_len + 1) as i64))
+            && self
+                .heap
+                .object_value_key_get(value, NormalizedKey::Int((dense_len + 1) as i64))
                 .is_none()
         {
             return dense_len as i64;
@@ -90,7 +91,7 @@ impl Vm {
             }
         }
         self.object_data(object)
-            .and_then(|data| data.value_key_get(NormalizedKey::Int(index as i64)))
+            .and_then(|_| self.heap.object_value_key_get(object, NormalizedKey::Int(index as i64)))
             .is_some()
     }
 }

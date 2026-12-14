@@ -5,6 +5,7 @@ use super::{
 use crate::bytecode::Atom;
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
+use super::extras_arena::ExtrasArena;
 use std::collections::HashSet;
 
 mod array_element_access;
@@ -12,6 +13,7 @@ mod environment_slots;
 mod iterator_promise_function;
 mod native_marking;
 mod object_record_lookup;
+mod object_extras;
 mod raw_getters;
 
 mod collections;
@@ -32,10 +34,18 @@ impl Heap {
 /// borrow hands it out: its writers (`ValueArena::set`, `push`, extras) take wide values only.
 /// The exact-shape stores (`store_exact_slot`) keep a narrow run narrow.
 #[inline(always)]
-pub(super) fn widen_narrow_run(object: &mut super::Object, properties: &mut ValueArena) {
-    let vector = object.properties();
+pub(super) fn widen_narrow_run(
+    object: &mut super::Object,
+    properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
+) {
+    // Only an object without extras holds a narrow run (`Object::holds_narrow_run`).
+    if object.has_extras() {
+        return;
+    }
+    let vector = object.properties_plain();
     if vector.is_narrow() {
-        widen_narrow_run_cold(object, properties, vector);
+        widen_narrow_run_cold(object, properties, extras, vector);
     }
 }
 
@@ -44,8 +54,9 @@ pub(super) fn widen_narrow_run(object: &mut super::Object, properties: &mut Valu
 fn widen_narrow_run_cold(
     object: &mut super::Object,
     properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
     vector: crate::value_vec::ValueVec,
 ) {
     let wide = properties.widen(vector);
-    object.set_properties(wide, properties);
+    object.set_properties(wide, properties, extras);
 }

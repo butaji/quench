@@ -291,7 +291,8 @@ impl Vm {
             .map(|mut edge| edge.observe_global_values())?;
         let cell = GlobalCell::Slot(u32::from(hint.slot));
         note_slot_store(table, cell, store);
-        let inherited = self.heap.object(globals)?.was_used_as_prototype();
+        self.heap.object(globals)?;
+        let inherited = self.heap.object_was_used_as_prototype(globals);
         let held = crate::heap::global_value_fact(table, cell).is_some();
         if store && (held || inherited) {
             return None;

@@ -261,6 +261,29 @@ pub fn round<S: NumericStage>(stage: &mut S, value: S::Word) -> S::Word {
     stage.select(is_zero, value, signed)
 }
 
+/// Lua's `math.fmod` on two binary64 values (C `fmod`): the remainder of truncated division, with the
+/// dividend's sign.
+#[inline(always)]
+pub fn float_remainder_truncated(dividend: f64, divisor: f64) -> f64 {
+    dividend % divisor
+}
+
+/// Lua's `math.fmod` on two exact integers: the remainder of truncated division, or `None` for a zero
+/// divisor, which Lua raises.
+#[inline(always)]
+pub fn exact_remainder_truncated(dividend: i64, divisor: i64) -> Option<i64> {
+    (divisor != 0).then(|| dividend.wrapping_rem(divisor))
+}
+
+/// Lua's `math.modf` on a binary64: the integral part, rounded toward zero, and the fraction, which is
+/// zero where the value is integral (infinities included).
+#[inline(always)]
+pub fn float_split(value: f64) -> (f64, f64) {
+    let integral = machine::trunc(value);
+    let fraction = if integral == value { 0.0 } else { value - integral };
+    (integral, fraction)
+}
+
 /// `Math.max` (`maximum`) or `Math.min` of two Numbers: NaN if either is, and `-0` below `+0`
 /// (the minimum of zeros is `-0` when either is, the maximum only when both are).
 #[inline(always)]

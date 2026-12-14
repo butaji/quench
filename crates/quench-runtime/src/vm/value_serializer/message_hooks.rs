@@ -21,10 +21,9 @@ impl WriteHooks for MessageHooks {
             write_uint32(output, index as u32);
             return Ok(None);
         }
-        let transfer_required = vm.heap.object_record(object).is_some_and(|object| {
-            object.structured_serialization()
-                == crate::heap::StructuredSerialization::TransferRequired
-        });
+        let transfer_required = vm.heap.object_record(object).is_some()
+            && vm.heap.object_structured_serialization(object)
+                == crate::heap::StructuredSerialization::TransferRequired;
         Err(vm.data_clone_error(
             program,
             if transfer_required {

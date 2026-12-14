@@ -3,7 +3,11 @@
 use super::*;
 
 impl IteratorRecord {
-    pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut Writer,
+        extras: &ExtrasArena,
+    ) -> SnapshotResult<()> {
         let Self {
             object,
             source,
@@ -19,7 +23,7 @@ impl IteratorRecord {
             helper_phase,
             generator,
         } = ext;
-        write_object(writer, object)?;
+        write_object(writer, extras, object)?;
         writer.value(*source);
         iterator_kind::write(writer, *kind);
         writer.u32(*index);

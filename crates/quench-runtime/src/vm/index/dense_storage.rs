@@ -38,8 +38,8 @@ impl Vm {
             return false;
         };
         // An array record is its own family: its arm knows the store's home statically.
-        if let Some(array) = self.heap.array_store_mut(object, value) {
-            return array.mutation().replace_present_element::<true>(index, value);
+        if let Some(mut array) = self.heap.array_store_mutation(object, value) {
+            return array.replace_present_element::<true>(index, value);
         }
         self.heap
             .object_store_mutation(object, value)
@@ -126,15 +126,15 @@ impl Vm {
         index: usize,
         value: Value,
     ) {
-        if let Some(array) = self.heap.array_store_mut(object, value) {
-            array.mutation().replace_dense_element::<true>(index, value);
+        if let Some(mut array) = self.heap.array_store_mutation(object, value) {
+            array.replace_dense_element::<true>(index, value);
             return;
         }
         // Only a mapped arguments object mirrors its elements into parameter bindings.
         let mapped = self
             .heap
             .object(object)
-            .is_some_and(|data| data.arguments_map().is_some());
+            .is_some_and(|_| self.heap.object_arguments_map(object).is_some());
         let Some(mut data) = self.heap.object_store_mutation(object, value) else {
             unreachable!("dense element replacement requires an object")
         };

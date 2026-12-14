@@ -159,7 +159,7 @@ impl Vm {
         // Explicit construction/prototype roles have a physical-class fallback.
         // Uncaptured intrinsic factories retain their existing class display;
         // their mutable constructor identity is a separate provenance gap.
-        let uncaptured_factory = !object.was_used_as_prototype()
+        let uncaptured_factory = !self.heap.object_was_used_as_prototype(value)
             && super::provenance::shape_names(&self.shapes, object.shape())
                 .1
                 .is_none();

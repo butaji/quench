@@ -54,11 +54,11 @@ impl Heap {
                     &mut unsafe { self.function_records.get_live_mut_unbarriered(record_id) }.object
                 }
             };
-            let mut vector = object.properties();
+            let mut vector = object.properties(&self.extras_arena);
             // A promoted plain object's values may take a narrow run, as at compaction.
             let narrows = !object.has_extras();
             self.properties.evacuate_young(&mut vector, narrows);
-            object.set_properties(vector, &mut self.properties);
+            object.set_properties(vector, &mut self.properties, &mut self.extras_arena);
         }
         self.properties.finish_young_cycle();
     }
@@ -69,13 +69,14 @@ impl Heap {
         let Self {
             object_records,
             properties,
+            extras_arena: extras,
             ..
         } = self;
         object_records.for_each_live_mut(|_, object| {
             if object.has_extras() {
                 return;
             }
-            let vector = object.properties();
+            let vector = object.properties(extras);
             if vector.is_narrow()
                 || vector.is_dictionary()
                 || vector.has_inline_property_storage()
@@ -84,7 +85,7 @@ impl Heap {
                 return;
             }
             if let Some(narrow) = properties.narrow_into_released(vector) {
-                object.set_properties(narrow, properties);
+                object.set_properties(narrow, properties, extras);
             }
         });
     }
@@ -94,9 +95,12 @@ impl Heap {
         let properties = &self.properties;
         for (index, slot) in self.slots.iter().enumerate() {
             if let Some(object) = slot.cell.as_ref().and_then(Cell::object)
-                && properties.has_compact_range(object.properties())
+                && properties.has_compact_range(object.properties(&self.extras_arena))
             {
-                slot_owners.push(pack_offset_owner(object.properties().start_offset(), index));
+                slot_owners.push(pack_offset_owner(
+                    object.properties(&self.extras_arena).start_offset(),
+                    index,
+                ));
             }
         }
         slot_owners
@@ -257,19 +261,20 @@ pub(super) fn sort_by_unique_offset(keys: &mut Vec<u64>) {
 pub(super) fn store_narrow_run(
     data: &mut Object,
     properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
     slot: usize,
     value: Value,
     layout: PropertyStoreLayout,
 ) -> bool {
     match value.to_narrow() {
         // SAFETY: as above.
-        Some(narrow) => unsafe { properties.narrow_set(data.properties(), slot, narrow) },
+        Some(narrow) => unsafe { properties.narrow_set(data.properties(extras), slot, narrow) },
         None if layout != PropertyStoreLayout::MayWiden => return false,
         None => {
-            let wide = properties.widen_for_value(data.properties());
-            data.set_properties(wide, properties);
+            let wide = properties.widen_for_value(data.properties(extras));
+            data.set_properties(wide, properties, extras);
             // SAFETY: as above; the widened run holds every slot.
-            unsafe { properties.set_unchecked(data.properties(), slot, value) };
+            unsafe { properties.set_unchecked(data.properties(extras), slot, value) };
         }
     }
     true

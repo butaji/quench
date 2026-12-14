@@ -21,6 +21,7 @@
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
 use crate::code_dependencies::{self as deps, DependentCode, space};
+use crate::heap::extras_arena::ExtrasArena;
 use std::rc::Rc;
 
 /// How often a global cell was written since it was created: written at most once, its value
@@ -295,10 +296,9 @@ fn note_new_write(table: u32, cell: GlobalCell, mutable: &mut Vec<u64>) {
 
 impl super::Object {
     /// This global object's table (`global_values`), made on first use.
-    pub(crate) fn global_values_table(&mut self) -> u32 {
-        self.mark_element_fact(super::ElementFacts::OBSERVED_VALUES);
-        self.extras_mut()
-            .rare_mut()
+    pub(crate) fn global_values_table(&mut self, extras: &mut ExtrasArena) -> u32 {
+        self.mark_element_fact(extras, super::ElementFacts::OBSERVED_VALUES);
+        self.rare_mut(extras)
             .global_values
             .get_or_insert_with(GlobalValues::new)
             .table
@@ -309,10 +309,9 @@ impl super::Object {
     /// declaration whenever code first reads it (`global_value_fact`); a binding known `Mutable`
     /// notes nothing.
     #[inline]
-    pub(crate) fn note_global_binding_write(&mut self, index: u32) {
-        self.mark_element_fact(super::ElementFacts::OBSERVED_VALUES);
-        self.extras_mut()
-            .rare_mut()
+    pub(crate) fn note_global_binding_write(&mut self, extras: &mut ExtrasArena, index: u32) {
+        self.mark_element_fact(extras, super::ElementFacts::OBSERVED_VALUES);
+        self.rare_mut(extras)
             .global_values
             .get_or_insert_with(GlobalValues::new)
             .note_binding_write(index);
@@ -320,9 +319,8 @@ impl super::Object {
 
     /// The table code that read this global object's values made, if any.
     #[inline]
-    pub(crate) fn global_values(&self) -> Option<u32> {
-        self.extras()?
-            .rare()?
+    pub(crate) fn global_values(&self, extras: &ExtrasArena) -> Option<u32> {
+        self.rare(extras)?
             .global_values
             .as_ref()
             .map(|values| values.table)
@@ -331,32 +329,32 @@ impl super::Object {
     /// A change of this object's shape, integrity or prototype use: where it is a global object
     /// by name, the code that holds its layout retires.
     #[inline(always)]
-    pub(crate) fn note_global_layout_change(&self) {
-        if let Some(table) = self.global_values() {
+    pub(crate) fn note_global_layout_change(&self, extras: &ExtrasArena) {
+        if let Some(table) = self.global_values(extras) {
             note_global_layout(table);
         }
     }
 
     /// Whether code holds what this object's slots hold, so a raw store that skips
     /// `note_value_write` must not write them: a prototype's or a read global object's.
-    pub(crate) fn observes_value_writes(&self) -> bool {
-        self.holds_constant_mark() || self.element_facts().has(super::ElementFacts::OBSERVED_VALUES)
+    pub(crate) fn observes_value_writes(&self, extras: &ExtrasArena) -> bool {
+        self.holds_constant_mark()
+            || self.element_facts(extras).has(super::ElementFacts::OBSERVED_VALUES)
     }
 
     /// A write to slot `slot` of this object: what it offers its inheritors, or as a global
     /// object by name, may change.
     #[inline(always)]
-    pub(crate) fn note_value_write(&mut self, slot: usize) {
+    pub(crate) fn note_value_write(&mut self, extras: &mut ExtrasArena, slot: usize) {
         self.note_constant_write();
-        if self.was_used_as_prototype() {
+        if self.was_used_as_prototype(extras) {
             super::prototype_values::retire(self.exact_shape());
-            if let Some(extras) = self.extras() {
-                extras.watch.note_slot_write(slot);
+            if let Some(rare) = self.rare(extras) {
+                rare.watch.note_slot_write(slot);
             }
         }
         if let Some(values) = self
-            .extras_mut_existing()
-            .and_then(|extras| extras.rare_mut_existing())
+            .rare_existing_mut(extras)
             .and_then(|rare| rare.global_values.as_mut())
         {
             values.note_slot_write(slot);

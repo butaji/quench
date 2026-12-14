@@ -111,8 +111,8 @@ impl LiveCensus {
             self.count_object_header(heap, object);
         }
         let payload =
-            live_payload_bytes(heap, identity, &flags, object_record, array, cell, string);
-        self.count_storage(payload, string, array, cell);
+            live_payload_bytes(heap, identity, &flags, object_record, array, cell, string.as_ref());
+        self.count_storage(payload, string.as_ref(), array, cell);
     }
 
     fn count_environment(&mut self, heap: &Heap, identity: Value) {

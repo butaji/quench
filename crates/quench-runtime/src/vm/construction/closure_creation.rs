@@ -118,7 +118,7 @@ impl Vm {
         if finished_closure_fits(prototype) {
             let slots = finished_closure_slots(&named, prototype);
             if crate::heap::Object::inline_values_narrow(&slots) {
-                return crate::heap::Object::with_property_storage(
+                return self.heap.object_with_storage(
                     function_prototype,
                     crate::value_vec::ValueVec::inline_property_storage(shape),
                     slots,
@@ -132,7 +132,7 @@ impl Vm {
         let (storage, inline) = self
             .heap
             .initial_object_storage(shape, &values[..count], false);
-        crate::heap::Object::with_property_storage(function_prototype, storage, inline)
+        self.heap.object_with_storage(function_prototype, storage, inline)
     }
 
     /// A closure of `template`'s function over `env`. The template's prototypes were flagged

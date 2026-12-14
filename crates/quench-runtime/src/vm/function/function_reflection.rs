@@ -208,10 +208,10 @@ impl Vm {
         let values = reflected
             .chain(frame.original_arguments.iter().copied())
             .collect::<Vec<_>>();
-        let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let arguments = self.heap.alloc_new_array(
             Self::empty_object(self.realm_object_prototype(self.realm.globals)),
             crate::heap::ArrayElements::from_slice(&values),
-        ));
+        );
         self.with_call_roots([arguments], |vm| {
             vm.initialize_arguments_object(arguments, Some(function), &values, expose_callee)?;
             Ok(arguments)

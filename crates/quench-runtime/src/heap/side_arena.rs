@@ -12,7 +12,9 @@
 use super::Heap;
 use super::budget::{MetadataBudget, Reserved, TableKind};
 use super::image_pages::ImagePages;
+use std::cell::{Cell, Ref, RefCell};
 use std::marker::PhantomData;
+use std::ptr::NonNull;
 
 /// A type whose bytes hold no process address: copying them into another process keeps their
 /// meaning. Integers, ids and `Value` words (which name heap slots by index) qualify.
@@ -77,13 +79,17 @@ impl<T> ArenaId<T> {
 }
 
 /// Runs of `T` named by `ArenaId`, in one reserved range. Freed runs go to per-length free lists,
-/// so a run of the same length reuses them. Element 0 is never handed out (`NO_PART`).
+/// so a run of the same length reuses them. Element 0 is never handed out (`NO_PART`). Allocation
+/// and release take `&self`: the growing state sits in cells, and a run's address is fixed by the
+/// reservation, so a reader's borrowed run is never invalidated by a later allocation.
 pub(crate) struct SideArena<T: Relocatable> {
-    range: Reserved<T>,
+    /// The range's first element, fixed for the arena's life (`range` never moves).
+    base: NonNull<T>,
+    range: RefCell<Reserved<T>>,
     /// The elements handed out so far, the first unused index.
-    top: u32,
+    top: Cell<u32>,
     /// Freed runs by length (index = run length; lengths past the table go unreused).
-    free: Vec<Vec<u32>>,
+    free: RefCell<Vec<Vec<u32>>>,
 }
 
 /// The longest run a free list keeps for reuse; longer runs are only released when the arena is.
@@ -93,48 +99,73 @@ impl<T: Relocatable> SideArena<T> {
     /// A new arena, or `None` where the system refuses even the floor reservation.
     pub(crate) fn new() -> Option<Self> {
         let range = MetadataBudget::reserve(TableKind::SideArena, ARENA_WANTED_ELEMENTS, ARENA_FLOOR_ELEMENTS)?;
-        Some(Self { range, top: 1, free: vec![Vec::new(); REUSED_RUN_LIMIT + 1] })
+        Some(Self {
+            base: range.base(),
+            range: RefCell::new(range),
+            top: Cell::new(1),
+            free: RefCell::new(vec![Vec::new(); REUSED_RUN_LIMIT + 1]),
+        })
+    }
+
+    /// The address of the arena's first element, which a native reader adds a run's index to.
+    pub(crate) fn base_addr(&self) -> usize {
+        self.base.as_ptr() as usize
     }
 
     /// Hands out a run of `len` elements, zeroed when fresh. `None` past the range.
-    pub(crate) fn alloc(&mut self, len: u32) -> Option<ArenaId<T>> {
-        if let Some(index) = self.free.get_mut(len as usize).and_then(Vec::pop) {
+    pub(crate) fn alloc(&self, len: u32) -> Option<ArenaId<T>> {
+        let reused = self.free.borrow_mut().get_mut(len as usize).and_then(Vec::pop);
+        if let Some(index) = reused {
             return ArenaId::from_raw(index);
         }
-        let index = self.top;
+        let index = self.top.get();
         let end = index.checked_add(len.max(1))?;
-        self.range.grow_to(end as usize)?;
-        self.top = end;
+        self.range.borrow_mut().grow_to(end as usize)?;
+        self.top.set(end);
         ArenaId::from_raw(index)
     }
 
     /// Returns a run of `len` elements for reuse.
-    pub(crate) fn release(&mut self, id: ArenaId<T>, len: u32) {
-        if let Some(list) = self.free.get_mut(len as usize) {
+    pub(crate) fn release(&self, id: ArenaId<T>, len: u32) {
+        if let Some(list) = self.free.borrow_mut().get_mut(len as usize) {
             list.push(id.index);
         }
     }
 
+    /// The arena's first element's address, fixed for the arena's life (its range is reserved once).
+    pub(crate) fn base_ptr(&self) -> *const T {
+        self.base.as_ptr()
+    }
+
+    /// Copies `src` into the run of `id`, which `alloc` just handed out and no slice names yet.
+    pub(crate) fn write_fresh(&self, id: ArenaId<T>, src: &[T]) {
+        let len = src.len();
+        debug_assert!(id.index as usize + len <= self.top.get() as usize);
+        // SAFETY: the run lies in the reserved range (`alloc` grew it), and it is fresh: no borrow
+        // of it exists, so the copy overlaps no live slice; `src` is not inside a fresh run.
+        unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), self.base.as_ptr().add(id.index as usize), len) };
+    }
+
     /// The run of `len` elements at `id`.
     pub(crate) fn run(&self, id: ArenaId<T>, len: u32) -> &[T] {
-        debug_assert!(id.index + len <= self.top);
+        debug_assert!(id.index + len <= self.top.get());
         // SAFETY: `alloc` grew the range past `id + len`; `T: Relocatable` makes any bytes valid.
-        unsafe { std::slice::from_raw_parts(self.range.base().as_ptr().add(id.index as usize), len as usize) }
+        unsafe { std::slice::from_raw_parts(self.base.as_ptr().add(id.index as usize), len as usize) }
     }
 
     /// The run of `len` elements at `id`, writable.
     pub(crate) fn run_mut(&mut self, id: ArenaId<T>, len: u32) -> &mut [T] {
-        debug_assert!(id.index + len <= self.top);
+        debug_assert!(id.index + len <= self.top.get());
         // SAFETY: as `run`; `&mut self` makes the borrow unique.
-        unsafe { std::slice::from_raw_parts_mut(self.range.base().as_ptr().add(id.index as usize), len as usize) }
+        unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr().add(id.index as usize), len as usize) }
     }
 
     /// The arena's used bytes, which a startup image keeps verbatim, and its free lists.
-    pub(crate) fn image(&self) -> (&[u8], &[Vec<u32>]) {
-        let bytes = self.top as usize * size_of::<T>();
+    pub(crate) fn image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>) {
+        let bytes = self.top.get() as usize * size_of::<T>();
         // SAFETY: the first `top` elements are grown; `T: Relocatable` has no padding-borne address.
-        let used = unsafe { std::slice::from_raw_parts(self.range.base().as_ptr().cast::<u8>(), bytes) };
-        (used, &self.free)
+        let used = unsafe { std::slice::from_raw_parts(self.base.as_ptr().cast::<u8>(), bytes) };
+        (used, self.free.borrow())
     }
 
     /// Restores the arena from an image: maps `pages` over the range, private and copy-on-write
@@ -147,10 +178,10 @@ impl<T: Relocatable> SideArena<T> {
         if !whole || free.len() != REUSED_RUN_LIMIT + 1 || !free_lists_fit(&free, count) {
             return None;
         }
-        self.range.grow_to(count)?;
-        pages.map_over(self.range.base().as_ptr().cast::<u8>())?;
-        self.top = u32::try_from(count).ok()?;
-        self.free = free;
+        self.range.get_mut().grow_to(count)?;
+        pages.map_over(self.base.as_ptr().cast::<u8>())?;
+        self.top.set(u32::try_from(count).ok()?);
+        *self.free.get_mut() = free;
         Some(())
     }
 }
@@ -193,13 +224,13 @@ pub(crate) enum ArenaKind {
 /// A side arena as a snapshot sees it: its used bytes and free lists out, and a section back in.
 pub(crate) trait ArenaImage {
     /// The used bytes, which a snapshot writes verbatim, and the free lists.
-    fn used_image(&self) -> (&[u8], &[Vec<u32>]);
+    fn used_image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>);
     /// Restores the arena from a section and its free lists (`SideArena::map_image`).
     fn restore_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()>;
 }
 
 impl<T: Relocatable> ArenaImage for SideArena<T> {
-    fn used_image(&self) -> (&[u8], &[Vec<u32>]) {
+    fn used_image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>) {
         self.image()
     }
 

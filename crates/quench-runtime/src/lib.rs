@@ -125,6 +125,7 @@ pub mod proc_maps;
 pub mod snapshot;
 #[doc(hidden)]
 pub mod staged;
+pub mod string_patterns;
 pub mod trace;
 #[doc(hidden)]
 pub mod typed_ir;

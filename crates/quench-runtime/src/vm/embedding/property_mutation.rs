@@ -283,7 +283,7 @@ impl Vm {
             && self.heap.ordinary_object(object).is_some_and(|data| {
                 data.is_extensible()
                     && !data.is_module_namespace()
-                    && data.deferred_module().is_none()
+                    && self.heap.object_deferred_module(object).is_none()
                     && self.property_shape_slot(data.shape(), key).is_none()
             })
     }

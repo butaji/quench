@@ -223,7 +223,7 @@ impl Vm {
         let before = self
             .heap
             .object_record(target)
-            .map(|data| (data.shape(), data.proto(), data.was_used_as_prototype()));
+            .map(|data| (data.shape(), data.proto(), self.heap.object_was_used_as_prototype(target)));
         let adopts = matches!(kind, PropertyCopyKind::Set)
             && excluded.is_empty()
             && self.adopt_source_shape_for_set(target, source);
@@ -251,7 +251,7 @@ impl Vm {
             source_shape,
             memoizes: excluded.is_empty()
                 && self.shapes[target_shape as usize].storage_len() == 0
-                && !target_data.was_used_as_prototype(),
+                && !self.heap.object_was_used_as_prototype(target),
         }
     }
 

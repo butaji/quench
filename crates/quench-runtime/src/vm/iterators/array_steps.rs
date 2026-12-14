@@ -327,10 +327,10 @@ impl Vm {
 
     /// The `[index, value]` entry an entries step yields.
     fn array_index_entry(&mut self, index: usize, value: Value) -> Value {
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             vec![Value::number(index as f64), value],
-        ))
+        )
     }
 
     /// CreateIterResultObject: a fresh ordinary object whose `value` and `done` are data

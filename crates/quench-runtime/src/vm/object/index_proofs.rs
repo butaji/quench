@@ -117,7 +117,7 @@ impl Vm {
                 return false;
             };
             if data.has_exotic_access()
-                || data.boxed_primitive().is_some()
+                || self.heap.object_boxed_primitive(holder).is_some()
                 || !self.lacks_own_index(holder, index)
             {
                 return false;

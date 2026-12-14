@@ -6,7 +6,7 @@
 
 use super::Stage;
 use super::object::{
-    arena_run, decode_narrow, extras_pointer, has_extras, inline_storage, plain_payload,
+    arena_run, decode_narrow, extras_record, has_extras, inline_storage, plain_payload,
 };
 use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
@@ -168,7 +168,7 @@ fn holder_value<S: Stage>(
     );
     let extras = has_extras(stage, payload);
     stage.guard(extras, miss)?;
-    let pointer = extras_pointer(stage, payload);
+    let pointer = extras_record(stage, payload);
     let inline = inline_storage(stage, holder);
     let limit = stage.constant(OBJECT.inline_property_count as u64);
     let below = stage.ult(slot, limit);

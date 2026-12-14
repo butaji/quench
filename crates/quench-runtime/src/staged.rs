@@ -88,8 +88,8 @@ pub(crate) mod object_extras;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;
-/// The flat string forms' heads and offsets, shared with the stencils (`vm::wtf16::native_string`).
-pub mod string_form;
+/// The string record and its text's layout, shared with the stencils (`stencils/layout.rs`).
+pub(crate) mod string_layout;
 /// The typed-array kinds, one file for the runtime and the stencils (`heap/cell/typed_array_catalog.rs`).
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(feature = "test-support")]

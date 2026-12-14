@@ -63,10 +63,15 @@ impl Heap {
 
     #[inline(always)]
     pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
-        let value = match object.properties().has_inline_property_storage() {
+        let value = match object
+            .properties(&self.extras_arena)
+            .has_inline_property_storage()
+        {
             true if slot < INLINE_PROPERTY_COUNT => object.inline_property(slot),
             true => None,
-            false => self.properties.get(object.properties(), slot),
+            false => self
+                .properties
+                .get(object.properties(&self.extras_arena), slot),
         }?;
         (!value.is_deleted()).then_some(value)
     }
@@ -86,7 +91,10 @@ impl Heap {
             Some(value)
         } else {
             // SAFETY: the caller proves that the property slot exists.
-            unsafe { self.properties.get_shaped(object.properties(), slot) }
+            unsafe {
+                self.properties
+                    .get_shaped(object.properties(&self.extras_arena), slot)
+            }
         }
     }
     /// `property_get_unchecked` of an object outside dictionary storage, as an exact shape
@@ -97,7 +105,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
-        unsafe { read_exact_slot(object, &self.properties, slot) }
+        unsafe { read_exact_slot(object, &self.properties, &self.extras_arena, slot) }
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety
@@ -169,7 +177,7 @@ impl Heap {
     pub(crate) unsafe fn holder_property_get_flat(&self, holder: &Object, slot: usize) -> Value {
         if let Some(start) = holder.extras_storage_start() {
             debug_assert!(
-                !holder.properties().is_dictionary(),
+                !holder.properties(&self.extras_arena).is_dictionary(),
                 "the caller matched an exact shape"
             );
             // SAFETY: the caller proves the slot exists outside dictionary storage.
@@ -184,7 +192,10 @@ impl Heap {
             value
         } else {
             // SAFETY: the caller proves that the property slot exists.
-            unsafe { self.properties.get_unchecked(object.properties(), slot) }
+            unsafe {
+                self.properties
+                    .get_unchecked(object.properties(&self.extras_arena), slot)
+            }
         }
     }
 
@@ -204,7 +215,7 @@ impl Heap {
         writes: crate::typed_ir::Type,
     ) -> Option<*mut Value> {
         let data = self.object(object)?;
-        let vector = data.properties();
+        let vector = data.properties(&self.extras_arena);
         let shape = data.shape();
         if vector.has_inline_property_storage()
             || vector.is_dictionary()
@@ -249,7 +260,7 @@ impl Heap {
         let vector = self
             .object(object)
             .expect("property owner is an object")
-            .properties();
+            .properties(&self.extras_arena);
         if vector.has_inline_property_storage() || vector.is_narrow() {
             for (slot, value) in values.into_iter().enumerate() {
                 self.property_set(object, slot, value);

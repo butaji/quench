@@ -353,7 +353,7 @@ impl Vm {
     /// anything else (no object, as `undefined` after a collection).
     fn receiver_storage_len(&self, receiver: Value) -> Option<usize> {
         let data = self.object_data(receiver)?;
-        if data.properties().is_dictionary() {
+        if data.properties(&self.heap.extras_arena).is_dictionary() {
             return None;
         }
         let shape = data.shape();

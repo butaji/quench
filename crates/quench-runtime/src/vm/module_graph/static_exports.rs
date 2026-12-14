@@ -436,8 +436,9 @@ impl Vm {
         namespace: Value,
     ) -> Option<Vec<(String, StaticModuleValue)>> {
         let object = self.object_data(namespace)?;
-        let bindings = object
-            .module_bindings()
+        let bindings = self
+            .heap
+            .object_module_bindings(namespace)
             .iter()
             .map(|(atom, program, slot)| (*atom, (*program, *slot)))
             .collect::<FxHashMap<_, _>>();

@@ -13,6 +13,7 @@ use super::region::Region;
 pub use super::ic_read::*;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
+use super::string_layout::StringBases;
 
 #[path = "ic/concrete.rs"]
 mod concrete;
@@ -61,8 +62,8 @@ pub enum IcOp<'a> {
     /// at `records` (`elements::array_length`); any other receiver or form misses.
     ArrayLength { records: u64 },
     /// A flat string's `length` from the receiver's word, its record among the string records
-    /// at `records` (`string_length::string_length`); any other receiver or form misses.
-    StringLength { records: u64 },
+    /// in `strings` (`string_length::string_length`); any other receiver or form misses.
+    StringLength { strings: StringBases<u64> },
     /// The read moves to the record's prototype, an object record, else misses.
     Prototype,
     /// The value at `slot` of the record, whose guarded shapes keep at least `storage_len`
