@@ -9,7 +9,7 @@ mod concrete;
 mod inline_backing;
 #[path = "elements/run.rs"]
 mod run;
-pub(crate) use run::{element_run, extras_run, first_value, from_values};
+pub(crate) use run::{ElementRuns, element_run, extras_run, first_value, from_values};
 #[path = "elements/view.rs"]
 mod view;
 #[path = "elements/write.rs"]

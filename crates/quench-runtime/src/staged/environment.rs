@@ -6,8 +6,18 @@ use super::environment_run_layout::{
     ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
 };
 use super::region::Region;
+use super::stage::{Family, id_of_index};
 use super::value::is_ordinary;
 use super::{Concrete, Stage, Table};
+
+/// The environment arena's runs: the family of the ids a tagged environment storage word names.
+#[derive(Clone, Copy)]
+struct EnvironmentRuns;
+
+impl Family for EnvironmentRuns {
+    const TABLE: Table = Table::EnvironmentRuns;
+    const STRIDE: u64 = ENVIRONMENT_RUN_STRIDE;
+}
 
 /// The address of `slot` of the dense run of `len` environment values at `values`, or `None` (leaving at `miss`) past
 /// the run.
@@ -185,9 +195,7 @@ fn storage_header<S: Stage>(stage: &mut S, storage: S::Word) -> S::Word {
     let tag = stage.and_imm(storage, ENVIRONMENT_RUN_TAG);
     let tagged = stage.ne_imm(tag, 0u64);
     let run = stage.shr_imm(storage, 1u64);
-    let offset = stage.mul_imm(run, ENVIRONMENT_RUN_STRIDE);
-    let base = stage.table(Table::EnvironmentRuns);
-    let in_arena = stage.add(base, offset);
+    let in_arena = id_of_index::<_, EnvironmentRuns>(run).resolve(stage);
     stage.select(tagged, in_arena, storage)
 }
 

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
+use super::super::stage::id_of_bits;
 
 #[path = "backing/writes.rs"]
 mod writes;
@@ -335,7 +336,8 @@ pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word, miss: S::Mi
     );
     let plain = super::super::object::plain_payload(stage, word);
     stage.guard(plain, miss)?;
-    Some(element_run(stage, word))
+    let run = id_of_bits::<_, ElementRuns>(stage, word);
+    Some(element_run(stage, run))
 }
 
 /// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no
