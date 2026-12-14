@@ -4,7 +4,6 @@ use super::super::property_key::PropertyKey;
 use super::super::*;
 use super::{HookSet, MetaHook};
 use crate::heap::DescriptorHooks;
-use crate::vm::shape_lookup::VACANT_SLOT;
 use smallvec::SmallVec;
 
 impl Vm {
@@ -129,20 +128,18 @@ impl Vm {
         let Some(data) = self.object_data(descriptor) else {
             return HookSet::default();
         };
-        let held = |&(key, slot): &(PropertyKey, u32)| {
-            let PropertyKey::String(atom) = key else {
-                return None;
-            };
-            let hook = self.meta_hook_of_atom(atom)?;
-            let value =
-                (slot != VACANT_SLOT).then(|| self.slot_data_value(data, slot as usize))??;
-            (!value.is_undefined()).then_some(HookSet::of(hook))
-        };
-        let entries = &self.shape_lookup_index(data.shape()).entries;
-        entries
-            .iter()
-            .filter_map(held)
-            .fold(HookSet::default(), HookSet::union)
+        let mut hooks = HookSet::default();
+        self.visit_shape_entries(data.shape(), |key, slot| {
+            if let PropertyKey::String(atom) = key
+                && let Some(hook) = self.meta_hook_of_atom(atom)
+                && self
+                    .slot_data_value(data, slot as usize)
+                    .is_some_and(|value| !value.is_undefined())
+            {
+                hooks = hooks.union(HookSet::of(hook));
+            }
+        });
+        hooks
     }
 
     /// The prototype a metatable whose `__index` table is `index_table` gives `target`: that
@@ -201,18 +198,19 @@ impl Vm {
         {
             return SmallVec::new();
         }
-        self.shape_entries(data.shape())
-            .filter_map(|(key, slot)| match key {
-                PropertyKey::String(atom) => Some((atom, slot)),
-                _ => None,
-            })
-            .filter(|&(atom, slot)| {
-                self.slot_data_value(data, slot as usize)
+        let mut atoms = SmallVec::new();
+        let mut visit = |key: PropertyKey, slot: u32| {
+            if let PropertyKey::String(atom) = key
+                && self
+                    .slot_data_value(data, slot as usize)
                     .is_some_and(Value::is_undefined)
-                    && !self.is_internal_property_name(atom)
-            })
-            .map(|(atom, _)| atom)
-            .collect()
+                && !self.is_internal_property_name(atom)
+            {
+                atoms.push(atom);
+            }
+        };
+        self.visit_shape_entries(data.shape(), &mut visit);
+        atoms
     }
 
     fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {
