@@ -2,7 +2,7 @@
 //! only for functions in the lexical ancestry of a reached body.
 
 use super::Binding;
-use crate::bytecode::{Atom, RootSlotRule};
+use crate::bytecode::{Atom, Function, RootSlotRule};
 use crate::staged::program_set::ProgramSet;
 
 /// What holds a binding before the program's first store to it.
@@ -26,12 +26,43 @@ struct Scope {
     unknown_arguments: bool,
 }
 
+/// Each global name `root`, the root of file `file`, declares starts as its declaration makes it.
+fn declare(set: &ProgramSet<'_>, file: usize, root: &Function, initial: &mut [Initial]) {
+    let declared = [
+        (root.global_var_atoms(), Initial::Undefined),
+        (root.global_lexical_atoms(), Initial::Nothing),
+        (root.global_function_atoms(), Initial::Nothing),
+    ];
+    for (atoms, start) in declared {
+        for &atom in atoms {
+            initial[set.atom(file, atom) as usize] = start;
+        }
+    }
+}
+
+/// Per function, the projection of each of its slots where it is parentless: the root slot rules of
+/// the function's own file.
+fn root_rules(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlotRule>> {
+    (0..parents.len() as u32)
+        .map(|global| {
+            if parents[global as usize].is_some() {
+                return Vec::new();
+            }
+            let (program, _) = set.function(global);
+            (0..set.record(global).local_atoms.len())
+                .map(|slot| program.root_slot_rule(slot))
+                .collect()
+        })
+        .collect()
+}
+
 /// The program's scope structure, as the solve resolves accesses by it.
 #[derive(Default)]
 pub struct Scopes {
     parents: Vec<Option<u32>>,
     prepared: Vec<Option<Scope>>,
-    root_rules: Vec<RootSlotRule>,
+    /// Per function, the projection of each of its slots where it is parentless (a root).
+    root_rules: Vec<Vec<RootSlotRule>>,
     pub(super) lexical: Vec<Atom>,
     /// How each atom's global starts, by atom.
     initial: Vec<Initial>,
@@ -39,37 +70,29 @@ pub struct Scopes {
 
 impl Scopes {
     /// The scopes of `set`: each function's parent, the root slots' projections, and how each
-    /// name the script declares starts. The root is the set's function 0.
+    /// name the programs declare starts. Every file's function 0 is a root: a module body has its own
+    /// environment, so each file declares its own globals (through `ProgramSet::atom`).
     #[cold]
     pub fn of(set: &ProgramSet<'_>) -> Self {
         let count = set.function_count();
         if count == 0 {
             return Self::default();
         }
-        let parents = (0..count as u32)
+        let parents: Vec<Option<u32>> = (0..count as u32)
             .map(|global| set.header(global).parent.map(|parent| set.sibling(global, parent)))
             .collect();
-        let prepared = vec![None; count];
-        let root = set.record(0);
-        let root_rules = (0..root.local_atoms.len())
-            .map(|slot| set.entry().root_slot_rule(slot))
-            .collect();
         let mut initial = vec![Initial::Host; set.names().len()];
-        let declared = [
-            (root.global_var_atoms(), Initial::Undefined),
-            (root.global_lexical_atoms(), Initial::Nothing),
-            (root.global_function_atoms(), Initial::Nothing),
-        ];
-        for (atoms, start) in declared {
-            for &atom in atoms {
-                initial[set.atom(0, atom) as usize] = start;
-            }
+        let mut lexical = Vec::new();
+        for (file, _) in set.programs() {
+            let root = set.record(set.global(file, 0));
+            declare(set, file, root, &mut initial);
+            lexical.extend(root.global_lexical_atoms().iter().map(|&atom| set.atom(file, atom)));
         }
         Self {
+            root_rules: root_rules(set, &parents),
+            prepared: vec![None; count],
             parents,
-            prepared,
-            root_rules,
-            lexical: root.global_lexical_atoms().iter().map(|&atom| set.atom(0, atom)).collect(),
+            lexical,
             initial,
         }
     }
@@ -96,12 +119,14 @@ impl Scopes {
     /// The binding of `slot` in the environment of `owner`: a root slot's projection where the
     /// declaration makes it a global.
     pub(super) fn slot(&self, owner: u32, slot: u16) -> Binding {
-        let rule = self
-            .parents
-            .get(owner as usize)
-            .copied()
-            .flatten()
-            .map_or_else(|| self.root_rules.get(usize::from(slot)).copied(), |_| None);
+        let rule = match self.parents.get(owner as usize) {
+            Some(Some(_)) => None,
+            _ => self
+                .root_rules
+                .get(owner as usize)
+                .and_then(|rules| rules.get(usize::from(slot)))
+                .copied(),
+        };
         match rule {
             Some(RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom)) => {
                 Binding::Name(atom)

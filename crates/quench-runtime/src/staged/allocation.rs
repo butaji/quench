@@ -128,6 +128,32 @@ impl Allocation {
     }
 
     #[cfg(not(stencil_build))]
+    /// The allocation with the ids its decoding file numbers locally made global: a closure's function
+    /// and an object row's site, in the file that defines global function `source` of `owner`'s set.
+    /// Without a set the ids are the program's own.
+    pub fn in_set(self, owner: Option<(&super::program_set::ProgramSet<'_>, u32)>) -> Self {
+        let Some((set, source)) = owner else {
+            return self;
+        };
+        let file = set.file(source);
+        match self {
+            Self::Closure { function } => Self::Closure {
+                function: set.sibling(source, function),
+            },
+            Self::ObjectPair { site, first, second } => Self::ObjectPair {
+                site: set.object_site(file, site),
+                first,
+                second,
+            },
+            Self::ObjectLiteral { site, window } => Self::ObjectLiteral {
+                site: set.object_site(file, site),
+                window,
+            },
+            other => other,
+        }
+    }
+
+    #[cfg(not(stencil_build))]
     /// The register `instruction` defines and the allocation it makes, given the instructions
     /// `following` it (an array literal's element definitions); `None` for an opcode that makes
     /// no such value.

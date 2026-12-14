@@ -155,9 +155,12 @@ impl Abstract {
         for body in bare.bodies {
             let found = (0..count).rev().find(|&global| {
                 let header = set.header(global);
-                let (file, _) = set.function(global);
-                header.parent == Some(0)
-                    && header.name.and_then(|atom| file.atoms.get(atom as usize)) == Some(body.name)
+                let file = set.file(global);
+                // A body is a child of its own file's root, and is named by its file's atom.
+                header.parent.map(|parent| set.sibling(global, parent)) == Some(set.global(file, 0))
+                    && header.name.and_then(|atom| {
+                        set.names().get(set.atom(file, atom) as usize).map(|name| &**name)
+                    }) == Some(body.name)
             });
             if let Some(index) = found {
                 bare.installed.insert(body.name, index);

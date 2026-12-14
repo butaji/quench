@@ -15,8 +15,8 @@ impl Objects {
             .map(|(&(_, atom), &value)| (atom, value))
     }
 
-    /// The objects of the programs of `set`, none stored yet. The key rule and the object sites are the
-    /// entry file's.
+    /// The objects of the programs of `set`, none stored yet. The object sites are every file's, numbered
+    /// as `ProgramSet::object_site` gives them; the key rule is the set's (`ProgramSet::new` checked it).
     #[cold]
     pub fn of(set: &ProgramSet<'_>) -> Self {
         let program = set.entry();
@@ -35,9 +35,13 @@ impl Objects {
         let value_of = atom("valueOf");
         Self {
             key_rule: program.key_rule,
-            literals: (&program.object_sites)
-                .into_iter()
-                .map(|site| site.atoms.iter().map(|&local| set.atom(0, local)).collect())
+            literals: set
+                .programs()
+                .flat_map(|(file, program)| {
+                    program.object_sites.iter().map(move |site| {
+                        site.atoms.iter().map(|&local| set.atom(file, local)).collect()
+                    })
+                })
                 .collect(),
             prototype,
             proto_atom,
