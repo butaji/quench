@@ -320,7 +320,7 @@ impl Vm {
             .realm
             .held_globals()
             .into_iter()
-            .filter_map(|global| self.heap.object(global)?.global_values())
+            .filter_map(|global| self.heap.object(global)?.global_values(self.heap.extras_arena()))
             .collect();
         for table in tables {
             crate::heap::note_global_reset(table);

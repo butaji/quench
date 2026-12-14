@@ -310,10 +310,10 @@ impl Vm {
             return Err(JsError("async delegate rejection state is invalid".into()));
         };
         let generator = elements
-            .first()
+            .first(self.heap.element_arena())
             .ok_or_else(|| JsError("async delegate rejection state is malformed".into()))?;
         let async_from_sync = elements
-            .get(ASYNC_FROM_SYNC_SLOT)
+            .get(self.heap.element_arena(), ASYNC_FROM_SYNC_SLOT)
             .is_some_and(|value| self.truthy(value));
         let error = JsError::thrown(reason, "delegated async iterator rejected".into());
         if async_from_sync {

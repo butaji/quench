@@ -129,6 +129,7 @@ macro_rules! reset_record_spaces {
 mod access;
 mod array_elements;
 mod element_arena;
+pub(crate) use element_arena::ElementArena;
 mod collect_finish;
 mod collect_mark;
 mod collect_sweep;

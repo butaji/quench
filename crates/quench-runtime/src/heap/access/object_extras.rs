@@ -20,6 +20,12 @@ impl Heap {
         self.object(value)?.extras(&self.extras_arena)
     }
 
+    /// The extras arena the objects' extras records live in.
+    #[inline(always)]
+    pub fn extras_arena(&self) -> &ExtrasArena {
+        &self.extras_arena
+    }
+
     /// The extras arena, for an object that is not yet in the heap (its extras are taken here).
     pub(crate) fn extras_arena_mut(&mut self) -> &mut ExtrasArena {
         &mut self.extras_arena

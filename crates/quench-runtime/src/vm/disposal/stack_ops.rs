@@ -199,7 +199,7 @@ impl Vm {
         let Some(values) = self.take_stack_resources(stack)? else {
             return completed_disposal(completion);
         };
-        for entry in values.iter().rev() {
+        for entry in values.iter(self.heap.element_arena()).rev() {
             let Some(entry) = self.disposal_entry(entry) else {
                 continue;
             };

@@ -281,8 +281,8 @@ impl Vm {
         self.plain_named_key(atom)
             && !self.descriptors.contains_key(&(object, key))
             && self.heap.ordinary_object(object).is_some_and(|data| {
-                data.is_extensible()
-                    && !data.is_module_namespace()
+                data.is_extensible(self.heap.extras_arena())
+                    && !data.is_module_namespace(self.heap.extras_arena())
                     && self.heap.object_deferred_module(object).is_none()
                     && self.property_shape_slot(data.shape(), key).is_none()
             })

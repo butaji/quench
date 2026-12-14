@@ -89,7 +89,7 @@ impl Vm {
             .proof
             .symbol_load
             .site_own_slot(site, data.layout_id(), key)?;
-        if data.is_arguments_object() {
+        if data.is_arguments_object(self.heap.extras_arena()) {
             return None;
         }
         // SAFETY: the entry copies a proof's own data slot of this shape.
@@ -138,7 +138,7 @@ impl Vm {
         let mut current = object;
         loop {
             let data = self.plain_link(current, key, array_ordinary)?;
-            if data.is_module_namespace() || data.deferred_module().is_some() {
+            if data.is_module_namespace(self.heap.extras_arena()) || data.deferred_module(self.heap.extras_arena()).is_some() {
                 return None;
             }
             match self.plain_link_step(current, data, key) {
@@ -197,7 +197,7 @@ impl Vm {
         key: PropertyKey,
     ) -> ControlFlow<Option<Option<Value>>, Value> {
         self.plain_slot_step(data, key)?;
-        if data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)) {
+        if data.has_side_descriptors(self.heap.extras_arena()) && self.descriptors.contains_key(&(current, key)) {
             return ControlFlow::Break(None);
         }
         if self.needs_meta_index_fallback(data) {

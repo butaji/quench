@@ -45,6 +45,7 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) properties: &'a mut ValueArena,
     /// The object extras records and rare extras a dead object releases (`release_storage`).
     pub(super) extras: &'a mut ExtrasArena,
+    pub(super) element_arena: &'a mut ElementArena,
     pub(super) payload_bytes: &'a mut usize,
     pub(super) live_payload_bytes: &'a mut usize,
     pub(super) abandoned_contexts: &'a mut AbandonedHostContexts,
@@ -249,7 +250,11 @@ impl StoppedRecordSweep<'_> {
                 .payload_bytes
                 .saturating_sub(array_payload_bytes(array, extras));
             self.properties.release_ordinary(array.properties(extras));
-            array.needs_drop(extras)
+            array.release_backing(extras, self.element_arena);
+            if let Some(record) = array.extras_id() {
+                self.extras.release(record);
+            }
+            false
         };
         self.array_records.sweep_disposing(
             self.flags.full,

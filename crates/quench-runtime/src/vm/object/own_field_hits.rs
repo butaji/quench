@@ -28,7 +28,7 @@ impl Vm {
         // A namespace answers by its bindings and a proxy by its handler: no tier below
         // records either, so neither walks them.
         if receiver.has_exotic_access()
-            && (receiver.is_module_namespace() || self.proxy_parts(object).is_some())
+            && (receiver.is_module_namespace(self.heap.extras_arena()) || self.proxy_parts(object).is_some())
         {
             return FieldCacheProbe::Ineligible;
         }

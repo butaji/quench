@@ -34,14 +34,14 @@ impl Vm {
         if self
             .heap
             .array(this)?
-            .element_at(last)
+            .element_at(self.heap.element_arena(), last)
             .is_some_and(Value::is_deleted)
         {
             return None;
         }
         // Removing stores no reference, which the write barrier passes.
         let array = self.heap.array_store_mut(this, Value::UNDEFINED)?;
-        super::super::index::mutable_array_elements(array.elements_mut()).pop()
+        super::super::index::mutable_array_elements(array.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena())).pop(self.heap.element_arena())
     }
 
     pub(in crate::vm) fn array_pop_native(

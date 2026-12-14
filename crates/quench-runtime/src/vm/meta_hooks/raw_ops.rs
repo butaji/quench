@@ -60,12 +60,12 @@ impl Vm {
 
     fn raw_get_dense_element(&self, target: Value, key: Value) -> Option<Value> {
         let array = self.heap.array(target)?;
-        let slot = if array.is_one_based() {
+        let slot = if array.is_one_based(self.heap.element_arena()) {
             self.value_to_one_based_slot(key)?
         } else {
             key.as_int().and_then(|n| usize::try_from(n).ok())?
         };
-        array.element_at(slot).filter(|v| !v.is_deleted())
+        array.element_at(self.heap.element_arena(), slot).filter(|v| !v.is_deleted())
     }
 
     pub(in crate::vm) fn raw_get_string(&self, target: Value, key: Value) -> Option<Value> {
@@ -163,7 +163,7 @@ impl Vm {
         key: Value,
     ) -> Option<(bool, usize, usize, bool)> {
         let array = self.heap.array(target)?;
-        let one_based = array.is_one_based();
+        let one_based = array.is_one_based(self.heap.element_arena());
         let slot = if one_based {
             self.value_to_one_based_slot(key)?
         } else {
@@ -171,7 +171,7 @@ impl Vm {
         };
         let in_map = self.heap.object_has_value_keys(target)
             && self.heap.object_value_key_get(target, norm).is_some();
-        Some((one_based, slot, array.element_len(), in_map))
+        Some((one_based, slot, array.element_len(self.heap.element_arena()), in_map))
     }
 
     fn try_raw_set_dense(
@@ -247,8 +247,8 @@ impl Vm {
         let slot = self.value_to_one_based_slot(key)?;
         let norm = self.normalize_table_key(key)?;
         let array = self.heap.array(target)?;
-        (array.is_one_based()
-            && slot < array.element_len()
+        (array.is_one_based(self.heap.element_arena())
+            && slot < array.element_len(self.heap.element_arena())
             && (!self.heap.object_has_value_keys(target)
                 || self.heap.object_value_key_get(target, norm).is_none()))
         .then_some(slot)
@@ -263,11 +263,11 @@ impl Vm {
 
     fn next_from_dense(&mut self, target: Value, start_slot: usize) -> Option<(Value, Value)> {
         if let Some(array) = self.heap.array(target)
-            && array.is_one_based()
+            && array.is_one_based(self.heap.element_arena())
         {
-            let dense_len = array.element_len();
+            let dense_len = array.element_len(self.heap.element_arena());
             for slot in start_slot..dense_len {
-                if let Some(val) = array.element_at(slot).filter(|v| !v.is_deleted()) {
+                if let Some(val) = array.element_at(self.heap.element_arena(), slot).filter(|v| !v.is_deleted()) {
                     let key_val = self.exact_int64((slot + 1) as i64);
                     return Some((key_val, val));
                 }

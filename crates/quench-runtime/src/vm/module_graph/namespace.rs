@@ -137,10 +137,10 @@ impl Vm {
             && let Some(mut edge) = self.heap.object_mutation(target)
         {
             edge.set_prototype(source.proto());
-            if source.is_module_namespace() {
+            if source.is_module_namespace(self.heap.extras_arena()) {
                 edge.set_module_namespace();
             }
-            edge.set_module_bindings(source.module_bindings().to_vec());
+            edge.set_module_bindings(source.module_bindings(self.heap.extras_arena()).to_vec());
             edge.set_deferred_module(None);
         }
         self.retire_dependency(crate::vm::specializations::PROTOTYPE_LINKS);

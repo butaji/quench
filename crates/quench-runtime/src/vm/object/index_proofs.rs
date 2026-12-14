@@ -87,7 +87,7 @@ impl Vm {
             let Some(data) = self.object_data(holder) else {
                 return false;
             };
-            if data.is_module_namespace() {
+            if data.is_module_namespace(self.heap.extras_arena()) {
                 return false;
             }
             if !self.object_lacks_own_index(holder, data, index) {
@@ -189,7 +189,7 @@ impl Vm {
         let is_array = data.is_array();
         self.own_state_decides_index(holder, data)
             || self.heap.sparse_length(holder).is_some()
-            || (0..data.element_len_where(is_array)).any(|slot| {
+            || (0..data.element_len_where(self.heap.extras_arena(), self.heap.element_arena(), is_array)).any(|slot| {
                 data.element_at_where(is_array, slot)
                     .is_some_and(|value| !value.is_deleted())
             })

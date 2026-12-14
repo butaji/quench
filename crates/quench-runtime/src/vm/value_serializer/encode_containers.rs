@@ -383,7 +383,7 @@ impl Vm {
         let length = self.own_array_length(array).unwrap_or_default();
         let dense = self.heap.sparse_length(array).is_none()
             && self.heap.array_elements(array).is_some_and(|elements| {
-                elements.len() == length && elements.iter().all(|element| !element.is_deleted())
+                elements.len(self.heap.element_arena()) == length && elements.iter(self.heap.element_arena()).all(|element| !element.is_deleted())
             })
             && (0..length).all(|index| self.array_descriptor(array, index).is_none());
         if !dense {
@@ -410,9 +410,9 @@ impl Vm {
     /// A numeric array holding any non-Smi has double elements: all of its numbers write as doubles.
     fn dense_elements_are_doubles(&self, array: Value) -> bool {
         self.heap.array_elements(array).is_some_and(|elements| {
-            elements.iter().all(|element| element.as_number().is_some())
+            elements.iter(self.heap.element_arena()).all(|element| element.as_number().is_some())
                 && elements
-                    .iter()
+                    .iter(self.heap.element_arena())
                     .any(|element| element.as_number().and_then(smi).is_none())
         })
     }
@@ -461,7 +461,7 @@ impl Vm {
         let element = self
             .heap
             .array_elements(array)
-            .and_then(|elements| elements.get(index))
+            .and_then(|elements| elements.get(self.heap.element_arena(), index))
             .filter(|element| !element.is_deleted());
         match element {
             None if !self.has_own_array_index(array, index) => {

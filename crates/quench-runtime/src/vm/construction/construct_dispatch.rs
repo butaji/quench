@@ -210,7 +210,7 @@ impl Vm {
             .and_then(|value| {
                 self.heap
                     .array_elements(value)
-                    .map(|elements| elements.to_vec())
+                    .map(|elements| elements.to_vec(self.heap.element_arena()))
             })
             .unwrap_or_default();
         let mut arguments = bound_args;

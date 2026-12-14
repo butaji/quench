@@ -12,6 +12,7 @@ mod part3;
 
 use super::array_proofs::retire_array_storage_proofs;
 use super::cell::Object;
+use super::element_arena::ElementArena;
 use super::extras_arena::ExtrasArena;
 use crate::value::Value;
 use crate::value_vec::ValueArena;
@@ -25,10 +26,12 @@ pub enum Integrity {
     Frozen(bool),
 }
 
-/// A pending write of one object and its extras, which notifies its dependencies when applied.
+/// A pending write of one object, its extras and its elements' arena, which notifies its
+/// dependencies when applied.
 pub struct Mutation<'o> {
     object: &'o mut Object,
     extras: &'o mut ExtrasArena,
+    elements: &'o mut ElementArena,
 }
 
 impl super::Heap {
@@ -36,8 +39,8 @@ impl super::Heap {
     /// widened first (`object_mut`), then borrowed with the extras arena (`object_and_arena_mut`).
     #[inline(always)]
     pub(crate) fn object_mutation(&mut self, value: Value) -> Option<Mutation<'_>> {
-        let (object, _, extras) = self.widened_object_and_arena(value)?;
-        Some(Mutation { object, extras })
+        let (object, _, extras, elements) = self.widened_object_and_arena(value)?;
+        Some(Mutation { object, extras, elements })
     }
 
     /// The write edge of the object `value` for a store of `stored`: the write barrier applies when `stored` is a
@@ -49,8 +52,8 @@ impl super::Heap {
         stored: Value,
     ) -> Option<Mutation<'_>> {
         self.object_store_mut(value, stored)?;
-        let (object, _, extras) = self.object_and_arena_mut(value)?;
-        Some(Mutation { object, extras })
+        let (object, _, extras, elements) = self.object_arenas_mut(value)?;
+        Some(Mutation { object, extras, elements })
     }
 
     /// The write edge of the array `object` for a store of `stored` (`array_store_mut`): the
@@ -62,8 +65,8 @@ impl super::Heap {
         stored: Value,
     ) -> Option<Mutation<'_>> {
         self.array_store_mut(object, stored)?;
-        let (object, _, extras) = self.object_and_arena_mut(object)?;
-        Some(Mutation { object, extras })
+        let (object, _, extras, elements) = self.object_arenas_mut(object)?;
+        Some(Mutation { object, extras, elements })
     }
 
     /// The object `value`, widened as `object_mut` widens it, with the property and extras arenas
@@ -71,18 +74,23 @@ impl super::Heap {
     pub(crate) fn widened_object_and_arena(
         &mut self,
         value: Value,
-    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena)> {
+    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena, &mut ElementArena)> {
         self.object_mut(value)?;
-        self.object_and_arena_mut(value)
+        self.object_arenas_mut(value)
     }
 }
 
 impl Object {
     /// The notifying write edge for this object, with the extras arena it reads and writes.
-    pub(crate) fn mutation<'o>(&'o mut self, extras: &'o mut ExtrasArena) -> Mutation<'o> {
+    pub(crate) fn mutation<'o>(
+        &'o mut self,
+        extras: &'o mut ExtrasArena,
+        elements: &'o mut ElementArena,
+    ) -> Mutation<'o> {
         Mutation {
             object: self,
             extras,
+            elements,
         }
     }
 }

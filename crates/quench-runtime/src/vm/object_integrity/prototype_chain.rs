@@ -147,7 +147,7 @@ impl Vm {
         if self.same_value(data.proto(), proto) {
             return Ok(true);
         }
-        if target == self.proto.object || !data.is_extensible() {
+        if target == self.proto.object || !data.is_extensible(self.heap.extras_arena()) {
             return Ok(false);
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);

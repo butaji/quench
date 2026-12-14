@@ -210,7 +210,7 @@ impl Vm {
     /// the prototype holds. `None` for a value that is no array.
     fn json_plain_array(&mut self, value: Value, w: &mut JsonWriter) -> Option<bool> {
         let array = self.heap.array(value)?;
-        if array.has_side_descriptors() || self.array_search_elements(value).is_none() {
+        if array.has_side_descriptors(self.heap.extras_arena()) || self.array_search_elements(value).is_none() {
             return Some(false);
         }
         let key = (array.shape(), array.proto());
@@ -237,7 +237,7 @@ impl Vm {
         self.json_container(p, array, w, |vm, w| {
             let dense = vm
                 .array_search_elements(array)
-                .map(|elements| elements.len());
+                .map(|elements| elements.len(self.heap.element_arena()));
             let length = match dense {
                 Some(length) => length,
                 None => vm.json_array_length(p.ok_or(JsonStop::Plain)?, array, w)?,
@@ -276,11 +276,11 @@ impl Vm {
             return self
                 .heap
                 .array(array)
-                .and_then(|array| array.element_at(index))
+                .and_then(|array| array.element_at(self.heap.element_arena(), index))
                 .filter(|element| !element.is_deleted());
         }
         self.array_search_elements(array)?
-            .get(index)
+            .get(self.heap.element_arena(), index)
             .filter(|element| !element.is_deleted())
     }
 
@@ -431,8 +431,8 @@ impl Vm {
         let data = self.heap.object_record(value)?;
         // Shape facts decide the plan; these per-object facts do not. An index key lives in the
         // indexed store, which the plan does not list.
-        if data.is_raw_json()
-            || data.has_side_descriptors()
+        if data.is_raw_json(self.heap.extras_arena())
+            || data.has_side_descriptors(self.heap.extras_arena())
             || self.boxed_primitive_data(value).is_some()
             || self.holds_index_keys(value)
         {

@@ -294,7 +294,7 @@ impl Vm {
             .array_elements(keys)
             .map_or_else(Vec::new, |elements| {
                 elements
-                    .iter()
+                    .iter(self.heap.element_arena())
                     .filter(|key| {
                         !self
                             .heap

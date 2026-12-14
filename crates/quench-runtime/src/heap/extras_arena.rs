@@ -4,21 +4,21 @@
 //! an index into `RareTable`, with `NO_PART` for none.
 
 use super::cell::RareExtras;
+use super::array_elements::ArrayElements;
 use super::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
 use crate::value::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 
 /// An object's extras head as a side arena record: the fields of `ObjectExtrasHead` in the same
 /// order, with the element backing as an id and the rare extras as an index into `RareTable`.
-#[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct ExtrasRecord {
     /// The object's inline property values, undefined until the object moves its own in.
     pub(crate) inline_properties: [Value; INLINE_PROPERTY_COUNT],
     /// An array's storage position.
     pub(crate) arena_start: u32,
-    /// The object's indexed store, as an ElementRun id (`NO_PART` for none).
-    pub(crate) elements: u32,
+    /// The object's indexed store (`ArrayElements::EMPTY` for none).
+    pub(crate) elements: ArrayElements,
     /// What has been recorded about the object's properties (`ElementFacts`).
     pub(crate) element_facts: u8,
     /// Zeroed padding up to the record's alignment, so `image()` never reads uninitialised bytes.
@@ -36,7 +36,7 @@ impl ExtrasRecord {
     pub(crate) const EMPTY: Self = Self {
         inline_properties: [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         arena_start: 0,
-        elements: NO_PART,
+        elements: ArrayElements::EMPTY,
         element_facts: 0,
         pad: [0; 3],
         rare: NO_PART,
@@ -104,6 +104,10 @@ pub(crate) struct ExtrasArena {
     pub(super) records: SideArena<ExtrasRecord>,
     rare: RareTable,
 }
+
+// SAFETY: as `ElementArena`: the parallel mark and sweep read the records and rare extras, and
+// allocation and release change them only on the collector's thread outside those phases.
+unsafe impl Sync for ExtrasArena {}
 
 impl Default for ExtrasArena {
     /// The arena reserves address space only, as the heap's other tables do; the system refusing

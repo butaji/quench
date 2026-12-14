@@ -262,7 +262,7 @@ impl Vm {
             return false;
         };
         let exec = if exec_slot < crate::value_vec::INLINE_PROPERTY_COUNT {
-            data.inline_property(exec_slot)
+            data.inline_property(self.heap.extras_arena(), exec_slot)
         } else {
             None
         };
@@ -309,7 +309,7 @@ impl Vm {
         };
         // A RegExp's `lastIndex`, made first, usually lies in its inline storage.
         let inline = (slot < crate::value_vec::INLINE_PROPERTY_COUNT)
-            .then(|| object.inline_property(slot))
+            .then(|| object.inline_property(self.heap.extras_arena(), slot))
             .flatten();
         let last_index = inline.or_else(|| self.regexp_last_index_out_of_line(object, slot))?;
         // A deleted slot is no Number either.

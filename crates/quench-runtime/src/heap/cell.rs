@@ -70,6 +70,7 @@ mod record_cells;
 mod stack_records;
 mod value_key_map;
 mod wasm_cells;
+use crate::heap::element_arena::ElementArena;
 use crate::heap::extras_arena::{ExtrasArena, ExtrasRecord};
 use crate::heap::side_arena::ArenaId;
 pub(crate) use environment_record::ENVIRONMENT_PREFIX_WORDS;

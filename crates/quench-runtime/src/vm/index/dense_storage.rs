@@ -78,11 +78,11 @@ impl Vm {
             return false;
         };
         if array.is_inline_elements()
-            || array.is_one_based()
-            || !array.holds_ordinary_elements()
+            || array.is_one_based(self.heap.element_arena())
+            || !array.holds_ordinary_elements(self.heap.extras_arena())
             || !array
-                .elements()
-                .get(index)
+                .elements(self.heap.extras_arena())
+                .get(self.heap.element_arena(), index)
                 .is_some_and(|element| element.is_deleted())
         {
             return false;

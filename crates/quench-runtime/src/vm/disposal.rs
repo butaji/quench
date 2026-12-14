@@ -409,17 +409,17 @@ impl Vm {
         let elements = self.heap.array_elements(entry)?;
         Some(DisposalEntry {
             callback: elements
-                .get(DISPOSAL_ENTRY_CALLBACK_SLOT)
+                .get(self.heap.element_arena(), DISPOSAL_ENTRY_CALLBACK_SLOT)
                 .unwrap_or(Value::UNDEFINED),
             receiver: elements
-                .get(DISPOSAL_ENTRY_RECEIVER_SLOT)
+                .get(self.heap.element_arena(), DISPOSAL_ENTRY_RECEIVER_SLOT)
                 .unwrap_or(Value::UNDEFINED),
             mode: elements
-                .get(DISPOSAL_ENTRY_MODE_SLOT)
+                .get(self.heap.element_arena(), DISPOSAL_ENTRY_MODE_SLOT)
                 .and_then(|value| value.as_int())
                 .unwrap_or(DISPOSAL_INVALID_MODE),
             await_result: elements
-                .get(DISPOSAL_ENTRY_AWAIT_RESULT_SLOT)
+                .get(self.heap.element_arena(), DISPOSAL_ENTRY_AWAIT_RESULT_SLOT)
                 .is_some_and(|value| self.truthy(value)),
         })
     }

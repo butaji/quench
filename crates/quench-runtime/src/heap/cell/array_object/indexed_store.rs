@@ -31,12 +31,13 @@ impl Object {
         &'a mut self,
         array: bool,
         extras: &'a mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> &'a mut super::ArrayElements {
         if !array {
             return &mut self.extras_mut(extras).elements;
         }
         if self.is_inline_array_elements() {
-            self.materialize_inline_array_elements();
+            self.materialize_inline_array_elements(arena);
         }
         match self.extras_mut_existing(extras) {
             Some(record) => &mut record.elements,
@@ -59,10 +60,11 @@ impl Object {
     pub fn elements_mut<'a>(
         &'a mut self,
         extras: &'a mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> &'a mut super::ArrayElements {
         self.announce_shrinking(extras);
         let array = self.is_array();
-        self.elements_raw_mut_where(array, extras)
+        self.elements_raw_mut_where(array, extras, arena)
     }
 
     /// What a change to an object's elements that a proof may not bound retires: the proofs
@@ -78,19 +80,19 @@ impl Object {
     /// Whether its indexed store holds any index key: a dense element or hole, a sparse part or
     /// an index-keyed descriptor. Its shape then lists only its other keys.
     #[inline(always)]
-    pub(crate) fn holds_index_keys(&self) -> bool {
-        self.element_len_where(self.is_array()) != 0
-            || self.sparse().is_some()
-            || self.has_indexed_descriptors()
+    pub(crate) fn holds_index_keys(&self, extras: &ExtrasArena, arena: &ElementArena) -> bool {
+        self.element_len_where(self.is_array(), extras, arena) != 0
+            || self.sparse(extras).is_some()
+            || self.has_indexed_descriptors(extras)
     }
 
     /// Whether its index keys are its indexed store's (`elements`, `sparse`): every object but a
     /// String wrapper, a module namespace and a deferred one, whose indices are their own.
     #[inline(always)]
-    pub(crate) fn owns_indexed_store(&self) -> bool {
-        self.boxed_primitive().is_none()
-            && !self.is_module_namespace()
-            && self.deferred_module().is_none()
+    pub(crate) fn owns_indexed_store(&self, extras: &ExtrasArena) -> bool {
+        self.boxed_primitive(extras).is_none()
+            && !self.is_module_namespace(extras)
+            && self.deferred_module(extras).is_none()
     }
 
     /// The index keys an object's dense elements leave out, where it has any.
@@ -130,6 +132,7 @@ impl Object {
         index: usize,
         value: Value,
         extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> bool {
         if array && self.is_inline_array_elements() {
             if self.try_store_inline_element(index, value) {
@@ -139,8 +142,8 @@ impl Object {
             return false;
         }
         if !self
-            .elements_raw_mut_where(array, extras)
-            .replace_in_place(index, value)
+            .elements_raw_mut_where(array, extras, arena)
+            .replace_in_place(arena, index, value)
         {
             return false;
         }

@@ -192,6 +192,11 @@ pub(crate) struct ElementArena {
     pub(super) words: SideArena<u64>,
 }
 
+// SAFETY: the parallel mark and sweep share the arena read-only. Its cells (the growing range,
+// the top, the free lists) change only in `alloc` and `release`, which run on the collector's
+// thread outside the parallel phases, so no thread writes a cell another reads.
+unsafe impl Sync for ElementArena {}
+
 impl ElementArena {
     /// A new arena holding the two empty runs, or `None` where the system refuses its range.
     pub(crate) fn new() -> Option<Self> {

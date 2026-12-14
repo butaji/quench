@@ -52,14 +52,14 @@ impl Vm {
                 let length = vm
                     .heap
                     .array_elements(keys)
-                    .map(|elements| elements.len())
+                    .map(|elements| elements.len(self.heap.element_arena()))
                     .expect("OwnPropertyKeys projects an array");
                 let mut names = super::super::object_keys::EnumerableKeys::new();
                 for index in 0..length {
                     let key = vm
                         .heap
                         .array_elements(keys)
-                        .map(|elements| elements.get(index).expect("rooted own-key projection"))
+                        .map(|elements| elements.get(self.heap.element_arena(), index).expect("rooted own-key projection"))
                         .expect("rooted own-key projection");
                     if !vm.heap.is_string(key) {
                         continue;

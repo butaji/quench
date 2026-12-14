@@ -24,7 +24,7 @@ impl Vm {
         if self
             .heap
             .array_elements(exclusions)
-            .is_some_and(|elements| !elements.is_empty())
+            .is_some_and(|elements| !elements.is_empty(self.heap.element_arena()))
         {
             return false;
         }
@@ -83,8 +83,8 @@ impl Vm {
     /// shape lists, with no side descriptors and no dictionary shape.
     fn adoptable_source(&self, source: Value, data: &Object) -> bool {
         self.shape_lists_enumerable_keys(source)
-            && !data.is_arguments_object()
-            && !data.has_side_descriptors()
+            && !data.is_arguments_object(self.heap.extras_arena())
+            && !data.has_side_descriptors(self.heap.extras_arena())
             && !self.shape_is_dictionary(data.shape())
     }
 
@@ -92,10 +92,10 @@ impl Vm {
     /// shape with no side descriptors, never a prototype, and no dictionary shape.
     fn adoptable_target(&self, target: Value, data: &Object) -> bool {
         self.shape_lists_enumerable_keys(target)
-            && data.is_extensible()
-            && !data.is_arguments_object()
-            && !data.is_module_namespace()
-            && !data.has_side_descriptors()
+            && data.is_extensible(self.heap.extras_arena())
+            && !data.is_arguments_object(self.heap.extras_arena())
+            && !data.is_module_namespace(self.heap.extras_arena())
+            && !data.has_side_descriptors(self.heap.extras_arena())
             && !self.heap.object_was_used_as_prototype(target)
             && !self.shape_is_dictionary(data.shape())
             && self.shapes[data.shape() as usize].parent().is_none()
@@ -266,8 +266,8 @@ impl Vm {
                     return false;
                 };
                 if !self.shape_lists_enumerable_keys(holder)
-                    || data.is_arguments_object()
-                    || data.is_frozen()
+                    || data.is_arguments_object(self.heap.extras_arena())
+                    || data.is_frozen(self.heap.extras_arena())
                 {
                     return false;
                 }

@@ -47,13 +47,17 @@ impl Mutation<'_> {
     pub fn replace_dense_element<const ARRAY: bool>(&mut self, index: usize, value: Value) {
         if self
             .object
-            .replace_element_in_place_where(ARRAY, index, value, self.extras)
+            .replace_element_in_place_where(ARRAY, index, value, self.extras, self.elements)
         {
             return;
         }
         self.object.announce_shrinking(self.extras);
-        mutable_array_elements(self.object.elements_raw_mut_where(ARRAY, self.extras))
-            .set(index, value);
+        mutable_array_elements(
+            self.object
+                .elements_raw_mut_where(ARRAY, self.extras, self.elements),
+            self.elements,
+        )
+        .set(self.elements, index, value);
     }
 
     /// Overwrites the present, non-deleted dense element `index` when the object's element
@@ -64,6 +68,7 @@ impl Mutation<'_> {
         value: Value,
     ) -> bool {
         let extras = &mut *self.extras;
+        let elements = &mut *self.elements;
         let data = &mut *self.object;
         if data.has_indexed_descriptors(extras)
             || data.is_frozen(extras)
@@ -71,7 +76,7 @@ impl Mutation<'_> {
         {
             return false;
         }
-        let (slot, stored) = if ARRAY && data.is_one_based_array() {
+        let (slot, stored) = if ARRAY && data.is_one_based_array(extras, elements) {
             let Some(slot) = index.checked_sub(1) else {
                 return false;
             };
@@ -85,16 +90,17 @@ impl Mutation<'_> {
             (index, value)
         };
         if !data
-            .element_at_where(ARRAY, slot, extras)
+            .element_at_where(ARRAY, slot, extras, elements)
             .is_some_and(|present| !present.is_deleted())
         {
             return false;
         }
         // A backing the object owns alone is written in place, which changes no backing (so no
         // array storage proof retires); a shared one is copied first.
-        if !data.replace_element_in_place_where(ARRAY, slot, stored, extras) {
+        if !data.replace_element_in_place_where(ARRAY, slot, stored, extras, elements) {
             data.announce_shrinking(extras);
-            mutable_array_elements(data.elements_raw_mut_where(ARRAY, extras)).set(slot, stored);
+            let backing = data.elements_raw_mut_where(ARRAY, extras, elements);
+            mutable_array_elements(backing, elements).set(elements, slot, stored);
         }
         true
     }

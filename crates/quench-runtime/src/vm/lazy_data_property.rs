@@ -173,7 +173,7 @@ impl Vm {
             .flat_map(|object| self.shape_entries(object.shape()))
             .map(|(key, _)| key);
         let indexed = object
-            .filter(|object| object.has_indexed_descriptors())
+            .filter(|object| object.has_indexed_descriptors(self.heap.extras_arena()))
             .into_iter()
             .flat_map(move |_| {
                 self.descriptors

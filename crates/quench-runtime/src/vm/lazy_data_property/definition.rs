@@ -8,7 +8,7 @@ impl Vm {
         // A lazy data property's accessor is its getter and its setter, so a holder whose
         // shape holds no such accessor, and no indexed descriptor, has none.
         if let Some(object) = self.object_data(holder)
-            && !object.has_indexed_descriptors()
+            && !object.has_indexed_descriptors(self.heap.extras_arena())
             && !self.shape_may_have_accessor_pairs(object.shape())
         {
             return None;

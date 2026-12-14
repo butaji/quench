@@ -12,19 +12,20 @@ const TRACED_ARRAY_LENGTH: usize = 16900;
 
 #[inline(always)]
 #[track_caller]
-pub fn mutable_array_elements(
-    elements: &mut crate::heap::ArrayElements,
-) -> &mut crate::heap::UniqueElements {
-    if quench_runtime_trace_on() && elements.len() == TRACED_ARRAY_LENGTH {
+pub fn mutable_array_elements<'a>(
+    elements: &'a mut crate::heap::ArrayElements,
+    arena: &mut crate::heap::ElementArena,
+) -> &'a mut crate::heap::UniqueElements {
+    if quench_runtime_trace_on() && elements.len(arena) == TRACED_ARRAY_LENGTH {
         let caller = std::panic::Location::caller();
         eprintln!(
             "MUTABLE-ARRAY double={} at {}:{}",
-            elements.is_double(),
+            elements.is_double(arena),
             caller.file(),
             caller.line()
         );
     }
-    elements.make_mut()
+    elements.make_mut(arena)
 }
 
 fn quench_runtime_trace_on() -> bool {
@@ -38,7 +39,7 @@ fn quench_runtime_trace_on() -> bool {
 #[inline(always)]
 pub fn set_dense_element(elements: &mut crate::heap::ArrayElements, index: usize, value: Value) {
     if !elements.replace_in_place(index, value) {
-        mutable_array_elements(elements).set(index, value);
+        mutable_array_elements(elements).set(self.heap.element_arena(), self.heap.element_arena(), index, value);
     }
 }
 

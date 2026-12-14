@@ -86,7 +86,7 @@ impl Vm {
         if let Some(subject) = self
             .heap
             .object(holder)
-            .and_then(|data| data.watched_subject())
+            .and_then(|data| data.watched_subject(self.heap.extras_arena()))
         {
             let slot = slot.and_then(|slot| u32::try_from(slot).ok());
             self.heap
@@ -129,8 +129,8 @@ impl Vm {
         let Some(array) = self.heap.array(source) else {
             return false;
         };
-        if array.is_arguments_object()
-            || array.has_side_descriptors()
+        if array.is_arguments_object(self.heap.extras_arena())
+            || array.has_side_descriptors(self.heap.extras_arena())
             || array.proto() != self.proto.array
         {
             return false;
@@ -177,9 +177,9 @@ impl Vm {
     fn intact_elements_length(&mut self, list: Value, scanned: usize) -> Option<usize> {
         let array = self.heap.array(list)?;
         if array.is_inline_elements()
-            || array.is_arguments_object()
-            || array.has_side_descriptors()
-            || array.has_indexed_descriptors()
+            || array.is_arguments_object(self.heap.extras_arena())
+            || array.has_side_descriptors(self.heap.extras_arena())
+            || array.has_indexed_descriptors(self.heap.extras_arena())
             || array.proto() != self.proto.array
         {
             return None;
@@ -187,12 +187,12 @@ impl Vm {
         let shape = array.shape();
         // Only an array that ever held sparse elements may have them (`mark_sparse_elements`,
         // which each sparse write makes and nothing clears): any other skips the table's probe.
-        let ever_sparse = array.has_sparse_elements();
-        let elements = array.elements();
-        let length = elements.len();
+        let ever_sparse = array.has_sparse_elements(self.heap.extras_arena());
+        let elements = array.elements(self.heap.extras_arena());
+        let length = elements.len(self.heap.element_arena());
         // A narrow backing holds no hole; a wide one is scanned in place (`as_slice` would copy
         // a narrow one out).
-        if elements.wide_values().is_some_and(|values| {
+        if elements.wide_values(self.heap.element_arena()).is_some_and(|values| {
             values[..scanned.min(length)]
                 .iter()
                 .any(|value| value.is_deleted())

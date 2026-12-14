@@ -327,7 +327,7 @@ impl Vm {
         site: u16,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
-        if !(self.specialized && p.specialized && !receiver.is_module_namespace()) {
+        if !(self.specialized && p.specialized && !receiver.is_module_namespace(self.heap.extras_arena())) {
             return None;
         }
         let index = self.field_cache_index(site);

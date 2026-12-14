@@ -368,14 +368,14 @@ impl Vm {
     /// to the general path, and `Some(None)` past its elements.
     fn plain_array_element(&self, source: Value, position: usize) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
-        if array.has_indexed_descriptors()
-            || array.is_arguments_object()
+        if array.has_indexed_descriptors(self.heap.extras_arena())
+            || array.is_arguments_object(self.heap.extras_arena())
             || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
-        let element = if position < array.element_len() {
-            array.element_at(position)
+        let element = if position < array.element_len(self.heap.element_arena()) {
+            array.element_at(self.heap.element_arena(), position)
         } else {
             None
         };

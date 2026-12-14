@@ -38,7 +38,7 @@ impl ProgramStore {
         if let Some(cached) = entry.const_arrays.get(&key) {
             return Some(cached.clone());
         }
-        let elements = crate::heap::ArrayElements::from_slice(entry.constants.get(start..end)?);
+        let elements = crate::heap::ArrayElements::from_slice(entry.constants.get(self.heap.element_arena(), start..end)?);
         entry.const_arrays.insert(key, elements.clone());
         Some(elements)
     }

@@ -124,7 +124,7 @@ impl ProgramEntry {
         writer.len(arrays.len());
         for (start, array) in arrays {
             writer.len(*start as usize);
-            writer.values(&array.values_cow());
+            writer.values(&array.values_cow(self.heap.element_arena()));
         }
         let sources: Vec<(usize, crate::value::Value)> = self
             .function_sources

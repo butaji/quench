@@ -161,7 +161,7 @@ impl Vm {
         for (index, element) in [key, value].into_iter().enumerate() {
             // The store passes the write barrier for each value it writes.
             let array = self.heap.array_store_mut(pair, element)?;
-            array.elements_mut().make_mut().set(index, element);
+            array.elements_mut(self.heap.extras_arena(), self.heap.element_arena()).make_mut(self.heap.element_arena()).set(self.heap.element_arena(), index, element);
         }
         Some(pair)
     }
@@ -182,13 +182,13 @@ impl Vm {
     ) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
         if array.is_inline_elements()
-            || array.has_indexed_descriptors()
-            || array.is_arguments_object()
+            || array.has_indexed_descriptors(self.heap.extras_arena())
+            || array.is_arguments_object(self.heap.extras_arena())
             || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
-        let Some(element) = array.elements().get(position) else {
+        let Some(element) = array.elements(self.heap.extras_arena()).get(self.heap.element_arena(), position) else {
             self.finish_array_iterator(iterator);
             return Some(None);
         };

@@ -25,8 +25,8 @@ impl Vm {
         let Some(object) = self.heap.array_store_mut(array, value) else {
             unreachable!("fresh array owner remains an array");
         };
-        let elements = object.elements_mut();
-        if index < elements.len() {
+        let elements = object.elements_mut(self.heap.extras_arena(), self.heap.element_arena());
+        if index < elements.len(self.heap.element_arena()) {
             // In place where the backing takes it: `hole_array`'s double holes stay unwidened.
             super::index::set_dense_element(elements, index, value);
         } else {
@@ -42,15 +42,15 @@ impl Vm {
         let Some(object) = self.heap.array_store_mut(array, value) else {
             unreachable!("fresh array owner remains an array");
         };
-        let elements = super::index::mutable_array_elements(object.elements_mut());
+        let elements = super::index::mutable_array_elements(object.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()));
         debug_assert_eq!(
             index,
             elements.len(),
             "a fresh array grows by one element at a time"
         );
-        let capacity = elements.capacity();
-        elements.push(value);
-        let grown = elements.capacity() - capacity;
+        let capacity = elements.capacity(self.heap.element_arena());
+        elements.push(self.heap.element_arena(), value);
+        let grown = elements.capacity(self.heap.element_arena()) - capacity;
         self.heap.charge_payload_growth(grown * size_of::<Value>());
     }
 }

@@ -3,6 +3,12 @@
 use super::*;
 
 impl Heap {
+    /// The arena every array's element run lives in: the reads of `ArrayElements` take it.
+    #[inline(always)]
+    pub fn element_arena(&self) -> &ElementArena {
+        &self.element_arena
+    }
+
     /// `record_array_mut` for a store of `stored` into the array's elements.
     #[inline(always)]
     pub(crate) fn record_array_store_mut(
@@ -86,7 +92,8 @@ impl Heap {
 
     /// An array's dense element backing, whether it lives in a record or a slot.
     pub fn array_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
-        self.array(value).and_then(ArrayObject::elements_if_backed)
+        self.array(value)
+            .and_then(|array| array.elements_if_backed(&self.extras_arena))
     }
 
     /// The dense indexed store of any object (`Object::elements`), an array record's tested
@@ -94,24 +101,26 @@ impl Heap {
     #[inline(always)]
     pub fn indexed_elements(&self, value: Value) -> Option<&super::super::ArrayElements> {
         if let Some(array) = self.record_array(value) {
-            return array.elements_if_backed();
+            return array.elements_if_backed(&self.extras_arena);
         }
         self.object(value)
             .filter(|object| !object.is_inline_array_elements())
-            .map(Object::elements)
+            .map(|object| object.elements(&self.extras_arena))
     }
 
     /// Reads slot `index` from any object's dense indexed store, honoring inline storage and origin.
     #[inline(always)]
     pub(crate) fn indexed_element_at(&self, value: Value, index: usize) -> Option<Value> {
+        let (extras, arena) = (&self.extras_arena, &self.element_arena);
         if let Some(array) = self.record_array(value) {
-            let slot = index.checked_sub(array.origin())?;
-            return array.element_at(slot);
+            let slot = index.checked_sub(array.origin(extras, arena))?;
+            return array.element_at(slot, extras, arena);
         }
         let object = self.object(value)?;
         let is_array = object.is_array();
-        let slot = index.checked_sub(usize::from(is_array && object.is_one_based_array()))?;
-        object.element_at_where(is_array, slot)
+        let one_based = is_array && object.is_one_based_array(extras, arena);
+        let slot = index.checked_sub(usize::from(one_based))?;
+        object.element_at_where(is_array, slot, extras, arena)
     }
 
     /// Present (non-hole) element at `index` in any object's dense indexed store.
@@ -124,18 +133,23 @@ impl Heap {
     /// Dense element slot length of any object's indexed store, safe for inline arrays.
     #[inline(always)]
     pub(crate) fn indexed_element_len(&self, value: Value) -> Option<usize> {
+        let (extras, arena) = (&self.extras_arena, &self.element_arena);
         if let Some(array) = self.record_array(value) {
-            return Some(array.element_len());
+            return Some(array.element_len(extras, arena));
         }
         self.object(value)
-            .map(|object| object.element_len_where(object.is_array()))
+            .map(|object| object.element_len_where(object.is_array(), extras, arena))
     }
 
-    pub(crate) fn array_elements_mut(
+    /// The dense elements of any object, changed together with the arena they live in.
+    pub(crate) fn with_object_elements_mut<R>(
         &mut self,
         value: Value,
-    ) -> Option<&mut super::super::ArrayElements> {
-        self.array_mut(value).map(ArrayObject::elements_mut)
+        change: impl FnOnce(&mut super::super::ArrayElements, &mut ElementArena) -> R,
+    ) -> Option<R> {
+        self.object_mut(value)?;
+        let (object, _, extras, arena) = self.object_arenas_mut(value)?;
+        Some(change(object.elements_mut(extras, arena), arena))
     }
 
     /// Grows the elements `array` owns through `grow`, charging what their capacity grew
@@ -148,40 +162,23 @@ impl Heap {
     pub(crate) fn grow_array_elements<R>(
         &mut self,
         array: Value,
-        grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
+        grow: impl FnOnce(&mut super::super::UniqueElements, &mut ElementArena) -> R,
     ) -> Option<R> {
-        self.grow_elements_where(
-            |heap| heap.array_mut(array).map(ArrayObject::elements_mut),
-            grow,
-        )
+        self.grow_elements(array, grow)
     }
 
     /// `grow_array_elements` of any object's indexed store (`Object::elements_mut`).
     pub(crate) fn grow_elements<R>(
         &mut self,
         object: Value,
-        grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
+        grow: impl FnOnce(&mut super::super::UniqueElements, &mut ElementArena) -> R,
     ) -> Option<R> {
-        self.grow_elements_where(
-            |heap| {
-                heap.object_mutation(object)
-                    .map(|mutation| mutation.into_elements())
-            },
-            grow,
-        )
-    }
-
-    /// The growth `grow_array_elements` charges, of the elements `elements` finds.
-    #[inline(always)]
-    fn grow_elements_where<R>(
-        &mut self,
-        elements: impl FnOnce(&mut Self) -> Option<&mut super::super::ArrayElements>,
-        grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
-    ) -> Option<R> {
-        let elements = elements(self)?.make_mut();
-        let capacity = elements.capacity();
-        let result = grow(elements);
-        let grown = elements.capacity() - capacity;
+        self.object_mut(object)?;
+        let (object, _, extras, arena) = self.object_arenas_mut(object)?;
+        let target = object.elements_mut(extras, arena).make_mut(arena);
+        let capacity = target.capacity(arena);
+        let result = grow(target, arena);
+        let grown = target.capacity(arena) - capacity;
         self.charge_payload_growth(grown * size_of::<Value>());
         Some(result)
     }
@@ -194,19 +191,28 @@ impl Heap {
         let Some(record_id) = array.direct_array_index() else {
             return false;
         };
+        let Self {
+            array_records,
+            extras_arena,
+            element_arena,
+            ..
+        } = &mut *self;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; a Number
         // writes no reference.
-        let object = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-        let Some(elements) = object.elements_if_backed() else {
+        let object = unsafe { array_records.get_live_mut_unbarriered(record_id) };
+        let Some(elements) = object.elements_if_backed(extras_arena) else {
             return false;
         };
-        if !elements.is_double()
-            && (value.is_tagged() || elements.capacity() != 0 && !elements.holds_only_int32())
+        if !elements.is_double(element_arena)
+            && (value.is_tagged()
+                || elements.capacity(element_arena) != 0
+                    && !elements.holds_only_int32(element_arena))
         {
             return false;
         }
         let mut grown = 0;
-        if !object.elements_mut().push_double(value, &mut grown) {
+        let elements = object.elements_mut(extras_arena, element_arena);
+        if !elements.push_double(element_arena, value, &mut grown) {
             return false;
         }
         if grown != 0 {
@@ -222,13 +228,24 @@ impl Heap {
         if self.push_double_element(array, value) {
             return Some(());
         }
-        let elements = self
-            .record_array_store_mut(array, value)?
-            .elements_mut()
-            .make_mut();
-        let capacity = elements.capacity();
-        elements.push(value);
-        let grown = elements.capacity() - capacity;
+        let record_id = array.direct_array_index()?;
+        let grown = {
+            let Self {
+                array_records,
+                extras_arena,
+                element_arena,
+                ..
+            } = &mut *self;
+            // SAFETY: direct-array Values name live records; `&mut self` is exclusive; the
+            // barrier admits `value` (`get_live_mut_storing`).
+            let object = unsafe { array_records.get_live_mut_storing(record_id, value) };
+            let elements = object
+                .elements_mut(extras_arena, element_arena)
+                .make_mut(element_arena);
+            let capacity = elements.capacity(element_arena);
+            elements.push(element_arena, value);
+            elements.capacity(element_arena) - capacity
+        };
         if grown != 0 {
             self.charge_payload_growth(grown * size_of::<Value>());
         }

@@ -20,8 +20,8 @@ impl Vm {
         let mut current = object;
         let mut data = self.virtual_field_view(object)?;
         loop {
-            if data.is_module_namespace()
-                || (data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)))
+            if data.is_module_namespace(self.heap.extras_arena())
+                || (data.has_side_descriptors(self.heap.extras_arena()) && self.descriptors.contains_key(&(current, key)))
             {
                 return None;
             }

@@ -80,8 +80,8 @@ impl Vm {
         let Some(array_object) = self.heap.array_store_mut(array, value) else {
             unreachable!("matched an array above");
         };
-        super::super::index::mutable_array_elements(array_object.elements_mut())
-            .fill(indices, value);
+        super::super::index::mutable_array_elements(array_object.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()))
+            .fill(self.heap.element_arena(), indices, value);
     }
 
     pub(in crate::vm) fn fill_plain_array_elements(
@@ -95,11 +95,11 @@ impl Vm {
         let Some(object) = self.heap.array(array) else {
             return false;
         };
-        let dense = object.element_len();
-        let plain = object.is_extensible()
-            && !object.is_frozen()
-            && !object.has_indexed_descriptors()
-            && !object.is_arguments_object();
+        let dense = object.element_len(self.heap.element_arena());
+        let plain = object.is_extensible(self.heap.extras_arena())
+            && !object.is_frozen(self.heap.extras_arena())
+            && !object.has_indexed_descriptors(self.heap.extras_arena())
+            && !object.is_arguments_object(self.heap.extras_arena());
         if !plain || !self.chain_from_holds_no_index(Some(object.proto())) {
             return false;
         }
@@ -161,7 +161,7 @@ impl Vm {
             .dense_array_length(this)
             .is_none_or(|length| index >= length)
             || !self.heap.array(this).is_some_and(|object| {
-                !object.is_one_based() && object.element_at(index).is_some_and(Value::is_deleted)
+                !object.is_one_based(self.heap.element_arena()) && object.element_at(self.heap.element_arena(), index).is_some_and(Value::is_deleted)
             })
             || !self.inherited_index_unclaimed(this, index)
         {
@@ -170,7 +170,7 @@ impl Vm {
         let Some(object) = self.heap.array_mut(this) else {
             unreachable!("matched an array above");
         };
-        super::super::index::set_dense_element(object.elements_mut(), index, value);
+        super::super::index::set_dense_element(object.elements_mut(self.heap.extras_arena(), self.heap.element_arena()), index, value);
         true
     }
 

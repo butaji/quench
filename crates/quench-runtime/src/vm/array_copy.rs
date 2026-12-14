@@ -268,7 +268,7 @@ impl Vm {
         let Some(length) = self
             .heap
             .array(source)
-            .and_then(|object| object.elements_if_backed().map(|elements| elements.len()))
+            .and_then(|object| object.elements_if_backed(self.heap.extras_arena()).map(|elements| elements.len(self.heap.element_arena())))
         else {
             return false;
         };
@@ -279,13 +279,13 @@ impl Vm {
             .heap
             .array(source)
             .expect("matched an array above")
-            .elements()
+            .elements(self.heap.extras_arena())
             .clone();
         *self
             .heap
             .array_mut(array)
             .expect("matched an array above")
-            .elements_mut() = elements;
+            .elements_mut(self.heap.extras_arena(), self.heap.element_arena()) = elements;
         true
     }
 }

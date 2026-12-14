@@ -202,6 +202,15 @@ impl Heap {
         &mut self,
         value: Value,
     ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena)> {
+        let (object, properties, extras, _) = self.object_arenas_mut(value)?;
+        Some((object, properties, extras))
+    }
+
+    /// The object `value` with the property, extras and element arenas, borrowed apart.
+    pub(crate) fn object_arenas_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena, &mut ElementArena)> {
         let reference = value.heap_reference()?;
         if let HeapReference::LegacySlot(index) = reference {
             self.remember(index as usize);
@@ -211,19 +220,25 @@ impl Heap {
                 .cell
                 .as_mut()?
                 .object_mut()?;
-            return Some((object, &mut self.properties, &mut self.extras_arena));
+            return Some((
+                object,
+                &mut self.properties,
+                &mut self.extras_arena,
+                &mut self.element_arena,
+            ));
         }
-        self.record_object_and_arena(reference)
+        self.record_object_arenas(reference)
     }
 
     /// The object of a record reference with the property arena: the record tables and the
     /// arena are disjoint fields, so both borrows may coexist.
-    fn record_object_and_arena(
+    fn record_object_arenas(
         &mut self,
         reference: HeapReference,
-    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena)> {
+    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena, &mut ElementArena)> {
         let properties = &mut self.properties;
         let extras = &mut self.extras_arena;
+        let elements = &mut self.element_arena;
         // SAFETY: record references name live records; `&mut self` is exclusive.
         let object: &mut Object = unsafe {
             match reference {
@@ -244,7 +259,7 @@ impl Heap {
                 _ => return None,
             }
         };
-        Some((object, properties, extras))
+        Some((object, properties, extras, elements))
     }
 
     #[quench_macros::test_visible]

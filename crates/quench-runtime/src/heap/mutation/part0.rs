@@ -52,12 +52,6 @@ impl<'o> Mutation<'o> {
         self.object.take_sparse(self.extras)
     }
 
-    /// The object's indexed store for a change, which announces it first (`Object::elements_mut`).
-    pub(crate) fn into_elements(self) -> &'o mut ArrayElements {
-        let Self { object, extras } = self;
-        object.elements_mut(extras)
-    }
-
     /// Marks the object's values as held by code (`Object::mark_constant`). The caller subscribes
     /// its reader under the object's exact shape, which the mark leaves unchanged.
     pub(crate) fn mark_constant(&mut self) {

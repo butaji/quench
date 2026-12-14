@@ -237,7 +237,7 @@ impl Vm {
             && self
                 .heap
                 .array_elements(removed)
-                .is_some_and(|elements| elements.iter().all(|value| value.is_deleted()));
+                .is_some_and(|elements| elements.iter(self.heap.element_arena()).all(|value| value.is_deleted()));
         if !removed_holds_holes {
             return false;
         }
@@ -248,7 +248,7 @@ impl Vm {
         let Some(removed_object) = self.heap.array_mut(removed) else {
             unreachable!("matched an array above");
         };
-        *removed_object.elements_mut() = taken.into();
+        *removed_object.elements_mut(self.heap.extras_arena(), self.heap.element_arena()) = taken.into();
         true
     }
 
@@ -271,7 +271,7 @@ impl Vm {
         let moved_present = self
             .heap
             .array_elements(this)
-            .is_some_and(|elements| self.holes_unobserved(this, &elements.values_cow()[start..]));
+            .is_some_and(|elements| self.holes_unobserved(this, &elements.values_cow(self.heap.element_arena())[start..]));
         let new_length = (length - delete_count)
             .checked_add(items.len())
             .filter(|length| *length <= MAX_ARRAY_LENGTH)?;
@@ -281,9 +281,9 @@ impl Vm {
         let Some(object) = self.heap.array_mut(this) else {
             unreachable!("matched an array above");
         };
-        let elements = super::super::index::mutable_array_elements(object.elements_mut());
+        let elements = super::super::index::mutable_array_elements(object.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()));
         let taken = elements[start..start + delete_count].to_vec();
-        elements.splice(start..start + delete_count, items);
+        elements.splice(self.heap.element_arena(), start..start + delete_count, items);
         Some(taken)
     }
 

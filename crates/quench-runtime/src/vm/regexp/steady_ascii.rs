@@ -176,7 +176,7 @@ impl Vm {
             .find(|(cached, _)| *cached == shape)?
             .1 as usize;
         let last_index = if slot < crate::value_vec::INLINE_PROPERTY_COUNT {
-            object.inline_property(slot)
+            object.inline_property(self.heap.extras_arena(), slot)
         } else {
             None
         }?;

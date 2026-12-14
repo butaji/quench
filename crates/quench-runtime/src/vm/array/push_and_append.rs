@@ -52,10 +52,10 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
-        let elements = object.elements_if_backed()?;
-        let length = elements.len();
-        let room = elements.capacity();
-        if !object.holds_ordinary_elements()
+        let elements = object.elements_if_backed(self.heap.extras_arena())?;
+        let length = elements.len(self.heap.element_arena());
+        let room = elements.capacity(self.heap.element_arena());
+        if !object.holds_ordinary_elements(self.heap.extras_arena())
             || length >= MAX_ARRAY_LENGTH
             || !self.link_chain_holds_no_index(object.proto_link())
         {
@@ -153,7 +153,7 @@ impl Vm {
         let Some(array) = self.heap.array(this) else {
             return false;
         };
-        let one_based = array.is_one_based();
+        let one_based = array.is_one_based(self.heap.element_arena());
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -197,7 +197,7 @@ impl Vm {
         if index >= MAX_ARRAY_LENGTH {
             return false;
         }
-        let one_based = self.heap.array(array).is_some_and(|object| object.is_one_based());
+        let one_based = self.heap.array(array).is_some_and(|object| object.is_one_based(self.heap.element_arena()));
         let stored = if one_based && value.is_undefined() { Value::DELETED } else { value };
         if let Some(done) = self.try_define_inline_literal(array, index, stored) {
             return done;
@@ -261,7 +261,7 @@ impl Vm {
         if index < length {
             // In place where the backing takes it: a literal starts as `hole_array`'s double
             // holes, which a copy would widen for good (`set_dense_element`).
-            super::super::index::set_dense_element(object.elements_mut(), index, stored);
+            super::super::index::set_dense_element(object.elements_mut(self.heap.extras_arena(), self.heap.element_arena()), index, stored);
             return true;
         }
         self.heap.push_double_element(array, stored)

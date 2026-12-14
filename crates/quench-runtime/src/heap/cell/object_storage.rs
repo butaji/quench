@@ -5,6 +5,7 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
+use crate::heap::side_arena::NO_PART;
 use crate::typed_ir::Referent;
 
 impl Object {
@@ -45,10 +46,14 @@ impl Object {
     }
 
     /// The object's extras record for a change, installed on first use.
-    pub(crate) fn extras_mut<'a>(&mut self, arena: &'a mut ExtrasArena) -> &'a mut ExtrasRecord {
+    pub(crate) fn extras_mut<'a>(
+        &mut self,
+        arena: &'a mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) -> &'a mut ExtrasRecord {
         let id = match self.extras_id() {
             Some(id) => id,
-            None => self.install_extras(arena),
+            None => self.install_extras(arena, elements),
         };
         arena.record_mut(id)
     }
@@ -88,9 +93,13 @@ impl Object {
 
     /// Moves the payload word into a new extras record, which the object then owns, and returns
     /// its id.
-    fn install_extras(&mut self, arena: &mut ExtrasArena) -> ArenaId<ExtrasRecord> {
+    fn install_extras(
+        &mut self,
+        arena: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) -> ArenaId<ExtrasRecord> {
         // Inline-elements arrays pack elements inside `payload`; materialize before taking extras.
-        self.materialize_inline_array_elements();
+        self.materialize_inline_array_elements(elements);
         // Extras hold a wide run's start only: a narrow run's owner widens first
         // (`access::widen_narrow_run`).
         assert!(
@@ -132,9 +141,7 @@ impl Object {
     /// is no array takes an empty backing.
     fn payload_backing(&self) -> super::ArrayElements {
         if self.meta() & OBJECT_ARRAY != 0 {
-            // SAFETY: without extras, an array's payload word is the backing it owns, and the
-            // caller overwrites the word.
-            unsafe { super::ArrayElements::from_raw(self.payload) }
+            super::ArrayElements::from_raw(self.payload)
         } else {
             super::ArrayElements::new()
         }

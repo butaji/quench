@@ -18,7 +18,7 @@ impl Vm {
             let keys = self
                 .heap
                 .array_elements(array)
-                .map_or_else(Vec::new, |elements| elements.to_vec());
+                .map_or_else(Vec::new, |elements| elements.to_vec(self.heap.element_arena()));
             return Ok(AggregateInput::Keyed {
                 keys: keys.into_iter().map(|key| self.heap.root(key)).collect(),
                 position: 0,

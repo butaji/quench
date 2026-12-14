@@ -86,7 +86,7 @@ impl Vm {
     ) -> Option<Vec<Value>> {
         match kind {
             IterationSource::Array => {
-                let length = self.heap.array(source)?.element_len();
+                let length = self.heap.array(source)?.element_len(self.heap.element_arena());
                 self.present_dense_elements(source, 0..length)
                     .map(|values| values.into_owned())
             }
@@ -143,13 +143,13 @@ impl Vm {
         // whose intrinsic the fuse at that prototype proves. The iterators every realm makes
         // share one prototype, the realm's `next` fuse.
         let (kind, holder, iterator, next) = match self.heap.object(source) {
-            Some(object) if self.heap.is_set(source) && !object.has_side_descriptors() => (
+            Some(object) if self.heap.is_set(source) && !object.has_side_descriptors(self.heap.extras_arena()) => (
                 IterationSource::Set,
                 object.proto(),
                 IntactFuse::SetIterator,
                 IntactFuse::SetIteratorNext,
             ),
-            Some(object) if self.heap.is_map(source) && !object.has_side_descriptors() => (
+            Some(object) if self.heap.is_map(source) && !object.has_side_descriptors(self.heap.extras_arena()) => (
                 IterationSource::Map,
                 object.proto(),
                 IntactFuse::MapIterator,

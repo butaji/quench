@@ -178,7 +178,7 @@ impl Vm {
         };
         // A proof's layout is an ordinary one, so the receiver is no namespace, deferred
         // module or arguments object; side descriptors could name the key outside its shape.
-        let inherits = !data.has_side_descriptors() && !self.needs_meta_index_fallback(data);
+        let inherits = !data.has_side_descriptors(self.heap.extras_arena()) && !self.needs_meta_index_fallback(data);
         match word.kind() {
             // SAFETY: the proof recorded this slot for an own data property of this shape.
             KIND_OWN => Some(Some(unsafe {
@@ -315,7 +315,7 @@ impl Vm {
     /// The step past `link` where its shape holds no own slot for the key: the walk stops where a
     /// side descriptor may name the key, else goes on to the prototype.
     fn prove_unslotted_link(&self, link: &crate::heap::Object) -> LinkStep {
-        if link.has_side_descriptors() || self.needs_meta_index_fallback(link) {
+        if link.has_side_descriptors(self.heap.extras_arena()) || self.needs_meta_index_fallback(link) {
             return LinkStep::Stop(ProvedLoad::Unproved);
         }
         proto_link_step(link.proto())
@@ -337,9 +337,9 @@ impl Vm {
     /// Whether the walk must stop at the link `link`: a namespace, a deferred module, an arguments
     /// object, or a dictionary shape, whose layout does not fix the answer for a key.
     fn link_is_opaque(&self, link: &crate::heap::Object) -> bool {
-        link.is_module_namespace()
-            || link.deferred_module().is_some()
-            || link.is_arguments_object()
+        link.is_module_namespace(self.heap.extras_arena())
+            || link.deferred_module(self.heap.extras_arena()).is_some()
+            || link.is_arguments_object(self.heap.extras_arena())
             || self.shape_is_dictionary(link.shape())
     }
 

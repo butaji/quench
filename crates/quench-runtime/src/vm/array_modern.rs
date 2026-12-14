@@ -71,7 +71,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(this) else {
             return Err(JsError("modern array method receiver is not array".into()));
         };
-        let length = self.heap.sparse_length(this).unwrap_or(elements.len());
+        let length = self.heap.sparse_length(this).unwrap_or(elements.len(self.heap.element_arena()));
         Ok((0..length).map(move |index| self.array_value_at(this, index)))
     }
 
@@ -88,10 +88,10 @@ impl Vm {
     #[inline(always)]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
         if let Some(object) = self.heap.record_array_store_mut_unlogged(array, value)
-            && let Some(elements) = object.elements_mut().unique_mut()
+            && let Some(elements) = object.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()).unique_mut()
             && index < elements.len()
         {
-            elements.set(index, value);
+            elements.set(self.heap.element_arena(), index, value);
             return;
         }
         self.store_fresh_array_element(array, index, value);
@@ -213,11 +213,11 @@ impl Vm {
             return false;
         };
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
-        let length_descriptor = object.has_length_descriptor();
+        let length_descriptor = object.has_length_descriptor(self.heap.extras_arena());
         let plain = index < MAX_ARRAY_LENGTH
-            && object.is_extensible()
-            && !object.has_indexed_descriptors()
-            && !object.is_arguments_object()
+            && object.is_extensible(self.heap.extras_arena())
+            && !object.has_indexed_descriptors(self.heap.extras_arena())
+            && !object.is_arguments_object(self.heap.extras_arena())
             && (!length_descriptor
                 || self
                     .descriptors
@@ -320,7 +320,7 @@ impl Vm {
             let Some(array) = self.heap.array_mut(object) else {
                 unreachable!("matched an array above");
             };
-            super::index::mutable_array_elements(array.elements_mut()).copy_from(0, values);
+            super::index::mutable_array_elements(array.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena())).copy_from(self.heap.element_arena(), 0, values);
             return Ok(object);
         }
         self.write_sorted_elements(p, object, values, sorted_count, undefined_count, length)?;

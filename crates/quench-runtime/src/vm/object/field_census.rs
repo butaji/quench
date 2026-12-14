@@ -9,7 +9,7 @@ use super::*;
 pub(super) fn cached_holder_matches(holder: &crate::heap::Object, shape: u32) -> bool {
     let matches = holder.exact_shape() == shape;
     debug_assert!(
-        !matches || !holder.is_module_namespace(),
+        !matches || !holder.is_module_namespace(self.heap.extras_arena()),
         "a field cache names no module namespace"
     );
     matches

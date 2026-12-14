@@ -246,7 +246,7 @@ impl Vm {
             return None;
         }
         let object = self.object_data(value)?;
-        if object.has_side_descriptors()
+        if object.has_side_descriptors(self.heap.extras_arena())
             || self.shapes[object.shape() as usize].facts.slot_getters()
         {
             return None;

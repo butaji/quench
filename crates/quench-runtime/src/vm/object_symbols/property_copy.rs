@@ -32,7 +32,7 @@ impl Vm {
         let excluded = self
             .heap
             .array_elements(exclusions)
-            .map_or_else(Vec::new, |elements| elements.to_vec());
+            .map_or_else(Vec::new, |elements| elements.to_vec(self.heap.element_arena()));
         self.copy_enumerable_properties(
             p,
             target,
@@ -65,7 +65,7 @@ impl Vm {
                 .array_elements(exclusions)
                 .map_or_else(smallvec::SmallVec::new, |elements| {
                     elements
-                        .iter()
+                        .iter(self.heap.element_arena())
                         .collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>()
                 });
         self.copy_plain_properties(
@@ -300,10 +300,10 @@ impl Vm {
     /// non-dictionary shape, not an arguments object, module namespace or one with side
     /// descriptors.
     fn plain_copy_accepts_target(&self, target_data: &Object) -> bool {
-        target_data.is_extensible()
-            && !target_data.is_arguments_object()
-            && !target_data.is_module_namespace()
-            && !target_data.has_side_descriptors()
+        target_data.is_extensible(self.heap.extras_arena())
+            && !target_data.is_arguments_object(self.heap.extras_arena())
+            && !target_data.is_module_namespace(self.heap.extras_arena())
+            && !target_data.has_side_descriptors(self.heap.extras_arena())
             && !self.shape_is_dictionary(target_data.shape())
     }
 

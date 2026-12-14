@@ -183,7 +183,7 @@ impl Vm {
 
     /// The class name that the value's own kind fixes, ahead of any prototype or factory role.
     fn kind_class_name(&self, value: Value, object: &Object) -> Option<&'static str> {
-        if object.is_arguments_object() {
+        if object.is_arguments_object(self.heap.extras_arena()) {
             return Some("Arguments");
         }
         // Arrays may live in the direct-record arena rather than a legacy Cell.

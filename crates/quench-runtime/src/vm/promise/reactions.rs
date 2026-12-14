@@ -113,7 +113,7 @@ impl Vm {
             record.object.proto(),
         );
         // The read found `then` on the prototype itself: the receiver has none of its own.
-        if record.object.has_side_descriptors()
+        if record.object.has_side_descriptors(self.heap.extras_arena())
             || !self.is_function(then)
             || self.property_shape_slot(shape, key).is_some()
         {
@@ -135,8 +135,8 @@ impl Vm {
         then: Value,
     ) -> Option<PromiseThenMemo> {
         let holder = self.heap.object(prototype)?;
-        if holder.has_side_descriptors()
-            || holder.watched_subject().is_none()
+        if holder.has_side_descriptors(self.heap.extras_arena())
+            || holder.watched_subject(self.heap.extras_arena()).is_none()
             || self.property_shape_slot(holder.shape(), key).is_none()
         {
             return None;

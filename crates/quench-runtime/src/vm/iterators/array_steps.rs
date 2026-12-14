@@ -158,16 +158,16 @@ impl Vm {
     /// a hole leaves the steps to run one by one.
     fn present_values_from(&self, source: Value, position: usize) -> Option<Vec<Value>> {
         let array = self.heap.array(source)?;
-        if array.has_indexed_descriptors()
-            || array.is_arguments_object()
+        if array.has_indexed_descriptors(self.heap.extras_arena())
+            || array.is_arguments_object(self.heap.extras_arena())
             || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
-        let elements = array.elements_if_backed()?;
-        if position > elements.len()
+        let elements = array.elements_if_backed(self.heap.extras_arena())?;
+        if position > elements.len(self.heap.element_arena())
             || (elements
-                .range(position..elements.len())
+                .range(self.heap.element_arena(), position..elements.len(self.heap.element_arena()))
                 .any(|value| value.is_deleted())
                 && !self.holes_read_undefined(source))
         {
@@ -175,7 +175,7 @@ impl Vm {
         }
         Some(
             elements
-                .range(position..elements.len())
+                .range(self.heap.element_arena(), position..elements.len(self.heap.element_arena()))
                 .map(|value| {
                     if value.is_deleted() {
                         Value::UNDEFINED

@@ -71,7 +71,7 @@ impl Vm {
         let Some(values) = self.take_stack_resources(stack)? else {
             return self.disposal_result_promise(p, completion);
         };
-        let resource_count = values.len();
+        let resource_count = values.len(self.heap.element_arena());
         let resources = self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             values,
@@ -93,7 +93,7 @@ impl Vm {
     fn async_disposal_state_value(&self, state: Value, slot: usize) -> Value {
         self.heap
             .array_elements(state)
-            .and_then(|elements| elements.get(slot))
+            .and_then(|elements| elements.get(self.heap.element_arena(), slot))
             .unwrap_or(Value::UNDEFINED)
     }
 
@@ -181,7 +181,7 @@ impl Vm {
         let Some(resource_elements) = self.heap.array_elements(resources) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
-        let entry = resource_elements.get(cursor).expect("resource entry");
+        let entry = resource_elements.get(self.heap.element_arena(), cursor).expect("resource entry");
         let Some(entry) = self.disposal_entry(entry) else {
             return Ok(false);
         };
