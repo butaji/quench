@@ -29,7 +29,8 @@ const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 /// so a guard never fails and each `choose` runs one arm.
 #[derive(Clone, Copy)]
 pub struct Concrete {
-    tables: [u64; 3],
+    properties: crate::heap::PropertyTables,
+    elements: u64,
     /// The heap whose store barrier `store_gate` reads; null where no store runs.
     heap: *const crate::heap::Heap,
 }
@@ -37,18 +38,24 @@ pub struct Concrete {
 impl Concrete {
     #[inline(always)]
     pub fn new(property_values: *const crate::Value) -> Self {
-        Self {
-            tables: [property_values as u64, 0, 0],
-            heap: std::ptr::null(),
-        }
+        Self::for_properties(crate::heap::PropertyTables {
+            values: property_values,
+            extras: std::ptr::null(),
+        })
+    }
+
+    /// Either storage form may be selected after reading the record header.
+    #[inline]
+    pub fn for_properties(properties: crate::heap::PropertyTables) -> Self {
+        Self { properties, elements: 0, heap: std::ptr::null() }
     }
 
     /// Resolve staged array runs against the same heap as the array records.
     #[inline(always)]
     pub fn for_elements(arena: &crate::heap::ElementArena) -> Self {
         Self {
-            tables: [0, 0, arena.base_ptr() as u64],
-            heap: std::ptr::null(),
+            elements: arena.base_ptr() as u64,
+            ..Self::new(std::ptr::null())
         }
     }
 
@@ -78,11 +85,8 @@ impl Concrete {
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
         Self {
-            tables: [
-                unsafe { (*heap).arena_values_base() } as u64,
-                unsafe { (*heap).extras_record_base() } as u64,
-                unsafe { (*heap).element_arena().base_ptr() } as u64,
-            ],
+            properties: unsafe { (*heap).property_tables() },
+            elements: unsafe { (*heap).element_arena().base_ptr() } as u64,
             heap,
         }
     }
@@ -258,9 +262,9 @@ impl Stage for Concrete {
     #[inline(always)]
     fn table(&mut self, table: Table) -> u64 {
         match table {
-            Table::PropertyValues => self.tables[0],
-            Table::ExtrasRecords => self.tables[1],
-            Table::ElementWords => self.tables[2],
+            Table::PropertyValues => self.properties.values as u64,
+            Table::ExtrasRecords => self.properties.extras as u64,
+            Table::ElementWords => self.elements,
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

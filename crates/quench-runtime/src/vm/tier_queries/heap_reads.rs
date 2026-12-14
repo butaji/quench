@@ -100,8 +100,8 @@ heap_reads! {
     fn extras_record_base() -> *const crate::heap::extras_arena::ExtrasRecord;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
-    /// The property value arena's base (`Heap::arena_values_base`).
-    fn arena_values_base() -> *const Value;
+    /// The tables for all property storage forms.
+    fn property_tables() -> crate::heap::PropertyTables;
     /// The native property values (`Heap::native_property_values`).
     fn native_property_values() -> (*const Value, usize);
     /// A string's contents (`Heap::string`).

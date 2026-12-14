@@ -291,7 +291,7 @@ fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
         store: NO_STORE,
     };
     let mut frame = Host::new(records(heap), &plans, vec![0]);
-    let mut stage = Concrete::new(heap.property_values_base());
+    let mut stage = Concrete::for_properties(heap.property_tables());
     read_with(
         &mut stage,
         &mut frame,
@@ -334,7 +334,7 @@ fn read_owned_by(
     };
     let mut frame = Host::new(records(heap), &plans, vec![0]);
     frame.proven = proven;
-    let mut stage = Concrete::new(heap.property_values_base());
+    let mut stage = Concrete::for_properties(heap.property_tables());
     let lookup = FieldLookup::Atom {
         atom: 0,
         base: FieldBase::register(1),

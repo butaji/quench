@@ -481,7 +481,7 @@ fn concrete_read_entry(
     // SAFETY: a stored entry, and the heap's live record table and arena.
     unsafe {
         super::ic::concrete_site_read(
-            heap.arena_values_base(),
+            heap.property_tables(),
             (entry.as_ptr() as u64, records),
             object,
             0,

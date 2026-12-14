@@ -73,7 +73,7 @@ fn the_interpreter_reading_of_own_layout_matches_the_object_model_in_every_form(
             let reference = unsafe { heap.property_get_unchecked(data, slot) };
             assert_eq!(reference, *expected, "{:?} slot {slot}", observed(&heap, data));
             // SAFETY: as above; the heap's arena holds the object's run.
-            let staged = unsafe { concrete_own_read(data, heap.property_values_base(), slot) };
+            let staged = unsafe { concrete_own_read(data, heap.property_tables(), slot) };
             assert_eq!(staged, *expected, "{:?} slot {slot}", observed(&heap, data));
         }
     }

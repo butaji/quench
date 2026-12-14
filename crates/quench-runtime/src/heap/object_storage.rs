@@ -192,24 +192,25 @@ impl Heap {
     /// object records, which name the referents of the values they hold.
     pub(super) fn visit_live_objects(
         &mut self,
-        mut visit: impl FnMut(&Object, &mut ValueArena, &ObjectRecordSpace),
+        mut visit: impl FnMut(&Object, &mut ValueArena, &ObjectRecordSpace, &ExtrasArena),
     ) {
         let properties = &mut self.properties;
         let records = &self.object_records;
-        records.for_each_live(|_, object| visit(object, properties, records));
+        let extras = &self.extras_arena;
+        records.for_each_live(|_, object| visit(object, properties, records, extras));
         self.array_records
-            .for_each_live(|_, array| visit(array, properties, records));
+            .for_each_live(|_, array| visit(array, properties, records, extras));
         self.function_records
-            .for_each_live(|_, function| visit(&function.object, properties, records));
+            .for_each_live(|_, function| visit(&function.object, properties, records, extras));
         self.promise_records
-            .for_each_live(|_, promise| visit(&promise.object, properties, records));
+            .for_each_live(|_, promise| visit(&promise.object, properties, records, extras));
         self.iterator_records
-            .for_each_live(|_, iterator| visit(&iterator.object, properties, records));
+            .for_each_live(|_, iterator| visit(&iterator.object, properties, records, extras));
         self.collection_records
-            .for_each_live(|_, collection| visit(&collection.object, properties, records));
+            .for_each_live(|_, collection| visit(&collection.object, properties, records, extras));
         for slot in self.slots.iter() {
             if let Some(object) = slot.cell.as_ref().and_then(Cell::object) {
-                visit(object, properties, records);
+                visit(object, properties, records, extras);
             }
         }
     }

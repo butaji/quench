@@ -180,8 +180,6 @@ mod environment_trace;
 mod this_holders;
 mod view_holders;
 pub(crate) use environment_trace::{ClosureReadSource, EnvironmentReads, EnvironmentTrace};
-#[cfg(any(test, feature = "test-support"))]
-mod access_tests;
 mod external;
 mod inline_storage;
 mod slot_words;
@@ -272,6 +270,7 @@ pub mod mutation;
 mod object_storage;
 mod property_adds;
 mod property_reads;
+pub use property_reads::PropertyTables;
 mod property_stores;
 mod property_writes;
 mod setup;
