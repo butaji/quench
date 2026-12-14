@@ -136,6 +136,9 @@ macro_rules! lane_handler {
 /// A leading `@lane`, `@return` or `@view` names the definer that defines the handler (`lane_handler!`,
 /// `return_handler!`, `view_handler!`); without one it is `script_handler!`. A `@raw` after the definer
 /// makes the fallback continue with the raw view rather than `Carried::script_in` of it.
+/// `=> requicken ROW, RULE [, when TEST]` switches the record to ROW (when TEST holds), then takes the
+/// general step; `=> refresh PAT = TEST, hold HOLD [, else sibling!(H)]` writes the hint HOLD makes from what
+/// TEST's `PAT` binds, then takes the general step (or `H` where TEST misses).
 macro_rules! miss_projection {
     (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*) };
     (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*) };
@@ -203,6 +206,54 @@ macro_rules! miss_projection {
                     next!($cx, $r, following($ip), Carried::script_in($cx, $view))
                 }
                 miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
+            }
+        }
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => requicken $row:expr, $rule:expr) => {
+        script_handler! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                requicken($cx, $ip, $row, $rule);
+                miss_fallback!($cx, $r, $ip, $view, script_in)
+            }
+        }
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => requicken $row:expr, $rule:expr, when $test:expr) => {
+        script_handler! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                if $test {
+                    requicken($cx, $ip, $row, $rule);
+                }
+                miss_fallback!($cx, $r, $ip, $view, script_in)
+            }
+        }
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => refresh $value:pat = $test:expr, hold $hold:expr) => {
+        script_handler! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                if let $value = $test {
+                    $hold;
+                    resume!($cx, general_step($cx, $r, $ip, Carried::script_in($cx, $view)))
+                }
+                miss_fallback!($cx, $r, $ip, $view, script_in)
+            }
+        }
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => refresh $value:pat = $test:expr, hold $hold:expr, else sibling!($sibling:expr)) => {
+        script_handler! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                if let $value = $test {
+                    $hold;
+                    resume!($cx, general_step($cx, $r, $ip, Carried::script_in($cx, $view)))
+                }
+                sibling!($sibling, $r, $ip, Carried::script_in($cx, $view))
             }
         }
     };

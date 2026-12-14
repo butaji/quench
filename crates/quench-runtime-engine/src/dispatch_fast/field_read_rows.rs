@@ -3,83 +3,65 @@
 use super::*;
 use super::quickening::field_site_at;
 
-script_handler! {
+miss_projection! {
     /// The polymorphic row's miss (`POLYMORPHIC_SITE`): a site whose entries moved to the hash
     /// takes the hashed row (`HASHED_SITE`) from now on; every other miss takes it as well, which
     /// reads the hash and misses to `lane_get_field`.
     #[inline(never)]
-    pub(super) fn row_polymorphic_miss<>(cx, r, ip, i, view) {
-        if unsafe { vm(cx) }.field_site_hashed(i.c) {
-            requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HASHED_SITE), rewrite::Rule::Quicken);
-        }
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
+    pub(super) fn row_polymorphic_miss<>(cx, r, ip, i, view)
+        => requicken lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HASHED_SITE), rewrite::Rule::Quicken,
+            when unsafe { vm(cx) }.field_site_hashed(i.c)
 }
 
-script_handler! {
+miss_projection! {
     /// The holder read past its hint: the site's primary holder entry
     /// (`Vm::primary_record_holder_field_hit`), whose answer becomes the hint. Any other read
     /// takes the holder row (`HOLDER_SITE`).
     #[inline(never)]
-    pub(super) fn row_get_field_holder_refresh<THIS: bool>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
+    pub(super) fn row_get_field_holder_refresh<THIS: bool>(cx, r, ip, i, view)
         let code = unsafe { &*(*cx).code };
         let vm = unsafe { vm(cx) };
-        let Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
-            .and_then(|object| vm.primary_record_holder_field_hit(code, object, i.c).map(|value| (object, value)))
-        else {
-            sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch(), r, ip, Carried::script_in(cx, view))
-        };
-        set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK));
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
+        => refresh Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
+            .and_then(|object| vm.primary_record_holder_field_hit(code, object, i.c).map(|value| (object, value))),
+            hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)),
+            else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch())
 }
 
-script_handler! {
+miss_projection! {
     /// The generated string read (`generated_row` at `STRING_SITE`) past its hint: the site's `String.prototype` entry
     /// (`Vm::string_prototype_field_hit`), whose answer becomes the hint. Any other read
     /// takes the general step.
     #[inline(never)]
-    pub(super) fn row_get_field_string_refresh<>(cx, r, ip, i, view) {
+    pub(super) fn row_get_field_string_refresh<>(cx, r, ip, i, view)
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
-        let Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten() else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        set_prototype_hint(cx, ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK));
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
+        => refresh Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten(),
+            hold set_prototype_hint(cx, ip, |owned| vm.hold_string_hint(owned, i.imm(), value, NO_CALL_LINK))
 }
 
-script_handler! {
+miss_projection! {
     /// The own-constant row's miss (`OWN_CONSTANT_REGISTER`): another object, or the object was
     /// written. The site never holds an own constant again and reads as its tier decides.
     /// Out of line, so the row's hit path makes no call and saves no register.
     #[inline(never)]
     #[cold]
-    pub(super) fn refuse_own_constant_row<>(cx, r, ip, i, view) {
-        unsafe { vm(cx) }.refuse_own_constant(i.c);
-        requicken(cx, ip, own_formed_handler::<false>(None), rewrite::Rule::Widen);
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
+    pub(super) fn refuse_own_constant_row<>(cx, r, ip, i, view)
+        let _ = unsafe { vm(cx) }.refuse_own_constant(i.c);
+        => requicken own_formed_handler::<false>(None), rewrite::Rule::Widen
 }
 
-script_handler! {
+miss_projection! {
     /// The generated held read at `HELD_CELL_REGISTER` past its hint: the site's holder entry
     /// (`Vm::cell_holder_field_hit`), whose answer becomes the hint. A miss takes
     /// the holder row (`HOLDER_SITE`), which moves the record on.
     #[inline(never)]
-    pub(super) fn row_get_field_holder_cell_refresh<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
+    pub(super) fn row_get_field_holder_cell_refresh<>(cx, r, ip, i, view)
         let code = unsafe { &*(*cx).code };
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
-        let Some(value) = vm.cell_holder_field_hit(code, base, i.c) else {
-            sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch(), r, ip, Carried::script_in(cx, view))
-        };
-        set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK));
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
+        => refresh Some(value) = vm.cell_holder_field_hit(code, base, i.c),
+            hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK)),
+            else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE).dispatch())
 }
 
 script_handler! {

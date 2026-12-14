@@ -137,18 +137,15 @@ miss_projection! {
         => let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(i.b), i.constant()).map(|holds| if holds { Value::TRUE } else { Value::FALSE }), return LEAF
 }
 
-script_handler! {
+miss_projection! {
     /// A returning `GetField`'s first run: a single read that names neither `name` nor
     /// `length` (`Vm::reads_function_info`) takes `RETURNING_FIELD_OWN`; any other keeps
     /// `RETURNING_FIELD`, whose cached read prepares them. Every kind keeps the record's leaf
     /// form (`LEAF`, `LaneView::specialize_leaf_returns`).
     #[inline(never)]
-    pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
+    pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view)
         let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
-        requicken(cx, ip, handler, rewrite::Rule::Quicken);
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
+        => requicken handler, rewrite::Rule::Quicken
 }
 
 script_handler! {
