@@ -170,16 +170,23 @@ fn b_jit_compiles_no_function_and_runs_base_regions() {
 }
 
 /// Only count events from this run, including stores that report separately.
-fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/osr_transitions.js");
+fn fixture_events(flag: Option<&str>, fixture: &str) -> (Vec<u8>, [u64; 5]) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(fixture);
     let (stdout, trace) = traced(
         Command::new(env!("CARGO_BIN_EXE_quench"))
-            .arg(flag)
+            .args(flag)
             .arg(path),
     );
-    let mut counts = [0; 4];
-    let keys = ["published", "entered", "osr_entered", "osr_left"];
+    let mut counts = [0; 5];
+    let keys = [
+        "published",
+        "entered",
+        "osr_entered",
+        "osr_left",
+        "completed",
+    ];
     for json in trace
         .lines()
         .filter_map(|line| line.strip_prefix("QUENCH_TIER_EVENTS "))
@@ -195,14 +202,14 @@ fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
 /// output across native exits. A closed image is ineligible for this open program.
 #[test]
 fn osr_transitions_between_tiers_keep_the_output() {
-    let (expected, interpreted) = fixture_events("--no-jit");
+    let (expected, interpreted) = fixture_events(Some("--no-jit"), "osr_transitions.js");
     assert_eq!(expected.iter().filter(|&&byte| byte == b'\n').count(), 6);
-    assert_eq!(interpreted, [0; 4], "no native code under --no-jit");
+    assert_eq!(interpreted, [0; 5], "no native code under --no-jit");
     for flag in ["--b-jit", "--u-jit", "--"] {
-        let (actual, events) = fixture_events(flag);
+        let (actual, events) = fixture_events(Some(flag), "osr_transitions.js");
         assert_eq!(actual, expected, "osr_transitions.js under {flag}");
         if cfg!(target_arch = "x86_64") {
-            let [published, entered, regions, exits] = events;
+            let [published, entered, regions, exits, _] = events;
             assert!(
                 published > 0 && entered > 0,
                 "{flag} body events {events:?}"
@@ -237,7 +244,14 @@ fn shared_conditional_exits_preserve_javascript_truth_and_order() {
         assert!(ok, "conditional_exits.js under {flag}");
         assert_eq!(
             stdout.lines().collect::<Vec<_>>(),
-            ["left a", "left a", "right ab", "right abc", "left abc", "5000"],
+            [
+                "left a",
+                "left a",
+                "right ab",
+                "right abc",
+                "left abc",
+                "5000"
+            ],
             "{flag}"
         );
     }
@@ -248,6 +262,25 @@ fn host_functions_and_resolvers_keep_independent_descriptors() {
     for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
         let (ok, stdout) = run_fixture(flag, "native_info.cjs");
         assert!(ok, "native_info.cjs under {flag}");
-        assert_eq!(stdout.lines().collect::<Vec<_>>(), ["replaced false 4", "42"], "{flag}");
+        assert_eq!(
+            stdout.lines().collect::<Vec<_>>(),
+            ["replaced false 4", "42"],
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+fn lua_hot_calls_complete_natively_in_compiled_modes() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (stdout, events) = fixture_events(flag, "hot_calls.lua");
+        assert_eq!(stdout, b"209924915070000\n", "{flag:?}");
+        if flag == Some("--no-jit") {
+            assert_eq!(events, [0; 5]);
+        } else {
+            let [_, entered, _, _, completed] = events;
+            assert!(entered >= completed && completed > 0, "{flag:?} {events:?}");
+        }
     }
 }
