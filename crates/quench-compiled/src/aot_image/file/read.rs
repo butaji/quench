@@ -65,14 +65,12 @@ pub(super) fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
                 .get(usize::from(words.byte()?))
                 .ok_or("an exit kind the image cannot name")?;
             let live = (0..words.half()?)
-                .map(|_| {
-                    Ok(LiveValue {
-                        slot: words.pair()?,
-                        source: Source::Scratch(words.pair()?),
-                    })
-                })
-                .collect::<Result<_, String>>()?;
-            Ok(ExitSig { kind, live })
+                .map(|_| Ok((words.pair()?, Home::Scratch(words.pair()?))))
+                .collect::<Result<Box<[_]>, String>>()?;
+            Ok(ExitSig {
+                kind,
+                live: FrameMap { live },
+            })
         })
         .collect::<Result<Vec<_>, String>>()?;
     let sites = read_sites(words)?;

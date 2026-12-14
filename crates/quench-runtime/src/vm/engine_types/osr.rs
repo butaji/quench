@@ -111,12 +111,12 @@ pub struct CompiledOsrRegion {
     pub stamp: std::cell::Cell<Option<EntryStamp>>,
 }
 
-/// What a leave is and the values it stores (`Lowering::inlined_stores`, the emitter's own
+/// What a leave is and the interpreter frame it rebuilds (`Lowering::inlined_stores`, the emitter's own
 /// query, which a leave inside an inlined frame stores and no other).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ExitSig {
     pub kind: ExitKind,
-    pub live: Box<[LiveValue]>,
+    pub live: FrameMap,
 }
 
 /// One leave of a unit: its sig, its place, its dense site id, the first unit PC that leaves there, and its missing fact.
@@ -218,22 +218,6 @@ pub enum WordSource {
     Word(usize),
     Scalar(u8),
     Column(u16),
-}
-
-/// A value a leave stores: its unit register and where the leave stores it. Every stored
-/// value is stored tagged, so no representation is recorded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct LiveValue {
-    pub slot: u16,
-    pub source: Source,
-}
-
-/// Where a live value is when its leave happens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Source {
-    /// An inlined callee's register, which the leave stores to this slot of the entry's
-    /// scratch window (`BodyRunContext::scratch`).
-    Scratch(u16),
 }
 
 #[derive(Debug, Default)]

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::compiled::ahead_build_id;
 use quench_runtime::vm::engine_types::{
-    ExitFact, ExitKind, ExitSig, ExitSite, ExitTable, LiveValue, Source, WasmRows,
+    ExitFact, ExitKind, ExitSig, ExitSite, ExitTable, FrameMap, Home, WasmRows,
 };
 use quench_runtime::vm::native_code::relocatable_code::{
     PATCHABLE, RelocKind, RelocatableCode, Relocation,
@@ -185,12 +185,9 @@ fn put_exits(out: &mut Vec<u8>, exits: &ExitTable) {
     put_count(out, exits.sigs.len());
     for sig in &exits.sigs {
         out.push(sig.kind as u8);
-        put_count(out, sig.live.len());
-        for LiveValue {
-            slot,
-            source: Source::Scratch(at),
-        } in sig.live.iter().copied()
-        {
+        put_count(out, sig.live.live.len());
+        for &(slot, home) in sig.live.live.iter() {
+            let Home::Scratch(at) = home;
             out.extend(slot.to_le_bytes());
             out.extend(at.to_le_bytes());
         }
