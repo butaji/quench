@@ -1,38 +1,8 @@
 //! How a lane body's runs end: the verdict its leaves reach, and the retirement, promotion and
 //! optimization that a completed or leaving run decides.
 
-use super::super::Tiers;
 use super::*;
 use quench_runtime::vm::tier_policy::{NATIVE_CREDIT_RUNS, PERCENT};
-
-/// What a body whose leaves reached the reoptimization threshold does next: it specializes
-/// again, these places generically, until `max_recompiles` bodies have; the last of them has
-/// every place any body left at generic, and is permanent. A body never retires to the lane.
-fn verdict(
-    tiers: &Tiers,
-    completed: bool,
-    recompiles: u8,
-    leaves: LaneLeaves,
-    stuck: LaneLeaves,
-) -> Option<LaneLeaves> {
-    // Leaves only where the predecessors' bodies left, and those places already generic,
-    // would plan the same body again: it stays.
-    let nothing_new = leaves != LaneLeaves::Scattered
-        && stuck != LaneLeaves::Scattered
-        && leaves
-            .exits()
-            .all(|exit| stuck.exits().any(|known| known == exit));
-    // A body no run of which completed learns only the places it left at, which its recompile
-    // reads generically: a site that had not run when it was compiled (its first leave is new to
-    // every body) is such a place. One that left at scattered places, or only where its
-    // predecessors left, would leave as it does.
-    let learns = if completed {
-        !(recompiles > 0 && nothing_new)
-    } else {
-        leaves != LaneLeaves::Scattered && !nothing_new
-    };
-    (recompiles < tiers.lane_body.max_recompiles && learns).then(|| stuck.union(leaves))
-}
 
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions
 /// (a bound, as the caller's completed runs need not reach each call).
@@ -96,7 +66,6 @@ impl LaneView {
     fn settle_leave(&self, body: &mut LaneBody, exits: u64) -> bool {
         let LaneBody::Specialized {
             leaves_at,
-            completed,
             recompiles,
             stuck,
             ..
@@ -113,13 +82,11 @@ impl LaneView {
         {
             return false;
         }
-        let Some(stuck) = verdict(
-            self.tiers,
-            completed.get(),
-            *recompiles,
-            leaves_at.get(),
-            *stuck,
-        ) else {
+        // Completions determine whether a body is worth keeping. Only new feedback
+        // can change the set of sites its successor plans generically.
+        let Some(stuck) = stuck.refined_by(leaves_at.get())
+            .filter(|_| *recompiles < self.tiers.lane_body.max_recompiles)
+        else {
             return self.retire_unfit_body(body, leaves, runs);
         };
         let next = LaneBody::Unspecialized {
