@@ -65,13 +65,8 @@ impl Snapshot {
     pub fn stamps(&self) -> Vec<Stamp> {
         let stable =
             self.stable.iter().map(|value| Stamp { dependency: value.dependency(), generation: value.generation() });
-        let mut stamps: Vec<Stamp> = Vec::new();
-        for stamp in stable.chain(self.proofs.iter().map(|proof| proof.stamp())) {
-            if !stamps.contains(&stamp) {
-                stamps.push(stamp);
-            }
-        }
-        stamps
+        let proofs = self.proofs.iter().map(|proof| proof.stamp());
+        Stamp::canonical(stable.chain(proofs).collect())
     }
 }
 
