@@ -48,6 +48,10 @@ pub enum HostIntrinsic {
     /// `select(n, ...)`: the arguments from position `n` on, a negative `n` counting back from the
     /// last. Any other selector, and a zero or out-of-range `n` below the first, is the host's.
     RestFrom,
+    /// `len`, `byte`, `char` and `rep` have VM fast paths for flat ASCII text; the rest, and the
+    /// `find`/`match`/`gmatch`/`gsub`/`format` calls, run their host function.
+    StringLen, StringByte, StringChar, StringRep,
+    StringFind, StringMatch, StringGmatch, StringGsub, StringFormat,
     /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
     /// present metatable, or an argument of another type, is left to the host function.
     SetMetaDescriptor,

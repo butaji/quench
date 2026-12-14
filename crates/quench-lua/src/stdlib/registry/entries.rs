@@ -2,9 +2,20 @@
 
 use super::super::{
     base as b, base_load as bl, coroutine as co, helpers as h, helpers_num as hn, math as m,
-    os_io_utf8 as o, package as pk, string as s, string_arith as sa, string_format as sf,
-    string_pattern as sp, table_co as tc,
+    os_io_utf8 as o, package as pk, string as s, string_arith as sa,
+    table_co as tc,
 };
+use quench_runtime::string_patterns::{string_format as sf, string_pattern as sp};
+use quench_runtime::{NativeContext, RootId, RootedError};
+
+fn host_str_gmatch(cx: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+    sp::host_str_gmatch(cx, this, args, super::GMATCH_NEXT_ID)
+}
+
+fn host_str_format(cx: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+    sf::host_str_format(cx, this, args, &b::NUMBER_PARSER)
+}
+
 quench_runtime::host_functions! {
     @catalog pub(in crate::stdlib) LUA_HOST_FUNCTIONS, BESIDE_OPERATIONS, HOST_INTRINSICS;
     _ {
@@ -84,19 +95,19 @@ quench_runtime::host_functions! {
         method "tbl_move" (4, beside) => tc::host_tbl_move as "move";
     }
     STRING {
-        method "str_byte" (1, beside) => s::host_str_byte as "byte";
-        method "str_char" (0, beside) => s::host_str_char as "char";
-        method "str_len" (1, beside) => s::host_str_len as "len";
+        method "str_byte" (1, beside) => s::host_str_byte as "byte", StringByte;
+        method "str_char" (0, beside) => s::host_str_char as "char", StringChar;
+        method "str_len" (1, beside) => s::host_str_len as "len", StringLen;
         method "str_sub" (2, beside) => s::host_str_sub as "sub", StringSliceOneBased;
-        method "str_rep" (2, beside) => s::host_str_rep as "rep";
+        method "str_rep" (2, beside) => s::host_str_rep as "rep", StringRep;
         method "str_reverse" (1, beside) => s::host_str_reverse as "reverse";
         method "str_lower" (1, beside) => s::host_str_lower as "lower";
         method "str_upper" (1, beside) => s::host_str_upper as "upper";
-        method "str_format" (1, beside) => sf::host_str_format as "format";
-        method "str_find" (2, beside) => sp::host_str_find as "find";
-        method "str_match" (2, beside) => sp::host_str_match as "match";
-        method "str_gmatch" (2, beside) => sp::host_str_gmatch as "gmatch";
-        method "str_gsub" (3, beside) => sp::host_str_gsub as "gsub";
+        method "str_format" (1, beside) => host_str_format as "format", StringFormat;
+        method "str_find" (2, beside) => sp::host_str_find as "find", StringFind;
+        method "str_match" (2, beside) => sp::host_str_match as "match", StringMatch;
+        method "str_gmatch" (2, beside) => host_str_gmatch as "gmatch", StringGmatch;
+        method "str_gsub" (3, beside) => sp::host_str_gsub as "gsub", StringGsub;
     }
     IO {
         method "io_write" (0, beside) => o::host_io_write as "write";

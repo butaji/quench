@@ -12,15 +12,12 @@ pub(crate) mod package;
 mod registry;
 pub(crate) mod string;
 pub(crate) mod string_arith;
-pub(crate) mod string_format;
-pub(crate) mod string_pattern;
-pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
 pub use base::error_location;
 use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use registry::LUA_HOST_FUNCTIONS;
-pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
+pub(crate) use registry::CO_WRAP_CALL_ID;
 pub use registry::{
     ERROR_ID, LOAD_ID, METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID, function_intrinsic, global_function,
 };

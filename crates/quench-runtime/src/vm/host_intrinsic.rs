@@ -8,6 +8,8 @@ use crate::host::HostIntrinsic;
 use crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
 use std::io::Write;
 
+mod string_fast;
+
 const APPEND_ARG_COUNT: usize = 2;
 const CONCAT_MAX_ARGS: usize = 4;
 const CONCAT_SEP_ARG: usize = 1;
@@ -106,6 +108,10 @@ impl Vm {
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
             HostIntrinsic::RestCount => self.intrinsic_rest_count(args),
             HostIntrinsic::RestFrom => self.intrinsic_rest_from(args),
+            HostIntrinsic::StringLen => self.intrinsic_string_len(args),
+            HostIntrinsic::StringByte => self.intrinsic_string_byte(args),
+            HostIntrinsic::StringChar => self.intrinsic_string_char(args),
+            HostIntrinsic::StringRep => self.intrinsic_string_rep(args),
             HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
             _ => None,
         }

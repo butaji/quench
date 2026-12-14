@@ -1,6 +1,6 @@
 //! Core Lua 5.4 pattern-matching state machine and character class evaluator.
 
-use quench_runtime::RootedError;
+use crate::RootedError;
 
 pub(super) const MAX_CAPTURES: usize = 32;
 pub(super) const CAP_UNFINISHED: isize = -1;

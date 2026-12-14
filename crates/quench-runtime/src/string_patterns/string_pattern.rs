@@ -2,7 +2,7 @@
 
 use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, raise_msg, to_lua_integer};
 use super::string_pattern_engine::{CAP_POSITION, CAP_UNFINISHED, MatchState};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
+use crate::{HostFunctionId, NativeContext, RootId, RootedError, ValueType};
 
 const ARG_IDX_INIT: usize = 2;
 const ARG_IDX_PLAIN_OR_MAX: usize = 3;
@@ -10,11 +10,11 @@ const FIND_SPAN_SLOTS: usize = 2;
 const GMATCH_STATE_SLOTS: usize = 3;
 const GMATCH_POS_SLOT: i64 = 2;
 
-pub(crate) fn host_str_find(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub fn host_str_find(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     str_find_aux(cx, args, true)
 }
 
-pub(crate) fn host_str_match(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub fn host_str_match(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     str_find_aux(cx, args, false)
 }
 
@@ -93,7 +93,7 @@ fn finish_find_match(
     cx.return_multiple(&cap_vals)
 }
 
-pub(crate) fn host_str_gmatch(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub fn host_str_gmatch(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId], next: HostFunctionId) -> Result<RootId, RootedError> {
     let s = check_arg(args, cx, "gmatch", 1)?;
     let p = check_arg(args, cx, "gmatch", ARG_2)?;
     let _ = extract_lua_bytes(cx, s)?.ok_or_else(|| bad_arg(cx, "gmatch", 1, "string expected"))?;
@@ -107,10 +107,10 @@ pub(crate) fn host_str_gmatch(cx: &mut NativeContext<'_>, _this: RootId, args: &
     cx.raw_set(state, k0, s)?;
     cx.raw_set(state, k1, p)?;
     cx.raw_set(state, k2, pos_v)?;
-    cx.host_function_with_data(super::GMATCH_NEXT_ID, state)
+    cx.host_function_with_data(next, state)
 }
 
-pub(crate) fn host_str_gmatch_next(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
+pub fn host_str_gmatch_next(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
     let state = cx.host_function_data()?;
     let k0 = cx.exact_int64(0);
     let k1 = cx.exact_int64(1);
@@ -152,7 +152,7 @@ fn step_gmatch(
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_str_gsub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub fn host_str_gsub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let a1 = check_arg(args, cx, "gsub", 1)?;
     let s = extract_lua_bytes(cx, a1)?.ok_or_else(|| bad_arg(cx, "gsub", 1, "string"))?;
     let a2 = check_arg(args, cx, "gsub", ARG_2)?;
