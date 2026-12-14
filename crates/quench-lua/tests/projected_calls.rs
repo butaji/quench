@@ -41,7 +41,8 @@ fn zero_results_drop_the_last_register_and_one_nil_keeps_it() {
         ));
         let callee = bodies[1].as_ref().unwrap();
         assert_eq!(callee.count, count);
-        assert_eq!(callee.returned.ty, quench_runtime::typed_ir::Type::UNDEFINED);
+        let nil = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Undefined);
+        assert_eq!(callee.returned.ty, nil);
         let root = bodies[0].as_ref().unwrap();
         assert_eq!(root.returned.ty, callee.returned.ty);
         assert_eq!(applied(&bodies), [expected]);
