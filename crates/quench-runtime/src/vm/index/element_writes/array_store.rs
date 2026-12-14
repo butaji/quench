@@ -224,11 +224,10 @@ impl Vm {
         {
             return;
         }
-        let Some(data) = self.heap.object_store_mut(object, stored) else {
+        let Some(mut edge) = self.heap.object_store_mutation(object, stored) else {
             unreachable!()
         };
-        let elements = data.elements_mut();
-        set_dense_element(elements, slot, stored);
+        set_dense_element(edge.elements_mut(), slot, stored);
         self.sync_mapped_argument(object, index, stored);
     }
 

@@ -47,9 +47,8 @@ impl Vm {
     pub(crate) fn create_embedding_external(&mut self, address: usize) -> Result<Value, JsError> {
         let value = self.create_embedding_null_object()?;
         self.heap
-            .object_mut(value)
-            .expect("new native object")
-            .set_external_address(address);
+            .set_fresh_external_address(value, address)
+            .expect("new native object");
         Ok(value)
     }
 

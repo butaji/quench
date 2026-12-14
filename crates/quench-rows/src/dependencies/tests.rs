@@ -10,8 +10,8 @@ const AT: Instr = Instr {
     function: FunctionId(3),
     pc: 17,
 };
-const LAYOUT: Dep = Dep::new(2);
-const CALLEE: Dep = Dep::new(5);
+const LAYOUT: Dep = Dep::shape(2);
+const CALLEE: Dep = Dep::owner(5);
 
 use crate::region::Instr;
 
@@ -162,4 +162,34 @@ fn restore_after_invalidation_takes_a_fresh_stamp() {
             vec![entry.frame()]
         );
     });
+}
+
+#[test]
+fn retired_and_released_slots_are_reused_and_stale_mentions_name_no_one() {
+    let mut registry = Dependencies::new();
+    let stamps = |registry: &Dependencies| {
+        [LAYOUT, CALLEE].map(|dependency| Stamp { dependency, generation: registry.generation(dependency) })
+    };
+    let first = registry.enroll(&stamps(&registry));
+    assert_eq!(registry.retire(LAYOUT), vec![first]);
+    let second = registry.enroll(&[Stamp { dependency: LAYOUT, generation: registry.generation(LAYOUT) }]);
+    assert_eq!(second, first, "the retired slot is reused");
+    assert!(registry.retire(CALLEE).is_empty(), "the first frame's mention on CALLEE is stale");
+    assert!(registry.live(second));
+    registry.release(second);
+    let third = registry.enroll(&stamps(&registry));
+    assert_eq!(third, first);
+    assert_eq!(registry.capacity(), 1);
+}
+
+#[test]
+fn a_dependency_list_keeps_at_most_twice_its_live_frames() {
+    let mut registry = Dependencies::new();
+    let stamp = |registry: &Dependencies| [Stamp { dependency: LAYOUT, generation: registry.generation(LAYOUT) }];
+    for _ in 0..1000 {
+        let frame = registry.enroll(&stamp(&registry));
+        registry.release(frame);
+    }
+    assert_eq!(registry.capacity(), 1);
+    assert!(registry.resting[LAYOUT.kind() as usize][LAYOUT.index() as usize].len() <= 16);
 }

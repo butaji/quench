@@ -39,11 +39,11 @@ impl Vm {
         };
         // An array record is its own family: its arm knows the store's home statically.
         if let Some(array) = self.heap.array_store_mut(object, value) {
-            return replace_present_element::<true>(array, index, value);
+            return array.mutation().replace_present_element::<true>(index, value);
         }
         self.heap
-            .object_store_mut(object, value)
-            .is_some_and(|data| replace_present_element::<false>(data, index, value))
+            .object_store_mutation(object, value)
+            .is_some_and(|mut data| data.replace_present_element::<false>(index, value))
     }
 
     /// `object[key] = value` that appends to a dense array at its length
@@ -127,21 +127,18 @@ impl Vm {
         value: Value,
     ) {
         if let Some(array) = self.heap.array_store_mut(object, value) {
-            if !array.replace_element_in_place_where(true, index, value) {
-                array.announce_shrinking();
-                mutable_array_elements(array.elements_raw_mut_where(true)).set(index, value);
-            }
+            array.mutation().replace_dense_element::<true>(index, value);
             return;
         }
-        let Some(data) = self.heap.object_store_mut(object, value) else {
+        // Only a mapped arguments object mirrors its elements into parameter bindings.
+        let mapped = self
+            .heap
+            .object(object)
+            .is_some_and(|data| data.arguments_map().is_some());
+        let Some(mut data) = self.heap.object_store_mutation(object, value) else {
             unreachable!("dense element replacement requires an object")
         };
-        // Only a mapped arguments object mirrors its elements into parameter bindings.
-        let mapped = data.arguments_map().is_some();
-        if !data.replace_element_in_place_where(false, index, value) {
-            data.announce_shrinking();
-            mutable_array_elements(data.elements_raw_mut_where(false)).set(index, value);
-        }
+        data.replace_dense_element::<false>(index, value);
         if mapped {
             self.sync_mapped_argument(object, index, value);
         }
@@ -156,44 +153,4 @@ impl Vm {
         self.heap.sparse_length(object).is_some()
             || index.saturating_sub(dense_length) > crate::heap::dense_write_gap_limit(index)
     }
-}
-
-/// Replaces the present dense element at `index` of `data`, an array's object when `ARRAY`
-/// (`Object::elements_where`), where no indexed descriptor, freeze or mapped `arguments`
-/// observes it; `false` changes nothing.
-#[inline(always)]
-fn replace_present_element<const ARRAY: bool>(
-    data: &mut crate::heap::Object,
-    index: usize,
-    value: Value,
-) -> bool {
-    if data.has_indexed_descriptors() || data.is_frozen() || data.arguments_map().is_some() {
-        return false;
-    }
-    let (slot, stored) = if ARRAY && data.is_one_based_array() {
-        let Some(slot) = index.checked_sub(1) else {
-            return false;
-        };
-        let stored = if value.is_undefined() {
-            Value::DELETED
-        } else {
-            value
-        };
-        (slot, stored)
-    } else {
-        (index, value)
-    };
-    if !data
-        .element_at_where(ARRAY, slot)
-        .is_some_and(|present| !present.is_deleted())
-    {
-        return false;
-    }
-    // A backing the object owns alone is written in place, which changes no backing (so no
-    // array storage proof retires); a shared one is copied first.
-    if !data.replace_element_in_place_where(ARRAY, slot, stored) {
-        data.announce_shrinking();
-        mutable_array_elements(data.elements_raw_mut_where(ARRAY)).set(slot, stored);
-    }
-    true
 }

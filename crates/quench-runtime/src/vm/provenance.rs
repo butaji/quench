@@ -405,7 +405,8 @@ impl Vm {
                 break;
             }
             let next = data.proto();
-            self.object_data_mut(current)
+            self.heap
+                .object_mutation(current)
                 .expect("lookup object")
                 .prepare_prototype_lookup();
             current = next;

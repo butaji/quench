@@ -21,10 +21,10 @@ impl Vm {
         }
         let object = self.json_object();
         self.with_call_roots([object], |vm| {
-            if let Some(data) = vm.object_data_mut(object) {
-                data.mutation().set_prototype(Value::NULL);
-                data.set_raw_json();
+            if let Some(mut edge) = vm.heap.object_mutation(object) {
+                edge.set_prototype(Value::NULL);
             }
+            vm.heap.set_fresh_raw_json(object);
             let raw_atom = vm.intern_atom("rawJSON");
             let raw_text_value = vm.heap.alloc_string(text);
             vm.with_call_roots([raw_text_value], |vm| {

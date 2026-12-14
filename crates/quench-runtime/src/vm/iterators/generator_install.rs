@@ -62,9 +62,10 @@ impl Vm {
         parent: Value,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        self.object_data_mut(prototype)
+        self.heap
+            .object_mutation(prototype)
             .expect("async iterator prototype is an object")
-            .mutation().set_prototype(parent);
+            .set_prototype(parent);
         for (symbol_name, native, function_name) in [
             (
                 "asyncIterator",

@@ -5,6 +5,11 @@
 //! the same step. The raw setters on `Object` are private to the heap, so a write that skips the
 //! notification does not compile outside this module.
 
+mod part0;
+mod part1;
+mod part2;
+mod part3;
+
 use super::array_proofs::retire_array_storage_proofs;
 use super::cell::Object;
 use crate::value::Value;
@@ -21,6 +26,21 @@ pub enum Integrity {
 /// A pending write of one object, which notifies its dependencies when applied.
 pub struct Mutation<'o> {
     object: &'o mut Object,
+}
+
+impl super::Heap {
+    /// The write edge of the object `value`, or `None` when it is not an object.
+    #[inline(always)]
+    pub(crate) fn object_mutation(&mut self, value: Value) -> Option<Mutation<'_>> {
+        self.object_mut(value).map(Object::mutation)
+    }
+
+    /// The write edge of the object `value` for a store of `stored`: the write barrier applies when `stored` is a
+    /// heap reference.
+    #[inline(always)]
+    pub(crate) fn object_store_mutation(&mut self, value: Value, stored: Value) -> Option<Mutation<'_>> {
+        self.object_store_mut(value, stored).map(Object::mutation)
+    }
 }
 
 impl Object {

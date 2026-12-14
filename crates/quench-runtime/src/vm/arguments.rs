@@ -141,11 +141,8 @@ impl Vm {
     }
 
     pub(super) fn unmap_argument_index(&mut self, object: Value, index: usize) {
-        if let Some(mapping) = self
-            .object_data_mut(object)
-            .and_then(Object::arguments_map_mut)
-        {
-            mapping.remove(index);
+        if let Some(mut mutation) = self.heap.object_mutation(object) {
+            mutation.unmap_argument(index);
         }
     }
 }

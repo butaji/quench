@@ -134,14 +134,14 @@ impl Vm {
             return Err(self.type_error(p, "evaluated module namespace is invalid".into()));
         };
         if self.heap.copy_property_storage(&source, target)
-            && let Some(target) = self.object_data_mut(target)
+            && let Some(mut edge) = self.heap.object_mutation(target)
         {
-            target.mutation().set_prototype(source.proto());
+            edge.set_prototype(source.proto());
             if source.is_module_namespace() {
-                target.set_module_namespace();
+                edge.set_module_namespace();
             }
-            target.set_module_bindings(source.module_bindings().to_vec());
-            target.set_deferred_module(None);
+            edge.set_module_bindings(source.module_bindings().to_vec());
+            edge.set_deferred_module(None);
         }
         self.invalidate_site_caches();
         Ok(())
@@ -226,9 +226,7 @@ impl Vm {
             values.push((name, value));
         }
         let namespace = self.module_namespace(values)?;
-        if let Some(object) = self.object_data_mut(namespace) {
-            object.set_module_bindings(bindings);
-        }
+        self.heap.set_fresh_module_bindings(namespace, bindings);
         Ok(namespace)
     }
 
@@ -302,9 +300,7 @@ impl Vm {
         namespace_tag: &str,
     ) -> Result<Value, JsError> {
         let namespace = self.heap.alloc_object(Self::empty_object(Value::NULL));
-        if let Some(object) = self.object_data_mut(namespace) {
-            object.set_module_namespace();
-        }
+        self.heap.set_fresh_module_namespace(namespace);
         self.mark_object_dictionary(namespace, DictionaryTrigger::ModuleNamespace);
         self.define_namespace_exports(namespace, exports)?;
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
@@ -316,8 +312,8 @@ impl Vm {
                 PropertyAttributes::FROZEN,
             );
         }
-        if let Some(object) = self.object_data_mut(namespace) {
-            object.mutation().set_integrity(Integrity::Extensible(false));
+        if let Some(mut edge) = self.heap.object_mutation(namespace) {
+            edge.set_integrity(Integrity::Extensible(false));
         }
         Ok(namespace)
     }

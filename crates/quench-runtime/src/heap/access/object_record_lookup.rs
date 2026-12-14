@@ -69,7 +69,7 @@ impl Heap {
     }
 
     #[inline(always)]
-    pub(crate) fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
+    pub(in crate::heap) fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let object = unsafe { self.object_records.get_live_mut(record_id) };
@@ -119,7 +119,7 @@ impl Heap {
     /// `object_mut` for a store of `stored`: the write barrier applies only when `stored`
     /// is a heap reference.
     #[inline(always)]
-    pub(crate) fn object_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
+    pub(in crate::heap) fn object_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             // A narrow run stays: the stores that borrow this way (`property_set`) take a

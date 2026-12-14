@@ -6,11 +6,10 @@ impl Heap {
     pub(crate) fn sparse_set(&mut self, object: Value, index: usize, value: Value) {
         self.note_prototype_elements(object);
         self.write_barrier(object);
-        let Some(record) = self.object_mut(object) else {
+        let Some(mut mutation) = self.object_mutation(object) else {
             return;
         };
-        record.mark_sparse_elements();
-        let elements = record.sparse_mut();
+        let elements = mutation.sparse_elements();
         elements.values.insert(index, value);
         elements.length = elements.length.max(index.saturating_add(1));
         let (length, sparse_count) = (elements.length, elements.values.len());
@@ -44,11 +43,10 @@ impl Heap {
             self.materialize_sparse(array, length);
             return;
         }
-        let Some(record) = self.object_mut(array) else {
+        let Some(mut mutation) = self.object_mutation(array) else {
             return;
         };
-        record.mark_sparse_elements();
-        let elements = record.sparse_mut();
+        let elements = mutation.sparse_elements();
         if length < elements.length {
             elements.values.retain(|index, _| *index < length);
         }
@@ -56,7 +54,9 @@ impl Heap {
     }
     /// Moves `object`'s sparse part into dense storage of `length` values.
     pub(super) fn materialize_sparse(&mut self, object: Value, length: usize) {
-        let sparse = self.object_mut(object).and_then(Object::take_sparse);
+        let sparse = self
+            .object_mutation(object)
+            .and_then(|mut mutation| mutation.take_sparse());
         self.grow_elements(object, |elements| {
             let dense_length = elements.len();
             elements.resize(length, Value::DELETED);

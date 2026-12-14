@@ -374,9 +374,9 @@ impl Vm {
         }
         let extensible = self.object_data(holder).is_some_and(Object::is_extensible);
         if !extensible {
-            self.object_data_mut(holder)
+            self.heap.object_mutation(holder)
                 .expect("sealed intrinsic holder")
-                .mutation().set_integrity(Integrity::Extensible(true));
+                .set_integrity(Integrity::Extensible(true));
         }
         let key = self.property_key_value(key);
         let record =
@@ -385,9 +385,9 @@ impl Vm {
             vm.define_own_property_record(p, holder, key, record)
         });
         if !extensible {
-            self.object_data_mut(holder)
+            self.heap.object_mutation(holder)
                 .expect("sealed intrinsic holder")
-                .mutation().set_integrity(Integrity::Extensible(false));
+                .set_integrity(Integrity::Extensible(false));
         }
         result
     }

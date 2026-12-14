@@ -155,8 +155,8 @@ mod tests {
     use crate::testing::{Relabel, leaf, observed, profitable, program};
     use crate::dependencies::Dependencies;
 
-    const A: Dep = Dep::new(1);
-    const B: Dep = Dep::new(2);
+    const A: Dep = Dep::owner(1);
+    const B: Dep = Dep::owner(2);
 
     fn no_build<R>() -> Result<Plan<Pending, R>, Decline<()>> {
         unreachable!("a memo hit must not specialize again")

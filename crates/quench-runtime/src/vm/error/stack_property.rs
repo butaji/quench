@@ -24,7 +24,7 @@ impl Vm {
         let outcome = self.format_error_stack(program, receiver_root, &records, &mut roots);
         if let Ok(value) = outcome {
             let target = self.heap.root_value(receiver_root).unwrap();
-            if let Some(object) = self.object_data_mut(target) {
+            if let Some(mut object) = self.heap.object_mutation(target) {
                 object.set_stack_data(StackData::Formatted(value));
             }
         }
@@ -189,7 +189,8 @@ impl Vm {
     /// `constructor_opt`, without defining the accessor again.
     pub(super) fn capture_constructed_error_stack(&mut self, error: Value, constructor_opt: Value) {
         let data = self.captured_stack_data(constructor_opt);
-        self.object_data_mut(error)
+        self.heap
+            .object_mutation(error)
             .expect("a constructed error is an object")
             .set_stack_data(data);
     }
@@ -235,7 +236,8 @@ impl Vm {
         data: StackData,
     ) -> Result<(), JsError> {
         self.define_error_stack_property(program, target)?;
-        self.object_data_mut(target)
+        self.heap
+            .object_mutation(target)
             .expect("stack target remains object-like")
             .set_stack_data(data);
         Ok(())
@@ -278,11 +280,12 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if let Some(object) = self.object_data_mut(receiver)
-            && matches!(
-                object.stack_data(),
-                Some(StackData::Captured { .. } | StackData::Formatted(_))
-            )
+        let holds_stack = matches!(
+            self.object_data(receiver).and_then(|object| object.stack_data()),
+            Some(StackData::Captured { .. } | StackData::Formatted(_))
+        );
+        if holds_stack
+            && let Some(mut object) = self.heap.object_mutation(receiver)
         {
             object.set_stack_data(StackData::Formatted(value));
         }

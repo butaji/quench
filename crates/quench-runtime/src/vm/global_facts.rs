@@ -212,8 +212,8 @@ impl Vm {
         };
         let Some(table) = self
             .heap
-            .object_mut(globals)
-            .map(crate::heap::Object::global_values_table)
+            .object_mutation(globals)
+            .map(|mut edge| edge.observe_global_values())
         else {
             return GlobalRead::Dynamic;
         };
@@ -287,8 +287,8 @@ impl Vm {
         }?;
         let table = self
             .heap
-            .object_mut(globals)
-            .map(crate::heap::Object::global_values_table)?;
+            .object_mutation(globals)
+            .map(|mut edge| edge.observe_global_values())?;
         let cell = GlobalCell::Slot(u32::from(hint.slot));
         note_slot_store(table, cell, store);
         let inherited = self.heap.object(globals)?.was_used_as_prototype();
@@ -328,8 +328,8 @@ impl Vm {
         let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
-            .object_mut(globals)
-            .map(crate::heap::Object::global_values_table)?;
+            .object_mutation(globals)
+            .map(|mut edge| edge.observe_global_values())?;
         let held =
             crate::heap::global_value_fact(table, GlobalCell::Binding(u32::try_from(index).ok()?))
                 .is_some();
@@ -351,8 +351,8 @@ impl Vm {
         let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
-            .object_mut(self.realm.globals)
-            .map(crate::heap::Object::global_values_table)?;
+            .object_mutation(self.realm.globals)
+            .map(|mut edge| edge.observe_global_values())?;
         crate::heap::global_value_fact(table, GlobalCell::Binding(u32::try_from(index).ok()?))
     }
 

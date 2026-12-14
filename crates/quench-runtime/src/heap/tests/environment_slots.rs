@@ -210,7 +210,7 @@ fn raw_slot_admission_records_write_domain_before_exposing_storage() {
     let pointer = unsafe { heap.flat_property_mut_ptr_unchecked(object, 0, Type::ANY) }.unwrap();
     assert_eq!(heap.slot_type(2, 0), Type::ANY);
     // A reference-capable region logs its owner before its no-GC raw writes.
-    heap.object_store_mut(object, object).unwrap();
+    heap.log_self_store(object).unwrap();
     unsafe {
         pointer.write(child);
     }

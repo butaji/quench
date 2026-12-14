@@ -198,7 +198,7 @@ mod tests {
     use crate::testing::{Relabel, leaf, observed, program};
     use crate::dependencies::Dependencies;
 
-    const DEP: Dep = Dep::new(7);
+    const DEP: Dep = Dep::owner(7);
 
     #[test]
     fn a_plan_built_for_generation_one_goes_stale_after_a_bump() {

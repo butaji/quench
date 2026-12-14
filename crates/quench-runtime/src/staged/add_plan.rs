@@ -345,17 +345,17 @@ mod tests {
             !add_by(&mut heap, object, other, Value::integer(1)),
             "the object is of another shape"
         );
-        heap.object_mut(object)
+        heap.object_mutation(object)
             .expect("an object")
-            .mutation().set_integrity(crate::heap::mutation::Integrity::Extensible(false));
+            .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         assert!(
             !add_by(&mut heap, object, first, Value::integer(1)),
             "a non-extensible object takes no property"
         );
-        heap.object_mut(object)
+        heap.object_mutation(object)
             .expect("an object")
-            .mutation().set_integrity(crate::heap::mutation::Integrity::Extensible(true));
-        heap.object_mut(object)
+            .set_integrity(crate::heap::mutation::Integrity::Extensible(true));
+        heap.object_mutation(object)
             .expect("an object")
             .mark_as_prototype();
         assert!(

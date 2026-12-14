@@ -37,7 +37,7 @@ impl quench_rows::Fact for ClosedWorld {
 
 /// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
 /// changed script, never patched).
-const PROGRAM: quench_rows::Dep = quench_rows::Dep::new(CLOSED_WORLD);
+const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
 
 /// The snapshot an image is specialized against: the closed world, proven of `program` at the edge, or why the
 /// program is outside the contract.

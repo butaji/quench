@@ -27,9 +27,10 @@ impl Vm {
         if self.typed_array_length_is_variable(source) {
             return Ok(false);
         }
-        self.object_data_mut(source)
+        self.heap
+            .object_mutation(source)
             .expect("PreventExtensions target is an object")
-            .mutation().set_integrity(Integrity::Extensible(false));
+            .set_integrity(Integrity::Extensible(false));
         Ok(true)
     }
 

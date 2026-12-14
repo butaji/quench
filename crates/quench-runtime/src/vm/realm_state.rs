@@ -307,7 +307,7 @@ impl Vm {
     /// The write is noted whether or not code read the global scope yet (`Object::note_global_binding_write`).
     fn note_global_lexical_write(&mut self, index: usize) {
         if let Ok(index) = u32::try_from(index)
-            && let Some(globals) = self.heap.object_mut(self.realm.globals)
+            && let Some(mut globals) = self.heap.object_mutation(self.realm.globals)
         {
             globals.note_global_binding_write(index);
         }

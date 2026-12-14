@@ -124,7 +124,8 @@ impl Vm {
                 .is_some_and(|v| !v.is_undefined()),
         };
         if keep && self.atom.meta_hooks.atoms.is_some() {
-            self.object_data_mut(descriptor)
+            self.heap
+                .object_mutation(descriptor)
                 .expect("descriptor checked as object")
                 .set_descriptor_hooks(hooks);
         }
@@ -151,9 +152,10 @@ impl Vm {
         if !proto.is_null() {
             self.adopt_prototype(proto);
         }
-        self.object_data_mut(target)
+        self.heap
+            .object_mutation(target)
             .expect("target object")
-            .mutation().set_prototype(proto);
+            .set_prototype(proto);
         self.invalidate_after_prototype_change(target, keeps_shape);
     }
 

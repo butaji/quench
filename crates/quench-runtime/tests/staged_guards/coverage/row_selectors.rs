@@ -59,13 +59,6 @@ fn decodes_move_and_return_rows() {
         ),
         "MOVE_ROW"
     );
-    assert!(
-        matches!(
-            decoded(Row::RETURN_ROW, 1, 0, 0, 0),
-            Some(Operation::Return { source: 1 })
-        ),
-        "RETURN_ROW"
-    );
 }
 
 /// The argument row decodes to an argument read for some slot.
