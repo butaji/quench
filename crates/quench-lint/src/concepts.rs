@@ -251,58 +251,78 @@ const ANALYSES: &[(&str, &[&str])] = &[
     ("lane-leaders", &["=leaders(", "::leaders("]),
 ];
 
-/// Records the concept measures of the production files among `files`.
-pub fn scan(files: &[PathBuf], measures: &mut Measures) {
-    let parsed: Vec<(String, syn::File)> = files
-        .iter()
-        .filter_map(|path| {
-            let file = path.display().to_string();
-            if crate::in_test_path(&file) || file.contains(LINT_SOURCES) {
-                return None;
-            }
-            let source = fs::read_to_string(path).ok()?;
-            Some((file, syn::parse_file(&source).ok()?))
-        })
-        .collect();
-    let staged_traits: Vec<String> = parsed
-        .iter()
-        .filter(|(file, _)| file.contains(STAGED))
-        .flat_map(|(_, syntax)| trait_names(syntax))
-        .collect();
-    let mut found = Found::default();
-    for (file, syntax) in &parsed {
-        found.read(file, syntax, &staged_traits);
-    }
-    for (concept, count) in CONCEPTS.iter().zip(found.twins) {
-        measures.insert(format!("concept_twin {}", concept.name), count);
-    }
-    for ((analysis, _), count) in ANALYSES.iter().zip(found.runs) {
-        measures.insert(format!("concept_runs {analysis}"), count);
-    }
+fn production(file: &str) -> bool {
+    !crate::in_test_path(file) && !file.contains(LINT_SOURCES)
 }
 
-/// The counts so far, in the order of `CONCEPTS` and `ANALYSES`.
-struct Found {
-    twins: Vec<usize>,
-    runs: Vec<usize>,
-}
-
-impl Default for Found {
-    fn default() -> Self {
-        Self {
-            twins: vec![0; CONCEPTS.len()],
-            runs: vec![0; ANALYSES.len()],
+/// Only trait names must outlive the file that declares them.
+pub fn staged_traits(files: &[PathBuf]) -> Vec<String> {
+    #[derive(Default)]
+    struct Traits(Vec<String>);
+    impl<'ast> Visit<'ast> for Traits {
+        fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+            self.0.push(item.ident.to_string());
         }
     }
+    let mut traits = Traits::default();
+    for path in files {
+        let file = path.display().to_string();
+        if file.contains(STAGED)
+            && production(&file)
+            && let Ok(source) = fs::read_to_string(path)
+            && source.contains("trait")
+            && let Ok(syntax) = syn::parse_file(&source)
+        {
+            traits.visit_file(&syntax);
+        }
+    }
+    traits.0
+}
+
+#[derive(Default)]
+pub struct Found {
+    twins: [usize; CONCEPTS.len()],
+    runs: [usize; ANALYSES.len()],
 }
 
 impl Found {
-    fn read(&mut self, file: &str, syntax: &syn::File, staged_traits: &[String]) {
+    pub fn merge(&mut self, part: Self) {
+        for (sum, count) in self
+            .twins
+            .iter_mut()
+            .chain(&mut self.runs)
+            .zip(part.twins.into_iter().chain(part.runs))
+        {
+            *sum += count;
+        }
+    }
+
+    pub fn record(self, measures: &mut Measures) {
+        for (concept, count) in CONCEPTS.iter().zip(self.twins) {
+            measures.insert(format!("concept_twin {}", concept.name), count);
+        }
+        for ((analysis, _), count) in ANALYSES.iter().zip(self.runs) {
+            measures.insert(format!("concept_runs {analysis}"), count);
+        }
+    }
+
+    pub fn scan(
+        &mut self,
+        file: &str,
+        source: &crate::normalize::Source,
+        staged_traits: &[String],
+    ) {
+        if !production(file) {
+            return;
+        }
+        let Some(syntax) = source.original() else {
+            return;
+        };
         let mut items = Items {
             staged_traits,
             ..Items::default()
         };
-        items.visit_file(syntax);
+        items.visit_file(&syntax);
         for (concept, twins) in CONCEPTS.iter().zip(self.twins.iter_mut()) {
             if !concept.homes.iter().any(|home| file.contains(home)) {
                 *twins += concept
@@ -329,49 +349,27 @@ fn names_act(name: &str, part: &str) -> bool {
         .any(|(at, _)| !name[at + part.len()..].starts_with('d'))
 }
 
-/// The names of the traits `syntax` declares, at any depth of modules.
-fn trait_names(syntax: &syn::File) -> Vec<String> {
-    #[derive(Default)]
-    struct Traits(Vec<String>);
-    impl<'ast> Visit<'ast> for Traits {
-        fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
-            self.0.push(item.ident.to_string());
-        }
-    }
-    let mut traits = Traits::default();
-    traits.visit_file(syntax);
-    traits.0
-}
-
 /// A file's production items: the names of its functions and its token text. The methods of an
 /// implementation of a staged trait (`staged_traits`) are projections, not definitions.
 #[derive(Default)]
 struct Items<'a> {
-    functions: Vec<String>,
-    /// Each function of `functions` with the last path segment of each parameter type.
-    parameters: Vec<(String, Vec<String>)>,
+    /// Each function name with the last path segment of each parameter type.
+    functions: Vec<(String, Vec<String>)>,
     text: String,
     staged_traits: &'a [String],
 }
 
 impl Items<'_> {
     fn count(&self, mark: &Mark) -> usize {
+        let functions = self.functions.iter();
         match mark {
-            Mark::Function(name) => self
-                .functions
-                .iter()
-                .filter(|function| function == name)
-                .count(),
-            Mark::Taking(name, ty) => self
-                .parameters
-                .iter()
+            Mark::Function(name) => functions.filter(|(function, _)| function == name).count(),
+            Mark::Taking(name, ty) => functions
                 .filter(|(function, types)| function == name && types.iter().any(|t| t == ty))
                 .count(),
             Mark::Spelled(text) => self.text.matches(text).count(),
-            Mark::Named(parts) => self
-                .functions
-                .iter()
-                .filter(|function| parts.iter().any(|part| names_act(function, part)))
+            Mark::Named(parts) => functions
+                .filter(|(function, _)| parts.iter().any(|part| names_act(function, part)))
                 .count(),
         }
     }
@@ -389,8 +387,7 @@ impl Items<'_> {
                 syn::FnArg::Receiver(_) => None,
             })
             .collect();
-        self.parameters.push((name.clone(), types));
-        self.functions.push(name);
+        self.functions.push((name, types));
     }
 
     fn take(&mut self, tokens: impl ToTokens) {
