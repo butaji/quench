@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::bytecode::ResidualProgram;
+use crate::vm::tier_policy::Depth;
 
 impl Vm {
     /// Lowers function `id` of `code` where its unlowered runs are done, no frame of it is
@@ -10,7 +11,7 @@ impl Vm {
     /// Programs may share `code` (`ProgramStore::insert_shared`): a frame of any of them counts.
     #[inline(always)]
     pub(super) fn promote_tier0_if_due(&self, code: &ResidualProgram, id: u32) {
-        if code.tier0_due(id as usize, crate::vm::tier_policy::WARMUP_RUNS) {
+        if code.tier0_due(id as usize, Depth::Interpreter, Depth::Interpreter) {
             self.promote_tier0_unless_running(code, id);
         }
     }
@@ -53,10 +54,7 @@ impl Vm {
                 self.promote_tier0_if_due(code, function);
             }
             code.runs_tier0(function as usize)
-                && code.tier0_blocked(
-                    function as usize,
-                    crate::vm::tier_policy::TIER0_BLOCKED_RUNS,
-                )
+                && code.tier0_blocked(function as usize, Depth::Lane, Depth::Lane)
         });
         self.programs
             .call_may_derive_in_lane(program, function, blocked, now)
@@ -66,7 +64,7 @@ impl Vm {
     /// `code` where it runs unlowered, unpinned, with no frame of it live.
     fn promote_tier0_now(&self, code: &ResidualProgram, id: u32) {
         // No runs are counted: an unlowered, unpinned function is due at once.
-        if code.tier0_due(id as usize, 0) {
+        if code.tier0_due_now(id as usize) {
             self.promote_tier0_unless_running(code, id);
         }
     }

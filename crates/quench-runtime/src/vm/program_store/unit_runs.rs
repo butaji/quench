@@ -5,21 +5,14 @@
 //! the column through `Vm::runs` and `promotion_due`; no tier keeps a count of its own.
 
 use super::*;
-use crate::vm::tier_policy::WARMUP_RUNS;
+use crate::vm::tier_policy::{Depth, promotion_due};
 use std::cell::Cell;
 
-/// Whether `unit` has run enough times to promote. The threshold is the fixed `WARMUP_RUNS`
-/// for now. The JIT thread replaces this body with the ski-rental formula
-/// (`R* = ((1+p)c_k + λm_k)/(e_d − e_k)`); its costs come from the `CostTable`, not from here.
-pub(super) fn promotion_due(runs: u32, _unit: u32) -> bool {
-    runs >= u32::from(WARMUP_RUNS)
-}
-
-/// Counts one run of `unit` toward promotion, held at the promotion threshold; true once the
-/// unit's runs are due. A run that finds the count due is not counted.
-pub(super) fn deferred_run_completes(runs: &Cell<u32>, unit: u32) -> bool {
+/// Counts one run of `unit` toward the move from `from` to `to`, held at the decision's threshold;
+/// true once the unit's runs are due. A run that finds the count due is not counted.
+pub(super) fn deferred_run_completes(runs: &Cell<u32>, unit: u32, from: Depth, to: Depth) -> bool {
     let held = runs.get();
-    if promotion_due(held, unit) {
+    if promotion_due(held, unit, from, to) {
         return true;
     }
     runs.set(held + 1);

@@ -1,6 +1,7 @@
 //! ProgramStore: lane views.
 
 use super::*;
+use crate::vm::tier_policy::Depth;
 
 impl ProgramStore {
     #[inline]
@@ -172,12 +173,14 @@ impl ProgramStore {
             return Some(view.as_ptr());
         }
         let code = entry.residual.function_get(function as usize)?;
-        if !deferred_run_completes(entry.unit_runs.get(function as usize)?, function) && !may_loop(code)
+        if !deferred_run_completes(
+            entry.unit_runs.get(function as usize)?,
+            function,
+            Depth::Interpreter,
+            Depth::Lane,
+        ) && !may_loop(code)
             || entry.residual.runs_tier0(function as usize)
-                && !entry.residual.tier0_blocked(
-                    function as usize,
-                    crate::vm::tier_policy::TIER0_BLOCKED_RUNS,
-                )
+                && !entry.residual.tier0_blocked(function as usize, Depth::Lane, Depth::Lane)
         {
             return None;
         }
@@ -205,7 +208,9 @@ impl ProgramStore {
             || entry
                 .unit_runs
                 .get(function as usize)
-                .is_some_and(|runs| now || deferred_run_completes(runs, function))
+                .is_some_and(|runs| {
+                    now || deferred_run_completes(runs, function, Depth::Interpreter, Depth::Lane)
+                })
                 && (unlowered || !entry.residual.runs_tier0(function as usize))
     }
 

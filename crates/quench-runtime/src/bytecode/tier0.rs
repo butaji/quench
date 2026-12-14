@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::{Function, FunctionSlot, ProgramKind, RecordUse, RegisterRoots, ResidualProgram};
+use crate::vm::tier_policy::{Depth, promotion_due};
 
 /// A function's unlowered record, the runs it made, and whether a lane view derived from it,
 /// in any program sharing the record (`ResidualProgram::pin_tier0`).
@@ -142,29 +143,39 @@ impl ResidualProgram {
         Some(tier0.record())
     }
 
-    /// Whether function `index` runs unlowered, unpinned, and made its `runs`, counting the
-    /// one asked for.
-    pub(crate) fn tier0_due(&self, index: usize, runs: u8) -> bool {
+    /// The unlowered copy of function `index`, where it runs unlowered and no lane view pins it.
+    fn unpinned_tier0(&self, index: usize) -> Option<&Tier0> {
         let slot = &self.functions[index];
         if slot.record.get().is_some() {
-            return false;
+            return None;
         }
-        let Some(tier0) = slot.tier0.get().filter(|tier0| !tier0.pinned.get()) else {
+        slot.tier0.get().filter(|tier0| !tier0.pinned.get())
+    }
+
+    /// Whether function `index` runs unlowered, unpinned, and is due to move from `from` to `to`
+    /// (`promotion_due`), counting the run asked for.
+    pub(crate) fn tier0_due(&self, index: usize, from: Depth, to: Depth) -> bool {
+        let Some(tier0) = self.unpinned_tier0(index) else {
             return false;
         };
         let made = tier0.runs.get();
-        if made >= runs {
+        if promotion_due(u32::from(made), index as u32, from, to) {
             return true;
         }
         tier0.runs.set(made + 1);
         false
     }
 
-    /// Whether function `index` still runs unlowered after its lowering, due, was blocked on
-    /// the calls up to `runs` (counting the one asked for) by a live frame of it: a recursion
-    /// that never unwinds to a call free of it, as a renderer's tree walk. Its lane view then
-    /// derives from the unlowered record, which pins it, instead of every call leaving the lane.
-    pub(crate) fn tier0_blocked(&self, index: usize, runs: u8) -> bool {
+    /// Whether function `index` runs unlowered and unpinned: due at once, with no runs to wait for.
+    pub(crate) fn tier0_due_now(&self, index: usize) -> bool {
+        self.unpinned_tier0(index).is_some()
+    }
+
+    /// Whether function `index` still runs unlowered after its lowering, due, was blocked by a live
+    /// frame of it until it is due to move from `from` to `to` (counting the run asked for): a
+    /// recursion that never unwinds to a call free of it, as a renderer's tree walk. Its lane view
+    /// then derives from the unlowered record, which pins it, instead of every call leaving the lane.
+    pub(crate) fn tier0_blocked(&self, index: usize, from: Depth, to: Depth) -> bool {
         let Some(tier0) = self.functions[index]
             .tier0
             .get()
@@ -173,7 +184,7 @@ impl ResidualProgram {
             return false;
         };
         let made = tier0.runs.get();
-        if made >= runs {
+        if promotion_due(u32::from(made), index as u32, from, to) {
             return true;
         }
         tier0.runs.set(made + 1);
