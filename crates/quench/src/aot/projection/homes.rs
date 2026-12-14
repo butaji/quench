@@ -12,7 +12,7 @@ use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::typed_ir::{Reals, Type};
 
 pub(super) use quench_layers::engine::closed::{int32_slot, rep_of, text_word};
-use quench_layers::engine::closed::{join, optional};
+use quench_layers::engine::closed::{convert, join, optional};
 
 /// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, an
 /// int32-or-`undefined`. A register
@@ -145,36 +145,15 @@ pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, r
     };
     let first = convert(builder, value, rep, home)?;
     builder.def_var(variable, first);
-    // The homes kept beside one of a Number: the other Number home, and the int32-or-`undefined` home.
-    let numbers = |&(other, rep): &(Variable, Rep)| other != variable && matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional);
-    let beside = [INT32, FLOAT64, OPTIONAL].map(|at| vars[at].filter(numbers));
-    let number = matches!(home, Rep::Int32 | Rep::Float64 | Rep::Optional);
-    for (variable, home) in beside.into_iter().flatten().filter(|_| number) {
-        let second = convert(builder, value, rep, home)?;
-        builder.def_var(variable, second);
+    // An absent word has no numeric payload. Only a number can feed another numeric home.
+    if matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional) {
+        let numbers = [INT32, FLOAT64, OPTIONAL].into_iter().filter_map(|at| vars[at]);
+        for (other, target) in numbers.filter(|(other, _)| *other != variable) {
+            let second = convert(builder, value, rep, target)?;
+            builder.def_var(other, second);
+        }
     }
     Ok(())
-}
-
-/// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64
-/// narrowed, either as the int32-or-`undefined` word, that word as a Number, `undefined`'s or `null`'s word as its
-/// absent int32. A narrowed value is read only where the solve proves it an int32, so the truncation is exact.
-/// `Err` names a home a value of another class reaches.
-pub(super) fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep) -> Result<ir::Value, Rep> {
-    Ok(match (rep, home) {
-        (rep, home) if rep == home => value,
-        (Rep::Int32, Rep::Float64) => code::widen(builder, value),
-        (Rep::Float64, Rep::Int32) => code::narrow(builder, value),
-        (Rep::Int32, Rep::Optional) => code::optional_of_int32(builder, value),
-        (Rep::Float64, Rep::Optional) => code::optional_of_number(builder, value),
-        (Rep::Optional, Rep::Float64) => code::optional_number(builder, value),
-        (Rep::Optional, Rep::Int32) => {
-            let number = code::optional_number(builder, value);
-            code::narrow(builder, number)
-        }
-        (Rep::Word, Rep::Optional) => code::optional_of_absent(builder, value),
-        (_, home) => return Err(home),
-    })
 }
 
 /// The machine type of a register of representation `rep` (`None`: no word).
@@ -397,10 +376,10 @@ impl Homes for Registers<'_> {
     }
 }
 
-/// Whether the program's constant `operand` is an int32 (not `-0`).
+/// Whether the program's constant `operand` has int32 storage.
 pub(super) fn constant_is_int32(program: &ResidualProgram, operand: Operand) -> bool {
     operand.constant_index()
         .and_then(|index| quench_runtime::staged::Constant::from_pool(program, usize::from(index)))
-        .and_then(|constant| constant.immediate()?.number_int32())
+        .and_then(|constant| constant.immediate()?.as_int())
         .is_some()
 }

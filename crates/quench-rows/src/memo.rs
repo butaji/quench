@@ -10,6 +10,7 @@
 //! fourth, keyed by (code, owner).
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry as Slot;
 use std::hash::Hash;
 
 use crate::admission::{Admission, CodeBudget, Declined, admit};
@@ -23,28 +24,37 @@ use crate::registry::{FrameId, Registry};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
     combinator: Combinator,
-    evidence: Vec<Stamp>,
+    evidence: Evidence,
 }
 
-/// Sorted and unique: the form in which two stamp sets are equal exactly when they hold the same stamps.
-fn normalized(mut evidence: Vec<Stamp>) -> Vec<Stamp> {
-    evidence.sort_unstable();
-    evidence.dedup();
-    evidence
+/// A quickened site's single stamp fits inside the key, including in
+/// reverse-index entries. Only a group of dependencies needs a slice.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Evidence {
+    One(Stamp),
+    Group(Box<[Stamp]>),
 }
 
 impl Key {
+    pub fn single(combinator: Combinator, stamp: Stamp) -> Self {
+        Self { combinator, evidence: Evidence::One(stamp) }
+    }
+
     pub fn new(combinator: Combinator, evidence: Vec<Stamp>) -> Self {
-        Self {
-            combinator,
-            evidence: normalized(evidence),
+        let stamps = Stamp::canonical(evidence);
+        match stamps.as_slice() {
+            [stamp] => Self::single(combinator, *stamp),
+            _ => Self { combinator, evidence: Evidence::Group(stamps.into_boxed_slice()) },
         }
     }
     pub fn combinator(&self) -> &Combinator {
         &self.combinator
     }
     pub fn evidence(&self) -> &[Stamp] {
-        &self.evidence
+        match &self.evidence {
+            Evidence::One(stamp) => std::slice::from_ref(stamp),
+            Evidence::Group(stamps) => stamps,
+        }
     }
 }
 
@@ -137,16 +147,18 @@ impl<R> Memo<Key, R> {
         key: Key,
         build: impl FnOnce() -> Result<Plan<Pending, R>, Decline<F>>,
     ) -> Result<&Entry<Live, R>, MemoError<F>> {
-        if self.contains(&key) {
-            return Ok(&self.entries[&key]);
-        }
+        let slot = match self.entries.entry(key) {
+            Slot::Occupied(hit) => return Ok(hit.into_mut()),
+            Slot::Vacant(slot) => slot,
+        };
         let plan = build().map_err(MemoError::Declined)?;
-        if normalized(plan.stamps().to_vec()) != key.evidence {
+        if plan.stamps() != slot.key().evidence() {
             return Err(MemoError::EvidenceMismatch);
         }
         let admitted = admit(admission, budget).map_err(MemoError::Unadmitted)?;
         let entry = lifecycle::install(plan, admitted, registry).map_err(MemoError::Stale)?;
-        Ok(self.insert(key, entry))
+        self.frames.insert(entry.frame(), slot.key().clone());
+        Ok(slot.insert(entry))
     }
 }
 
@@ -173,6 +185,29 @@ mod tests {
     fn key_on(op: u16, dep: Dep, generation: Generation, edge: &Edge<'_>) -> (Key, Snapshot) {
         let snapshot = observed(edge, dep, generation);
         (Key::new(leaf(op), snapshot.stamps()), snapshot)
+    }
+
+    #[test]
+    fn stamps_are_a_set_across_keys_snapshots_and_plans() {
+        Edge::scope(|edge| {
+            let a = observed(edge, A, Generation::INITIAL);
+            let b = observed(edge, B, Generation::INITIAL);
+            let snapshot = Snapshot::new(
+                vec![],
+                vec![b.stable()[0], a.stable()[0]],
+                vec![],
+                vec![a.proofs()[0], b.proofs()[0]],
+            );
+            let first = a.proofs()[0].stamp();
+            let second = b.proofs()[0].stamp();
+            assert_eq!(Key::single(leaf(1), first), Key::new(leaf(1), vec![first, first]));
+            let key = Key::new(leaf(1), vec![second, first, second]);
+            assert_eq!(key.evidence(), &[first, second]);
+            let plan = abstraction_plan(&Proofs, &snapshot);
+            assert_eq!(plan.stamps(), key.evidence());
+            let newer = Stamp { generation: Generation(2), ..first };
+            assert_eq!(Stamp::canonical(vec![newer, first, newer]), [first, newer]);
+        });
     }
 
     #[test]

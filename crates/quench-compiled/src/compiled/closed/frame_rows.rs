@@ -14,8 +14,8 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn register_type(&self, register: Register) -> Option<quench_runtime::typed_ir::Type> {
         match self.homes.fact(register) {
             Rep::Int32 => Some(quench_runtime::typed_ir::Type::INT32),
-            Rep::Float64 | Rep::Optional => Some(quench_runtime::typed_ir::Type::NUMBER),
-            Rep::Word | Rep::Static => self.homes.proven_type(register),
+            Rep::Float64 => Some(quench_runtime::typed_ir::Type::NUMBER),
+            Rep::Word | Rep::Static | Rep::Optional => self.homes.proven_type(register),
             Rep::Byte => None,
         }
     }
@@ -94,6 +94,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         match self.operand(stage, Operand::register(register))? {
             (word, Rep::Word) => Some(text::word_truth(stage, word, false)),
             (word, Rep::Byte) => Some(word),
+            (word, Rep::Optional) => Some(closed_code::optional_present(stage.builder, word)),
             _ => None,
         }
     }

@@ -109,6 +109,16 @@ pub struct Stamp {
     pub generation: Generation,
 }
 
+impl Stamp {
+    /// Evidence is a set of dependency generations. Two generations of one
+    /// dependency stay distinct so the older one still rejects a stale plan.
+    pub(crate) fn canonical(mut stamps: Vec<Self>) -> Vec<Self> {
+        stamps.sort_unstable();
+        stamps.dedup();
+        stamps
+    }
+}
+
 /// A value fixed while `D` holds: a residual may fold it, recorded against `D` at a generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stable<T, D: Dependency> {

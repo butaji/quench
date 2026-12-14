@@ -59,11 +59,13 @@ impl Specializations {
         combinator: Combinator,
         build: impl FnOnce(&Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
-        let key = Key::new(combinator, vec![specialization.stamp()]);
+        let key = Key::single(combinator, specialization.stamp());
         let mut budget = NO_CODE;
         self.installed
-            .get_or_specialize(&mut self.registry, &QUICKENED, &mut budget, key, || build(&snapshot))
+            .get_or_specialize(&mut self.registry, &QUICKENED, &mut budget, key, || {
+                let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
+                build(&snapshot)
+            })
             .ok()
             .map(|entry| *entry.residual())
     }
