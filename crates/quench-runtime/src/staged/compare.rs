@@ -372,24 +372,27 @@ pub enum PairFact {
 }
 
 /// The representation of a compared operand's word, as a frame names it: a Number of either domain, an absent-capable
-/// Number, a word, a byte, or none the pair's facts can decide (`Other`).
+/// Number (an int32-or-absent word, `Optional`, or a Number-or-undefined binary64, `MaybeNumber`), a word, a byte, or
+/// none the pair's facts can decide (`Other`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Held {
     Int32,
     Float64,
     Optional,
+    MaybeNumber,
     Word,
     Byte,
     Other,
 }
 
 /// The `PairFact` the operands' representations decide: two Numbers of one domain (int32 where both are int32), or,
-/// where `absent_equal`, two absent-capable Numbers (`Absent`); two words or two bytes by identity.
+/// where `absent_equal` or both may be absent, two absent-capable Numbers (`Absent`); two words or two bytes by identity.
 pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact> {
-    let number = |held: Held| matches!(held, Held::Int32 | Held::Float64 | Held::Optional);
-    // Converting two optional integers to binary64 would make two
+    let number = |held: Held| matches!(held, Held::Int32 | Held::Float64 | Held::Optional | Held::MaybeNumber);
+    let absent = |held: Held| matches!(held, Held::Optional | Held::MaybeNumber);
+    // Converting two absent-capable Numbers to binary64 would make two
     // missing values compare as NaNs. Equality must retain their kinds.
-    if (left, right) == (Held::Optional, Held::Optional) || (absent_equal && number(left) && number(right)) {
+    if (absent(left) && absent(right)) || (absent_equal && number(left) && number(right)) {
         return Some(PairFact::Absent);
     }
     match (left, right) {

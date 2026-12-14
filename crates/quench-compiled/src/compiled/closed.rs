@@ -51,13 +51,16 @@ pub use step::{Stepped, step};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an int32 or `undefined`/`null` as a word (`Optional`: the int32 sign-extended, absent
-/// `ValueLayout::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
-/// build knows, or one no single word holds, is no register word at all (`Static`).
+/// `ValueLayout::ABSENT_INT32`), a binary64 or `undefined` as an `f64` (`MaybeNumber`: `undefined` as the bits
+/// `ValueLayout::UNDEFINED_NUMBER`, which a read as a Number turns into NaN), an object's address (or 0 for `null`) as
+/// a word, a boolean as a byte; a value the build knows, or one no single word holds, is no register word at all
+/// (`Static`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rep {
     Int32,
     Float64,
     Optional,
+    MaybeNumber,
     Word,
     Byte,
     Static,
@@ -224,15 +227,16 @@ pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Opt
 }
 
 /// The truthiness of an operand's `(word, representation)`: a boolean's byte, a word's (an object's address, 0 for `null`)
-/// and an int32's whether it is not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`); a
-/// value the build holds whole has no word here.
+/// and an int32's whether it is not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`),
+/// which a Number-or-undefined binary64 shares (`undefined`'s bits are a NaN); a value the build holds whole has no
+/// word here.
 fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Value> {
     match operand {
         (word, Rep::Byte) => Some(word),
         (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
         // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
         (word, Rep::Optional) => Some(staged::closed_numbers::optional_truthy(stage.machine(), word)),
-        (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
+        (number, Rep::Float64 | Rep::MaybeNumber) => Some(quench_runtime::staged::number_machine::number_truthy(
             stage, number,
         )),
         (_, Rep::Static) => None,
@@ -240,7 +244,8 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
 }
 
 /// The int32 word of an operand's `(word, representation)` by its fact: an int32 as itself, a binary64 by ToInt32 (the
-/// truncation alone where `truncated`, else the total conversion), an int32-or-absent by its low half.
+/// truncation alone where `truncated`, else the total conversion), an int32-or-absent by its low half, a
+/// Number-or-undefined binary64 as its Number's (`undefined`'s NaN converts to 0).
 fn int32_word(
     stage: &mut Emit<'_, '_>,
     truncated: bool,
@@ -254,6 +259,10 @@ fn int32_word(
         (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage.machine(), word),
         // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
         (word, Rep::Optional) => staged::closed_access::narrow_int32(stage.machine(), word),
+        (word, Rep::MaybeNumber) => {
+            let number = closed_code::maybe_number(stage.builder, word);
+            return int32_word(stage, truncated, (number, Rep::Float64));
+        }
         _ => return None,
     })
 }

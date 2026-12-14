@@ -99,16 +99,18 @@ impl<H: Homes> ClosedFrame<'_, H> {
         let rep = held_rep(place.held);
         Some((byte_of(stage.builder, word, rep), rep))
     }
-    /// Writes `value` to the planned environment slot, widened where its place holds a binary64.
+    /// Writes `value` to the planned environment slot, widened where its place holds a binary64. A word a binary64 slot
+    /// takes is `undefined`'s (the slot's join admits no other word), which it holds as its Number-or-undefined binary64.
     pub(super) fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value) -> Option<()> {
         if let SlotAt::Known = self.plans.slot? {
             return Some(());
         }
         let (record, place, widen) = self.slot_record(stage)?;
-        let value = if widen {
-            widened(stage, value, place.held)
-        } else {
-            value
+        let word = stage.builder.func().dfg.value_type(value) == ir::types::I64;
+        let value = match place.held {
+            _ if widen => widened(stage, value, place.held),
+            staged::sealed::Held::Float64 if word => closed_code::maybe_of_absent(stage.builder, value),
+            _ => value,
         };
         staged::sealed::write(stage, record, place, value);
         Some(())

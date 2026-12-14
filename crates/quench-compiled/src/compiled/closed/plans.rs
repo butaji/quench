@@ -61,19 +61,20 @@ pub enum ElementAt {
     },
 }
 
-/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or a Number's NaN. The
-/// plan names it; the read builds it on the path the key is absent on, so the in-range path holds no constant.
+/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or, beside a binary64
+/// element, `undefined`'s Number-or-undefined binary64 (`ValueLayout::UNDEFINED_NUMBER`). The plan names it; the read
+/// builds it on the path the key is absent on, so the in-range path holds no constant.
 #[derive(Debug, Clone, Copy)]
 pub enum Absent {
     Word(ir::Type, i64),
-    Nan,
+    UndefinedNumber,
 }
 
 impl Absent {
     pub(super) fn ty(self) -> ir::Type {
         match self {
             Absent::Word(ty, _) => ty,
-            Absent::Nan => ir::types::F64,
+            Absent::UndefinedNumber => ir::types::F64,
         }
     }
 
@@ -87,7 +88,9 @@ impl Absent {
     pub(super) fn materialize(self, builder: &mut Builder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
-            Absent::Nan => closed_code::number(builder, f64::NAN),
+            Absent::UndefinedNumber => {
+                closed_code::absent_number(builder, staged::closed_numbers::Absent::Undefined)
+            }
         }
     }
 }
@@ -215,7 +218,8 @@ pub struct ClosedPlans {
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
-/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`.
+/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`,
+/// a Number-or-undefined binary64 `undefined` as `ValueLayout::UNDEFINED_NUMBER`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Absence {
     /// As NaN, which no number equals: an operator with no absent operand, or an equality with one.
@@ -264,6 +268,10 @@ impl ClosedPlans {
             }) if absent.widens(element) => {
                 return Some((word, Rep::Optional));
             }
+            Some(ElementAt::Optional {
+                absent: Absent::UndefinedNumber,
+                ..
+            }) => return Some((word, Rep::MaybeNumber)),
             Some(ElementAt::Optional { element: place, .. }) => {
                 return Some((word, held_rep(place.held)));
             }

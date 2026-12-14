@@ -1,7 +1,7 @@
 //! Storage is derived from the solved effects, independently of instruction
 //! encoding. A site has one contiguous run of fields in property order.
 //! Captured slots and fields share the same packing rule.
-use quench_runtime::staged::closed_numbers::{Absent, absent_bytes};
+use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
 use super::representation::{join, rep_of};
 use super::{Rep, SlotAt, closed_code, ir};
 use quench_runtime::staged::abstract_flow::Solved;
@@ -149,36 +149,35 @@ impl Storage {
         Ok(fields[at].1)
     }
 
-    /// Heap records and captured cells have the same initial value.
-    /// Zero-filled memory would encode an explicit null in a pointer slot.
+    /// Heap records and captured cells have the same initial value, `undefined` (`initial`).
+    /// Zero-filled memory would encode an explicit null in a pointer slot, and 0 in a binary64 one.
     pub fn initialize(&self, builder: &mut super::Builder<'_>, site: Site, address: ir::Value) {
         let Some(record) = self.records.get(site as usize) else {
             return;
         };
-        let mut missing = None;
-        for (_, place) in &self.fields[record.first..][..record.count] {
-            if let Some(place) = place
-                && place.held == Held::Word
-            {
-                let value = *missing.get_or_insert_with(|| {
-                    closed_code::absent(builder, Absent::Undefined)
-                });
-                super::field_write(builder, address, *place, value);
-            }
+        let (mut word, mut number) = (None, None);
+        for place in self.fields[record.first..][..record.count].iter().filter_map(|(_, place)| *place) {
+            let value = match place.held {
+                Held::Word => *word.get_or_insert_with(|| closed_code::absent(builder, Absent::Undefined)),
+                Held::Float64 => {
+                    *number.get_or_insert_with(|| closed_code::absent_number(builder, Absent::Undefined))
+                }
+                Held::Int32 | Held::Byte => continue,
+            };
+            super::field_write(builder, address, place, value);
         }
     }
 
-    /// A captured word starts as undefined. Static slots need no data.
+    /// A captured word starts as undefined (`initial`). Static slots need no data.
     pub fn cell_bytes(&self) -> Option<Vec<u8>> {
         if self.cell_words == 0 {
             return None;
         }
         let mut bytes = vec![0; self.cell_words * FIELD_BYTES];
         for place in self.cells.iter().flatten() {
-            if place.held == Held::Word {
+            if let Some(initial) = initial(place.held) {
                 let start = place.offset as usize;
-                bytes[start..start + FIELD_BYTES]
-                    .copy_from_slice(&absent_bytes(Absent::Undefined));
+                bytes[start..start + FIELD_BYTES].copy_from_slice(&initial);
             }
         }
         Some(bytes)
@@ -197,8 +196,12 @@ impl Storage {
         let Some(place) = self.cells[usize::from(slot)] else {
             return Ok(Some(SlotAt::Known));
         };
-        let widen =
-            write && place.held == Held::Float64 && rep_of(stage, value)? == Some(Rep::Int32);
+        let rep = rep_of(stage, value)?;
+        // A cell's write takes the word alone: an int32-or-absent word has no conversion to its binary64 there.
+        if write && place.held == Held::Float64 && rep == Some(Rep::Optional) {
+            return Err("an int32-or-undefined value written to a Number-or-undefined cell".into());
+        }
+        let widen = write && place.held == Held::Float64 && rep == Some(Rep::Int32);
         Ok(Some(SlotAt::Sealed {
             record: address().ok_or("a captured slot without storage")?,
             links: 0,
@@ -218,11 +221,22 @@ fn pack(words: &mut usize, rep: Option<Rep>, property: Option<u32>) -> Option<Pl
     Some(place)
 }
 
-/// The word a field of representation `rep` keeps.
+/// The bytes a place of `held` starts with, where it holds `undefined` before its first store: a word's
+/// `undefined` word, a binary64's `ValueLayout::UNDEFINED_NUMBER` (a read before any store is a Number-or-undefined
+/// one, and a read the solve proves a Number follows a store).
+fn initial(held: Held) -> Option<[u8; FIELD_BYTES]> {
+    match held {
+        Held::Word => Some(absent_bytes(Absent::Undefined)),
+        Held::Float64 => Some(absent_number_bits(Absent::Undefined).to_le_bytes()),
+        Held::Int32 | Held::Byte => None,
+    }
+}
+
+/// The word a field of representation `rep` keeps: a Number-or-undefined binary64 a binary64.
 fn held_of(rep: Rep) -> Option<Held> {
     match rep {
         Rep::Int32 => Some(Held::Int32),
-        Rep::Float64 => Some(Held::Float64),
+        Rep::Float64 | Rep::MaybeNumber => Some(Held::Float64),
         Rep::Word | Rep::Optional => Some(Held::Word),
         Rep::Byte => Some(Held::Byte),
         Rep::Static => None,

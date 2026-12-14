@@ -1,6 +1,7 @@
 //! The number, arithmetic and control words of a closed function, as staged rules over the machine primitives.
 //! The representations of a Number-or-absent value (a binary64 that holds an int32, NaN or the bits of `null`, and
-//! the int32-or-absent word that holds the same value), the integer arithmetic of int64 and int32 values, and the
+//! the int32-or-absent word that holds the same value; the Number-or-undefined binary64 that holds any Number beside
+//! `undefined`), the integer arithmetic of int64 and int32 values, and the
 //! branches, selections and dispatch of a closed function's blocks. Each rule is written once over `MachineScalar`
 //! or `MachineFlow`; a backend (the Cranelift builder of `quench-compiled`'s `closed_code`) only supplies the
 //! primitives. The absent words a closed function's values hold are
@@ -179,12 +180,89 @@ pub fn optional_as_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word
     m.raw_select(Staged::WITNESS, null, null_value, value)
 }
 
-/// The representation a Number operand's word holds: an int32, a binary64, or an int32-or-absent word.
+// ---- Number-or-undefined binary64: any Number, NaN included, or `undefined` as `ValueLayout::UNDEFINED_NUMBER` ----
+
+/// The binary64 bits of `absent` where a binary64 holds it: `ValueLayout::UNDEFINED_NUMBER` for `undefined`,
+/// `ValueLayout::NULL_NUMBER` for `null`.
+pub const fn absent_number_bits(absent: Absent) -> u64 {
+    match absent {
+        Absent::Undefined => ValueLayout::UNDEFINED_NUMBER,
+        Absent::Null => ValueLayout::NULL_NUMBER,
+    }
+}
+
+/// The binary64 of `absent` (`absent_number_bits`).
+pub fn absent_number<M: MachineScalar>(m: &mut M, absent: Absent) -> M::Word {
+    m.raw_const(Staged::WITNESS, Lane::F64, absent_number_bits(absent) as i64)
+}
+
+/// Whether a Number-or-undefined binary64 holds a Number: its bits are not `ValueLayout::UNDEFINED_NUMBER`'s.
+pub fn maybe_present<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
+    let bits = number_bits(m, word);
+    m.raw_compare_imm(Staged::WITNESS, Relation::NotEqual, bits, ValueLayout::UNDEFINED_NUMBER as i64)
+}
+
+/// A Number-or-undefined binary64 read as a Number, once where it is read: itself, any NaN (`undefined`'s among
+/// them) as the canonical NaN, so no Number value carries an absent value's payload.
+pub fn maybe_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
+    let number = present(m, word);
+    let nan = m.raw_const(Staged::WITNESS, Lane::F64, ValueLayout::CANONICAL_NAN as i64);
+    m.raw_select(Staged::WITNESS, number, word, nan)
+}
+
+/// An absent value's word among objects and strings (`absent_bits`) as the Number-or-undefined binary64:
+/// `undefined`'s as `ValueLayout::UNDEFINED_NUMBER`; `null`'s, which no Number-or-undefined value holds, as
+/// `ValueLayout::NULL_NUMBER`, so the conversion is total.
+pub fn maybe_of_absent<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
+    let null = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, absent_bits(Absent::Null));
+    let null_number = absent_number(m, Absent::Null);
+    let undefined_number = absent_number(m, Absent::Undefined);
+    m.raw_select(Staged::WITNESS, null, null_number, undefined_number)
+}
+
+/// An int32-or-absent word as the Number-or-undefined binary64: its int32 widened, `ValueLayout::ABSENT_INT32` as
+/// `ValueLayout::UNDEFINED_NUMBER`, `ValueLayout::NULL_INT32` as `ValueLayout::NULL_NUMBER`.
+pub fn maybe_of_optional<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
+    let int32 = m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
+    let value = widen(m, int32);
+    let null = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, ValueLayout::NULL_INT32);
+    let null_number = absent_number(m, Absent::Null);
+    let undefined_number = absent_number(m, Absent::Undefined);
+    let absent = m.raw_select(Staged::WITNESS, null, null_number, undefined_number);
+    let present = optional_present(m, word);
+    m.raw_select(Staged::WITNESS, present, value, absent)
+}
+
+/// Whether a Number-or-undefined binary64 holds an absent value: `undefined`'s or `null`'s bits.
+fn maybe_absent<M: MachineScalar>(m: &mut M, bits: M::Word) -> M::Word {
+    let undefined = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, bits, ValueLayout::UNDEFINED_NUMBER as i64);
+    let null = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, bits, ValueLayout::NULL_NUMBER as i64);
+    m.raw_binary(Staged::WITNESS, Binary::Or, undefined, null)
+}
+
+/// Whether two Number-or-undefined binary64s are equal, strictly or loosely: equal Numbers (NaN equals none, as its
+/// absent values' payloads are NaNs too), or, strictly, one absent value twice, loosely, any two absent values.
+pub fn maybe_equal<M: MachineScalar>(m: &mut M, [left, right]: [M::Word; 2], strict: bool) -> M::Word {
+    let numbers = m.raw_compare(Staged::WITNESS, Relation::FloatEqual, left, right);
+    let bits = [number_bits(m, left), number_bits(m, right)];
+    let left_absent = maybe_absent(m, bits[0]);
+    let paired = if strict {
+        m.raw_compare(Staged::WITNESS, Relation::Equal, bits[0], bits[1])
+    } else {
+        maybe_absent(m, bits[1])
+    };
+    let absent = m.raw_binary(Staged::WITNESS, Binary::And, left_absent, paired);
+    m.raw_binary(Staged::WITNESS, Binary::Or, numbers, absent)
+}
+
+/// The representation a Number operand's word holds: an int32, a binary64, an int32-or-absent word, or a
+/// Number-or-undefined binary64 whose Number side is no int32 (`ValueLayout::UNDEFINED_NUMBER`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumberHeld {
     Int32,
     Float64,
     Optional,
+    MaybeNumber,
 }
 
 /// How an operand that may be absent reads as a binary64: `null` as 0 where a relation or arithmetic reads it so
@@ -198,7 +276,8 @@ pub enum Reading {
 }
 
 /// The binary64 that the Number operand `word` of `held` reads as under `reading`: an int32 widened exactly, a binary64
-/// as itself (`null` as 0 under `Zero`), an int32-or-absent word by `reading`'s conversion.
+/// as itself (`null` as 0 under `Zero`), an int32-or-absent word by `reading`'s conversion, a Number-or-undefined
+/// binary64 as its Number (`maybe_number`).
 pub fn number_of<M: MachineScalar>(m: &mut M, word: M::Word, held: NumberHeld, reading: Reading) -> M::Word {
     match (held, reading) {
         (NumberHeld::Int32, _) => widen(m, word),
@@ -207,6 +286,13 @@ pub fn number_of<M: MachineScalar>(m: &mut M, word: M::Word, held: NumberHeld, r
         (NumberHeld::Optional, Reading::Zero) => optional_null_zero(m, word),
         (NumberHeld::Optional, Reading::Nan) => optional_number(m, word),
         (NumberHeld::Optional, Reading::Distinct) => optional_as_number(m, word),
+        (NumberHeld::MaybeNumber, Reading::Zero) => {
+            let number = null_as_zero(m, word);
+            maybe_number(m, number)
+        }
+        (NumberHeld::MaybeNumber, Reading::Nan) => maybe_number(m, word),
+        // Its own bits keep `undefined` apart; an equality compares them by `maybe_equal`.
+        (NumberHeld::MaybeNumber, Reading::Distinct) => word,
     }
 }
 

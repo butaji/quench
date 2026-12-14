@@ -7,8 +7,8 @@ use super::{Constant, Slot};
 use crate::typed_ir::{IntRange, Reals, Type};
 
 impl Slot {
-    /// The common machine representation of all numeric paths. An
-    /// optional integer requires a proof about the present side alone.
+    /// The common machine representation of all numeric paths. A Number-or-`undefined` is an int32-or-absent word
+    /// where its Number side is proved an int32, else a Number-or-undefined binary64.
     pub fn number_held(self) -> Option<crate::staged::closed_numbers::NumberHeld> {
         use crate::staged::closed_numbers::NumberHeld;
         if self.ty == Type::NEVER {
@@ -20,8 +20,13 @@ impl Slot {
             }
             return Some(NumberHeld::Float64);
         }
-        (self.ty == Type::NUMBER.join(Type::UNDEFINED) && self.value.reals().int32().is_some())
-            .then_some(NumberHeld::Optional)
+        if self.ty != Type::NUMBER.join(Type::UNDEFINED) {
+            return None;
+        }
+        Some(match self.value.reals().int32() {
+            Some(_) => NumberHeld::Optional,
+            None => NumberHeld::MaybeNumber,
+        })
     }
 
     /// An int32 register in `range`: its word is the int32's bits.

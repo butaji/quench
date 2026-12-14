@@ -76,28 +76,25 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.compare_pointer(stage, operands, strict)
     }
 
-    /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`).
+    /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`);
+    /// where either is a Number-or-undefined binary64, whose Numbers may be NaN, both as that binary64
+    /// (`closed_code::maybe_equal`).
     fn absent_equal(
         &mut self,
         stage: &mut Emit<'_, '_>,
         operands: [Operand; 2],
         strict: bool,
     ) -> Option<ir::Value> {
-        let mut number = |operand| {
-            let (word, rep) = self.operand(stage, operand)?;
-            Some(staged::closed_numbers::number_of(
-                stage.machine(),
-                word,
-                number_held(rep)?,
-                staged::closed_numbers::Reading::Distinct,
-            ))
-        };
-        let (left, right) = (number(operands[0])?, number(operands[1])?);
-        Some(closed_code::absent_equal(
-            stage.builder,
-            [left, right],
-            strict,
-        ))
+        let pair = [self.operand(stage, operands[0])?, self.operand(stage, operands[1])?];
+        if pair.iter().any(|&(_, rep)| rep == Rep::MaybeNumber) {
+            let [left, right] = pair.map(|(word, rep)| convert(stage.builder, word, rep, Rep::MaybeNumber).ok());
+            return Some(closed_code::maybe_equal(stage.builder, [left?, right?], strict));
+        }
+        let [left, right] = pair.map(|(word, rep)| {
+            let distinct = staged::closed_numbers::Reading::Distinct;
+            Some(staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, distinct))
+        });
+        Some(closed_code::absent_equal(stage.builder, [left?, right?], strict))
     }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
@@ -219,6 +216,7 @@ fn pair_held(rep: Rep) -> staged::compare::Held {
         Rep::Int32 => staged::compare::Held::Int32,
         Rep::Float64 => staged::compare::Held::Float64,
         Rep::Optional => staged::compare::Held::Optional,
+        Rep::MaybeNumber => staged::compare::Held::MaybeNumber,
         Rep::Word => staged::compare::Held::Word,
         Rep::Byte => staged::compare::Held::Byte,
         Rep::Static => staged::compare::Held::Other,
@@ -231,6 +229,7 @@ fn number_held(rep: Rep) -> Option<staged::closed_numbers::NumberHeld> {
         Rep::Int32 => staged::closed_numbers::NumberHeld::Int32,
         Rep::Float64 => staged::closed_numbers::NumberHeld::Float64,
         Rep::Optional => staged::closed_numbers::NumberHeld::Optional,
+        Rep::MaybeNumber => staged::closed_numbers::NumberHeld::MaybeNumber,
         Rep::Word | Rep::Byte | Rep::Static => return None,
     })
 }

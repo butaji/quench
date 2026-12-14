@@ -14,8 +14,8 @@ use quench_runtime::typed_ir::{Reals, Type};
 pub(super) use quench_layers::engine::closed::{int32_slot, rep_of, text_word};
 use quench_layers::engine::closed::{convert, join, optional};
 
-/// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, an
-/// int32-or-`undefined`. A register
+/// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, a
+/// Number-or-`undefined`. A register
 /// the bytecode reuses for an int32 here and a binary64 there keeps both Number homes, so each read takes the one its
 /// slot proves and an int32 never travels through a binary64 it must convert back.
 const CLASSES: usize = 5;
@@ -26,7 +26,8 @@ const FLOAT64: usize = 1;
 const WORD: usize = 2;
 /// The class of a boolean's byte.
 const BYTE: usize = 3;
-/// The class of an int32-or-`undefined` (`Rep::Optional`), kept beside the Number homes.
+/// The class of a Number-or-`undefined`, kept beside the Number homes: an int32-or-absent word (`Rep::Optional`), or
+/// a Number-or-undefined binary64 (`Rep::MaybeNumber`) where some definition's Number side is no int32 (their join).
 const OPTIONAL: usize = 4;
 
 fn class(rep: Rep) -> Option<usize> {
@@ -34,7 +35,7 @@ fn class(rep: Rep) -> Option<usize> {
         Rep::Int32 => Some(INT32),
         Rep::Float64 => Some(FLOAT64),
         Rep::Word => Some(WORD),
-        Rep::Optional => Some(OPTIONAL),
+        Rep::Optional | Rep::MaybeNumber => Some(OPTIONAL),
         Rep::Byte => Some(BYTE),
         Rep::Static => None,
     }
@@ -122,7 +123,7 @@ fn beside(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
     match rep {
         Rep::Int32 => vars[FLOAT64].or(vars[OPTIONAL]),
         Rep::Float64 => vars[INT32].or(vars[OPTIONAL]),
-        Rep::Optional => vars[INT32].or(vars[FLOAT64]),
+        Rep::Optional | Rep::MaybeNumber => vars[INT32].or(vars[FLOAT64]),
         Rep::Word => vars[OPTIONAL],
         _ => None,
     }
@@ -146,7 +147,7 @@ pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, r
     let first = convert(builder, value, rep, home)?;
     builder.def_var(variable, first);
     // An absent word has no numeric payload. Only a number can feed another numeric home.
-    if matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional) {
+    if matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional | Rep::MaybeNumber) {
         let numbers = [INT32, FLOAT64, OPTIONAL].into_iter().filter_map(|at| vars[at]);
         for (other, target) in numbers.filter(|(other, _)| *other != variable) {
             let second = convert(builder, value, rep, target)?;
@@ -160,7 +161,7 @@ pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, r
 pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
     match rep {
         Rep::Int32 => Some(types::I32),
-        Rep::Float64 => Some(types::F64),
+        Rep::Float64 | Rep::MaybeNumber => Some(types::F64),
         Rep::Byte => Some(types::I8),
         Rep::Word | Rep::Optional => Some(types::I64),
         Rep::Static => None,

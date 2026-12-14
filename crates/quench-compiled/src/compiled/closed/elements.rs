@@ -237,7 +237,8 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => None,
         }
     }
-    /// A binary64 place takes the Number word of an int32 or binary64 register.
+    /// A binary64 place takes the Number word of an int32 or binary64 register, and the Number-or-undefined binary64 of
+    /// a value that may be `undefined` (an int32-or-absent word, `undefined`'s word), which keeps it apart from NaN.
     fn stored_number(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -245,9 +246,11 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         miss: ir::Block,
     ) -> Option<ir::Value> {
         use staged::ArithFrame as _;
-        Some(
-            self.number_operand(stage, Operand::register(register), miss)?
-                .word(),
-        )
+        match self.operand(stage, Operand::register(register))? {
+            (word, rep @ (Rep::MaybeNumber | Rep::Optional | Rep::Word)) => {
+                convert(stage.builder, word, rep, Rep::MaybeNumber).ok()
+            }
+            _ => Some(self.number_operand(stage, Operand::register(register), miss)?.word()),
+        }
     }
 }
