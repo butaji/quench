@@ -55,21 +55,29 @@ impl Fnv {
 
     /// `bytes` with its length first, so the concatenation of two fields is not ambiguous.
     fn field(&mut self, bytes: &[u8]) {
-        self.bytes(&(bytes.len() as u64).to_le_bytes());
-        self.bytes(bytes);
+        self.fragments(&[bytes]);
+    }
+
+    /// The entire sequence is one field, independent of how it was split.
+    fn fragments(&mut self, parts: &[impl AsRef<[u8]>]) {
+        let length: usize = parts.iter().map(|part| part.as_ref().len()).sum();
+        self.bytes(&(length as u64).to_le_bytes());
+        for part in parts {
+            self.bytes(part.as_ref());
+        }
     }
 }
 
 /// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
-pub fn object_key(rustc: &Path, args: &[String], closure: &str) -> String {
+pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
     let mut hash = Fnv::new();
     hash.field(rustc.as_os_str().as_encoded_bytes());
-    hash.field(&toolchain(rustc));
+    hash.field(toolchain(rustc));
     hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
     for arg in args {
         hash.field(arg.as_bytes());
     }
-    hash.field(closure.as_bytes());
+    hash.fragments(closure);
     format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
@@ -170,7 +178,7 @@ impl Inputs {
 
     pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
         let Self(Fnv(hash)) = self;
-        object_key(rustc, args, &format!("{hash:0DIGEST_WIDTH$x}"))
+        object_key(rustc, args, &[&format!("{hash:0DIGEST_WIDTH$x}")])
     }
 }
 
@@ -365,7 +373,7 @@ fn raw(text: &[u8]) -> Option<usize> {
 }
 
 /// `rustc -vV`, read once.
-fn toolchain(rustc: &Path) -> Vec<u8> {
+fn toolchain(rustc: &Path) -> &'static [u8] {
     static VERSION: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     VERSION
         .get_or_init(|| {
@@ -375,12 +383,25 @@ fn toolchain(rustc: &Path) -> Vec<u8> {
                 .map(|output| output.stdout)
                 .unwrap_or_default()
         })
-        .clone()
+        .as_slice()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_field_is_independent_of_fragment_boundaries() {
+        let mut whole = Fnv::new();
+        whole.field("row λ".as_bytes());
+        let mut parts = Fnv::new();
+        parts.fragments(&["row", "", " ", "λ"]);
+        assert_eq!(whole.0, parts.0);
+        let mut separate = Fnv::new();
+        separate.field(b"row");
+        separate.field(" λ".as_bytes());
+        assert_ne!(whole.0, separate.0);
+    }
 
     #[test]
     fn shard_keys_require_a_complete_matching_stamp() {
