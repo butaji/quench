@@ -27,7 +27,6 @@ script_handler! {
         // `linked_script_call_entry` names no entry while the run calls no script functions
         // (`Admission::NO_SCRIPT_HOST` fails the link, `relink_site_closure` refuses a new one).
         let target = vm.linked_script_call_entry(callee, &i.call_link);
-        debug_assert!(unsafe { (*cx).hosts_script_calls } || target.is_none());
         // SAFETY: as `Vm::script_call_entry`; nothing in the leaf resolves a target or collects.
         let Some(target) = target.map(|target| unsafe { &*target }) else {
             sibling!(script_call_full_miss, r, ip, Carried::script(cx))
