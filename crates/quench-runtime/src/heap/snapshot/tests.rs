@@ -1,7 +1,7 @@
 use super::*;
 
 /// `heap` written as a snapshot and read back under the default policy.
-fn snapshot_round_trip(heap: &Heap) -> Heap {
+pub(in crate::heap) fn snapshot_round_trip(heap: &Heap) -> Heap {
     let mut writer = crate::snapshot::Writer::new();
     heap.write_snapshot(&mut writer).unwrap();
     let bytes = writer.finish();

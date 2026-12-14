@@ -345,4 +345,4 @@ fn read_records<T, const CAPACITY: usize, const HOLE: usize>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

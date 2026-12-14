@@ -48,7 +48,8 @@ fn an_array_without_extras_keeps_its_run_in_its_payload_word() {
     let second = heap.alloc_array(copy);
     assert_eq!(heap.array_values(first), heap.array_values(second));
     let object = Object::new(Value::NULL);
-    assert_eq!({ object.payload }, u64::from(EMPTY_POSITION));
+    assert!(!object.is_array());
+    assert!(object.elements(heap.extras_arena()).is_empty(heap.element_arena()));
     assert_eq!(elements.owner_count(heap.element_arena()), 3);
     heap.collect([]);
     assert_eq!(elements.owner_count(heap.element_arena()), 1);
