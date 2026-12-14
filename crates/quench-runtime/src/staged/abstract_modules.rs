@@ -40,6 +40,9 @@
 //!   of that cell when the exporting body must-store the slot before its exit, which the body's exit
 //!   frame `stored` records. Otherwise the read is not definitely initialized.
 //! - Re-runs are meant to use the solver's `watch` / `changed` to re-solve a body when a joined cell changes.
-  Those names were not read in this pass; confirm them before relying on them.
+//!   Those names were not read in this pass; confirm them before relying on them.
+//! - Resolved (coordinator read): `module_environment_slots` puts imports and exported locals in the
+//!   module environment, so a body reads them as environment slots (`LoadEnvLocal`/`StoreEnvLocal`),
+//!   and the linker makes an importer slot and its exporter slot one cell (a live binding).
 //! - Gaps: the compiler does not say which environment-or-lexical opcode an import read takes (above),
 //!   so the solver row for that opcode must be chosen from the compiled code, not assumed.
