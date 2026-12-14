@@ -101,6 +101,11 @@ impl Heap {
         let mut work: Vec<Value> = roots.into_iter().collect();
         work.reserve(self.roots.slot_count());
         work.extend(self.roots.values());
+        work.extend(
+            self.static_records
+                .iter()
+                .map(|index| Value::direct_object(index as u32)),
+        );
         #[cfg(debug_assertions)]
         {
             cycle.verify_roots.clone_from(&work);

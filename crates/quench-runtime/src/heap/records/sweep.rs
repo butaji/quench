@@ -15,6 +15,37 @@ struct Sweeper<'v, D, V> {
 }
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
+    /// Frees the occupied record `id` now, as `sweep` frees a dead one: its mark and occupancy cleared, and `dispose`
+    /// run on it; the record is dropped where `dispose` answers `true`, else forgotten. The next claim scans down from
+    /// `next_id`, so the id is reusable. `false`, with nothing done, where `id` is not an occupied record.
+    pub(in crate::heap) fn release_occupied(
+        &mut self,
+        id: RecordId,
+        dispose: impl FnOnce(RecordId, &T) -> bool,
+    ) -> bool {
+        let (block_index, record_index) = Self::split_id(id);
+        let Some(block) = self.blocks.get_mut(block_index) else {
+            return false;
+        };
+        if !block.is_occupied(record_index) {
+            return false;
+        }
+        let word = record_index / OCCUPANCY_WORD_BITS;
+        let mask = 1_u64 << (record_index % OCCUPANCY_WORD_BITS);
+        block.marked[word] &= !mask;
+        block.occupied[word] &= !mask;
+        // SAFETY: the occupied bit proved initialization, and clearing it transferred the record to this release.
+        let record = unsafe { (*self.base.as_ptr().add(id as usize)).assume_init_read() };
+        self.live -= 1;
+        self.free_cursor = self.next_id;
+        if dispose(id, &record) {
+            drop(record);
+        } else {
+            std::mem::forget(record);
+        }
+        true
+    }
+
     /// Frees every occupied, unmarked record through `visit`. Marked records survive and keep
     /// their mark bit, which makes them old for the next minor collection; they reach `visit`
     /// only when the sweep asks for them (`visit_live`): every one in a full sweep, the young

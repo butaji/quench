@@ -9,6 +9,8 @@ use super::*;
 pub struct Heap {
     pub(super) slots: SlotArena,
     pub(super) object_records: ObjectRecordSpace,
+    /// The object records pinned as static roots (`pin_static`): the marker starts from each, and no sweep frees one.
+    pub(super) static_records: crate::bitset::BitSet,
     /// Object extras records and their rare extras.
     pub(crate) extras_arena: ExtrasArena,
     pub(super) array_records: ArrayRecordSpace,

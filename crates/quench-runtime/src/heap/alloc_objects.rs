@@ -243,3 +243,30 @@ impl Heap {
         }
     }
 }
+
+impl Heap {
+    /// Pins `value`'s object record as a static root: the marker starts from it, and no sweep frees it. A value that
+    /// is not a direct object is left as it is.
+    pub(crate) fn pin_static(&mut self, value: Value) {
+        if let Some(index) = value.direct_object_index() {
+            self.static_records.insert_growing(index as usize);
+        }
+    }
+
+    /// Frees the object record `id` now, as the sweep frees a dead one: its storage released, its id reusable.
+    /// `false` where `id` is not an occupied object record.
+    pub(crate) fn release_object_record(&mut self, id: u32) -> bool {
+        debug_assert!(!self.static_records.contains(id as usize));
+        let Self {
+            object_records,
+            properties,
+            extras_arena,
+            element_arena,
+            ..
+        } = self;
+        object_records.release_occupied(id, |_, object| {
+            object.release_storage(properties, extras_arena, element_arena);
+            true
+        })
+    }
+}

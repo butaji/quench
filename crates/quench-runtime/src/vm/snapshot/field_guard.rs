@@ -172,6 +172,8 @@ macro_rules! vm_field_guard {
                 program: _,
             },
             with_stack: _,
+            placements: _,
+            region_records: _,
             startup_intrinsics: _,
             scope: ScopeState {
                 with_entered: _,
