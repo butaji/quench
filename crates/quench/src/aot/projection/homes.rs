@@ -118,42 +118,43 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
     })
 }
 
-fn beside(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
+/// Fallback read order is also the order of secondary writes. Every
+/// numeric definition must populate every declared numeric home.
+fn numeric_homes(rep: Rep) -> &'static [usize] {
     match rep {
-        Rep::Int32 => vars[FLOAT64].or(vars[OPTIONAL]),
-        Rep::Float64 => vars[INT32].or(vars[OPTIONAL]),
-        Rep::Optional => vars[INT32].or(vars[FLOAT64]),
-        Rep::Word => vars[OPTIONAL],
-        _ => None,
+        Rep::Int32 | Rep::Float64 | Rep::Optional => &[INT32, FLOAT64, OPTIONAL],
+        Rep::Word | Rep::Byte | Rep::Static => &[],
     }
 }
 
-/// Number definitions and absent words may share the optional integer home.
-/// A register reused for a static value must leave unrelated variables alone.
+/// Absent words may share the optional integer home. Other nonnumeric
+/// definitions never touch a register's numeric variables.
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    class(rep).and_then(|at| vars[at]).or_else(|| beside(vars, rep))
+    vars[class(rep)?].or_else(|| match rep {
+        Rep::Word => vars[OPTIONAL],
+        _ => numeric_homes(rep).iter().find_map(|&at| vars[at]),
+    })
 }
 
-
-/// Defines a register's homes `vars` with `value` of representation `rep`: its class's home, and the other Number
-/// home beside it (an int32 widened, a binary64 narrowed), so whichever home a later read's slot names holds the value.
-/// A narrowed binary64 is read only where the solve proves the value an int32, so the truncation is exact; a copy no
-/// read takes is dead code. `Err` names the home a value of another class reaches.
-pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, rep: Rep) -> Result<(), Rep> {
+/// Return the primary variable, if present, or the first incompatible home.
+pub(super) fn define(
+    builder: &mut Builder<'_>,
+    vars: &Vars,
+    value: ir::Value,
+    rep: Rep,
+) -> Result<Option<Variable>, Rep> {
     let Some((variable, home)) = var_for(vars, rep) else {
-        return Ok(());
+        return Ok(None);
     };
     let first = convert(builder, value, rep, home)?;
     builder.def_var(variable, first);
-    // The homes kept beside one of a Number: the other Number home, and the int32-or-`undefined` home.
-    let numbers = |&(other, rep): &(Variable, Rep)| other != variable && matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional);
-    let beside = [INT32, FLOAT64, OPTIONAL].map(|at| vars[at].filter(numbers));
-    let number = matches!(home, Rep::Int32 | Rep::Float64 | Rep::Optional);
-    for (variable, home) in beside.into_iter().flatten().filter(|_| number) {
-        let second = convert(builder, value, rep, home)?;
-        builder.def_var(variable, second);
+    for &at in numeric_homes(home) {
+        if let Some((other, target)) = vars[at].filter(|&(other, _)| other != variable) {
+            let converted = convert(builder, value, rep, target)?;
+            builder.def_var(other, converted);
+        }
     }
-    Ok(())
+    Ok(Some(variable))
 }
 
 /// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64
@@ -347,15 +348,12 @@ impl Homes for Registers<'_> {
         if rep == Rep::Static {
             return;
         }
-        let Some(vars) = self.vars.get(at).filter(|vars| var_for(vars, rep).is_some()) else {
+        match self.vars.get(at).map_or(Ok(None), |vars| define(builder, vars, value, rep)) {
+            Ok(Some(_)) => {}
             // Constants without a residual home are rematerialized by `held`.
-            if !self.reps.get(at).is_some_and(|reps| reps.held) {
-                self.refused = Some(format!("register {register} has no home for a {rep:?}"));
-            }
-            return;
-        };
-        if let Err(home) = define(builder, vars, value, rep) {
-            self.refused = Some(format!("register {register} holds {home:?}, written {rep:?}"));
+            Ok(None) if self.reps.get(at).is_some_and(|reps| reps.held) => {}
+            Ok(None) => self.refused = Some(format!("register {register} has no home for a {rep:?}")),
+            Err(home) => self.refused = Some(format!("register {register} holds {home:?}, written {rep:?}")),
         }
     }
 
