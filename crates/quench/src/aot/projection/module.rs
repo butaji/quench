@@ -4,6 +4,8 @@
 //! (`function`).
 use super::function::{self, Signature};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
+use super::temperature::Temperature;
+use quench_emit::jit_backend::CompileLevel;
 use quench_layers::engine::closed::Storage;
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
@@ -231,7 +233,7 @@ fn module_body(program: &ResidualProgram) -> u32 {
 
 /// No assumptions about the receiver or arguments supplied from outside the program. The module environment starts
 /// as `seeds` says: none for a file with no imports.
-fn solve(
+pub(super) fn solve(
     stage: &mut Abstract,
     program: &ResidualProgram,
     context: DecodeContext<'_>,
@@ -259,6 +261,7 @@ pub(super) fn object(
         let reason = "several files, one with import bindings: their cells are not lowered yet";
         return Err(Rule::Link(reason.to_owned()).into());
     }
+    let quick = quench_emit::jit_backend::relocatable_isa_level(target, CompileLevel::Quick).map_err(Rule::Isa)?;
     let image = Image {
         call_conv: isa.default_call_conv(),
         frontend: isa.frontend_config(),
@@ -277,7 +280,7 @@ pub(super) fn object(
         functions.push(main_definition(&image, &entries));
     }
     let data = image.data.into_inner().finish();
-    emit_native_module_with_sites("quench_image", functions, data, isa, None)
+    emit_native_module_with_sites("quench_image", functions, data, isa, quick, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
 
@@ -369,6 +372,7 @@ fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, P
             Ok(defined) => functions.push(NativeFunction::Definition {
                 name: function_symbol(unit, index),
                 function: defined,
+                level: Temperature::of(&unit.stage(), index).level(),
             }),
             Err(refused) => {
                 builder_context = FunctionBuilderContext::new();
@@ -406,6 +410,7 @@ fn main_definition(image: &Image, bodies: &[u32]) -> NativeFunction {
     NativeFunction::Definition {
         name: "main".to_owned(),
         function,
+        level: CompileLevel::Quick,
     }
 }
 

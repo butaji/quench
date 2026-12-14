@@ -112,4 +112,15 @@ impl Abstract {
             .prefix
             .is_some_and(|end| (pc as usize) < end)
     }
+
+    /// Whether body `index` runs at most once in a run of the program and holds no backward target, so no
+    /// instruction of it repeats: the entry, or a body only called from the entry's allocation prefix, while the
+    /// entry is still run once. Read after the solve.
+    pub fn runs_once(&self, index: u32) -> bool {
+        let bindings = self.bindings();
+        let body = &bindings.bodies[index as usize];
+        bindings.once.is_some()
+            && matches!(body.activation, Activation::Entry | Activation::Direct(_))
+            && body.prefix == Some(usize::MAX)
+    }
 }

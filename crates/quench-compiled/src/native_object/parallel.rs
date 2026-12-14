@@ -4,11 +4,18 @@
 
 use cranelift_codegen::ir;
 use cranelift_module::ModuleReloc;
+use quench_emit::jit_backend::CompileLevel;
 use quench_emit::jit_backend::code_sites::CodeSites;
 use std::sync::Mutex;
 
-/// A defined function to compile: its declaration index, name, symbol and IR.
-pub(super) type Definition = (usize, String, cranelift_module::FuncId, ir::Function);
+/// The ISAs a module's bodies compile for: the module's own, and the one `CompileLevel::Quick` bodies compile for.
+pub(super) type Isas<'a> = (
+    &'a dyn cranelift_codegen::isa::TargetIsa,
+    &'a dyn cranelift_codegen::isa::TargetIsa,
+);
+
+/// A defined function to compile: its declaration index, name, symbol, IR and level.
+pub(super) type Definition = (usize, String, cranelift_module::FuncId, ir::Function, CompileLevel);
 
 /// A defined function's compiled code, as `ObjectModule::define_function_bytes` takes it, with its site table.
 pub(super) struct Compiled {
@@ -19,9 +26,17 @@ pub(super) struct Compiled {
     pub(super) sites: CodeSites,
 }
 
+/// The ISA a body at `level` compiles for: the quick one for `Quick`, the module's own for every other level.
+fn isa_for<'a>((hot, quick): Isas<'a>, level: CompileLevel) -> &'a dyn cranelift_codegen::isa::TargetIsa {
+    match level {
+        CompileLevel::Quick => quick,
+        _ => hot,
+    }
+}
+
 /// Each of `definitions` compiled, in their order, or the first failure in that order.
 pub(super) fn compile_all(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isas: Isas<'_>,
     definitions: Vec<Definition>,
 ) -> Result<Vec<(usize, Compiled)>, String> {
     let workers = std::thread::available_parallelism()
@@ -29,10 +44,10 @@ pub(super) fn compile_all(
         .min(definitions.len());
     let queue = Mutex::new(definitions.into_iter().enumerate());
     let mut done = match workers {
-        0 | 1 => drain(isa, &queue),
+        0 | 1 => drain(isas, &queue),
         _ => std::thread::scope(|scope| {
             let handles: Vec<_> = (0..workers)
-                .map(|_| scope.spawn(|| drain(isa, &queue)))
+                .map(|_| scope.spawn(|| drain(isas, &queue)))
                 .collect();
             handles
                 .into_iter()
@@ -52,13 +67,14 @@ pub(super) fn compile_all(
 
 /// One worker of `compile_all`: compiles the definitions it takes from `queue` until it is empty.
 fn drain(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isas: Isas<'_>,
     queue: &Mutex<std::iter::Enumerate<std::vec::IntoIter<Definition>>>,
 ) -> Vec<(usize, usize, Result<Compiled, String>)> {
     let mut done = Vec::new();
-    while let Some((order, (index, name, id, function))) =
+    while let Some((order, (index, name, id, function, level))) =
         queue.lock().ok().and_then(|mut queue| queue.next())
     {
+        let isa = isa_for(isas, level);
         done.push((order, index, compile(isa, id, name, function)));
     }
     done

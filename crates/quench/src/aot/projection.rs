@@ -17,6 +17,8 @@ mod module;
 mod refusal;
 #[path = "projection/statics.rs"]
 mod statics;
+#[path = "projection/temperature.rs"]
+mod temperature;
 #[path = "projection/tier.rs"]
 mod tier;
 

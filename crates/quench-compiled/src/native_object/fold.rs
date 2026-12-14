@@ -7,6 +7,7 @@
 //! refinement), so mutually recursive copies fold together.
 use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
 use cranelift_codegen::ir;
+use quench_emit::jit_backend::CompileLevel;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
@@ -24,39 +25,43 @@ fn bindings(function: &ir::Function) -> impl Iterator<Item = Option<&ir::UserExt
         .map(|name| (name.namespace != NATIVE_FUNCTION_NAMESPACE).then_some(name))
 }
 
-fn fingerprint(function: &ir::Function) -> u64 {
+fn fingerprint(function: &ir::Function, level: CompileLevel) -> u64 {
     let mut hash = rustc_hash::FxHasher::default();
     function.stencil.hash(&mut hash);
+    level.hash(&mut hash);
     for binding in bindings(function) {
         binding.hash(&mut hash);
     }
     hash.finish()
 }
 
-/// A hash selects candidates only. Exact structural equality and matching
-/// external bindings are required before two definitions share a class.
+/// A hash selects candidates only. Exact structural equality, the same compile level and matching external
+/// bindings are required before two definitions share a class: a body folds into one compiled at its level.
 fn initial(functions: &[NativeFunction]) -> Vec<usize> {
-    type Bucket<'a> = smallvec::SmallVec<[(usize, &'a ir::Function); 1]>;
+    type Bucket<'a> = smallvec::SmallVec<[(usize, &'a ir::Function, CompileLevel); 1]>;
     let mut candidates = HashMap::new();
     functions
         .iter()
         .enumerate()
         .map(|(index, definition)| {
-            let NativeFunction::Definition { name, function } = definition else {
+            let NativeFunction::Definition { name, function, level } = definition else {
                 return index;
             };
             if name == ENTRY_SYMBOL {
                 return index;
             }
             let bucket = candidates
-                .entry(fingerprint(function))
+                .entry(fingerprint(function, *level))
                 .or_insert_with(Bucket::new);
-            for &(at, other) in bucket.iter() {
-                if function.stencil == other.stencil && bindings(function).eq(bindings(other)) {
+            for &(at, other, other_level) in bucket.iter() {
+                if other_level == *level
+                    && function.stencil == other.stencil
+                    && bindings(function).eq(bindings(other))
+                {
                     return at;
                 }
             }
-            bucket.push((index, function));
+            bucket.push((index, function, *level));
             index
         })
         .collect()
