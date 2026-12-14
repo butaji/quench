@@ -234,6 +234,8 @@ fn free_lists_fit(free: &[Vec<u32>], count: usize) -> bool {
 /// The kinds of side arena a heap holds. A snapshot names each arena's section by its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ArenaKind {
+    /// The string record space's records, verbatim (`RecordSpace::image_bytes`, `records::image`).
+    StringRecords,
     /// Object extras: the out-of-line parts of an object record.
     Extras,
     /// Array element backings.

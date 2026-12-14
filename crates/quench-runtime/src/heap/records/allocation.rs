@@ -244,7 +244,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// `RecordBlock::claim` on the block at `block_index`, which marks the block dirty.
     #[inline(always)]
-    fn claim_block(&mut self, block_index: usize, record_index: usize) -> bool {
+    pub(super) fn claim_block(&mut self, block_index: usize, record_index: usize) -> bool {
         let claimed = self.blocks[block_index].claim(record_index);
         if claimed {
             self.dirty.insert(block_index);
@@ -253,7 +253,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Adds blocks until `block_index` exists; a block of the hole withholds every id.
-    fn add_blocks_through(&mut self, block_index: usize) {
+    pub(super) fn add_blocks_through(&mut self, block_index: usize) {
         while self.blocks.len() <= block_index {
             let mut block = RecordBlock::new();
             if Self::in_hole((self.blocks.len() * RECORDS_PER_BLOCK) as RecordId) {

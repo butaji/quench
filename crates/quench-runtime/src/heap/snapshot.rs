@@ -4,7 +4,7 @@
 //! remembered, and pacing planned from the live count.
 
 use super::cell::{read_rare_table, write_rare_table};
-use super::string_record::StringRecord;
+use super::side_arena::ArenaKind;
 use super::*;
 use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
 
@@ -14,7 +14,9 @@ impl Heap {
         if !self.abandoned_contexts.is_empty() {
             return Err(SnapshotError::unsupported("host contexts awaiting release"));
         }
-        writer.arena_sections(self.side_arenas());
+        writer.u64s(&layouts::snapshot_rows());
+        let images = [(ArenaKind::StringRecords, self.string_records.image_bytes())];
+        writer.arena_sections(self.side_arenas(), &images);
         write_rare_table(writer, &self.extras_arena)?;
         writer.len(self.slots.len());
         for slot in self.slots.iter() {
@@ -77,10 +79,7 @@ impl Heap {
         write_records(writer, &self.symbol_records, |writer, record| {
             record.write_snapshot(writer, extras)
         })?;
-        write_records(writer, &self.string_records, |writer, record| {
-            record.write_snapshot(writer);
-            Ok(())
-        })?;
+        write_image_index(writer, &self.string_records);
         // Every small string was written out above: each is kept as its text.
         write_records(writer, &self.small_strings, |writer, record| {
             let _: () = record.written_text().write_snapshot(writer);
@@ -96,14 +95,17 @@ impl Heap {
     ) -> SnapshotResult<Self> {
         let mut heap = Self::new();
         heap.set_memory_policy(policy);
-        let sections = reader.read_arena_sections()?;
+        // The layouts come first: every record below names its layout id.
+        read_layout_rows(reader)?;
+        let mut sections = reader.read_arena_sections()?;
+        let images = take_section(&mut sections, ArenaKind::StringRecords)?;
         heap.map_side_arenas(reader, sections)?;
         read_rare_table(reader, &mut heap.extras_arena)?;
         let slots = reader.len()?;
         for index in 0..slots {
             Self::read_slot(&mut heap, reader, index)?;
         }
-        Self::read_record_spaces(&mut heap, reader)?;
+        Self::read_record_spaces(&mut heap, reader, &images)?;
         heap.properties = crate::value_vec::ValueArena::read_snapshot(reader)?;
         heap.refresh_store_watch();
         heap.roots = root::RootTable::read_snapshot(reader)?;
@@ -173,7 +175,11 @@ impl Heap {
     }
 
     /// Restores every record space in the order `write_snapshot` wrote them.
-    fn read_record_spaces(heap: &mut Self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
+    fn read_record_spaces(
+        heap: &mut Self,
+        reader: &mut Reader<'_>,
+        images: &ArenaSection,
+    ) -> SnapshotResult<()> {
         read_records(reader, &mut heap.object_records, Object::read_snapshot)?;
         read_records(reader, &mut heap.array_records, ArrayObject::read_snapshot)?;
         read_records(
@@ -203,7 +209,7 @@ impl Heap {
         )?;
         read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
         heap.string_parts.get_mut().clear();
-        read_records(reader, &mut heap.string_records, StringRecord::read_snapshot)?;
+        read_image_index(reader, &mut heap.string_records, images)?;
         read_records(reader, &mut heap.small_strings, |reader| {
             Ok(small_strings::SmallParts::written(JsString::read_snapshot(
                 reader,
@@ -323,6 +329,55 @@ impl Heap {
     pub(crate) fn restored_root(&self, slot: u32, generation: u32) -> Option<RootId> {
         self.roots.restored_root(slot, generation)
     }
+}
+
+/// The layout rows a snapshot keeps: each interned layout's header word, in id order. They come
+/// before the arena table, so `install_rows` runs before any record is read.
+fn read_layout_rows(reader: &mut Reader<'_>) -> SnapshotResult<()> {
+    let count = reader.len()?;
+    let mut rows = Vec::new();
+    for _ in 0..count {
+        rows.push(reader.u64()?);
+    }
+    layouts::install_rows(&rows).ok_or_else(|| {
+        SnapshotError("snapshot object layouts conflict with this process".into())
+    })
+}
+
+/// Takes the section of `kind` out of the table.
+fn take_section(sections: &mut Vec<ArenaSection>, kind: ArenaKind) -> SnapshotResult<ArenaSection> {
+    let at = sections
+        .iter()
+        .position(|section| section.kind == kind)
+        .ok_or_else(|| SnapshotError("snapshot lacks a record section".into()))?;
+    Ok(sections.swap_remove(at))
+}
+
+/// The high water mark and live bitmap of a record image, written beside its section.
+fn write_image_index<T: super::side_arena::Relocatable, const CAPACITY: usize, const HOLE: usize>(
+    writer: &mut Writer,
+    space: &records::RecordSpace<T, CAPACITY, HOLE>,
+) {
+    writer.u32(space.high_water_id());
+    writer.u64s(&space.live_bitmap());
+}
+
+/// Restores a record space from its image section and the index `write_image_index` wrote.
+fn read_image_index<T: super::side_arena::Relocatable, const CAPACITY: usize, const HOLE: usize>(
+    reader: &mut Reader<'_>,
+    space: &mut records::RecordSpace<T, CAPACITY, HOLE>,
+    images: &ArenaSection,
+) -> SnapshotResult<()> {
+    let pages = reader.section_pages(images)?;
+    let high_water = reader.u32()?;
+    let words = reader.len()?;
+    let mut live = Vec::new();
+    for _ in 0..words {
+        live.push(reader.u64()?);
+    }
+    space
+        .restore_image(pages, high_water, &live)
+        .ok_or_else(|| SnapshotError("snapshot records do not fit their space".into()))
 }
 
 fn write_records<T, const CAPACITY: usize, const HOLE: usize>(

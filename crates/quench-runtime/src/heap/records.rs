@@ -335,6 +335,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 mod allocation;
 mod barrier;
 mod block;
+mod image;
 mod marks;
 mod pages;
 mod parallel;
