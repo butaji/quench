@@ -1,6 +1,7 @@
 //! Read memo rows: the memoized read handlers and the lane handler table entries.
 
 use super::native_calls::in_place_site;
+use super::row_outcome::resolve_returning_miss;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_native::{InPlaceCall, step_in_place_call_of};
@@ -51,89 +52,11 @@ miss_projection! {
 }
 
 script_handler! {
-    /// A value record that returns its result from the frame (`returning_kind`): the value
-    /// as the record's own handler computes it, then the activation's completion, or the VM
-    /// frame's return of it from the general loop (`frame_return`). A value the
-    /// handler does not compute takes the record's general step, which completes the activation
-    /// with it as well (`general_step`).
+    /// A value record that returns its result from the frame (`returning_kind`): its resolution
+    /// (`resolve_returning_miss`), finished as the record's own handler does it: the activation's
+    /// completion as the leaf form says, or the transfer the miss makes.
     pub(super) fn returning_miss<KIND: u8, LEAF: u8>(cx, r, ip, i, view) {
-        let value = unsafe {
-            match KIND {
-                RETURNING_FIELD_OWN
-                | RETURNING_FIELD_POLYMORPHIC
-                | RETURNING_FIELD_HOLDER
-                | RETURNING_FIELD_INHERITED => {
-                    let code = &*(*cx).code;
-                    let vm = vm(cx);
-                    let value = single_field_base_in_lane(cx, r, i.b).and_then(|object| {
-                        if KIND == RETURNING_FIELD_POLYMORPHIC {
-                            polymorphic_read(cx, vm, code, ip, object).map(|(value, _)| value)
-                        } else {
-                            returning_field_hit::<KIND>(vm, code, object, i.c)
-                        }
-                    });
-                    let Some(value) = value else {
-                        if KIND == RETURNING_FIELD_POLYMORPHIC {
-                            sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
-                        }
-                        sibling!(row_returning_field_miss::<LEAF>, r, ip, Carried::script_in(cx, view))
-                    };
-                    Some(value)
-                }
-                RETURNING_FIELD_PRIVATE => {
-                    let code = &*(*cx).code;
-                    let value = field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b))
-                        .and_then(|object| lane_frame::LaneFrame::<ACC_NONE>::private_value(cx, ip.addr(), code, object, i.imm()));
-                    let Some(value) = value else {
-                        sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
-                    };
-                    Some(value)
-                }
-                RETURNING_FIELD_NESTED => {
-                    let Some(value) = nested_hit_in_lane(cx, r, ip, i) else {
-                        sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
-                    };
-                    Some(value)
-                }
-                // A read that meets its site's getter activates it, as `lane_get_field`
-                // does: the record returns from the frame, so the getter's completion
-                // completes this activation too (`complete_activation_in_lane`).
-                RETURNING_FIELD_GETTER => {
-                    return match getter_activation_in_lane(cx, r, ip, i) {
-                        Ok((registers, base)) => next!(cx, registers, base, Carried::script(cx)),
-                        // A native getter that raised is not called again: the general path raises it.
-                        Err(next) if (vm(cx)).lane.completion.is_raised() => next,
-                        Err(_) => sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script(cx)),
-                    };
-                }
-                RETURNING_FIELD => match field_value_in_lane(cx, r, i) {
-                    Some(value) => Some(value),
-                    None => {
-                        return match getter_activation_in_lane(cx, r, ip, i) {
-                            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-                            Err(next) => next,
-                        };
-                    }
-                },
-                // An operation the lane's values decline is made in place; a raise goes on
-                // where `unwound_in_place` unwound it.
-                RETURNING_UNARY | RETURNING_BINARY => {
-                    let unary = KIND == RETURNING_UNARY;
-                    let own = if unary { unary_value(cx, r, i) } else { returning_binary_value_in_lane(cx, r, i) };
-                    match own.map(Ok).unwrap_or_else(|| operation_in_place(cx, ip, r, i, unary)) {
-                        Ok(value) => Some(value),
-                        Err(next) => return next,
-                    }
-                }
-                RETURNING_OBJECT => Some(object_pair_in_lane(cx, r, i.imm(), [i.b, i.c])),
-                RETURNING_OBJECT_LITERAL => Some(object_literal_value_in_lane(cx, r, i.imm(), literal_window_in_lane(i))),
-                _ => literal_value_in_lane(cx, r, i),
-            }
-        };
-        let Some(value) = value else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        lane_return_value!(cx, ip, value, LEAF)
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_returning_miss::<KIND, LEAF>(cx, r, ip, i, view), LEAF);
     }
 }
 
