@@ -227,9 +227,11 @@ fn operand_specialization(
     pc: usize,
 ) -> Specialization {
     let kinds = u16::from(region_kinds(region, pc).0);
+    let site = quench_runtime::vm::specializations::instr_site(function, pc)
+        .expect("a region's pc fits a site");
     specializations
         .observe(
-            (function, pc),
+            site,
             OPERAND_FEEDBACK,
             (SiteFact::Operands(kinds), Observed::Operands(kinds)),
         )

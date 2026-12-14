@@ -55,7 +55,7 @@ impl NativeFieldLoad {
     /// its miss asks the VM's caches and goes on, so no fact of the receiver follows from it, and
     /// its id is a symbol only the guard itself emits.
     pub fn guessed(self) -> bool {
-        self.shape & quench_runtime::staged::ic::SYMBOLIC_SHAPE != 0
+        self.shape().is_some_and(|shape| shape & quench_runtime::staged::ic::SYMBOLIC_SHAPE != 0)
     }
 
     /// Whether this is an ahead image's guess of the own slot of a construction that keeps its values
@@ -77,9 +77,10 @@ impl NativeFieldLoad {
 
     pub fn slot_dependency(self) -> Option<quench_runtime::code_dependencies::SlotDependency> {
         use quench_runtime::typed_ir::Type;
+        let shape = self.holder.or(self.shape())?;
         (self.ty != Type::ANY && self.ty != Type::NEVER).then_some(
             quench_runtime::code_dependencies::SlotDependency {
-                shape: self.holder.unwrap_or(self.shape),
+                shape,
                 slot: self.slot,
                 ty: self.ty,
             },
@@ -106,7 +107,7 @@ impl NativeFieldLoad {
         }
     }
     pub fn valid(self) -> bool {
-        self.shape & quench_runtime::value_vec::DICTIONARY_STORAGE == 0
+        self.shape().is_some_and(|shape| shape & quench_runtime::value_vec::DICTIONARY_STORAGE == 0)
             && usize::from(self.slot) < self.storage_len
             && (self.storage != Some(PlainPropertyStorage::PackedInline)
                 || self.storage_len
