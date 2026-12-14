@@ -14,7 +14,7 @@ mod numbers;
 
 use super::homes::{self, Registers, Reps, Vars};
 use std::collections::HashMap;
-use super::module::{Edge, FileUnit};
+use super::module::{Edge, FIRST_FILE, FileUnit};
 use super::refusal::{Missing, Refused};
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
@@ -267,7 +267,7 @@ impl<'f> Definer<'_, '_, 'f> {
         let entry = self.builder.create_block();
         self.builder.append_block_params_for_function_params(entry);
         self.builder.switch_to_block(entry);
-        if self.index == self.module.entry {
+        if self.module.file == FIRST_FILE && self.index == self.module.entry {
             self.register_roots();
         }
         let mut params = self.builder.block_params(entry).to_vec();

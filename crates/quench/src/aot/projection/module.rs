@@ -5,14 +5,16 @@
 use super::function::{self, Signature};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
 use quench_layers::engine::closed::Storage;
+use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
 use super::statics::{Data, RootedData};
-use quench_layers::engine::{NativeFunction, emit_native_module_with_sites};
+use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleSeed, seeds_of};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::lifetime::{self, AllocationPlan};
@@ -22,8 +24,10 @@ use quench_runtime::vm::native_code::NativeTarget;
 
 const WORD: ir::Type = types::I64;
 type Abi = (&'static str, &'static [ir::Type], &'static [ir::Type]);
-/// The file whose symbols are the single-file image's own names.
-const FIRST_FILE: u32 = 0;
+/// The file whose symbols are the single-file image's own names: its entry is `main`, and it registers the roots.
+pub(super) const FIRST_FILE: u32 = 0;
+/// The status a `main` of several files returns when every file's body returns zero.
+const STATUS_OK: i64 = 0;
 
 // The order of the support imports is the order of their declarations.
 // Keep symbol, signature and declaration index together.
@@ -79,13 +83,25 @@ pub(super) fn symbol(file: u32, name: &str) -> String {
     }
 }
 
-/// What the whole image shares: its calling convention and frontend, its data objects, and the support edges every
-/// function imports.
+/// One file of the image, in initialization order: its program, the stage its solve runs on, and its linking inputs
+/// (`LinkedFile`; empty for a file with no imports, and for the only file of an image).
+pub(super) struct FileInput<'a> {
+    pub(super) program: &'a ResidualProgram,
+    pub(super) stage: Abstract,
+    pub(super) linked: LinkedFile,
+}
+
+/// What the whole image shares: its calling convention and frontend, its data objects, the functions declared so far
+/// across its files, and whether it holds several files.
 pub(super) struct Image {
     call_conv: ir::CallConv,
     pub(super) frontend: ir::TargetFrontendConfig,
     /// The image's data objects (`statics`): each writable one is declared as a root.
     data: std::cell::RefCell<Data>,
+    /// The functions declared so far over the image's files: the next file's `base`.
+    functions: std::cell::Cell<u32>,
+    /// Several files: each file's entry is its `quench_body`, and `main` calls them in initialization order.
+    several: bool,
 }
 
 /// One file of the image: its closed program's one solve, the storage and facts it proves, the functions it reaches
@@ -114,6 +130,13 @@ pub(super) struct FileUnit<'a> {
 }
 
 impl Image {
+    /// The ABI signature of an entry body: no parameters, and the process status returned.
+    fn status_abi(&self) -> ir::Signature {
+        let mut abi = ir::Signature::new(self.call_conv);
+        abi.returns.push(AbiParam::new(types::I32));
+        abi
+    }
+
     /// The ABI signature of a reached function's `signature`: the entry is `main`, returning its status.
     pub(super) fn abi(&self, signature: &Signature) -> ir::Signature {
         let mut abi = ir::Signature::new(self.call_conv);
@@ -180,7 +203,6 @@ impl FileUnit<'_> {
 }
 
 pub(super) fn import(builder: &mut Builder<'_>, declared: u32, abi: ir::Signature) -> ir::FuncRef {
-    use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
     let signature = builder.import_signature(abi);
     builder.import_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, declared), signature)
 }
@@ -207,11 +229,13 @@ fn module_body(program: &ResidualProgram) -> u32 {
     }
 }
 
-/// No assumptions about the receiver or arguments supplied from outside the program.
+/// No assumptions about the receiver or arguments supplied from outside the program. The module environment starts
+/// as `seeds` says: none for a file with no imports.
 fn solve(
     stage: &mut Abstract,
     program: &ResidualProgram,
     context: DecodeContext<'_>,
+    seeds: &[ModuleSeed],
 ) -> (u32, Vec<Option<Solved>>) {
     let entry = module_body(program);
     let mut frame = AbstractFrame::new(
@@ -219,48 +243,67 @@ fn solve(
         Slot::ANY,
     );
     frame.slots.fill(Slot::ANY);
-    (entry, abstract_program::project(stage, program, context, (entry, frame)))
+    (entry, abstract_program::project_seeded(stage, program, context, (entry, frame), seeds))
 }
 
-/// The object of `program` for `target`, or why the projection refuses it.
+/// The object of the image of `files` (in initialization order, the entry last) for `target`, or why the projection
+/// refuses it.
 pub(super) fn object(
-    program: &ResidualProgram,
+    files: Vec<FileInput<'_>>,
     target: &NativeTarget,
     entry_path: &str,
-    stage: Abstract,
 ) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
-    let constants = |index| staged::Constant::from_pool(program, index);
-    let context = DecodeContext {
-        constant_at: Some(&constants),
-        ..DecodeContext::of(program)
-    };
+    let several = files.len() > 1;
+    if several && files.iter().any(|file| !file.linked.imports.is_empty()) {
+        let reason = "several files, one with import bindings: their cells are not lowered yet";
+        return Err(Rule::Link(reason.to_owned()).into());
+    }
     let image = Image {
         call_conv: isa.default_call_conv(),
         frontend: isa.frontend_config(),
         data: std::cell::RefCell::new(Data::new(entry_path)),
+        functions: std::cell::Cell::new(0),
+        several,
     };
-    let functions = file_functions(&image, program, context, stage)?;
+    let mut functions = edge_imports(&image);
+    let mut entries = Vec::with_capacity(files.len());
+    for (file, input) in (0u32..).zip(files) {
+        let (defined, entry) = file_functions(&image, file, input)?;
+        functions.extend(defined);
+        entries.push(entry);
+    }
+    if several {
+        functions.push(main_definition(&image, &entries));
+    }
     let data = image.data.into_inner().finish();
     emit_native_module_with_sites("quench_image", functions, data, isa, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
 
-/// The functions of the first file: its one solve, each reached function declared, then defined by its rows.
+/// The functions of file `file`: its one solve, each reached function declared, then defined by its rows. Its
+/// functions are numbered after the image's so far (`Image::functions`). Returns them with its entry's number.
 fn file_functions(
     image: &Image,
-    program: &ResidualProgram,
-    context: DecodeContext<'_>,
-    mut stage: Abstract,
-) -> Result<Vec<NativeFunction>, ProgramRefusal> {
-    let (entry, solved) = solve(&mut stage, program, context);
+    file: u32,
+    input: FileInput<'_>,
+) -> Result<(Vec<NativeFunction>, u32), ProgramRefusal> {
+    let FileInput { program, mut stage, linked } = input;
+    let constants = |index| staged::Constant::from_pool(program, index);
+    let context = DecodeContext {
+        constant_at: Some(&constants),
+        ..DecodeContext::of(program)
+    };
+    let seeds = seeds_of(&linked);
+    let (entry, solved) = solve(&mut stage, program, context, &seeds);
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
     let plans = lifetime::plans(program, &stage, &solved, &placed);
+    let base = image.functions.get();
     let mut unit = FileUnit {
         image,
-        file: FIRST_FILE,
-        base: 0,
+        file,
+        base,
         program,
         declared: vec![None; solved.len()],
         solved,
@@ -274,7 +317,9 @@ fn file_functions(
     };
     let reached = declare(&mut unit)?;
     let functions = define(&unit, &reached)?;
-    Ok(functions)
+    image.functions.set(base + reached.len() as u32);
+    let number = unit.declared[entry as usize].as_ref().expect("the entry is reached").0;
+    Ok((functions, number))
 }
 
 /// Fix storage layouts and the ABI of every reached function before emitting any body. A function whose signature
@@ -303,15 +348,20 @@ fn declare(unit: &mut FileUnit<'_>) -> Result<Vec<u32>, ProgramRefusal> {
     }
 }
 
-/// Define each reached function by its rows; a function whose rows refuse is recorded and the others still defined.
-fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, ProgramRefusal> {
-    let mut functions: Vec<NativeFunction> = Edge::ALL
+/// The support imports every image declares, in declaration order.
+fn edge_imports(image: &Image) -> Vec<NativeFunction> {
+    Edge::ALL
         .iter()
         .map(|&edge| NativeFunction::Import {
             name: edge.row().0.to_owned(),
-            signature: unit.image.edge_abi(edge),
+            signature: image.edge_abi(edge),
         })
-        .collect();
+        .collect()
+}
+
+/// Define each reached function by its rows; a function whose rows refuse is recorded and the others still defined.
+fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, ProgramRefusal> {
+    let mut functions = Vec::new();
     let mut builder_context = FunctionBuilderContext::new();
     let mut refusals = Vec::new();
     for &index in reached {
@@ -332,11 +382,49 @@ fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, P
     }
 }
 
-/// A reached function's symbol: `main` for the first file's entry, else its index under its file's symbol.
+/// `main` of several files: each file's entry body in initialization order, returning the first non-zero status,
+/// else zero.
+fn main_definition(image: &Image, bodies: &[u32]) -> NativeFunction {
+    let number = Edge::ALL.len() as u32 + image.functions.get();
+    let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, number);
+    let mut function = ir::Function::with_name_signature(name, image.status_abi());
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = Builder::new(&mut function, &mut context);
+    let entry = builder.create_block();
+    builder.switch_to_block(entry);
+    let exit = builder.create_block();
+    let status = builder.append_block_param(exit, types::I32);
+    for &body in bodies {
+        run_body(&mut builder, image, body, exit);
+    }
+    let zero = code::constant(&mut builder, types::I32, STATUS_OK);
+    code::jump(&mut builder, exit, &[zero]);
+    builder.switch_to_block(exit);
+    code::ret(&mut builder, &[status]);
+    builder.seal_all_blocks();
+    builder.finalize(image.frontend);
+    NativeFunction::Definition {
+        name: "main".to_owned(),
+        function,
+    }
+}
+
+/// Calls the entry body declared as `number`, and leaves `main` at `exit` with its status where that is non-zero.
+fn run_body(builder: &mut Builder<'_>, image: &Image, number: u32, exit: ir::Block) {
+    let reference = import(builder, number, image.status_abi());
+    let status = code::call(builder, reference, &[])[0];
+    let next = builder.create_block();
+    code::branch_with(builder, status, (exit, &[status]), next);
+    builder.switch_to_block(next);
+}
+
+/// A reached function's symbol: the entry's (`main` for the only file, else its file's `quench_body`), or else its
+/// index under its file's symbol.
 fn function_symbol(unit: &FileUnit<'_>, index: u32) -> String {
-    match unit.file == FIRST_FILE && index == unit.entry {
-        true => "main".to_owned(),
-        false => symbol(unit.file, &format!("quench_function_{index}")),
+    match (index == unit.entry, unit.image.several) {
+        (true, false) => "main".to_owned(),
+        (true, true) => symbol(unit.file, "quench_body"),
+        (false, _) => symbol(unit.file, &format!("quench_function_{index}")),
     }
 }
 

@@ -182,6 +182,8 @@ pub enum Rule {
     Frontend(String),
     /// The program's storage layout, as the closed layer reports it.
     Storage(String),
+    /// The module graph's linking, which the image cannot lower yet.
+    Link(String),
 }
 
 impl fmt::Display for Rule {
@@ -197,7 +199,9 @@ impl fmt::Display for Rule {
                 write!(f, "{construct} constructs code at run time: outside the image contract")
             }
             Self::GuardExits { guards } => write!(f, "{guards} guard exits: not Jones-optimal"),
-            Self::Isa(text) | Self::Emit(text) | Self::Frontend(text) | Self::Storage(text) => f.write_str(text),
+            Self::Isa(text) | Self::Emit(text) | Self::Frontend(text) | Self::Storage(text) | Self::Link(text) => {
+                f.write_str(text)
+            }
         }
     }
 }

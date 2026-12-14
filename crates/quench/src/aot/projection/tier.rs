@@ -7,6 +7,7 @@ use quench_rows::region::Region;
 use super::refusal::{ProgramRefusal, Rule};
 use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
 use quench_runtime::ResidualProgram;
+use quench_runtime::staged::abstract_modules::LinkedFile;
 use quench_runtime::vm::native_code::NativeTarget;
 
 /// The fact every AOT residual assumes: the program is the whole world (no `eval`, no code loaded later), so the
@@ -107,7 +108,12 @@ impl Projection for Aot<'_> {
         if !facts.holds(CLOSED_WORLD) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
+        let file = super::module::FileInput {
+            program,
+            stage: (self.realm)(&self.path),
+            linked: LinkedFile::default(),
+        };
+        let object = super::module::object(vec![file], self.target, &self.path)?;
         certify(Object(object))
             .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
     }
