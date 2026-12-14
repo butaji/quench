@@ -262,8 +262,8 @@ fn a_view_escape_cannot_authorize_elision() {
         "throw a;",
         "return a.buffer;",
         "a[0] = 5; return a.length;",
-        "return a[0];",
-        "return a.length + a[1];",
+        "return a[3];",
+        "return a.length + a[-1];",
         "const b = a; b.x = 4; return a.byteOffset;",
     ] {
         let bodies = project(&format!("function f() {{ const a = new Uint32Array(3); {observation} }} f();"));
@@ -329,7 +329,7 @@ fn dense_source_storage_follows_the_typed_consumer() {
     for (observation, materialized) in [
         ("return b.length;", false),
         ("return b;", true),
-        ("return b[0];", true),
+        ("return b[0];", false),
     ] {
         let bodies = project(&format!("function f() {{
             const a = [1, 2, 3, 4];
@@ -355,4 +355,37 @@ fn later_prototype_write_retires_a_literal_consumers_proof() {
     for body in readers {
         assert_eq!(body.returned.value.word.as_constant(), None);
     }
+}
+
+#[test]
+fn fixed_reads_observe_the_staged_conversion() {
+    for (expression, expected) in [
+        ("new Int8Array([255])[0]", -1.0),
+        ("new Float32Array([16777217])[0]", 16777216.0),
+        ("new Uint8ClampedArray([2.5])[0]", 2.0),
+        ("new Uint32Array([4294967295])[0]", 4294967295.0),
+        ("new Int32Array(16)[15]", 0.0),
+        ("new Uint16Array(new Uint8Array([1,2,3,4]).buffer,2)[0]",
+            f64::from(u16::from_ne_bytes([3,4]))),
+    ] {
+        let bodies = project(&format!("function f() {{ return {expression}; }} f();"));
+        let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        let effects = || body.before.iter().flatten().filter_map(|row| row.effect);
+        assert!(effects().any(|e| matches!(e, Effect::Constant(n) if n.as_number() == Some(expected))), "{expression}");
+        assert!(!effects().any(|e| matches!(e, Effect::FreshView(_))), "{expression}");
+    }
+}
+
+#[test]
+fn writes_through_a_sibling_prevent_constant_reads() {
+    let bodies = project("function f() {
+        const a = new Uint32Array([42]);
+        const b = new Uint8Array(a.buffer);
+        b[0] = 1;
+        return a[0];
+    } f();");
+    let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+    let effects = || body.before.iter().flatten().filter_map(|row| row.effect);
+    assert_eq!(effects().filter(|e| matches!(e, Effect::FreshView(_))).count(), 2);
+    assert!(!effects().any(|e| matches!(e, Effect::Constant(n) if n.as_number() == Some(42.0))));
 }

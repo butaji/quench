@@ -1,15 +1,18 @@
 //! Views share the original allocation's backing across arbitrary windows.
+mod elements;
 use super::*;
 use crate::heap::TypedArrayKind;
 use crate::staged::abstract_frame::Effect;
 use crate::staged::abstract_host::numbers::exact_number;
 use crate::vm::typed_array::accessors::{geometry_getter, geometry_value};
 use crate::vm::typed_array_construct::buffer_views::{aligned_offset, view_length};
+use elements::Initial;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::staged) struct View {
     pub(in crate::staged) backing: Site,
     offset: usize,
+    initial: Initial,
     pub(in crate::staged) length: Option<usize>,
 }
 
@@ -62,6 +65,7 @@ impl Abstract {
         self.join_view(
             site,
             View {
+                initial: self.initial_elements(args),
                 backing,
                 offset,
                 length,
@@ -197,7 +201,10 @@ impl Abstract {
 
     fn join_view(&mut self, site: Site, view: View) {
         let old = self.objects.views.entry(site).or_insert(view);
-        if old.length.is_some() && *old != view {
+        if old.initial != view.initial {
+            old.initial = Initial::Unknown;
+        }
+        if old.length.is_some() && (old.length != view.length || old.offset != view.offset) {
             old.length = None;
             self.changed(Location::Object(site));
         }

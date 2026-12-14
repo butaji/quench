@@ -169,3 +169,20 @@ fn observable_list_initialization_cannot_supply_dimensions() {
         assert_eq!(body.returned.value.word.as_constant(), None, "{code}");
     }
 }
+
+#[test]
+fn only_proven_indices_get_numeric_homes() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    for (expression, home) in [
+        ("new Uint8Array(1)[0]", Some(NumberHeld::Int32)),
+        ("new Int32Array(3)[2]", Some(NumberHeld::Int32)),
+        ("new Uint32Array(3)[2]", Some(NumberHeld::Float64)),
+        ("new Float32Array(3)[2]", Some(NumberHeld::Float64)),
+        ("new Uint8Array(1)[1]", None),
+        ("new Int32Array(1)[x]", None),
+        ("new BigInt64Array(1)[0]", None),
+    ] {
+        let source = format!("function f(x) {{ return {expression}; }}");
+        assert_eq!(common::solved(&source, "f").returned.number_held(), home, "{expression}");
+    }
+}
