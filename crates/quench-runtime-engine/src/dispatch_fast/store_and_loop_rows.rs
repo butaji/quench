@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::dispatch_fast::lane_frame::{EdgeAt, LaneFrame};
+use super::row_outcome::resolve_loop_jump_miss;
 
 /// The private field a `GetField` of a private name reads (`Vm::is_private_name`) from its base, or
 /// `None` where it reads none: the object's private field under the name's brand at this record
@@ -177,23 +178,16 @@ script_handler! {
     /// compiled. Native code resumes the lane where control leaves the region, or leaves to the general
     /// path at an instruction outside its subset; a run its entry guards decline runs the header.
     pub(super) fn loop_jump_miss<>(cx, r, ip, i, view) {
-        let site = i.loop_site();
-        if site.diagnostics {
-            site.counters.lane_backedge_count
-                .set(site.counters.lane_backedge_count.get().saturating_add(1));
-        }
-        // SAFETY: the site records the distance to a validated jump target.
-        let header = unsafe { ip.byte_offset(site.jump) };
-        let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Jump(site));
-        if loop_edge_step(&mut frame) {
-            next!(cx, r, header, Carried::script_in(cx, view))
-        }
-        let Some(attempt) = frame.loop_turn() else {
-            return safepoint_at(ip, header, Slot::unset());
-        };
-        lane_attempt!(cx, r, attempt);
-        lane_at_header!(cx, r, header, site)
+        // The held header's sibling dispatch runs at the header, the record it dispatches.
+        let header = jump_header(ip, i.loop_site());
+        finish_row!(cx, r, header, i, Carried::script_in(cx, view), resolve_loop_jump_miss(cx, r, ip, i, view));
     }
+}
+
+/// The header record a loop site's backward jump at `ip` reaches.
+pub(super) fn jump_header(ip: Ip, site: &LoopSite) -> Ip {
+    // SAFETY: the site records the distance to a validated jump target.
+    unsafe { ip.byte_offset(site.jump) }
 }
 
 /// What a loop site's native attempt leaves the lane to do.
@@ -210,6 +204,20 @@ pub(super) enum LoopAttempt {
     Carry(Registers, Ip, Carried),
 }
 
+impl LoopAttempt {
+    /// The resumption this attempt makes of the lane at registers `r`, where it continues or leaves. `None`
+    /// where nothing ran natively: the header record runs as the interpreter's.
+    pub(super) fn resumed(self, cx: *mut LaneContext, r: Registers) -> Option<Resumed> {
+        match self {
+            LoopAttempt::Declined => None,
+            LoopAttempt::At(next) => Some(Resumed::At(r, next, Carried::script(cx))),
+            LoopAttempt::Leave(next) => Some(Resumed::Exit(next)),
+            LoopAttempt::Resumed(resumed) => Some(resumed),
+            LoopAttempt::Carry(registers, next, carried) => Some(Resumed::At(registers, next, carried)),
+        }
+    }
+}
+
 /// The arrival at a loop's header record `ip` while its site holds it (`loop_header_miss`): the site's turn
 /// as its attempt makes it, continuing where the lane goes. `None` where the held row runs the record.
 fn loop_header_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Option<Resumed> {
@@ -217,13 +225,9 @@ fn loop_header_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried
     let site = unsafe { &*header_site_in_lane(ip) };
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Header(site));
     loop_edge_step(&mut frame);
-    match frame.loop_turn() {
-        // Nothing ran natively: the header record runs as the interpreter's.
-        None | Some(LoopAttempt::Declined) => {}
-        Some(LoopAttempt::At(next)) => return Some(Resumed::At(r, next, Carried::script(cx))),
-        Some(LoopAttempt::Leave(next)) => return Some(Resumed::Exit(next)),
-        Some(LoopAttempt::Resumed(resumed)) => return Some(resumed),
-        Some(LoopAttempt::Carry(registers, next, carried)) => return Some(Resumed::At(registers, next, carried)),
+    // Nothing ran natively (`None`, `Declined`): the header record runs as the interpreter's.
+    if let Some(resumed) = frame.loop_turn().and_then(|attempt| attempt.resumed(cx, r)) {
+        return Some(resumed);
     }
     let held = site.header_row.get();
     // No row, or a retired site's (`RETIRED_HEADER`): no record to run.

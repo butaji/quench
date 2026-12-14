@@ -22,12 +22,14 @@ mod construct;
 mod cross_and_native;
 mod returns;
 mod operators;
+mod loops;
 mod script_calls;
 
 pub(crate) use construct::resolve_script_construct_miss;
 pub(crate) use returns::resolve_returning_miss;
 pub(crate) use cross_and_native::{resolve_native_call_miss, resolve_script_call_cross_miss};
 pub(crate) use operators::resolve_operator_row_full;
+pub(crate) use loops::resolve_loop_jump_miss;
 pub(crate) use script_calls::{
     resolve_script_call_full_miss, resolve_script_call_leaf_prove_miss,
     resolve_script_call_prove_miss, resolve_script_call_settles_miss,
@@ -39,7 +41,7 @@ pub(crate) enum Then {
     Sibling(LaneRow),
 }
 
-/// What a call resolution decided. `finish_row!` performs it.
+/// What a handler's resolution decided. `finish_row!` performs it.
 pub(crate) enum RowOutcome {
     /// Dispatch `LaneRow` as a sibling, carrying the view the handler names.
     Sibling(LaneRow),
