@@ -82,7 +82,7 @@ impl Concrete {
     #[inline(always)]
     pub(crate) fn for_elements(arena: &crate::heap::ElementArena) -> Self {
         Self {
-            tables: [0, 0, arena.element_run_base() as u64, 0],
+            tables: [0, 0, arena.runs_base() as u64, 0],
             heap: std::ptr::null(),
         }
     }

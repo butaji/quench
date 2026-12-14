@@ -147,7 +147,7 @@ impl Vm {
     fn for_in_state(&mut self, object: Value, keys: Value) -> Value {
         let state = self.for_in_state_record(object, keys);
         // The new loop steps next: it becomes the active one.
-        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements(self.heap.extras_arena()).len()) {
+        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements(self.heap.extras_arena()).len(self.heap.element_arena())) {
             self.shape.for_in.active = Some(ActiveForIn {
                 state,
                 object,
@@ -271,7 +271,12 @@ impl Vm {
     /// object and the last key's exhaustion take.
     #[inline(always)]
     fn for_in_staged_step(&self, state: Value) -> Option<Value> {
-        concrete_for_in_next(&self.heap, state, self.heap.collection_epoch())
+        concrete_for_in_next(
+            self.heap.array_record_base()?,
+            self.heap.object_record_base()?,
+            state,
+            self.heap.collection_epoch(),
+        )
     }
 
     /// The state's object, snapshot, key at the cursor and cursor; `None` past the last key.
@@ -282,7 +287,7 @@ impl Vm {
             .heap
             .array(state)?
             .elements(self.heap.extras_arena())
-            .get(FOR_IN_CURSOR)?
+            .get(self.heap.element_arena(), FOR_IN_CURSOR)?
             .as_int()?;
         let cursor = usize::try_from(cursor).ok()?;
         if let Some(active) = self
@@ -294,7 +299,7 @@ impl Vm {
             if cursor >= active.len {
                 return None;
             }
-            let key = self.heap.array(active.keys)?.elements(self.heap.extras_arena()).get(cursor)?;
+            let key = self.heap.array(active.keys)?.elements(self.heap.extras_arena()).get(self.heap.element_arena(), cursor)?;
             return Some((active.object, active.keys, key, cursor));
         }
         self.for_in_activate(state, cursor)
@@ -312,8 +317,8 @@ impl Vm {
         let elements = self.heap.array(state)?.elements(self.heap.extras_arena());
         let (object, keys) = (elements.get(FOR_IN_OBJECT)?, elements.get(FOR_IN_KEYS)?);
         let listed = self.heap.array(keys)?.elements(self.heap.extras_arena());
-        let len = listed.len();
-        let key = listed.get(cursor)?;
+        let len = listed.len(self.heap.element_arena());
+        let key = listed.get(self.heap.element_arena(), cursor)?;
         self.shape.for_in.active = Some(ActiveForIn {
             state,
             object,

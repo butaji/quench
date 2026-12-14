@@ -215,7 +215,7 @@ impl Vm {
         {
             return;
         }
-        let Some(mut edge) = self.heap.object_store_mutation(object, stored) else {
+        let Some(edge) = self.heap.object_store_mutation(object, stored) else {
             unreachable!()
         };
         let (elements, arena) = edge.into_elements();

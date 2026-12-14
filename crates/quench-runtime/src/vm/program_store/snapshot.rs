@@ -16,11 +16,7 @@ const FUNCTION_CONSTRUCTOR_ORIGIN_TAG: u8 = 3;
 snapshot_enum!(program_scope: ProgramScope { Own, Global, GlobalVariables, Caller, Enclosed });
 
 impl ProgramStore {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut Writer,
-        elements: &crate::heap::ElementArena,
-    ) -> SnapshotResult<()> {
+    pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self {
             programs,
             global_eval_programs,
@@ -40,7 +36,7 @@ impl ProgramStore {
             match entry {
                 Some(entry) if index != ProgramId::MAIN.index() => {
                     writer.bool(true);
-                    entry.write_snapshot(writer, elements)?;
+                    entry.write_snapshot(writer)?;
                 }
                 _ => writer.bool(false),
             }
@@ -96,23 +92,19 @@ impl ProgramStore {
 }
 
 impl ProgramEntry {
-    fn write_snapshot(
-        &self,
-        writer: &mut Writer,
-        elements: &crate::heap::ElementArena,
-    ) -> SnapshotResult<()> {
+    fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
         if self.wasm_signatures.is_some()
             || self.residual.kind == crate::bytecode::ProgramKind::Wasm
         {
             return Err(SnapshotError::unsupported("WebAssembly"));
         }
-        self.write_code(writer, elements);
+        self.write_code(writer);
         self.write_bindings(writer)
     }
 
     /// The residual's source and encoding with the sizes a restored entry needs, then the
     /// constant tables.
-    fn write_code(&self, writer: &mut Writer, elements: &crate::heap::ElementArena) {
+    fn write_code(&self, writer: &mut Writer) {
         let residual = &self.residual;
         writer.bool(residual.source.is_some());
         if let Some(source) = &residual.source {

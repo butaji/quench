@@ -220,7 +220,7 @@ impl PromiseRecord {
     }
 
     /// The record's rare part, made on first use.
-    fn rare_mut(&mut self, table: &mut PromiseRareTable) -> &mut PromiseRare {
+    fn rare_mut<'a>(&mut self, table: &'a mut PromiseRareTable) -> &'a mut PromiseRare {
         if self.rare == NO_PART {
             self.rare = Self::insert_rare(
                 table,

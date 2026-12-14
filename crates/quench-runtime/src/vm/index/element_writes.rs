@@ -117,7 +117,7 @@ impl Vm {
 
     /// Whether `object` keeps its indices in its indexed store (`Object::owns_indexed_store`).
     pub(in crate::vm) fn is_element_store_owner(&self, object: Value) -> bool {
-        self.heap.object(object).is_some_and(|object| object.owns_indexed_store())
+        self.heap.object(object).is_some_and(|object| object.owns_indexed_store(self.heap.extras_arena()))
     }
 
     /// Whether `object` holds any index key (`Object::holds_index_keys`): its shape then lists

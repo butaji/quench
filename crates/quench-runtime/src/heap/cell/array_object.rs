@@ -268,8 +268,8 @@ impl ArrayObject {
         match self.object.extras_id() {
             Some(id) => super::object_storage::release_extras_record(id, extras, arena),
             None => {
-                // SAFETY: without extras, the payload word is the backing this array owns.
-                let backing = unsafe { super::ArrayElements::from_raw(self.object.payload) };
+                // Without extras, the payload word is the backing this array owns.
+                let backing = super::ArrayElements::from_raw(self.object.payload);
                 backing.release(arena);
             }
         }

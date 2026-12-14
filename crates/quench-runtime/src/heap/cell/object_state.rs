@@ -66,7 +66,7 @@ impl Object {
         self.rare_mut(extras, elements).function_realm = Some(realm);
     }
 
-    pub(crate) fn stack_data(&self, extras: &impl ExtrasRead) -> Option<&StackData> {
+    pub(crate) fn stack_data<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a StackData> {
         self.rare(extras)?.stack_data.as_ref()
     }
 
@@ -354,7 +354,7 @@ impl Object {
         self.set_meta((self.meta() & !VALUE_VEC_INTEGRITY_BITS) | properties.into_parts().0);
     }
     #[inline]
-    pub(crate) fn arguments_map(&self, extras: &impl ExtrasRead) -> Option<&BitSet> {
+    pub(crate) fn arguments_map<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a BitSet> {
         self.rare(extras)?.arguments_map.as_ref()
     }
     pub(crate) fn arguments_map_mut<'a>(&'a mut self, extras: &'a mut ExtrasArena) -> Option<&'a mut BitSet> {
@@ -469,7 +469,7 @@ impl Object {
         self.rare_mut(extras, elements).brand = ObjectBrand::ModuleNamespace;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
-    pub(crate) fn module_bindings(&self, extras: &impl ExtrasRead) -> &[(Atom, ProgramId, u16)] {
+    pub(crate) fn module_bindings<'a>(&'a self, extras: &'a impl ExtrasRead) -> &'a [(Atom, ProgramId, u16)] {
         self.rare(extras).map_or(&[], |rare| &rare.module_bindings)
     }
     #[quench_macros::test_visible]
@@ -481,7 +481,7 @@ impl Object {
         self.rare_mut(extras, elements).module_bindings = bindings;
     }
     #[inline]
-    pub(crate) fn deferred_module(&self, extras: &impl ExtrasRead) -> Option<&crate::ModuleSource> {
+    pub(crate) fn deferred_module<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a crate::ModuleSource> {
         self.rare(extras)?.deferred_module.as_ref()
     }
     pub(crate) fn set_deferred_module(

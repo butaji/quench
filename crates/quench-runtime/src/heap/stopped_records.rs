@@ -89,11 +89,17 @@ impl StoppedRecordSweep<'_> {
     /// property run's owner for a compaction, or for the evacuation of its young run.
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
+        // A dead object's extras record and its element run are released once the sweep has listed
+        // the survivors, which read the extras arena while it runs.
+        let mut dead = Vec::new();
         let dispose = |_record_id: RecordId, object: &Object| {
-            object.release_storage(self.properties, self.extras, self.elements);
-            true
+            object.release_values(self.properties, self.extras);
+            if let Some(id) = object.extras_id() {
+                dead.push(id);
+            }
+            false
         };
-        self.object_records.sweep_disposing(
+        let counts = self.object_records.sweep_disposing(
             flags.full,
             flags.age,
             records::sweep_support::objects_visited(flags.young_runs, flags.compacts),
@@ -116,7 +122,11 @@ impl StoppedRecordSweep<'_> {
                 // Released in place: dropping it frees its extras.
                 RecordSweep::Dead(..) => {}
             },
-        )
+        );
+        for id in dead {
+            release_extras_record(id, self.extras, self.elements);
+        }
+        counts
     }
 
     /// The function records, which take a young run of their own properties
