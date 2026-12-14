@@ -35,6 +35,22 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
     step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
 }
 
+/// `activate_keeping_in_lane` for the parent constructor a `super(...)` of a lane activation runs (a target of
+/// the running program, `construct_target_in_lane`): its construction completes as `Completion::SuperConstructs`,
+/// whose return binds the caller's `this` (`derived_frames::super_constructed_in_lane`).
+pub(super) fn activate_super_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    arguments: ActivationArguments,
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    let call = &mut LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, true), None)
+        .completes_as(Completion::SuperConstructs);
+    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+}
+
 /// A keeping activation of the lane (`staged::call_activation::ActivationCall`): `target`'s call at `ip`
 /// from registers `r`, passed `arguments`, its window shaped by `plan` (`KeepingFill`), its rest array
 /// made at binding.
@@ -50,6 +66,9 @@ pub(super) struct LaneKeepingCall<'a> {
     forwarder: Option<SkippedForwarder>,
     plan: KeepingPlan,
     rest: Option<Value>,
+    /// The completion a `new` gives its activation instead of `Completion::Constructs`, when it is not the
+    /// construction's own (`completes_as`).
+    completion: Option<Completion>,
 }
 
 impl<'a> LaneKeepingCall<'a> {
@@ -83,12 +102,21 @@ impl<'a> LaneKeepingCall<'a> {
             forwarder,
             plan,
             rest: None,
+            completion: None,
         }
+    }
+
+    /// The activation completes as `completion` (its own `new` or call, otherwise).
+    fn completes_as(mut self, completion: Completion) -> Self {
+        self.completion = Some(completion);
+        self
     }
 
     /// Pushes the activation, its window at `callee_registers`, with the forwarder's payload it carries.
     fn push(&mut self, vm: &mut Vm, callee_registers: Registers) {
-        let completion = keeping_completion(self.forwarder.is_some(), self.constructs, self.cross);
+        let completion = self.completion.unwrap_or_else(|| {
+            keeping_completion(self.forwarder.is_some(), self.constructs, self.cross)
+        });
         let activation = keeping_activation(
             self.cx,
             self.target,

@@ -40,7 +40,7 @@ script_handler! {
                     r.set(i.a, this);
                     next!(cx, r, following(ip), Carried::script_in(cx, view))
                 }
-                return frame_construct_in_lane(cx, r, ip, i);
+                return exit(ip);
             }
             Some(FunctionRecord { kind: FunctionKind::Native(native), .. })
                 if native.constructs_from_lane() && !returns =>

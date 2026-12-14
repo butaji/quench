@@ -362,17 +362,17 @@ impl Vm {
     }
 
     /// The `new` classification of `function`, which the call target cache stores with the entry
-    /// it fills for the function: `Base` for `inline_constructible`, `Derived` for
-    /// `inline_derived_constructible`, otherwise `No`.
+    /// it fills for the function: `Derived` for a derived constructor, `Base` for any other
+    /// `inline_constructible` function, otherwise `No`.
     pub(in crate::vm) fn construct_kind(
         function: &crate::bytecode::Function,
     ) -> super::super::ConstructKind {
-        if Self::inline_constructible(function) {
-            super::super::ConstructKind::Base
-        } else if Self::inline_derived_constructible(function) {
+        if !Self::inline_constructible(function) {
+            super::super::ConstructKind::No
+        } else if function.derived_constructor {
             super::super::ConstructKind::Derived
         } else {
-            super::super::ConstructKind::No
+            super::super::ConstructKind::Base
         }
     }
 

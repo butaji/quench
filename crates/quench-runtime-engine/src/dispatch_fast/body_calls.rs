@@ -19,7 +19,7 @@ mod published_entry;
 
 pub(crate) use activation::activation_form;
 use activation::body_activate_in_lane;
-pub(crate) use construct::body_construct_helper;
+pub(crate) use construct::{body_construct_helper, construct_target_in_lane};
 pub(crate) use published_entry::{
     Entering, enter_frame_body, enter_published_body, enter_suspended_in_lane, resume_frame_in_lane,
     resumed_start_in_lane,

@@ -1,252 +1,204 @@
-//! A derived class constructor's `super(...)` made by the lane in the frame it runs
-//! (one-frame-one-call.md F6 (b) step 2): the parent's construction pushed in place
-//! (`super_construct_in_frame`), the check that `super` ran once (`SuperCallCheck`, a lane step
-//! made in place, `lane_general_step`) and the binding of `this` (`bind_this_in_frame`). Each is
-//! made where and as the general loop makes it, so a derived construction runs in the lane from
-//! its `new` to its return, its parents' frames included. Beside frameless activations, whose
-//! `new.target` and `this` binding no frame holds, each takes the general path, as before.
+//! A derived class constructor's construction in the lane (one-frame-one-call.md F6). Its `new` activates it
+//! with `this` uninitialized (`derived_construct_miss`), its `super(...)` activates the parent's construction
+//! over the derived activation (`super_construct_in_lane`), and the parent's return binds the derived `this`
+//! and resumes after the `SuperCallCheck` and `InitializeThis` records the lane has made
+//! (`super_constructed_in_lane`). A derived return applies its rules in the lane
+//! (`returns_and_completion::return_from_in_lane`). A `super(...)` the lane does not admit takes the general
+//! path: a body that is not the innermost lane activation, a derived class with an instance initializer (whose
+//! `InitializeThis` runs the initializer on the general path), a parent the lane does not activate.
 use super::*;
 
 script_handler! {
-    /// `super(...)` in the frame the lane runs (a derived constructor's, or an arrow's inside
-    /// one), pushed in place as the general loop's `Construct` pushes it
-    /// (`Vm::try_inline_super_construct`): the parent's [[Construct]] with the frame's
-    /// `new.target` (`Vm::inline_super_construct_target`), the lane going on in the parent's
-    /// frame (`push_construction_frame`). The construction's value lands in the record's
-    /// register when the parent returns (`return_script_frame_in_lane`), and the `SuperCallCheck`
-    /// and `InitializeThis` after it run in the lane. Applied arguments (an implicit
-    /// constructor's rest list) pass where a dense array holds them
-    /// (`Vm::dense_super_arguments`). Beside frameless activations, and for arguments or a parent
-    /// the general loop would not push either, it takes the general path (`construct_super_value`).
+    /// `super(...)` of a derived constructor's activation the lane runs (`super_caller_in_lane`): the
+    /// parent's [[Construct]] activated over it with `new.target` the derived constructor
+    /// (`activate_super_in_lane`). A base parent's receiver is allocated as `inline_super_receiver` makes
+    /// it; a derived parent starts with `this` uninitialized, as its own `new` does. Its return is
+    /// `super_constructed_in_lane`. Any other `super(...)` takes the general path.
     #[inline(never)]
-    pub(crate) fn super_construct_in_frame<>(cx, r, ip, i, view) {
-        super_construct(cx, r, ip, i)
-    }
-}
-
-/// `super_construct_in_frame`'s push, or the general path's `exit`.
-fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Ip {
-    let vm = unsafe { vm(cx) };
-    if !super_construct_admitted(cx, vm, i) {
-        return exit(ip);
-    }
-    let parent = r.get(i.b);
-    // SAFETY: the context's program outlives the lane run.
-    let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
-    let Some(construction) = vm.inline_super_construct_target(code, frame, parent) else {
-        return exit(ip);
-    };
-    // The parent's activation is a `new` (`Completion::Constructs`), which answers `new.target` as its
-    // own callee; `super` passes the derived one on, so a parent reading `new.target` takes the general path.
-    let (target_program, target_id, _) = construction.target;
-    if target_program != unsafe { (*cx).program }
-        || code.function(target_id as usize).construct_reads_bindings_beside_this(code)
-    {
-        return exit(ip);
-    }
-    let listed;
-    let arguments: *const [Value] = if ImmediateLayout::construct_array_arguments(i.imm()) {
-        let Some(values) = vm.dense_super_arguments(r.get(i.c)) else {
+    pub(crate) fn super_construct_in_lane<>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        let Some(caller) = super_caller_in_lane(cx, vm, i) else {
             return exit(ip);
         };
-        listed = values;
-        std::ptr::from_ref(listed.as_slice())
-    } else {
-        let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
-        // SAFETY: the construction's window is registers of the running frame.
-        std::ptr::slice_from_raw_parts(unsafe { r.0.add(usize::from(i.c)) }, argc)
-    };
-    let new_target = (parent, construction.new_target);
-    push_construction_frame(
-        cx,
-        ip,
-        i,
-        frame,
-        construction.target,
-        new_target,
-        (construction.this, construction.completion),
-        arguments,
-    )
-}
-
-/// Whether the lane pushes the `super(...)` construction `i` names in place: no frame of the lane is active, the
-/// construction is admitted, and a returning call is admitted too.
-fn super_construct_admitted(cx: *mut LaneContext, vm: &Vm, i: &LaneInstruction) -> bool {
-    // SAFETY: the running lane's context.
-    let (calls, constructs) = unsafe { (hosts_script_calls_in_lane(cx), (*cx).script_constructs) };
-    let returns = i.returns_from_frame();
-    !vm.lane_stack.has_frames()
-        && quench_runtime::staged::call_construct::concrete_admits_construct(
-            calls,
-            constructs,
-            vm.call.construct_target.is_some(),
-        )
-        && (!returns || returning_call_admitted(cx))
-}
-
-/// A construction of user constructor `callee` pushed in place from frame `frame`, as the general loop's
-/// in-loop construction pushes it (`Vm::push_in_loop_construction`): the construction target for the callee's
-/// activation (`new_target`), its frame over `this` with the pending call that completes it (`completion`), and the
-/// lane going on in that frame. A failed push (the guest call depth) throws at the construction, as the general path's.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn push_construction_frame(
-    cx: *mut LaneContext,
-    ip: Ip,
-    i: &LaneInstruction,
-    frame: usize,
-    (program, id, env): (ProgramId, u32, Value),
-    (callee, new_target): (Value, Value),
-    (this, completion): (Value, CallCompletion),
-    arguments: *const [Value],
-) -> Ip {
-    let vm = unsafe { vm(cx) };
-    // Allocating the receiver can make a collection due.
-    note_allocation(vm);
-    let call_pc = record_construct_call(cx, ip, vm, frame);
-    let (pushed, caller_program) = push_constructor_frame(
-        cx,
-        vm,
-        (program, id, env),
-        (callee, new_target),
-        this,
-        arguments,
-    );
-    match pushed {
-        Ok(call_guard) => enter_pushed_constructor(
-            cx,
-            pending_constructor(frame, call_pc, i, completion, call_guard, caller_program),
-        ),
-        Err(error) => {
-            fail_construction(cx, vm, caller_program, error);
-            exit(ip)
+        let Some(new_target) = caller.script().map(|script| script.callee) else {
+            return exit(ip);
+        };
+        let parent = r.get(i.b);
+        let listed;
+        let (arguments, argc) = if ImmediateLayout::construct_array_arguments(i.imm()) {
+            let Some(values) = vm.dense_super_arguments(r.get(i.c)) else {
+                return exit(ip);
+            };
+            listed = values;
+            let values = listed.as_slice();
+            let Ok(argc) = u16::try_from(values.len()) else {
+                return exit(ip);
+            };
+            (ActivationArguments::Kept(values.as_ptr(), values.len()), argc)
+        } else {
+            (ActivationArguments::Window(i.c), ImmediateLayout::argument_count(i.imm()))
+        };
+        let Some(target) = super_parent_in_lane(cx, vm, parent, argc) else {
+            return exit(ip);
+        };
+        let Some(this) = super_receiver(vm, &target, new_target, parent) else {
+            return exit(ip);
+        };
+        match activate_super_in_lane(cx, r, ip, &target, arguments, this) {
+            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Err(next) => next,
         }
     }
 }
 
-/// Records the construction in its caller frame `frame` (resuming after its call record at `ip`),
-/// and gives that call's PC.
-fn record_construct_call(cx: *mut LaneContext, ip: Ip, vm: &mut Vm, frame: usize) -> usize {
-    // SAFETY: the call record lies in the running view.
-    let call_pc = unsafe { record_pc(cx, ip) };
-    resume_at_call_site(&mut vm.frames[frame], call_pc);
-    call_pc
+script_handler! {
+    /// `new` of a derived class constructor the lane activates (`script_construct_miss`): its activation
+    /// over its registers, `this` uninitialized, which its `super(...)` binds. A target that does not
+    /// activate over its registers takes the general path.
+    #[inline(never)]
+    pub(crate) fn derived_construct_miss<>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        let callee = r.get(i.b);
+        // A chain whose plan finishes the construction (`super_construction`), as the lane's miss takes it first.
+        if let Some(this) = super_construction(cx, r, i, callee) {
+            note_allocation(vm);
+            if i.returns_from_frame() {
+                resume!(cx, return_constructed_in_lane(cx, ip, this))
+            }
+            r.set(i.a, this);
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
+        let Some(target) = derived_target_in_lane(cx, vm, callee, i) else {
+            return exit(ip);
+        };
+        match activate_keeping_in_lane::<true>(
+            cx,
+            r,
+            ip,
+            &target,
+            ActivationArguments::Window(i.c),
+            Value::DELETED,
+            true,
+            None,
+        ) {
+            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Err(next) => next,
+        }
+    }
 }
 
-/// Pushes the constructor frame of function `id` of `program` for `callee` (`new_target`) on `this`,
-/// with the program entered when it is not the running one. Gives the push's result and the caller's
-/// program to leave after it.
-fn push_constructor_frame(
+/// The running derived activation a `super(...)` binds `this` of, when the lane may bind it in place: the innermost
+/// activation, a `new` (`Completion::Constructs`) of a derived class constructor with no instance initializer, whose
+/// body runs and whose `this` is still uninitialized, whose arrows read no implicit binding (they would read the
+/// `this` the lane does not store in the environment), and whose `super(...)` does not return from the frame.
+#[inline]
+fn super_caller_in_lane(
     cx: *mut LaneContext,
-    vm: &mut Vm,
-    (program, id, env): (ProgramId, u32, Value),
-    (callee, new_target): (Value, Value),
-    this: Value,
-    arguments: *const [Value],
-) -> (
-    Result<quench_runtime::stack::GuestCallGuard, JsError>,
-    Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
-) {
-    vm.set_construct_target(Some(quench_runtime::vm::activation::ConstructionTarget {
-        callee,
-        new_target,
-    }));
-    let caller_program =
-        (program != unsafe { (*cx).program }).then(|| enter_callee_program(cx, program));
-    // SAFETY: the context's program is now the callee's, which outlives the lane run; the
-    // arguments are registers of the caller frame or a list the caller holds, which the push
-    // neither moves nor frees before it copies them.
-    let (code, arguments) = unsafe { (&*(*cx).code, &*arguments) };
-    let pushed = vm.push_general_user_frame(
-        code,
-        id,
-        env,
-        this,
-        arguments,
-        CallContext::user_function(id, callee),
-    );
-    vm.set_construct_target(None);
-    (pushed, caller_program)
-}
-
-/// The general call a pushed constructor leaves pending for its caller frame `frame`, at `call_pc`.
-fn pending_constructor(
-    frame: usize,
-    call_pc: usize,
+    vm: &Vm,
     i: &LaneInstruction,
-    completion: CallCompletion,
-    call_guard: quench_runtime::stack::GuestCallGuard,
-    caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
-) -> PendingGeneralCall {
-    PendingGeneralCall {
-        caller: frame,
-        caller_cursor: None,
-        call_pc: call_pc as u32,
-        destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
-        completion,
-        returns: i.returns_from_frame(),
-        call_guard: Some(call_guard),
-        caller_program,
-    }
+) -> Option<ActivationView> {
+    let top = vm.lane_stack.top_frame()?;
+    // SAFETY: the context's program is the running one, which outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let function = code.function_get(top.function() as usize)?;
+    // SAFETY: the running lane's context.
+    let registers = unsafe { (*cx).registers };
+    let admitted = registers.0 == top.window_ptr()
+        && top.completion() == Some(Completion::Constructs)
+        && function.derived_constructor
+        && function.instance_initializer().is_none()
+        && !function.makes_arrows_reading_implicit_bindings(code)
+        && registers.this().is_deleted()
+        && !i.returns_from_frame();
+    admitted.then_some(top)
 }
 
-/// Leaves the program a constructor push that failed entered, and raises its `error` for the lane.
-fn fail_construction(
+/// The receiver `super(...)` gives the parent `target`: `this` uninitialized for a derived parent, which binds its
+/// own, else the base parent's receiver over `new_target`'s prototype (`inline_super_receiver`).
+fn super_receiver(
+    vm: &mut Vm,
+    target: &ScriptCallTarget,
+    new_target: Value,
+    parent: Value,
+) -> Option<Value> {
+    if target.derives() {
+        return Some(Value::DELETED);
+    }
+    let this = vm.inline_super_receiver(new_target, parent)?;
+    // Allocating the receiver can make a collection due.
+    note_allocation(vm);
+    Some(this)
+}
+
+/// The parent constructor a `super(...)` of `argc` values activates over the derived activation: the target its
+/// construction resolves (`construct_target_in_lane`), of the running program, which constructs over an activation
+/// of its registers (no environment), and whose body reads no bindings beside `this`.
+fn super_parent_in_lane(
     cx: *mut LaneContext,
     vm: &mut Vm,
-    caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
-    error: JsError,
-) {
-    if let Some(saved) = caller_program {
-        leave_callee_program(cx, saved);
-    }
-    vm.lane.completion.raise(error);
-}
-
-/// The lane going on in the constructor's frame `push_construction_frame` pushed, above its
-/// caller's, with `call` pending for the general loop as its own push leaves it.
-fn enter_pushed_constructor(cx: *mut LaneContext, call: PendingGeneralCall) -> Ip {
-    let vm = unsafe { vm(cx) };
-    let callee_frame = call.caller + 1;
-    // SAFETY: the general loop's pending calls outlive the lane run.
-    unsafe { &mut *(*cx).pending }.push(call);
-    // The pushed frame's guard narrows the activations the thread admits.
-    vm.lane_stack.refresh_activation_limit();
-    // SAFETY: the context's program is the callee's, which outlives the lane run.
+    parent: Value,
+    argc: u16,
+) -> Option<ScriptCallTarget> {
+    let target = super::body_calls::construct_target_in_lane(cx, vm, parent)?;
+    // SAFETY: the context's program is the running one, which outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if let Some(return_pc) = vm.js_tier_frame_entry(code, callee_frame) {
-        vm.frames[callee_frame].pc = return_pc;
-    }
-    enter_script_frame_in_lane(cx, callee_frame).into_loop()
+    let body = code.function_get(target.function as usize)?;
+    (target.program() == unsafe { (*cx).program }
+        && target.constructs()
+        && !target.constructs_in_environment()
+        && super::body_calls::activation_form(&target, argc).is_some_and(|form| !form.environment)
+        && !body.construct_reads_bindings_beside_this(code))
+    .then_some(target)
 }
 
-/// Make `program` the lane's and the general loop's executing one for a constructor of it the
-/// lane pushes, as `push_frame_call_in_lane` does for a call: the caller's, set aside, for its return.
-fn enter_callee_program(
+/// The target `new` of a derived class constructor activates over its registers, the lane's `derived_construct_miss`.
+fn derived_target_in_lane(
     cx: *mut LaneContext,
-    program: ProgramId,
-) -> quench_runtime::vm::dispatch_frame::SavedProgram {
+    vm: &mut Vm,
+    callee: Value,
+    i: &LaneInstruction,
+) -> Option<ScriptCallTarget> {
+    let target = super::body_calls::construct_target_in_lane(cx, vm, callee)?;
+    let argc = ImmediateLayout::argument_count(i.imm());
+    (target.derives()
+        && target.constructs()
+        && !target.constructs_in_environment()
+        && super::body_calls::activation_form(&target, argc).is_some_and(|form| !form.environment))
+    .then_some(target)
+}
+
+/// The return of a parent constructor a `super(...)` of the lane's derived activation activated
+/// (`Completion::SuperConstructs`): its value is the object it returns, else its receiver, which the derived
+/// activation (the caller) takes as its `this` and as the `super(...)` result. The `SuperCallCheck` before the
+/// call and the `InitializeThis` after it were made by `super_caller_in_lane`'s admission and this return, so the
+/// caller resumes after them. A derived parent's return applies the derived rules first; one that throws takes the
+/// general path (`None`, which changes nothing).
+#[inline(never)]
+pub(crate) fn super_constructed_in_lane(cx: *mut LaneContext, value: Value) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
-    // SAFETY: the general loop's executing program outlives the lane run.
-    let executing = unsafe { &mut *(*cx).executing };
-    let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
-        id: executing.id,
-        retained: std::mem::replace(&mut executing.retained, vm.programs.get(program)),
+    let top = vm.lane_stack.top_frame()?;
+    if is_derived_construct(cx, &top) && !derived_return_completes(cx, vm, value) {
+        return None;
+    }
+    let value = constructed_return::<true>(cx, vm, value);
+    let call = top.call();
+    let frame = vm.lane_stack.pop_activation()?;
+    restore_caller_in_lane(cx, &frame);
+    // SAFETY: the call record belongs to the caller's live view.
+    let destination = unsafe { (*call).a } & quench_runtime::bytecode::REGISTER_MASK;
+    let registers = unsafe { (*cx).registers };
+    registers.set(destination, value);
+    registers.set_this(value);
+    note_lane_this(vm, value, || true);
+    let check = following(call);
+    // SAFETY: the record after `SuperCallCheck` is `InitializeThis` where the call binds `this`.
+    let after = following(check);
+    let next = if unsafe { (*after).op() } == quench_runtime::bytecode::Op::InitializeThis {
+        following(after)
+    } else {
+        after
     };
-    executing.id = program;
-    enter_program_in_lane(cx, program);
-    saved
-}
-
-/// The caller's program `saved` executing again, a push `enter_callee_program` made having failed.
-fn leave_callee_program(
-    cx: *mut LaneContext,
-    saved: quench_runtime::vm::dispatch_frame::SavedProgram,
-) {
-    // SAFETY: as `enter_callee_program`.
-    let executing = unsafe { &mut *(*cx).executing };
-    executing.id = saved.id;
-    executing.retained = saved.retained;
-    enter_program_in_lane(cx, saved.id);
+    Some(resumed_script(cx, (registers, next)))
 }
 
 script_handler! {

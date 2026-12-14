@@ -95,7 +95,7 @@ pub(in crate::vm) enum ConstructKind {
     No,
     /// A base constructor (`Vm::inline_constructible`).
     Base,
-    /// A derived class constructor (`Vm::inline_derived_constructible`).
+    /// A derived class constructor (`Vm::construct_kind`).
     Derived,
 }
 

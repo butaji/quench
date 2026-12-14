@@ -87,13 +87,10 @@ pub enum Completion {
     /// `LaneStack::settling` keeps. The activation's callee is the generator. Made a frame, its
     /// pending call settles the request (`CallCompletion::AsyncRequest`).
     AsyncRequest,
-    /// The parent constructor a `super(...)` of the lane's frame runs: `Constructs`, its receiver the
+    /// The parent constructor a `super(...)` of the lane's activation runs: `Constructs`, its receiver the
     /// base parent's, whose return the caller binds as its `this`. Made a frame, its
     /// pending call is `CallCompletion::Constructor`, or `DerivedConstructor` where the parent is derived.
     SuperConstructs,
-    /// The instance initializer a `super(...)` binding `this` runs (`InitializeThis`): its result is
-    /// discarded and the caller resumes after the call. Made a frame, its pending call is `CallCompletion::Value`.
-    InitializesThis,
 }
 
 impl Completion {

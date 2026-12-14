@@ -35,15 +35,24 @@ pub(super) const fn returning_completion(
     }
 }
 
-/// Whether `top` is a derived class constructor's activation of a construction (`new`, or a `super(...)`
-/// the lane runs). Its return applies the derived rules (`Vm::derived_construct_value`) only in the frame
-/// its pending call names (`CallCompletion::DerivedConstructor`), so the lane leaves the return to the
-/// general path.
+/// Whether `top` is a derived class constructor's activation of a construction (`new`, or a parent a
+/// `super(...)` of the lane runs). Its return applies the derived rules (`Vm::derived_construct_value`) in the
+/// lane (`derived_return_completes`).
 #[inline(always)]
 pub(super) fn is_derived_construct(cx: *mut LaneContext, top: &ActivationView) -> bool {
     let constructs = top.completion().is_some_and(|completion| completion.constructs());
     // SAFETY: the context's program is the running one, which outlives the lane run.
     constructs && unsafe { &*(*cx).code }.function(top.function() as usize).derived_constructor
+}
+
+/// Whether the derived rules (`Vm::derived_construct_value`) complete a derived constructor's return of `value`
+/// in the lane: an object, or `undefined` over the `this` its `super(...)` bound. Any other return, which throws,
+/// takes the general path.
+#[inline(always)]
+pub(super) fn derived_return_completes(cx: *mut LaneContext, vm: &Vm, value: Value) -> bool {
+    // The returning window's `this` context word.
+    let this = unsafe { (*cx).registers }.this();
+    vm.derived_construct_completes(value, this)
 }
 
 /// `call_return::step_activation_return_of` of the innermost activation, a script one whose call keeps its
@@ -66,15 +75,15 @@ pub(super) fn return_from_in_lane<
     );
     let vm = unsafe { vm(cx) };
     let then = resolution_then::<SETTLES>(vm, value)?;
-    value = constructed_return::<CONSTRUCTS>(cx, vm, value);
     // The innermost read where it is: a header with its side record or a record (no spill: one-frame-one-call.md F4).
     let top = vm.lane_stack.top_frame()?;
     let completion = top.completion();
-    let admitted = completion == Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES))
-        || (CONSTRUCTS && completion == Some(Completion::SuperConstructs));
-    if !admitted || (CONSTRUCTS && is_derived_construct(cx, &top)) {
+    if completion != Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES))
+        || (CONSTRUCTS && is_derived_construct(cx, &top) && !derived_return_completes(cx, vm, value))
+    {
         return None;
     }
+    value = constructed_return::<CONSTRUCTS>(cx, vm, value);
     // SAFETY: the call record belongs to the caller's live view.
     let destination = unsafe { (*top.call()).a };
     if !INTO_BODY && quench_runtime::vm::engine_types::returns_from_frame_bits(destination) {
@@ -102,7 +111,7 @@ fn resolution_then<const SETTLES: bool>(vm: &mut Vm, value: Value) -> Option<Val
 /// The value a construction yields where `CONSTRUCTS` (`call_construct::concrete_complete_construct`): the receiver is
 /// the returning window's `this` context word, read only for a non-object.
 #[inline]
-fn constructed_return<const CONSTRUCTS: bool>(
+pub(super) fn constructed_return<const CONSTRUCTS: bool>(
     cx: *mut LaneContext,
     vm: &mut Vm,
     value: Value,

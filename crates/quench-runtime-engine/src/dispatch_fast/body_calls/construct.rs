@@ -141,6 +141,10 @@ fn construct_activated(cx: *mut LaneContext, call: &BodyCall, callee: Value) -> 
         None => return miss(vm, Miss::EntryNotActivation),
         Some(how) => how,
     };
+    // A derived constructor's `this` is bound by its `super(...)` in its window, which an environment window does not hold.
+    if how.environment && target.derives() {
+        return miss(vm, Miss::EntryNotActivation);
+    }
     if how.plain && !activation_room_in_lane(vm, &target) {
         return miss(vm, Miss::NoActivationRoom);
     }
@@ -169,6 +173,10 @@ fn construct_receiver(
     target: &ScriptCallTarget,
 ) -> Option<(Value, bool)> {
     let vm = unsafe { vm(cx) };
+    // A derived constructor's `this` is uninitialized until its `super(...)` binds it, so it allocates none.
+    if target.derives() {
+        return Some((Value::DELETED, false));
+    }
     if target.initializes() {
         // SAFETY: the context's program outlives the lane run.
         initialize_fields_in_lane(
@@ -187,7 +195,7 @@ fn construct_receiver(
 
 /// The target a lane body's `new` of `callee` activates: its cached entry, else the one the
 /// lane's own construction resolves for a function of the running program.
-fn construct_target_in_lane(
+pub(crate) fn construct_target_in_lane(
     cx: *mut LaneContext,
     vm: &mut Vm,
     callee: Value,

@@ -192,6 +192,10 @@ script_handler! {
             return frame_return(vm, ip, this);
         }
         let target = *target;
+        if target.derives() {
+            // A derived class constructor's `this` starts uninitialized, so it takes no receiver of the miss's own.
+            sibling!(derived_frames::derived_construct_miss, r, ip, Carried::script_in(cx, view))
+        }
         if target.forwards() {
             // The site constructs a forwarding target: later runs enter the keeping
             // construction directly, which moves the record back for any other target.

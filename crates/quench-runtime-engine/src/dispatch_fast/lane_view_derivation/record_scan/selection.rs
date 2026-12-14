@@ -346,9 +346,9 @@ fn selected_group_5(sel: Selection<'_, '_>) -> Option<Pick> {
     } else if op.immediate_layout() == ImmediateLayout::ConstructCountAndFlags
         && ImmediateLayout::super_construct(instruction.imm())
     {
-        // `super(...)`: the parent pushed in place in the frame the lane runs (`derived_frames`).
+        // `super(...)`: the parent activated over the derived activation the lane runs (`derived_frames`).
         Some(Pick::Specialized(LaneHandler {
-            handler: lane_row!(derived_frames::super_construct_in_frame),
+            handler: lane_row!(derived_frames::super_construct_in_lane),
             produces: false,
         }))
     } else if let Some(kind) = returning_kind(instruction) {

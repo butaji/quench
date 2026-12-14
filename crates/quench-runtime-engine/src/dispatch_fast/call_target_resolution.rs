@@ -255,7 +255,9 @@ impl Vm {
             TargetBody {
                 entry,
                 constructs,
-                initializes: constructs && body.only_initializes_this_fields(&code.constants),
+                initializes: constructs
+                    && !body.derived_constructor
+                    && body.only_initializes_this_fields(&code.constants),
                 leaf: (entry == CallEntry::Activates)
                     .then(|| leaf_body(body, code, |atom| self.is_private_name(atom)))
                     .flatten()

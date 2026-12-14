@@ -10,7 +10,7 @@ use forwarded_methods::{forwarded_resolution, resolved_forwarding_in_lane};
 
 /// Whether the lane admits a script construction of the running program (`concrete_admits_construct`).
 #[inline]
-fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
+pub(super) fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
     quench_runtime::staged::call_construct::concrete_admits_construct(
         unsafe { hosts_script_calls_in_lane(cx) },
         unsafe { (*cx).script_constructs },
@@ -123,7 +123,7 @@ fn constructing_forwarder_in_lane(
     slot: &mut Option<ScriptCallTarget>,
 ) -> Option<&ScriptCallTarget> {
     let target = slot.insert(script_target_in_lane(cx, callee)?);
-    (target.constructs() && target.forwards()).then_some(target)
+    (target.constructs() && target.forwards() && !target.derives()).then_some(target)
 }
 
 /// The activation of `callee`'s construction with the receiver `this`, from its constructing

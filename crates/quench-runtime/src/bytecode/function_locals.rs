@@ -354,6 +354,16 @@ impl Function {
                 })
     }
 
+    /// Whether an arrow the body makes reads an implicit binding of the activation, `this` among them
+    /// (`arrow_chain_reads_implicit_bindings`): such an arrow resolves `this` through its environment,
+    /// which a lane window's `this` word does not reach.
+    pub fn makes_arrows_reading_implicit_bindings(&self, tables: &ResidualProgram) -> bool {
+        self.instructions_of(|op| op == Op::MakeClosure)
+            .any(|instruction| {
+                arrow_chain_reads_implicit_bindings(tables, instruction.closure_function_index())
+            })
+    }
+
     /// Whether a construction's environment window misses a binding the activation observes: the
     /// window binds `this` alone (`window_environment`), so the body's own implicit reads beside
     /// its class kind (`binding_reads_beside_class`), or an arrow it makes that reads another
