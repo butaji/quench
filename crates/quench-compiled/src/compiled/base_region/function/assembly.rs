@@ -279,6 +279,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         symbols: placed.linked.symbols.into(),
         entries: placed.linked.entries.into(),
         generic: placed.generic,
+        sites: Box::default(),
     }
 }
 

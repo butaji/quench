@@ -33,15 +33,6 @@ impl LoopBody {
         }
     }
 
-    /// Records that a run left at `exit`: the place is the body's feedback, which its next body
-    /// plans around (a failed entry contract drops the contract).
-    #[cold]
-    fn note_leave(&mut self, exit: LaneExit) {
-        if let Self::Ready { leaves, .. } = self {
-            *leaves = leaves.with(exit);
-        }
-    }
-
     /// The body to run, if it is ready.
     fn ready(&mut self) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
         let Self::Ready { method, stuck, .. } = self else {
@@ -57,11 +48,7 @@ impl LoopBody {
     /// The state after the work for the body (`outcome`), which `stuck` planned.
     fn after(outcome: LaneBodyOutcome, stuck: LaneLeaves) -> Self {
         match outcome {
-            LaneBodyOutcome::Published(method) => Self::Ready {
-                method,
-                leaves: LaneLeaves::NONE,
-                stuck,
-            },
+            LaneBodyOutcome::Published(method) => Self::Ready { method, stuck },
             // A loop entry's body is a u-jit one: where b-jit would serve the function better, its own entries stitch it (`specialize_in_lane`).
             LaneBodyOutcome::Base => Self::Idle { stuck },
             LaneBodyOutcome::Declined | LaneBodyOutcome::Short => Self::Declined,
@@ -254,9 +241,6 @@ fn run_loop_body(
         exit
     };
     let (resumed, _) = body_left_in_lane(cx, r, own, &method, resume);
-    if resume.inside(site.header..=site.backedge) {
-        site.body.borrow_mut().note_leave(exit);
-    }
     drop(method);
     if site.diagnostics {
         count_body_run(site);

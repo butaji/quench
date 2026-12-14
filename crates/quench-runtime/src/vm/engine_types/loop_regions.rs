@@ -188,10 +188,9 @@ pub enum LoopBody {
     Idle {
         stuck: LaneLeaves,
     },
-    /// `leaves` says where its runs left inside the loop, the feedback its next body plans around.
+    /// The published body, with the places its predecessors' leaves went (`stuck`).
     Ready {
         method: std::rc::Rc<PublishedLaneMethod>,
-        leaves: LaneLeaves,
         stuck: LaneLeaves,
     },
     Declined,

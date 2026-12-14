@@ -141,11 +141,11 @@ impl Vm {
         let typed = self.typed_element_kinds(function, &inputs.region);
         // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
         // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
-        let region = &inputs.region;
+        let pcs = inputs.region.header as usize..=inputs.region.backedge as usize;
         let specializations = crate::compiled::lane_interface::region_operand_specializations(self,
             self.active.program,
             function,
-            region.header as usize..=region.backedge as usize,
+            pcs.clone(),
         );
         let spec = BodySpec {
             function,
@@ -158,13 +158,15 @@ impl Vm {
             typed: &typed,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
-        unsafe {
+        let body = unsafe {
             build_body(
                 &inputs.region,
                 &spec,
                 &inputs.callees,
                 crate::compiled::process_lane_helpers(),
             )
-        }
+        };
+        // The plan read each PC's feedback: a PC whose site gains a bit retires the body (`Body::sites`).
+        body.map(|body| Body { sites: pcs.map(|pc| pc as u32).collect(), ..body })
     }
 }

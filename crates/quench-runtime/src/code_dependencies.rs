@@ -274,5 +274,10 @@ pub(crate) mod space {
 pub fn retire_site_feedback(site: u32) {
     retire(space::SITE_FEEDBACK, site);
 }
+
+/// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
+pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::SITE_FEEDBACK, site, code)
+}
 #[cfg(test)]
 mod tests;
