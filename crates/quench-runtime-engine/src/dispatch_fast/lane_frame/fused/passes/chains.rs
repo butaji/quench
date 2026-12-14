@@ -44,15 +44,13 @@ macro_rules! window_chains {
     };
 }
 
-/// The plain chains' install table: derived directly from `staged::with_fused_chains!`.
-fn plain_chain_table() -> [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] {
-    quench_runtime::with_fused_chains!(chains)
-}
+/// The plain chains' install table: derived directly from `staged::with_fused_chains!`, built at compile time.
+static PLAIN_CHAIN_TABLE: [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] =
+    quench_runtime::with_fused_chains!(chains);
 
-/// The window chains' install table (`window_chains!`), in `WINDOW_CHAINS` order.
-fn window_chain_table() -> [ChainRow; WINDOW_CHAIN_COUNT] {
-    window_chains!(WINDOW_CHAINS[0], WINDOW_CHAINS[1])
-}
+/// The window chains' install table (`window_chains!`), in `WINDOW_CHAINS` order, built at compile time.
+static WINDOW_CHAIN_TABLE: [ChainRow; WINDOW_CHAIN_COUNT] =
+    window_chains!(WINDOW_CHAINS[0], WINDOW_CHAINS[1]);
 
 /// The opcodes a chain record runs, in order: the links of its image (`seq` of leaves), up to its last.
 fn chain_links(row: LaneRow) -> ([u16; quench_rows::image::CHAIN_LINKS], usize) {
@@ -141,11 +139,11 @@ pub(crate) fn fuse_chains(
         return Vec::new();
     }
     let targets = jump_targets(decoded, raw_results);
-    let window_chains = window_chain_table();
-    let chains = plain_chain_table();
     let mut fused_records = Vec::new();
     for pc in 0..records.len() {
-        let Some(chain) = matching_chain(&chains, &window_chains, records, decoded, pc) else {
+        let Some(chain) =
+            matching_chain(&PLAIN_CHAIN_TABLE, &WINDOW_CHAIN_TABLE, records, decoded, pc)
+        else {
             continue;
         };
         let (row, (_, length)) = (chain.0, chain_links(chain.0));

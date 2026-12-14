@@ -272,7 +272,9 @@ pub(crate) fn is_window_row(kind: RowKind, op: u16) -> bool {
 /// Opcode pair `(A, B)`'s fused record handler for `B`'s jump direction `backward`. Only a branch table
 /// second row reads the direction (`fused_rows`' `BACKWARD`); any other `B` takes its own distance, so
 /// both directions name one record and one instance.
-pub(crate) fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(backward: bool) -> LaneRow {
+pub(crate) const fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(
+    backward: bool,
+) -> LaneRow {
     if const { quench_runtime::staged::wasm_branch_table(LaneFields::<B>::OPCODE) } {
         if backward {
             lane_row!(fused_rows; A, B, true, FAMILY)
