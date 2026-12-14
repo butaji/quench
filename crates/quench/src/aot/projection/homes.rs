@@ -194,7 +194,9 @@ fn fitted(slot: Slot, rep: Rep) -> Slot {
 /// The registers of the function being defined, before one step.
 pub(super) struct Registers<'a> {
     pub(super) locals: &'a mut quench_layers::engine::closed::Locals,
-    pub(super) module: &'a super::module::FileUnit<'a>,
+    pub(super) module: &'a super::module::Unit<'a>,
+    /// The global function whose rows these are (`Solved::source`): its file's constants decode them.
+    pub(super) source: u32,
     /// Each register's variables, one per class of representation it keeps.
     pub(super) vars: &'a [Vars],
     /// Each register's representations.
@@ -257,15 +259,18 @@ impl Registers<'_> {
         }
     }
 
-    /// The word and representation of the program's constant `index`.
+    /// The word and representation of the constant `index` of the function's own file.
     fn constant(
         &self,
         builder: &mut Builder<'_>,
         index: usize,
     ) -> Option<(ir::Value, Rep)> {
-        let constant = quench_runtime::staged::Constant::from_pool(self.module.program, index)?;
-        if let Some(index) = constant.string_index {
-            return Some((self.string_address(builder, index)?, Rep::Word));
+        let set = self.module.set;
+        let (program, _) = set.function(self.source);
+        let constant = quench_runtime::staged::Constant::from_pool(program, index)?;
+        if constant.string_index.is_some() {
+            let text = set.text(set.file(self.source), index)?;
+            return Some((self.string_address(builder, text)?, Rep::Word));
         }
         quench_layers::engine::closed::immediate(builder, constant.immediate()?)
     }
@@ -277,7 +282,7 @@ impl Homes for Registers<'_> {
     }
 
     fn string_address(&self, builder: &mut Builder<'_>, index: u32) -> Option<ir::Value> {
-        Some(super::module::data_address(builder, self.module.string_data(index as usize)?))
+        Some(super::module::data_address(builder, self.module.string_data(index)?))
     }
 
     fn text_contents_equal(&self, builder: &mut Builder<'_>, words: [ir::Value; 2]) -> Option<ir::Value> {
@@ -291,7 +296,7 @@ impl Homes for Registers<'_> {
     fn int32_home(&self, operand: Operand) -> bool {
         match operand.register_index() {
             Some(reg) => self.reps.get(usize::from(reg)).and_then(Reps::one) == Some(Rep::Int32),
-            None => constant_is_int32(self.module.program, operand),
+            None => constant_is_int32(self.module.set.function(self.source).0, operand),
         }
     }
 

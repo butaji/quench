@@ -20,7 +20,7 @@ mod tests {
     use super::*;
     use quench_runtime::Engine;
     use quench_runtime::ResidualProgram;
-    use quench_runtime::staged::DecodeContext;
+    use quench_runtime::staged::program_set::ProgramSet;
     use std::collections::HashMap;
 
     fn name_of(program: &ResidualProgram, index: usize) -> Option<String> {
@@ -37,13 +37,13 @@ mod tests {
         let program = Engine::specialize_module(source, "temperature.mjs")
             .map_err(|diagnostics| diagnostics.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
             .expect("the source compiles");
+        let set = ProgramSet::new(vec![&program]).expect("one file has one key rule");
         let mut stage = super::super::node_realm("temperature.mjs");
-        let (entry, _solved, _exported) =
-            super::super::module::solve(&mut stage, &program, DecodeContext::of(&program), &[], &[]);
+        let _solved = super::super::module::solve(&mut stage, &set);
         let named = (0..program.function_count())
             .filter_map(|index| Some((name_of(&program, index)?, of(&stage, index as u32))))
             .collect();
-        (of(&stage, entry), named)
+        (of(&stage, set.roots()[0]), named)
     }
 
     #[test]

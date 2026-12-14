@@ -14,7 +14,7 @@ mod numbers;
 
 use super::homes::{self, Registers, Reps, Vars};
 use std::collections::HashMap;
-use super::module::{Edge, FIRST_FILE, FileUnit};
+use super::module::{Edge, FIRST_FILE, Unit};
 use super::refusal::{Missing, Refused};
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
@@ -49,7 +49,7 @@ pub(super) struct Signature {
 }
 
 /// The solve of reached function `index`.
-fn solved<'m>(module: &'m FileUnit<'_>, index: u32) -> Result<&'m Solved, Missing> {
+fn solved<'m>(module: &'m Unit<'_>, index: u32) -> Result<&'m Solved, Missing> {
     module.solved[index as usize]
         .as_ref()
         .ok_or(Missing::NotReached { function: index })
@@ -57,11 +57,11 @@ fn solved<'m>(module: &'m FileUnit<'_>, index: u32) -> Result<&'m Solved, Missin
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &FileUnit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
+fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     let solved = solved(module, index)?;
-    let function = module.program.function(solved.source as usize);
+    let function = module.set.record(solved.source);
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
-    let code: Vec<WideInstruction> = function.instructions().collect();
+    let code: Vec<WideInstruction> = module.set.instructions(solved.source);
     for (pc, instruction) in code.iter().enumerate() {
         if solved.before.get(pc).is_none_or(Option::is_none) {
             continue;
@@ -84,15 +84,15 @@ fn reps(module: &FileUnit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused
         let at = usize::from(register);
         reps[at] = reps[at].with(Some(Rep::Int32))?;
     }
-    if index != module.entry {
+    if !module.is_root(index) {
         parameter_reps(module, index, &mut reps)?;
     }
     Ok((reps, wraps))
 }
 
-fn parameter_reps(module: &FileUnit<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
+fn parameter_reps(module: &Unit<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
     let solve = solved(module, index)?;
-    let function = module.program.function(solve.source as usize);
+    let function = module.set.record(solve.source);
     if let Some(Some(entry)) = solve.before.first() {
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
             let at = usize::from(home);
@@ -108,7 +108,7 @@ fn parameter_reps(module: &FileUnit<'_>, index: u32, reps: &mut [Reps]) -> Resul
 /// result needs a home there. The row still runs, including all its effects.
 /// A return always contributes to the ABI, even without a local successor.
 fn definition_reps(
-    module: &FileUnit<'_>,
+    module: &Unit<'_>,
     index: u32,
     (pc, instruction): (usize, WideInstruction),
     (register, returning): (Register, bool),
@@ -125,7 +125,8 @@ fn definition_reps(
         };
         let slot = after.slots[usize::from(register)];
         let rep = homes::rep_of(&stage, slot).or_else(|why| {
-            let masks = module.program.register_root_masks(solved.source);
+            let (program, local) = module.set.function(solved.source);
+            let masks = program.register_root_masks(local);
             if masks.is_some_and(|live| !live.is_live(next, register)) {
                 Ok(Some(Rep::Static))
             } else {
@@ -139,14 +140,15 @@ fn definition_reps(
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
 /// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &FileUnit<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
+fn wrapped(module: &Unit<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
+    let (program, _) = module.set.function(solved.source);
     let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
         (Some(register), Some(Some(before))) => {
             let slot = before.slots[usize::from(register)];
             homes::int32_slot(slot) && reps[usize::from(register)].at(slot) == Some(Rep::Int32)
         }
         (Some(_), _) => false,
-        (None, _) => homes::constant_is_int32(module.program, operand),
+        (None, _) => homes::constant_is_int32(program, operand),
     };
     quench_runtime::staged::demand::wraps(
         code,
@@ -158,7 +160,7 @@ fn wrapped(module: &FileUnit<'_>, (code, solved): (&[WideInstruction], &Solved),
 }
 
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
-pub(super) fn signature(module: &FileUnit<'_>, index: u32) -> Result<Signature, Refused> {
+pub(super) fn signature(module: &Unit<'_>, index: u32) -> Result<Signature, Refused> {
     let (reps, wraps) = reps(module, index)?;
     let mut signature = Signature {
         params: Vec::new(),
@@ -170,7 +172,7 @@ pub(super) fn signature(module: &FileUnit<'_>, index: u32) -> Result<Signature, 
         wraps,
         this: false,
     };
-    if index == module.entry {
+    if module.is_root(index) {
         signature.returns.push(types::I32);
     } else {
         let solve = solved(module, index)?;
@@ -185,8 +187,8 @@ pub(super) fn signature(module: &FileUnit<'_>, index: u32) -> Result<Signature, 
 impl Signature {
     /// Derive each parameter's machine type and home together. A value held
     /// entirely by the solve consumes no argument in the residual call.
-    fn parameters(&mut self, module: &FileUnit<'_>, solve: &Solved) -> Result<(), Missing> {
-        let function = module.program.function(solve.source as usize);
+    fn parameters(&mut self, module: &Unit<'_>, solve: &Solved) -> Result<(), Missing> {
+        let function = module.set.record(solve.source);
         let homes = closed::parameter_homes(&module.stage(), function, solve.source).map_err(Missing::Parameters)?;
         let entry = solve.before.first().and_then(Option::as_ref);
         if entry.is_some_and(|row| {
@@ -210,8 +212,10 @@ impl Signature {
 
 /// What a step's realization needs of the function being defined.
 struct Definer<'m, 'b, 'f> {
-    module: &'m FileUnit<'m>,
+    module: &'m Unit<'m>,
     index: u32,
+    /// The global function whose rows the body is defined by (`Solved::source`).
+    source: u32,
     builder: &'b mut Builder<'f>,
     signature: &'m Signature,
     vars: Vec<Vars>,
@@ -225,7 +229,7 @@ struct Definer<'m, 'b, 'f> {
 
 /// The function `index` as a Cranelift function, defined by its rows.
 pub(super) fn define(
-    module: &FileUnit<'_>,
+    module: &Unit<'_>,
     context: &mut FunctionBuilderContext,
     index: u32,
 ) -> Result<ir::Function, Refused> {
@@ -236,8 +240,8 @@ pub(super) fn define(
     let mut function = ir::Function::with_name_signature(name, module.image.abi(signature));
     let mut builder = Builder::new(&mut function, context);
     let solve = solved(module, index)?;
-    let body = module.program.function(solve.source as usize);
-    let code: Vec<_> = body.instructions().collect();
+    let (program, local) = module.set.function(solve.source);
+    let code: Vec<_> = module.set.instructions(solve.source);
     let mut blocks = vec![None; code.len() + 1];
     for pc in solve.leaders.iter() {
         blocks[pc] = Some(builder.create_block());
@@ -246,10 +250,11 @@ pub(super) fn define(
     let mut definer = Definer {
         module,
         index,
+        source: solve.source,
         builder: &mut builder,
         signature,
         vars,
-        locals: closed::Locals::new(module.program, body),
+        locals: closed::Locals::new(program, program.function(local as usize)),
         blocks,
         this: None,
         fields: HashMap::new(),
@@ -267,7 +272,7 @@ impl<'f> Definer<'_, '_, 'f> {
         let entry = self.builder.create_block();
         self.builder.append_block_params_for_function_params(entry);
         self.builder.switch_to_block(entry);
-        if self.module.file == FIRST_FILE && self.index == self.module.entry {
+        if self.index == self.module.roots[FIRST_FILE as usize] {
             self.register_roots();
         }
         let mut params = self.builder.block_params(entry).to_vec();
@@ -379,30 +384,6 @@ impl<'f> Definer<'_, '_, 'f> {
         }).map_err(Missing::Storage)
     }
 
-    /// The exporter's cell an import read at `pc` loads (`ClosedPlans::import`): the place of the exported slot in the
-    /// cells of an exporter lowered before this file. An exporter not lowered yet, or one that keeps no word for the
-    /// cell, refuses the read.
-    fn import_plan(&mut self, pc: usize) -> Result<Option<closed::SlotAt>, Missing> {
-        let module = self.module;
-        let Some(local) = module.stage().import_read(self.index, pc as u32) else {
-            return Ok(None);
-        };
-        // A function of another file is only called (`Effect::External`), so reading it loads no cell.
-        if module.stage().imports_external(self.index, pc as u32) {
-            return Ok(Some(closed::SlotAt::Known));
-        }
-        let (exporter, exported) = module.links.cell(module.file, local);
-        let refuse = |why: &str| Missing::Import { slot: local, why: why.to_owned() };
-        let lowered = module.image.lowered.borrow();
-        let not_lowered = || refuse("its exporter is not lowered before it");
-        let cells = lowered.get(exporter as usize).ok_or_else(not_lowered)?;
-        let no_word = || refuse("its exporter keeps no word for the cell");
-        let place = cells.storage.cell_place(exported).ok_or_else(no_word)?;
-        let data = cells.cells.ok_or_else(|| refuse("its exporter has no cell data"))?;
-        let record = super::module::data_address(self.builder, data.index());
-        Ok(Some(closed::SlotAt::Sealed { record, links: 0, place, widen: false }))
-    }
-
     fn plans(
         &mut self,
         pc: usize,
@@ -425,7 +406,6 @@ impl<'f> Definer<'_, '_, 'f> {
             allocated,
             named,
             slot: self.environment_plan(before.effect)?,
-            import: self.import_plan(pc)?,
             environment: true,
             generic: true,
             call: true,
@@ -448,6 +428,7 @@ impl<'f> Definer<'_, '_, 'f> {
         let homes = Registers {
             locals: &mut self.locals,
             module: self.module,
+            source: self.source,
             vars: &self.vars,
             reps: &self.signature.reps,
             before,
@@ -466,7 +447,7 @@ impl<'f> Definer<'_, '_, 'f> {
         plans: ClosedPlans,
     ) -> Result<Stepped, Missing> {
         let module = self.module;
-        let (facts, context) = (&module.facts, module.context);
+        let (facts, context) = (&module.facts, module.set.context(self.source));
         let wrapped = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = Some((wrapped, pc));
