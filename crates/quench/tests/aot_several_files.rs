@@ -1,0 +1,37 @@
+//! Several files of one module graph compile as one AOT image. `b.mjs` imports `a.mjs` and reads none of its bindings,
+//! so the image initializes `a` and then `b`, and prints in that order.
+use std::path::PathBuf;
+use std::process::Command;
+
+/// Writes the two modules into a fresh scratch directory and returns the importer's path.
+fn write_modules() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("aot_several_files");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create scratch directory");
+    std::fs::write(dir.join("a.mjs"), "console.log(\"a\");\n").expect("write a.mjs");
+    std::fs::write(dir.join("b.mjs"), "import './a.mjs';\nconsole.log(\"b\");\n").expect("write b.mjs");
+    dir.join("b.mjs")
+}
+
+#[test]
+fn an_importer_prints_after_its_import() {
+    let entry = write_modules();
+    let binary = entry.with_extension("bin");
+    let built = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "experiment"])
+        .env_remove("NODE_OPTIONS")
+        .output()
+        .expect("run quench compile");
+    assert!(
+        built.status.success(),
+        "compile refused: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let run = Command::new(binary).env_remove("NODE_OPTIONS").output().expect("run the image");
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "a\nb\n");
+}
