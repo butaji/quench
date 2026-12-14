@@ -209,7 +209,11 @@ impl Registers<'_> {
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
-        let rep = self.reps.get(at)?.at(*self.before.slots.get(at)?)?;
+        let slot = *self.before.slots.get(at)?;
+        let rep = self.reps.get(at)?.at(slot)?;
+        if rep == Rep::Word && self.module.stage().lacks_address(slot) {
+            return None;
+        }
         var_for(self.vars.get(at)?, rep)
     }
 

@@ -216,17 +216,57 @@ impl Abstract {
         Some(self.holder_object(holder))
     }
 
-    /// Whether every value `slot` holds is the realm's own object (a realm holder or a native's
-    /// function), which a closed build holds whole.
+    /// The prototype allocated with one local closure. The identity stays
+    /// with its owner, so a dynamic choice of objects cannot use this proof.
+    fn prototype_owner(&self, slot: Slot) -> Option<Site> {
+        let &[site] = self.sites(slot.value) else { return None };
+        let Position::Prototype(owner) = self.sites[site as usize].0 else { return None };
+        (slot.ty == Type::language(ValueType::Object)).then_some(owner)
+    }
+
+    /// Install a method on its local prototype only when the ordinary
+    /// descriptor and the closure are known. Accessors and dynamic keys
+    /// can run guest code and must keep their full protocol.
+    pub(super) fn define_method(
+        &mut self,
+        body: u32,
+        target: Slot,
+        key: Slot,
+        descriptor: crate::api::DescriptorFields<Slot>,
+    ) -> Option<()> {
+        let owner = self.prototype_owner(target)?;
+        let Position::Allocation(source, _) = self.sites[owner as usize].0 else { return None };
+        if body != source || descriptor.writable != Some(true) {
+            return None;
+        }
+        let method = descriptor.value?;
+        super::abstract_program::closure(self, method)?;
+        let atom = self.property_atom(key)?;
+        self.define(target, atom, method);
+        Some(())
+    }
+
+    /// A single path with no runtime address prevents a word read, even
+    /// when other definitions of the same register have storage.
+    pub fn lacks_address(&self, slot: Slot) -> bool {
+        self.reachable_sites(slot.value).iter().any(|&site| {
+            matches!(
+                self.sites[site as usize].0,
+                Position::Host(_) | Position::Prototype(_) | Position::Intrinsic(_) | Position::Native(_)
+            )
+        })
+    }
+
+    /// A closure's prototype or a realm holder or native held entirely
+    /// by the solve. A use requiring a runtime address must decline.
     pub fn realm_held(&self, slot: Slot) -> bool {
-        let sites = self.sites(slot.value);
-        !sites.is_empty()
-            && sites.iter().all(|&site| {
-                matches!(
-                    self.sites[site as usize].0,
-                    Position::Intrinsic(_) | Position::Native(_)
-                )
-            })
+        let &[site] = self.sites(slot.value) else { return false };
+        let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
+        match self.sites[site as usize].0 {
+            Position::Prototype(_) => self.prototype_owner(slot).is_some(),
+            Position::Intrinsic(_) | Position::Native(_) => slot.ty.is_subtype(objects),
+            _ => false,
+        }
     }
 
     /// The realm natives every site `callee` names is, where each is one.

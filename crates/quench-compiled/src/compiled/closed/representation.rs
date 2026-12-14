@@ -21,14 +21,8 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     }
     let objects = Type::language(ValueType::Object).join(Type::NULLISH);
     if slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
-        // A host reference is held by its proof alone. A join that loses
-        // that proof cannot read a residual address from another path.
-        if stage
-            .sites(slot.value)
-            .iter()
-            .any(|&site| stage.host(site).is_some())
-        {
-            return Err("a host reference joined with another value".into());
+        if stage.lacks_address(slot) {
+            return Err("a static reference joined with another value".into());
         }
         return Ok(Some(Rep::Word));
     }

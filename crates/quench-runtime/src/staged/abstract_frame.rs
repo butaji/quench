@@ -298,6 +298,20 @@ impl Frame<Abstract> for AbstractFrame {
         self.tagged = Some(slot);
         slot.value
     }
+    /// Function naming changes only the closure's metadata. Its name
+    /// remains unknown to reads, and the closure has no residual storage.
+    fn set_function_name(
+        &mut self,
+        stage: &mut Abstract,
+        function: AbstractValue,
+        _name: u32,
+        _site: u16,
+    ) -> Option<()> {
+        let slot = self.tagged_slot(function);
+        super::abstract_program::closure(stage, slot)?;
+        self.effect = Some(Effect::Virtual);
+        Some(())
+    }
     fn capture_slot(
         &mut self,
         stage: &mut Abstract,
