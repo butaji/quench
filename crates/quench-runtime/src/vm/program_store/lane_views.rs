@@ -157,7 +157,7 @@ impl ProgramStore {
             return Some(view.as_ptr());
         }
         let code = entry.residual.function_get(function as usize)?;
-        if !deferred_run_completes(entry.lane_deferred.get(function as usize)?) && !may_loop(code)
+        if !deferred_run_completes(entry.unit_runs.get(function as usize)?, function) && !may_loop(code)
             || entry.residual.runs_tier0(function as usize)
                 && !entry.residual.tier0_blocked(
                     function as usize,
@@ -188,9 +188,9 @@ impl ProgramStore {
         let derived = entry.views_in_lane.derived(function).is_some();
         derived
             || entry
-                .lane_deferred
+                .unit_runs
                 .get(function as usize)
-                .is_some_and(|runs| now || deferred_run_completes(runs))
+                .is_some_and(|runs| now || deferred_run_completes(runs, function))
                 && (unlowered || !entry.residual.runs_tier0(function as usize))
     }
 

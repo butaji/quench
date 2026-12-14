@@ -25,7 +25,7 @@ pub(super) use wasm_tier::WasmTierState;
 
 use crate::vm::tier_policy::{
     JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES, JS_JIT_MAX_FUNCTIONS, JS_JIT_MAX_MAPPED_BYTES,
-    WARMUP_RUNS, WASM_JIT_MAX_BASELINE_MAPPED_BYTES, WASM_JIT_MAX_TIER_MAPPED_BYTES,
+    WASM_JIT_MAX_BASELINE_MAPPED_BYTES, WASM_JIT_MAX_TIER_MAPPED_BYTES,
     WASM_JIT_MAX_TIER_ROOTS, WASM_JIT_MODULE_CLOCK_INTERVAL, WASM_MODULE_MIN_COVERAGE,
     WASM_MODULE_WEIGHED_FUNCTIONS,
 };
@@ -48,6 +48,8 @@ mod handoff_tiers;
 mod js_jit_counters;
 mod lane_view_cells;
 mod tier_managers;
+mod unit_runs;
+use unit_runs::{deferred_run_completes, unit_run_counts};
 
 use code_budget::*;
 use entry_facts::*;
@@ -166,9 +168,12 @@ struct ProgramEntry {
     raw_masks: std::cell::RefCell<Vec<Option<Option<Rc<crate::compile::liveness::RegisterMasks>>>>>,
     /// Per function: what the JavaScript tier found at its entries (`js_entry_facts`).
     js_entry_facts: JsEntryFactsTable,
-    /// Per function: the runs it has made without its lane view (`entry_lane_view`,
-    /// `call_may_derive_in_lane`), up to `WARMUP_RUNS`.
-    lane_deferred: Vec<std::cell::Cell<u8>>,
+    /// `runs(u)` per function: the runs each unit has made, as its counted edges saw them
+    /// (`unit_runs`). Lane views defer their derivation until a function's runs are due, and
+    /// Wasm functions promote by theirs.
+    unit_runs: Vec<std::cell::Cell<u32>>,
+    /// Per function: whether it loops, scanned once (`ProgramStore::function_loops`).
+    loop_flags: Vec<std::cell::Cell<u8>>,
     /// The program's compiled functions, once the compiled mode first calls
     /// one; `Some(None)` records that none compile.
     compiled: Option<Option<Rc<crate::vm::engine_types::CompiledProgram>>>,
@@ -448,16 +453,6 @@ fn write_json_string(output: &mut impl std::io::Write, value: &str) -> std::io::
         }
     }
     write!(output, "\"")
-}
-
-/// Count one view-less run of a function; true once its deferred runs are complete.
-fn deferred_run_completes(runs: &std::cell::Cell<u8>) -> bool {
-    let held = runs.get();
-    if held & loops::DEFERRED_RUNS >= WARMUP_RUNS {
-        return true;
-    }
-    runs.set(held + 1);
-    false
 }
 
 #[cfg(test)]

@@ -252,7 +252,8 @@ impl ProgramStore {
     fn fresh_shared_entry(&self, program: Rc<ResidualProgram>) -> Box<ProgramEntry> {
         // Sized by the sites the program has: a chunk's sites, appended later, grow it.
         let regexp_literals = vec![None; program.regexp_literal_sites.len()];
-        let lane_deferred = zeroed_counts(program.functions.capacity());
+        let unit_runs = unit_run_counts(program.functions.capacity());
+        let loop_flags = zeroed_counts(program.functions.capacity());
         let origin = Self::shared_origin(&program);
         Box::new(ProgramEntry {
             residual: Residual::decoded(program),
@@ -273,7 +274,8 @@ impl ProgramStore {
             views_in_lane: LaneViews::default(),
             raw_masks: Default::default(),
             js_entry_facts: JsEntryFactsTable::default(),
-            lane_deferred,
+            unit_runs,
+            loop_flags,
             compiled: None,
             jit_tiers: JitTierManager::default(),
             scope: ProgramScope::Own,

@@ -116,7 +116,8 @@ fn assert_trapping_entries_count_toward_promotion(
     program: quench_runtime::vm::program_store::ProgramId,
 ) {
     assert!(
-        matches!(vm.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting(n)) if n == 1)
+        matches!(vm.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting))
+            && vm.runs(program, 0) == 1
     );
 
     for _ in 0..(quench_runtime::vm::tier_policy::TierRows::PROCESS
@@ -131,7 +132,8 @@ fn assert_trapping_entries_count_toward_promotion(
         );
     }
     assert!(
-        matches!(vm.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting(n)) if n == quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1)
+        matches!(vm.programs.wasm_tier_state(program, 0), Some(quench_runtime::vm::program_store::WasmTierState::Counting))
+            && vm.runs(program, 0) == u32::from(quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries) - 1
     );
     assert!(vm.programs.wasm_tier(program, 0).is_none());
 }
