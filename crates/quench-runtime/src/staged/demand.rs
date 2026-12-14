@@ -49,28 +49,29 @@ pub fn wraps(
     int32: impl Fn(usize, Operand) -> bool,
 ) -> Wraps {
     let sums: Vec<Option<[Operand; 2]>> = (0..code.len()).map(|pc| sum(operation(pc))).collect();
-    let mut found = Wraps { wrapping: vec![false; code.len()], low: Vec::new() };
-    // Each round is sound on its own (a sum wraps only where its operands are int32s and all its readers truncate);
-    // more rounds find chains. The rounds stop where the set settles.
-    for _ in 0..code.len().max(1) {
-        found.low = low_reads(code, registers, &found.wrapping);
+    // The greatest set that justifies itself: every sum starts wrapping, and each round drops the sums whose operands
+    // or readers the set no longer justifies. A chain (`(a + b + c) | 0`) wraps only as a whole, so a least fixpoint
+    // from no sums would never find it. The set only shrinks, so the rounds end; where it settles, each sum in it has
+    // int32 operands and low-32 readers given the set itself.
+    let mut wrapping: Vec<bool> = (0..code.len()).map(|pc| sums[pc].is_some() && !code[pc].split_return().1).collect();
+    loop {
+        let found = Wraps { low: low_reads(code, registers, &wrapping), wrapping };
         let demand = demands(code, registers, &found.wrapping);
         let narrow = |pc: usize, operand: Operand| {
             int32(pc, operand) || operand.register_index().is_some_and(|register| found.reads_low(pc, register))
         };
         let next: Vec<bool> = (0..code.len())
             .map(|pc| {
-                let Some(operands) = sums[pc] else { return false };
+                let (Some(operands), true) = (sums[pc], found.wrapping[pc]) else { return false };
                 let result = code[pc].defined_register().map_or(Demand::Whole, |register| after(code, pc, &demand, register));
-                !code[pc].split_return().1 && result <= Demand::Low32 && operands.iter().all(|&operand| narrow(pc, operand))
+                result <= Demand::Low32 && operands.iter().all(|&operand| narrow(pc, operand))
             })
             .collect();
         if next == found.wrapping {
             return found;
         }
-        found.wrapping = next;
+        wrapping = next;
     }
-    Wraps { wrapping: vec![false; code.len()], low: vec![vec![false; registers]; code.len()] }
 }
 
 /// What the readers after `pc` demand of `register`, which the instruction at `pc` defines.

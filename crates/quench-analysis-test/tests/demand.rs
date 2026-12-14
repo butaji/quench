@@ -24,7 +24,12 @@ fn wrapping(source: &str, name: &str) -> usize {
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
         staged::numeric::int32_binary_operation(instruction.binary_operator(), instruction.result_register(), left, right)
     };
-    let wraps = staged::demand::wraps(&code, usize::from(function.registers), operation, |_, _| true);
+    // The forward facts: the parameters are int32s, and nothing else is proved (a sum of int32s is no int32).
+    let homes = quench_runtime::bytecode::unfold::parameter_homes(function);
+    let int32 = |_: usize, operand: quench_runtime::bytecode::Operand| {
+        operand.register_index().is_some_and(|register| homes.iter().any(|&(_, home)| home == register))
+    };
+    let wraps = staged::demand::wraps(&code, usize::from(function.registers), operation, int32);
     wraps.wrapping.iter().filter(|&&wrapping| wrapping).count()
 }
 
@@ -47,3 +52,4 @@ fn a_chain_of_sums_under_to_int32_wraps_whole() {
 fn a_sum_one_reader_observes_whole_does_not_wrap() {
     assert_eq!(wrapping("function f(a, b) { var s = a + b; var t = s | 0; return s + t; } f(1, 2);", "f"), 0);
 }
+
