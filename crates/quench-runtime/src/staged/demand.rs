@@ -7,7 +7,7 @@
 //! Exactness: the exact sum of int32s is an integer far inside 2^53, so ToInt32 of it is its low 32 bits, and the low
 //! 32 bits of a sum are the sum of its operands' low 32 bits. A chain of wrapping sums ending in a ToInt32 therefore
 //! equals the exact computation's, and a value whose readers observe all of it never wraps.
-use super::NumberOperation;
+use super::{DecodeContext, NumberOperation, Operation, TruthRule};
 use crate::bitset::{BitRows, BitSet, INLINE_WORDS, slot_bit, words_contain, words_for};
 use crate::bytecode::unfold::visit_reads;
 use crate::bytecode::{
@@ -333,4 +333,156 @@ impl Flow {
             columns: self.columns,
         }
     }
+}
+
+/// What the readers of one value observe of it, from nothing to all of it: `Unread` (the value is dead), `Truthiness` (only
+/// its truthiness is read, by a coercive ToBoolean or branch), `Low32` (only its low 32 bits are read, by a bitwise operator's
+/// ToInt32), or `Whole`. The readers of a value join: it is observed as the most demanding of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Demand {
+    #[default]
+    Unread,
+    Truthiness,
+    Low32,
+    Whole,
+}
+
+impl Demand {
+    pub fn join(self, other: Self) -> Self {
+        self.max(other)
+    }
+}
+
+/// The demand on each register's value after each instruction of one function (`Solved::demand`).
+#[derive(Clone, Debug, Default)]
+pub struct Demands {
+    registers: usize,
+    /// Row `pc` holds each register's demand after `pc`, one `Demand` per register.
+    levels: Vec<Demand>,
+}
+
+impl Demands {
+    /// What the readers of `register` observe of the value it holds after `pc`. A position past the code observes it whole.
+    pub fn after(&self, pc: usize, register: Register) -> Demand {
+        let index = usize::from(register);
+        if index >= self.registers {
+            return Demand::Whole;
+        }
+        self.levels
+            .get(pc * self.registers + index)
+            .copied()
+            .unwrap_or(Demand::Whole)
+    }
+}
+
+/// The reads of one instruction: each register it reads with the demand its read places on the value.
+type Demanded = SmallVec<[(usize, Demand); 2]>;
+
+/// What one instruction reads and defines, as register indices, with its successors.
+struct Uses {
+    /// The reads, or `None` where they are unknown: every register is then read whole.
+    reads: Option<Demanded>,
+    defined: Option<usize>,
+    /// The register a returning instruction hands to its caller, which observes it whole.
+    returned: Option<usize>,
+    next: Neighbors,
+}
+
+impl Uses {
+    fn of(pc: usize, instruction: WideInstruction, len: usize, context: DecodeContext<'_>) -> Self {
+        let mut next = instruction_successors(pc, instruction);
+        next.retain(|target| *target < len);
+        let defined = instruction.defined_register().map(usize::from);
+        Self {
+            reads: demanded(instruction, context),
+            defined,
+            returned: defined.filter(|_| instruction.split_return().1),
+            next,
+        }
+    }
+}
+
+/// The reads of `instruction` with the demand each places on its value. A coercive truth test reads only truthiness, a
+/// bitwise operator's operands are read as their low 32 bits, and any other read is whole.
+fn demanded(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Demanded> {
+    if let Some(register) = tested(instruction, context) {
+        return Some(smallvec::smallvec![(usize::from(register), Demand::Truthiness)]);
+    }
+    let (reads, truncates) = reads(instruction);
+    let demand = if truncates { Demand::Low32 } else { Demand::Whole };
+    reads.map(|reads| reads.into_iter().map(|register| (usize::from(register), demand)).collect())
+}
+
+/// The register a coercive truth test (a branch or `!`) reads for its truthiness alone. A nullish-or-false test also
+/// observes nullishness, so it is an ordinary whole read.
+fn tested(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Register> {
+    match Operation::<(), ()>::decode(instruction, context)? {
+        Operation::JumpIf { register, truth: TruthRule::Coercive, .. } => Some(register),
+        Operation::LogicalNot { source, truth: TruthRule::Coercive, .. } => Some(source),
+        _ => None,
+    }
+}
+
+/// The demand on every register after each instruction of `code`, the least solution of the backward equations: a
+/// register's demand after an instruction is the join of what its successors read of it before them. Every demand is
+/// whole where `handled`, since a handler may read any register at any instruction it covers.
+pub fn demands(code: &[WideInstruction], registers: usize, context: DecodeContext<'_>, handled: bool) -> Demands {
+    let rows = code.len() * registers;
+    if handled {
+        return Demands {
+            registers,
+            levels: vec![Demand::Whole; rows],
+        };
+    }
+    let uses: Vec<Uses> = code
+        .iter()
+        .enumerate()
+        .map(|(pc, &instruction)| Uses::of(pc, instruction, code.len(), context))
+        .collect();
+    let mut levels = vec![Demand::Unread; rows];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for pc in (0..code.len()).rev() {
+            changed |= settle(&uses, pc, &mut levels, registers);
+        }
+    }
+    Demands { registers, levels }
+}
+
+/// Recomputes row `pc` of `levels` from its successors' rows; whether any demand grew.
+fn settle(uses: &[Uses], pc: usize, levels: &mut [Demand], registers: usize) -> bool {
+    let mut changed = false;
+    for register in 0..registers {
+        let demand = match uses[pc].returned == Some(register) {
+            true => Demand::Whole,
+            false => uses[pc].next.iter().fold(Demand::Unread, |joined, &next| {
+                let after = levels[next * registers + register];
+                joined.join(before(&uses[next], after, register))
+            }),
+        };
+        let level = &mut levels[pc * registers + register];
+        if *level != demand {
+            *level = demand;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The demand on `register` before the instruction `uses` describes, given its demand `after` the instruction: what the
+/// instruction reads of it, joined with what passes through unless the instruction defines it.
+fn before(uses: &Uses, after: Demand, register: usize) -> Demand {
+    let read = match &uses.reads {
+        None => Demand::Whole,
+        Some(reads) => reads
+            .iter()
+            .filter(|(read, _)| *read == register)
+            .fold(Demand::Unread, |joined, &(_, demand)| joined.join(demand)),
+    };
+    let passed = match uses.defined == Some(register) {
+        true => Demand::Unread,
+        false => after,
+    };
+    read.join(passed)
 }

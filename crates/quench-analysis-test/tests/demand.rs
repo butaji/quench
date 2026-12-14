@@ -5,6 +5,7 @@ mod common;
 use common::named;
 use quench_runtime::Engine;
 use quench_runtime::bytecode::{ImmediateRole, WideInstruction};
+use quench_runtime::staged::demand::Demand;
 use quench_runtime::staged::{self, DecodeContext, NumberOperation, Operation};
 
 /// How many sums of `source`'s function `name` wrap, its operands given as int32s.
@@ -109,4 +110,33 @@ fn sparse_destinations_keep_their_identity_across_register_words() {
     for register in 0..function.registers {
         assert_eq!(wraps.reads_low(uses[0], register), register == destination);
     }
+}
+
+/// The demand after each arithmetic instruction of `name` on its defined register, in program order.
+fn arithmetic_demands(source: &str, name: &str) -> Vec<Demand> {
+    let program = Engine::specialize(source, "demand.js").unwrap_or_else(|errors| panic!("{errors:?}"));
+    let function = program.function(named(&program, name));
+    let code: Vec<WideInstruction> = function.instructions().collect();
+    let solved = common::solved(source, name);
+    (0..code.len())
+        .filter(|&pc| matches!(Operation::number_of(code[pc]), Some(NumberOperation::Arithmetic(_))))
+        .map(|pc| solved.demand.after(pc, code[pc].defined_register().unwrap()))
+        .collect()
+}
+
+#[test]
+fn a_sum_read_only_through_to_int32_is_low32() {
+    assert_eq!(arithmetic_demands("function f(a, b) { return (a + b) | 0; } f(1, 2);", "f"), [Demand::Low32]);
+}
+
+#[test]
+fn a_sum_only_tested_for_truth_is_truthiness() {
+    assert_eq!(arithmetic_demands("function f(x) { if (x + 1) return 1; return 0; } f(1);", "f"), [Demand::Truthiness]);
+}
+
+#[test]
+fn an_unused_product_is_unread() {
+    let demands = arithmetic_demands("function f(x) { x * 2; return 0; } f(1);", "f");
+    assert!(!demands.is_empty());
+    assert!(demands.iter().all(|&demand| demand == Demand::Unread));
 }
