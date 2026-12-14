@@ -131,8 +131,8 @@ fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), r
         (None, _) => homes::constant_is_int32(module.program, operand),
     };
     let sums = |pc: usize| {
-        let operands = super::wraps::sum(int32_operation(module, code[pc]));
-        operands.is_some_and(|operands| operands.iter().all(|&operand| int32(pc, operand)))
+        int32_operation(module, code[pc])
+            .is_some_and(|operation| super::wraps::sum(operation, |operand| int32(pc, operand)))
     };
     super::wraps::wraps(code, (reps.len(), &leaders), sums)
 }

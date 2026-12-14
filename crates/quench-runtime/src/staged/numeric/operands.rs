@@ -30,7 +30,7 @@ pub(super) fn operands<S: NumericStage, F: ArithFrame<S>>(
 /// `operand`'s int32 word: a constant int32 is the stage's own constant (`i32_constant`), so a constant
 /// left operand folds in every tier; any other operand is `int_operand`'s.
 #[inline(always)]
-fn int32_word<S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn int32_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operand: Operand,
@@ -60,22 +60,6 @@ pub(in crate::staged) fn bitwise_word<S: NumericStage, F: ArithFrame<S>>(
             Some(Int32::constant(stage, int))
         }
         None => frame.int32_operand(stage, operand, miss),
-    }
-}
-
-/// `operand`'s int32 as an exact integer operator reads it (`ArithmeticMode::Exact`): an int32
-/// constant or an int32 word as it is; `None` for any other value, whose exact integer the VM
-/// holds.
-#[inline(always)]
-pub(in crate::staged) fn exact_bitwise_word<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operand: Operand,
-    miss: S::Miss,
-) -> Option<IntOf<S>> {
-    match frame.constant_operand(operand) {
-        Some(value) => Some(Int32::constant(stage, value.as_int()?)),
-        None => frame.int_operand(stage, operand, miss),
     }
 }
 

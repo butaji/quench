@@ -19,6 +19,7 @@ use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_call::{WasmTable, indirect_target};
+use quench_runtime::staged::wasm_gc_rules::WORD;
 use quench_runtime::staged::wasm_table_rules;
 use quench_runtime::tier_surface::{TableTarget, TableWords};
 use quench_runtime::wasm::CanonicalSignature;
@@ -307,5 +308,3 @@ impl Emitter<'_, '_> {
         wasm_table_rules::jump(self, done, &[status, bits]);
     }
 }
-
-use super::wasm_exception_stage::WORD;

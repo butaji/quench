@@ -7,7 +7,6 @@ use quench_runtime::bytecode::unfold::read_registers;
 use quench_runtime::bytecode::{ImmediateRole, Operand, Register, WideInstruction, for_each_instruction_successor};
 use quench_runtime::staged::NumberOperation;
 use quench_runtime::staged::numeric::binary_operation;
-use quench_runtime::vm::operations::NumberArithmetic;
 
 /// Each pc's wrapped register: the int32 sum the instruction before defined for this one, its one reader. `sums(pc)`
 /// is whether the instruction at `pc` is a Number `+` or `-` (`sum`) of operands the solve proves int32.
@@ -33,16 +32,14 @@ pub(super) fn wraps(
     wrapped
 }
 
-/// The operands of `operation` where it is a Number `+` or `-` (an increment or decrement too).
-pub(super) fn sum(operation: Option<NumberOperation>) -> Option<[Operand; 2]> {
-    match operation? {
-        NumberOperation::Arithmetic(arithmetic)
-            if matches!(arithmetic.operation, NumberArithmetic::Add | NumberArithmetic::Subtract) =>
-        {
-            Some([arithmetic.left, arithmetic.right])
+/// An additive operation whose inputs are proven int32. An increment has only one input.
+pub(super) fn sum(operation: NumberOperation, int32: impl Fn(Operand) -> bool) -> bool {
+    match operation {
+        NumberOperation::Arithmetic(arithmetic) if arithmetic.operation.is_additive() => {
+            int32(arithmetic.left) && int32(arithmetic.right)
         }
-        NumberOperation::IncDec(step) => Some([Operand::register(step.source); 2]),
-        _ => None,
+        NumberOperation::IncDec(step) => int32(Operand::register(step.source)),
+        _ => false,
     }
 }
 
