@@ -22,8 +22,8 @@ use crate::registry::{FrameId, Registry};
 /// What a specialized residual is keyed by: the combinator and the stamps it was specialized under. Stamps are kept
 /// sorted and unique, so key equality is set equality.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Key {
-    combinator: Combinator,
+pub struct Key<C = Combinator> {
+    combinator: C,
     evidence: Evidence,
 }
 
@@ -35,19 +35,19 @@ enum Evidence {
     Group(Box<[Stamp]>),
 }
 
-impl Key {
-    pub fn single(combinator: Combinator, stamp: Stamp) -> Self {
+impl<C> Key<C> {
+    pub fn single(combinator: C, stamp: Stamp) -> Self {
         Self { combinator, evidence: Evidence::One(stamp) }
     }
 
-    pub fn new(combinator: Combinator, evidence: Vec<Stamp>) -> Self {
+    pub fn new(combinator: C, evidence: Vec<Stamp>) -> Self {
         let stamps = Stamp::canonical(evidence);
         match stamps.as_slice() {
             [stamp] => Self::single(combinator, *stamp),
             _ => Self { combinator, evidence: Evidence::Group(stamps.into_boxed_slice()) },
         }
     }
-    pub fn combinator(&self) -> &Combinator {
+    pub fn combinator(&self) -> &C {
         &self.combinator
     }
     pub fn evidence(&self) -> &[Stamp] {
@@ -154,7 +154,7 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
     }
 }
 
-impl<R> Memo<Key, R> {
+impl<C: Clone + Eq + Hash, R> Memo<Key<C>, R> {
     /// The live entry for `key`, specializing it with `build` on a miss. A hit never runs `build` and spends no budget.
     /// A miss is admitted by the cost model (`admission`, charged to `budget`) and installed through
     /// `lifecycle::install`: a plan the model refuses, or one that is stale, is an error and nothing is inserted.
@@ -164,7 +164,7 @@ impl<R> Memo<Key, R> {
         registry: &mut impl Registry,
         admission: &Admission,
         budget: &mut CodeBudget,
-        key: Key,
+        key: Key<C>,
         build: impl FnOnce() -> Result<Plan<Pending, R>, Decline<F>>,
     ) -> Result<&Entry<Live, R>, MemoError<F>> {
         let slot = match self.entries.entry(key) {
@@ -282,53 +282,45 @@ mod tests {
         });
     }
 
+    fn seed_chain(
+        registry: &mut Dependencies,
+        facts: &mut Memo<Key, FactSet>,
+        ir: &mut Memo<Key, Program>,
+        (key, snapshot): &(Key, Snapshot),
+    ) {
+        let admission = profitable();
+        let mut budget = CodeBudget(1 << 16);
+        let abstract_facts = || Ok::<_, Decline<()>>(abstraction_plan(&Proofs, snapshot));
+        facts.get_or_specialize(registry, &admission, &mut budget, key.clone(), abstract_facts).expect("facts");
+        let project = || specialize(&program(key.combinator().clone()), snapshot, &mut Relabel);
+        ir.get_or_specialize(registry, &admission, &mut budget, key.clone(), project).expect("ir");
+    }
+
+    fn assert_hit<R>(memo: &mut Memo<Key, R>, registry: &mut Dependencies, key: Key) {
+        let hit = memo.get_or_specialize(registry, &profitable(), &mut CodeBudget(0), key, no_build);
+        assert!(hit.is_ok(), "a surviving entry runs no build and needs no budget");
+    }
+
     #[test]
     fn retire_evicts_exactly_the_dependents_across_the_chain() {
         Edge::scope(|edge| {
             let mut registry = Dependencies::new();
-            let mut facts = Memo::<Key, FactSet>::new();
-            let mut ir = Memo::<Key, Program>::new();
-            let (key_a, snap_a) = key_on(1, A, Generation::INITIAL, edge);
-            let (key_b, snap_b) = key_on(2, B, Generation::INITIAL, edge);
-            let facts_a = || Ok::<_, Decline<()>>(abstraction_plan(&Proofs, &snap_a));
-            facts
-                .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_a.clone(), facts_a)
-                .expect("facts on A");
-            let facts_b = || Ok::<_, Decline<()>>(abstraction_plan(&Proofs, &snap_b));
-            facts
-                .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_b.clone(), facts_b)
-                .expect("facts on B");
-            let ir_a = || specialize(&program(leaf(1)), &snap_a, &mut Relabel);
-            ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_a.clone(), ir_a)
-                .expect("ir on A");
-            let ir_b = || specialize(&program(leaf(2)), &snap_b, &mut Relabel);
-            ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_b.clone(), ir_b)
-                .expect("ir on B");
-
+            let mut facts = Memo::new();
+            let mut ir = Memo::new();
+            let a = key_on(1, A, Generation::INITIAL, edge);
+            let b = key_on(2, B, Generation::INITIAL, edge);
+            for input in [&a, &b] {
+                seed_chain(&mut registry, &mut facts, &mut ir, input);
+            }
             let (affected, _) = ir.retire(&mut registry, &Change { dependency: A });
-            assert_eq!(
-                affected.frames.len(),
-                2,
-                "the registry lists the A frames of both memos"
-            );
+            assert_eq!(affected.frames.len(), 2, "both A frames");
             facts.follow(&affected);
-            assert_eq!(
-                registry.generation(A),
-                Generation(2),
-                "one change bumps once, however many memos follow"
-            );
-            // B's entries are still memoized: a hit runs no build.
-            assert!(
-                facts
-                    .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_b.clone(), no_build)
-                    .is_ok()
-            );
-            assert!(ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_b, no_build).is_ok());
-            // A's are gone: their old key no longer hits, and its generation is stale, so nothing is installed.
-            let stale_a = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key_a, || {
-                specialize(&program(leaf(1)), &snap_a, &mut Relabel)
-            });
-            assert!(matches!(stale_a, Err(MemoError::Stale(_))));
+            assert_eq!(registry.generation(A), Generation(2), "one change bumps once");
+            assert_hit(&mut facts, &mut registry, b.0.clone());
+            assert_hit(&mut ir, &mut registry, b.0);
+            let rebuild = || specialize(&program(leaf(1)), &a.1, &mut Relabel);
+            let stale = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), a.0, rebuild);
+            assert!(matches!(stale, Err(MemoError::Stale(_))));
         });
     }
 

@@ -1,8 +1,8 @@
 //! The closed-world gate: which facts hold of a program that may receive code at run time.
 
-#[cfg_attr(not(feature = "jit"), allow(unused_imports))]
+#[cfg_attr(not(feature = "lane"), allow(unused_imports))]
 use crate::bytecode::{ProgramKind, ResidualProgram};
-#[cfg_attr(not(feature = "jit"), allow(unused_imports))]
+#[cfg_attr(not(feature = "lane"), allow(unused_imports))]
 use crate::{Engine, SourceKind};
 
 /// The global name a dynamic `import()` calls (`compile::ast::expression`), a host hook that loads code.
@@ -40,12 +40,12 @@ pub(super) fn world(program: &ResidualProgram) -> World {
     // An execution-only build runs no code its image did not archive (`require_source_compilation`
     // refuses dynamic source), so every program it can run is closed; the source parse below is
     // the compiler's own proof and needs the syntax frontend this build does not carry.
-    #[cfg(not(feature = "jit"))]
+    #[cfg(not(feature = "lane"))]
     {
         let _ = program;
         World::Closed
     }
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     {
         let kind = match program.kind {
             ProgramKind::Script => SourceKind::Script,

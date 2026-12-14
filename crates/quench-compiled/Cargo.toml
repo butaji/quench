@@ -25,7 +25,7 @@ quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-rows = { path = "../quench-rows" }
 quench-macros = { path = "../quench-macros" }
 quench-bjit = { path = "../quench-bjit" }
-quench-emit = { path = "../quench-emit" }
+quench-emit = { path = "../quench-emit", default-features = false }
 oxc_ast = { workspace = true }
 smallvec = { version = "1.15.2", features = ["const_generics"] }
 rustc-hash = "2.1"
