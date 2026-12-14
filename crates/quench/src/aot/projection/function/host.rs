@@ -124,6 +124,6 @@ impl Definer<'_, '_, '_> {
 
     /// Calls the support object's `edge` with `arguments`: its results.
     pub(super) fn edge(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
-        self.module.call_edge(self.builder, edge, arguments)
+        self.module.image.call_edge(self.builder, edge, arguments)
     }
 }

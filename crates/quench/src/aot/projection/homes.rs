@@ -194,7 +194,7 @@ fn fitted(slot: Slot, rep: Rep) -> Slot {
 /// The registers of the function being defined, before one step.
 pub(super) struct Registers<'a> {
     pub(super) locals: &'a mut quench_layers::engine::closed::Locals,
-    pub(super) module: &'a super::module::Module<'a>,
+    pub(super) module: &'a super::module::FileUnit<'a>,
     /// Each register's variables, one per class of representation it keeps.
     pub(super) vars: &'a [Vars],
     /// Each register's representations.
@@ -281,7 +281,7 @@ impl Homes for Registers<'_> {
     }
 
     fn text_contents_equal(&self, builder: &mut Builder<'_>, words: [ir::Value; 2]) -> Option<ir::Value> {
-        Some(self.module.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
+        Some(self.module.image.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
     }
 
     fn proven_type(&self, register: Register) -> Option<Type> {

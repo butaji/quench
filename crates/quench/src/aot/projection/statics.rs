@@ -2,7 +2,9 @@
 //! `RootedData` and lists its index among the roots in the same step; `Data::finish` builds the root table from
 //! that list alone. Read-only data (strings, the root table's own record) is made only by `Data::read_only`, which
 //! cannot be writable. So no writable object of the image can exist outside the root table.
+use super::module::symbol;
 use quench_layers::engine::{NativeData, NativeDataAddress};
+use std::collections::HashMap;
 use quench_runtime::staged::sealed::FIELD_BYTES;
 use quench_runtime::staged::value_encoding::ValueLayout;
 
@@ -21,8 +23,8 @@ pub(super) struct Data {
     records: Vec<NativeData>,
     /// The data index of each writable object, in declaration order: the root table lists exactly these.
     roots: Vec<u32>,
-    /// The data index of each string constant read so far, by constant index.
-    strings: Vec<Option<u32>>,
+    /// The data index of each string constant read so far, by its file and constant index.
+    strings: HashMap<(u32, usize), u32>,
 }
 
 /// A writable data object of the image, by its data index. Its only maker is `Data::rooted`, which lists it as a
@@ -59,16 +61,13 @@ impl Data {
         self.push(record(name, bytes, false))
     }
 
-    /// The data index of string constant `index` with value `text`, declared at its first read.
-    pub(super) fn string(&mut self, index: usize, text: &str) -> u32 {
-        if let Some(Some(known)) = self.strings.get(index) {
-            return *known;
+    /// The data index of string constant `index` of file `file` with value `text`, declared at its first read.
+    pub(super) fn string(&mut self, file: u32, index: usize, text: &str) -> u32 {
+        if let Some(&known) = self.strings.get(&(file, index)) {
+            return known;
         }
-        let at = self.read_only(format!("quench_string_{index}"), string_bytes(text));
-        if self.strings.len() <= index {
-            self.strings.resize(index + 1, None);
-        }
-        self.strings[index] = Some(at);
+        let at = self.read_only(symbol(file, &format!("quench_string_{index}")), string_bytes(text));
+        self.strings.insert((file, index), at);
         at
     }
 
