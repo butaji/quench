@@ -381,6 +381,11 @@ impl<H: Host> Runtime<H> {
         Ok(program)
     }
 
+    /// Installs the solve's placements of the entry program, read from its projection's cache, before it runs.
+    pub fn install_placements(&mut self, columns: crate::staged::lifetime::PlacementColumns) {
+        self.vm.install_placements(columns);
+    }
+
     pub fn execute_deferred_jobs(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         program
             .validate_unless_proven()

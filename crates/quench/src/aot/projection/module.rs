@@ -12,7 +12,7 @@ use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{self, AllocationPlan};
+use quench_runtime::staged::lifetime::{self, AllocationPlan, PlacementColumns};
 use quench_runtime::staged::value_encoding::ValueLayout;
 use quench_runtime::staged::{self, DecodeContext};
 use std::collections::HashMap;
@@ -231,22 +231,22 @@ fn solve(
     (entry, abstract_program::project(stage, program, context, (entry, frame)))
 }
 
-/// The object of `program` for `target`, or why the projection refuses it.
+/// The object of `program` for `target`, or why the projection refuses it. `placements` receives the solve's
+/// placements as soon as the solve and its plans are done, so a refusal after them still carries the solve's facts.
 pub(super) fn object(
     program: &ResidualProgram,
     target: &NativeTarget,
     entry_path: &str,
     mut stage: Abstract,
+    placements: &mut Option<PlacementColumns>,
 ) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
     let constants = |index| staged::Constant::from_pool(program, index);
-    let context = DecodeContext {
-        constant_at: Some(&constants),
-        ..DecodeContext::of(program)
-    };
+    let context = DecodeContext { constant_at: Some(&constants), ..DecodeContext::of(program) };
     let (entry, solved) = solve(&mut stage, program, context);
-    let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let plans = lifetime::plans(&stage, &solved);
+    *placements = Some(PlacementColumns::from_plans(&stage, &plans));
+    let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let facts = std::cell::RefCell::new(stage);
     let mut module = Module {
         program,
@@ -268,8 +268,7 @@ pub(super) fn object(
     };
     let reached = declare(&mut module)?;
     let functions = define(&module, &reached)?;
-    let data = module.data.into_inner().0;
-    emit_native_module_with_sites("quench_image", functions, data, isa, None)
+    emit_native_module_with_sites("quench_image", functions, module.data.into_inner().0, isa, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
 

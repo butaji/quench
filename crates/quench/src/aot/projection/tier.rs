@@ -7,6 +7,7 @@ use quench_rows::region::Region;
 use super::refusal::{ProgramRefusal, Rule};
 use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
 use quench_runtime::ResidualProgram;
+use quench_runtime::staged::lifetime::PlacementColumns;
 use quench_runtime::vm::native_code::NativeTarget;
 
 /// The fact every AOT residual assumes: the program is the whole world (no `eval`, no code loaded later), so the
@@ -74,11 +75,13 @@ impl ResidualExits for Object {
     }
 }
 
-/// The AOT projection of `program`, for `target`, its entry script named `path`.
+/// The AOT projection of `program`, for `target`, its entry script named `path`. `facts` receives the solve's
+/// placements, which a refusal keeps too (`Projected`).
 pub(super) struct Aot<'a> {
     pub(super) target: &'a NativeTarget,
     pub(super) path: String,
     pub(super) realm: super::Realm,
+    pub(super) facts: &'a mut Option<PlacementColumns>,
 }
 
 quench_stack::projection!([] Aot<'_> => Emit);
@@ -107,7 +110,8 @@ impl Projection for Aot<'_> {
         if !facts.holds(CLOSED_WORLD) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
+        let stage = (self.realm)(&self.path);
+        let object = super::module::object(program, self.target, &self.path, stage, &mut *self.facts)?;
         certify(Object(object))
             .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
     }
