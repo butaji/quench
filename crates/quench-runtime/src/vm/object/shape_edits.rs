@@ -43,20 +43,11 @@ impl Vm {
             return next;
         }
         let key = transition.cache_key();
-        if let Some(key) = key {
-            let last = self.shapes[shape as usize].last_child.get();
-            let next = if last != NO_LAST_CHILD
-                && crate::vm::shape_transitions::is_transition(&self.shapes, last, shape, key)
-            {
-                Some(last)
-            } else {
-                self.shape.transitions.get(&self.shapes, shape, key)
-            };
-            if let Some(next) = next {
-                self.shapes[shape as usize].last_child.set(next);
-                self.carry_lookup_index(shape, next);
-                return next;
-            }
+        if let Some(key) = key
+            && let Some(next) = self.shape.transitions.get(&self.shapes, shape, key)
+        {
+            self.carry_lookup_index(shape, next);
+            return next;
         }
         let next_storage_len =
             transition_storage_len(transition, self.shapes[shape as usize].storage_len());

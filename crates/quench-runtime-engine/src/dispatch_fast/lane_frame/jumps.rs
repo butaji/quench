@@ -196,33 +196,29 @@ macro_rules! row_jump_body {
             if const { proven_compare_flag(FLAG) } { $frame.operands_int = true; }
         } }
         let step = if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
-            let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+            let notes = const { $notes && notes_compare_operands(OP, FLAG) };
+            let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, notes);
             compare_form!(operator);
             // A comparison instance's operation is a `CompareJump` by its decode (`compare_jump_with`): its
             // step is that kind's alone, not every operator's.
-            if const { compares_alone(FLAG) } {
+            let step = if const { compares_alone(FLAG) } {
                 operator.step_of::<OP, { quench_runtime::staged::op_kind::COMPARE_JUMP }>(operation)
             } else {
                 operator.step::<OP>(operation)
+            };
+            // The staged row consumes its feedback slot only on a widened pair. Once
+            // settled, the twin skips observation entirely, including the tag reads.
+            if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
+                && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) }
+            {
+                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG));
             }
+            step
         } else {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);
             row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation)
         };
-        // A Number relation decides a double itself, so no miss sees it: it notes its operand pair where
-        // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none. Once
-        // the operand kinds are settled as Numbers, the record requickens to its twin, which notes nothing.
-        if const { $notes && notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
-            let operands = compare_jump_operands::<FLAG>(cx, r, i);
-            // SAFETY: the record is this comparison record of the running view.
-            // An int32 pair notes nothing and so cannot settle the kinds: only a noted pair asks whether they did.
-            if unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) }
-                && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) }
-            {
-                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG));
-            }
-        }
         match step {
             Step::Control(LaneControl::Edge(Edge::Target)) => {
                 resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, carried, None))

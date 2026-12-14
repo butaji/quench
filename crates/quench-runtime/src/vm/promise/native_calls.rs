@@ -217,17 +217,19 @@ impl Vm {
     }
 
     pub fn native_with_realm(&mut self, kind: Native, env: Value, realm: Value) -> Value {
-        let promise_resolver = !env.is_null()
-            && matches!(
-                kind,
-                Native::PromiseResolve | Native::PromiseReject | Native::PromiseAggregateJob
-            );
-        let function_prototype = self.realm_function_prototype(realm);
-        // Every promise makes two resolving functions, whose own `length` (1) and `name` ("")
-        // reach the shape the first one's adds recorded: the next ones are made finished there.
-        if promise_resolver && let Some(shape) = self.shape.resolver_function {
-            return self.finished_resolver_function(kind, env, realm, function_prototype, shape);
+        if !env.is_null() {
+            let anonymous_length = match kind {
+                Native::PromiseResolve | Native::PromiseReject | Native::PromiseAggregateJob => {
+                    Some(1.0)
+                }
+                Native::PromiseCapabilityExecutor | Native::ProxyRevoke => native_length(kind),
+                _ => None,
+            };
+            if let Some(length) = anonymous_length {
+                return self.native_with_info(kind, env, realm, length, None);
+            }
         }
+        let function_prototype = self.realm_function_prototype(realm);
         let function = self.alloc_function_in(
             FunctionRecord {
                 object: Self::empty_object(function_prototype),
@@ -236,62 +238,10 @@ impl Vm {
             },
             realm,
         );
-        self.define_native_function_attributes(function, kind, env, promise_resolver);
-        if promise_resolver {
-            self.shape.resolver_function = self
-                .object_data(function)
-                .map(crate::heap::Object::shape)
-                .filter(|&shape| !self.shape_is_dictionary(shape));
-        }
-        function
-    }
-
-    fn finished_resolver_function(
-        &mut self,
-        kind: Native,
-        env: Value,
-        realm: Value,
-        function_prototype: Value,
-        shape: u32,
-    ) -> Value {
-        let name = self.atom_string(self.atom.runtime.empty);
-        let object = self.finished_closure_object(
-            function_prototype,
-            shape,
-            [Value::number(1.0), name],
-            None,
-        );
-        self.alloc_function_in(
-            FunctionRecord {
-                object,
-                kind: FunctionKind::Native(kind),
-                env,
-            },
-            realm,
-        )
-    }
-
-    /// The `length` and `name` a native function of kind `kind` carries; a promise resolver, an
-    /// anonymous capability executor and an anonymous proxy revoker have an empty `name`.
-    fn define_native_function_attributes(
-        &mut self,
-        function: Value,
-        kind: Native,
-        env: Value,
-        promise_resolver: bool,
-    ) {
-        let anonymous_capability_executor =
-            !env.is_null() && kind == Native::PromiseCapabilityExecutor;
-        let anonymous_proxy_revoke = !env.is_null() && kind == Native::ProxyRevoke;
-        let length = promise_resolver
-            .then_some(1.0)
-            .or_else(|| native_length(kind));
-        if let Some(length) = length {
+        if let Some(length) = native_length(kind) {
             self.define_native_length(function, length);
         }
-        if promise_resolver || anonymous_capability_executor || anonymous_proxy_revoke {
-            self.define_native_empty_name(function);
-        }
+        function
     }
 
     /// Defines `function`'s `length` as a native function's: read-only, not enumerable.
@@ -301,17 +251,6 @@ impl Vm {
             function,
             atom,
             Value::number(length),
-            PropertyAttributes::READ_ONLY,
-        );
-    }
-
-    fn define_native_empty_name(&mut self, function: Value) {
-        let atom = self.atom.runtime.name;
-        let empty_name = self.atom_string(self.atom.runtime.empty);
-        let _ = self.set_property_with_attributes(
-            function,
-            atom,
-            empty_name,
             PropertyAttributes::READ_ONLY,
         );
     }

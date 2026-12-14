@@ -25,10 +25,9 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
         operand: Operand,
         miss: S::Miss,
     ) -> Option<NumberOf<S>>;
-    /// Notes that an arithmetic of `left` and `right` left int32 (`number_arithmetic`'s binary64 path),
-    /// where the frame keeps operand feedback for its record; a frame that keeps none notes nothing.
+    /// Records the pair only on paths that can change the site's operand feedback.
     #[inline]
-    fn note_beyond_int32(&mut self, _stage: &mut S, _left: Operand, _right: Operand) {}
+    fn observe_operands(&mut self, _stage: &mut S, _pair: [Operand; 2], _fact: OperandObservation) {}
     /// The int32 `operand` holds where the frame already proved it one, read with no test; `None`
     /// where it did not (a frame that keeps no facts never has).
     #[inline]
@@ -202,6 +201,16 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
         _stage: &mut S,
         _operands: [Operand; 2],
     ) -> Option<super::super::compare::PairFact> {
+        None
+    }
+    /// Equality of text values or a pointer and a sentinel in the frame's representation.
+    #[cfg(not(stencil_build))]
+    fn pointer_equal(
+        &mut self,
+        _stage: &mut S,
+        _operands: [Operand; 2],
+        _strict: bool,
+    ) -> Option<S::Cond> {
         None
     }
     /// The equality of two numbers each of which may be absent (`PairFact::Absent`), strict or loose: a frame that

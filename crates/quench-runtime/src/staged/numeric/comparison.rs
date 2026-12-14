@@ -166,6 +166,7 @@ fn relation_float<S: NumericStage, F: ArithFrame<S>>(
     (left, right): (Operand, Operand),
     relation: NumberRelation,
 ) -> Option<S::Cond> {
-    let (left, right) = operands(stage, frame, left, right, Domain::Float64)?;
-    Some(stage.relation(relation, Domain::Float64, left, right))
+    let (a, b) = operands(stage, frame, left, right, Domain::Float64)?;
+    frame.observe_operands(stage, [left, right], OperandObservation::Widened);
+    Some(stage.relation(relation, Domain::Float64, a, b))
 }

@@ -15,10 +15,6 @@ impl Compiler {
 
     pub(super) fn pop_scope(&mut self) {
         let end_pc = self.fn_mut().code.pc();
-        self.pop_scope_with_end(end_pc);
-    }
-
-    pub(super) fn pop_scope_with_end(&mut self, end_pc: Pc) {
         let scope = self.fn_mut().scopes.pop().expect("balanced scopes");
         if !scope.close_slots.is_empty() {
             let close_rev: Vec<u16> = scope.close_slots.iter().copied().rev().collect();

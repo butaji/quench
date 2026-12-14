@@ -36,7 +36,9 @@ impl ExitFact {
     pub fn of(instruction: &WideInstruction) -> Self {
         use crate::staged::meaning::{Meaning as M, means};
         let any = |meanings: &[M]| meanings.iter().any(|m| means(instruction, *m));
-        if any(&[M::Call, M::Construct, M::MethodCall]) {
+        if instruction.op().staged() == Some(crate::bytecode::Decoder::Element) {
+            Self::Element
+        } else if any(&[M::Call, M::Construct, M::MethodCall]) {
             Self::Callee
         } else if any(&[M::NamedFieldAccess]) {
             Self::Shape

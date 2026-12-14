@@ -12,7 +12,7 @@ pub fn body_may_amortize_in_lane(
     tiers: &Tiers,
     body: &quench_runtime::bytecode::Function,
 ) -> bool {
-    body_may_amortize(tiers, body, tier_policy::body_tier_in_lane())
+    body_may_amortize(tiers, body, tier_policy::body_tier_in_lane(), body.instructions())
 }
 
 /// `body_may_amortize_in_lane` for the body of `tier`, whose length that tier must reach.
@@ -20,12 +20,11 @@ pub fn body_may_amortize(
     tiers: &Tiers,
     body: &quench_runtime::bytecode::Function,
     tier: crate::compiled::admission::Tier,
+    mut instructions: impl Iterator<Item = quench_runtime::bytecode::WideInstruction>,
 ) -> bool {
     super::lane_facts::EntryWork {
         loop_work: super::lane_facts::LoopWork::of_code(body.loops()),
-        calls: body.code.iter().any(|packed| {
-            quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed))
-        }),
+        calls: instructions.any(quench_runtime::staged::Operation::<u64, ()>::is_plain_call),
         length: body.code.len(),
     }
     .amortizes(tiers, tier)

@@ -8,17 +8,6 @@ use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 /// The file searcher's template list when `LUA_PATH` is unset: the reference interpreter's
 /// current-directory entries (luaconf.h `LUA_PATH_DEFAULT`).
 const DEFAULT_PATH: &str = "./?.lua;./?/init.lua";
-/// The libraries `package.loaded` holds from the start, as the reference interpreter opens them.
-const OPEN_LIBRARIES: &[&str] = &[
-    "_G",
-    "coroutine",
-    "table",
-    "io",
-    "os",
-    "string",
-    "math",
-    "utf8",
-];
 /// `package.config`: directory separator, path separator, name mark, executable-dir mark, ignore mark.
 const CONFIG: &str = "/\n;\n?\n!\n-\n";
 
@@ -28,11 +17,9 @@ pub(crate) fn install_package(
 ) -> Result<(), RootedError> {
     let package = cx.create_bare_object();
     let loaded = cx.create_bare_object();
-    for &name in OPEN_LIBRARIES {
-        let key = cx.string_rooted(name);
-        let library = cx.raw_get(globals, key);
-        cx.raw_set(loaded, key, library)?;
-    }
+    let global_key = cx.string_rooted("_G");
+    cx.raw_set(loaded, global_key, globals)?;
+    super::registry::install_libraries(cx, globals, loaded)?;
     let path = std::env::var("LUA_PATH").map_or_else(
         |_| DEFAULT_PATH.to_owned(),
         |p| p.replace(";;", &format!(";{DEFAULT_PATH};")),

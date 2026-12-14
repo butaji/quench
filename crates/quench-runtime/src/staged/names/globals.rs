@@ -264,6 +264,7 @@ fn undefined_receiver<S: NumericStage, F: NumericFrame<S>>(
             Constant {
                 value: undefined,
                 ty: Type::UNDEFINED,
+                string_index: None,
             },
         );
         frame.write(stage, receiver, word, fact);

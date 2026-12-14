@@ -32,4 +32,16 @@ impl IntRange {
     pub fn arithmetic(operation: NumberArithmetic, a: Self, b: Self) -> Option<Self> {
         operation.apply(&mut ExactRanges, a, b)
     }
+
+    /// Whether a product of operands in these ranges may be negative zero, which no integer type
+    /// holds: zero is a product of an operand that may be zero, and negative where the other may be.
+    pub fn may_make_negative_zero(
+        operation: NumberArithmetic,
+        left: IntRange,
+        right: IntRange,
+    ) -> bool {
+        let zero = IntRange::singleton(0);
+        operation == NumberArithmetic::Multiply
+            && ((left.contains(zero) && right.min < 0) || (right.contains(zero) && left.min < 0))
+    }
 }

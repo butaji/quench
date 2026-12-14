@@ -1,0 +1,123 @@
+//! Persistent register files. Neighboring program points share their directory
+//! and unchanged pages. Copying a page detaches only the registers it covers.
+
+use super::{Effect, Slot};
+use std::ops::{Index, IndexMut};
+use std::rc::Rc;
+
+/// Keep a write's slot payload within one KiB, rounding down to a power of
+/// two for constant-time addressing. A slot currently occupies 120 bytes.
+const PAGE: usize = 8;
+
+/// The facts retained at an instruction, without transient solver state.
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub slots: Registers,
+    pub this: Slot,
+    pub effect: Option<Effect>,
+    /// Only a fused return has a second program point after the row
+    /// writes its destination, before the return reads that register.
+    pub returned: Option<Box<Snapshot>>,
+    /// An applied array proved equivalent to these original registers.
+    pub arguments: Option<crate::staged::Arguments>,
+}
+
+impl From<&super::AbstractFrame> for Snapshot {
+    fn from(frame: &super::AbstractFrame) -> Self {
+        Self {
+            slots: frame.slots.clone(),
+            this: frame.this,
+            effect: None,
+            returned: None,
+            arguments: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Registers {
+    pages: Rc<[Rc<[Slot]>]>,
+    len: usize,
+}
+
+impl Registers {
+    #[cold]
+    pub(super) fn new(len: usize) -> Self {
+        let pages = (0..len)
+            .step_by(PAGE)
+            .map(|start| Rc::from(vec![Slot::UNSET; PAGE.min(len - start)]))
+            .collect();
+        Self { pages, len }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Slot> {
+        self.pages.iter().flat_map(|page| page.iter())
+    }
+
+    pub fn fill(&mut self, value: Slot) {
+        for page in Rc::make_mut(&mut self.pages) {
+            Rc::make_mut(page).fill(value);
+        }
+    }
+
+    pub fn get(&self, at: usize) -> Option<&Slot> {
+        self.pages.get(at / PAGE)?.get(at % PAGE)
+    }
+
+    pub(in crate::staged) fn get_mut(&mut self, at: usize) -> Option<&mut Slot> {
+        (at < self.len).then(|| &mut self[at])
+    }
+
+    /// Leave unchanged pages shared, including when two paths meet again.
+    pub(super) fn merge(
+        &mut self,
+        other: &Self,
+        mut combine: impl FnMut(Slot, Slot) -> Slot,
+    ) -> bool {
+        debug_assert_eq!(self.len, other.len);
+        if Rc::ptr_eq(&self.pages, &other.pages) {
+            return false;
+        }
+        let mut changed = false;
+        for (index, page) in other.pages.iter().enumerate() {
+            if Rc::ptr_eq(&self.pages[index], page) {
+                continue;
+            }
+            for (offset, &incoming) in page.iter().enumerate() {
+                let at = index * PAGE + offset;
+                let old = self[at];
+                if old != incoming {
+                    let new = combine(old, incoming);
+                    if new != old {
+                        self[at] = new;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+}
+
+impl Index<usize> for Registers {
+    type Output = Slot;
+
+    fn index(&self, at: usize) -> &Slot {
+        &self.pages[at / PAGE][at % PAGE]
+    }
+}
+
+impl IndexMut<usize> for Registers {
+    fn index_mut(&mut self, at: usize) -> &mut Slot {
+        let page = &mut Rc::make_mut(&mut self.pages)[at / PAGE];
+        &mut Rc::make_mut(page)[at % PAGE]
+    }
+}

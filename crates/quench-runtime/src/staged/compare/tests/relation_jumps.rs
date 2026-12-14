@@ -3,6 +3,31 @@
 use super::*;
 
 #[test]
+fn a_completed_relation_observes_only_the_path_that_left_int32() {
+    use OperandObservation::{GeneralComparison, Widened};
+    let less = Comparison::Relation {
+        relation: NumberRelation::LessThan,
+        domain: Domain::Float64,
+    };
+    let equal = Comparison::Equality { strict: true, negated: false };
+    for (comparison, left, expected) in [
+        (less, Value::integer(1), None),
+        (less, Value::number(1.25), Some(Widened)),
+        (less, Value::TRUE, Some(GeneralComparison)),
+        (equal, Value::TRUE, Some(GeneralComparison)),
+    ] {
+        let mut frame = Probe::of(&[left, Value::integer(2)]);
+        frame.general = true;
+        frame.answer = Some(true);
+        assert!(matches!(run(&mut frame, comparison, false), Step::Control(_)));
+        assert_eq!(frame.observations, expected.as_slice());
+    }
+    let mut miss = Probe::of(&[Value::TRUE, Value::integer(2)]);
+    assert!(matches!(run(&mut miss, less, true), Step::Unresolved));
+    assert!(miss.observations.is_empty());
+}
+
+#[test]
 fn a_relation_jump_takes_the_edge_the_language_decides_in_both_domains() {
     let numbers = [0.0, -0.0, 1.0, -3.0, 2.5, f64::NAN, f64::INFINITY];
     for relation in RELATIONS {

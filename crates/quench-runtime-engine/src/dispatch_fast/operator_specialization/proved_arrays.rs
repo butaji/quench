@@ -5,7 +5,7 @@ use super::*;
 use crate::dispatch_fast::rewrite;
 /// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
-/// the array's storage (`proof_span`) and runs its own full check where that declines.
+/// the array's storage (`proof_span`) and leaves to the protocol row where that declines.
 pub(crate) fn proved_row(kind: RowKind) -> Option<LaneRow> {
     if plain_row(kind, ELEMENT_READ) {
         return Some(lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET));

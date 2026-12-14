@@ -113,3 +113,21 @@ const wasmAdd = new WebAssembly.Instance(wasmModule).exports.add;
 let wasmTotal = 0;
 for (let i = 0; i < 5000; i++) wasmTotal += wasmAdd(i, 1);
 console.log('wasm', wasmTotal, callback());
+
+function indexedWrites(table, keys) {
+  for (let i = 1; i <= 512; i++) {
+    const key = keys[(i - 1) % keys.length];
+    table[key] = (table[key] || 0) + i;
+    if (i % 11 === 0) delete table[key];
+  }
+  return keys.map(k => table[k]);
+}
+const mixedKeys = [1, '1', 2, '2', -0, '0', 1.5, false, -1, 4294967295];
+console.log(JSON.stringify(indexedWrites([11, 22, 33], mixedKeys)));
+console.log(JSON.stringify(indexedWrites({}, mixedKeys)));
+
+for (const receiver of [[7, , 9], {0: 7, 2: 9}]) {
+  Object.defineProperty(receiver, 'length', {value: 3, writable: false});
+  console.log(Reflect.set(receiver, 1, 11), Reflect.set(receiver, '3', 13),
+              Reflect.set({}, '4', 17, receiver), JSON.stringify(receiver));
+}

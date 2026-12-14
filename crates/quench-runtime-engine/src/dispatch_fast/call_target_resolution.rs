@@ -43,33 +43,27 @@ impl Vm {
     ) -> Option<ScriptCallTarget> {
         callee.heap_index()?;
         let (program, function, env) = self.user_target_in_lane(callee)?;
+        let cross = program != self.active.program;
+        let code = self.callee_code(code, program, function, cross)?;
+        // A function link already proves that the body is reusable across closures.
+        if let Some(known) = self.lane_stack.function_target(program, function, cross) {
+            let target = self.closure_target(code, program, callee, env, known)?;
+            self.remember_target(target, false, cross);
+            return Some(target);
+        }
+        if !self.call_admitted_in_lane(now, program, function) {
+            return None;
+        }
+        let body = code.function_get(function as usize)?;
         let site = CallSite {
             callee,
             program,
             function,
             env,
-            numeric: self.numeric_body(program, function),
-            cross: program != self.active.program,
+            numeric: body.numeric_body(),
+            cross,
         };
-        // Only plain closures' functions are known (`remember_target`): a hit needs no class or admission.
-        if !site.cross
-            && let Some(known) = self.lane_stack.function_target(program, function, false)
-        {
-            return self.closure_target_of(code, site, known);
-        }
-        let code = self.callee_code(code, site)?;
-        // A numeric body's target differs from its plain closures', which share their function's.
-        if !site.numeric
-            && let Some(known) = self
-                .lane_stack
-                .function_target(program, function, site.cross)
-        {
-            return self.closure_target_of(code, site, known);
-        }
-        if !self.call_admitted_in_lane(now, program, function) {
-            return None;
-        }
-        self.resolve_body_target(code, site)
+        self.resolve_body_target(code, body, site)
     }
 
     /// Whether a call of `function` of `program` may (or, where `now`, must) derive its view.
@@ -86,37 +80,21 @@ impl Vm {
     fn callee_code<'c>(
         &self,
         code: &'c ResidualProgram,
-        site: CallSite,
+        program: ProgramId,
+        function: u32,
+        cross: bool,
     ) -> Option<&'c ResidualProgram> {
-        if site.function == quench_runtime::vm::ROOT_FUNCTION_ID {
+        if function == quench_runtime::vm::ROOT_FUNCTION_ID {
             return None;
         }
-        if !site.cross {
+        if !cross {
             return Some(code);
         }
         // SAFETY: no program is installed or retired while a call resolves, so the residual lives
         // through the lane run.
-        let callee_code = unsafe { &*std::ptr::from_ref(self.programs.residual(site.program)?) };
-        self.admits_in_lane(site.program, callee_code)
+        let callee_code = unsafe { &*std::ptr::from_ref(self.programs.residual(program)?) };
+        self.admits_in_lane(program, callee_code)
             .then_some(callee_code)
-    }
-
-    /// Relink a `known` target of the callee's function to this closure's environment, and record
-    /// it in the set its program's calls read (`cross` or the active program's).
-    fn closure_target_of(
-        &mut self,
-        code: &ResidualProgram,
-        site: CallSite,
-        known: ScriptCallTarget,
-    ) -> Option<ScriptCallTarget> {
-        let target = self.closure_target(code, site.program, site.callee, site.env, known)?;
-        let policy = self.heap_reads().memory_policy();
-        if site.cross {
-            self.lane_stack.remember_cross_target(target, policy);
-        } else {
-            self.lane_stack.remember_script_target(target, policy);
-        }
-        Some(target)
     }
 
     /// Resolve the target of a callee body that the lane may run: a frame target when the body
@@ -124,9 +102,9 @@ impl Vm {
     fn resolve_body_target(
         &mut self,
         code: &ResidualProgram,
+        body: &quench_runtime::bytecode::Function,
         site: CallSite,
     ) -> Option<ScriptCallTarget> {
-        let body = code.function_get(site.function as usize)?;
         let plan = body.call_plan(code);
         // An arrow binds the `this` of its environment, found once here: one still
         // uninitialized (before `super()`) leaves its calls to the general path, uncached.
@@ -399,20 +377,15 @@ impl Vm {
 
     /// Record a resolved `target`, also as its function's unless its closure is numeric; a
     /// `cross` one among the other programs' targets.
-    fn remember_target(&mut self, target: ScriptCallTarget, numeric: bool, cross: bool) {
-        let policy = self.heap_reads().memory_policy();
-        if numeric {
-            // A numeric body's target is its closure's, held per callee: another program's in
-            // the cross-program set, which its callers activate across programs.
-            if cross {
-                self.lane_stack.remember_cross_target(target, policy);
-            } else {
-                self.lane_stack.remember_script_target(target, policy);
-            }
+    pub(crate) fn remember_target(&mut self, target: ScriptCallTarget, numeric: bool, cross: bool) {
+        let most = script_call_targets(self.heap_reads().memory_policy());
+        let calls = &mut self.lane_stack.resolved;
+        let targets = if cross {
+            &mut calls.cross_targets
         } else {
-            self.lane_stack
-                .remember_function_target(target, cross, policy);
-        }
+            &mut calls.script_targets
+        };
+        targets.remember(target, numeric, most);
     }
 
     /// The capture slots a frameless target whose closure has environment `env` reads

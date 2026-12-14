@@ -2,22 +2,20 @@
 
 use super::Compiler;
 use super::loops_num_scan::{
-    SAFE_FOR_LIMIT, block_allows_split, is_safe_int_literal, safe_const_step, step_cmp_op,
+    SAFE_FOR_LIMIT, block_allows_split, safe_bound, safe_const_step, step_cmp_op,
 };
 use super::scope::{HELPER_FOR_PREP_CHECK, HELPER_TAKE_EXTRA, VarStorage};
 use crate::ast::{Block, Expr};
+use crate::numeric_for::{MODE_ASC, MODE_DESC, MODE_REM, MODE_SKIP};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Operand, Pc, Register, UNARY_TYPEOF_INDEX, typeof_name_index};
+use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_SUB, binary_operator};
 
 const FOR_PREP_ARG_COUNT: u16 = 3;
 const FOR_PREP_STEP_ARG_OFFSET: u16 = 2;
 const FOR_EXTRA_STEP_IDX: i64 = 2;
 const FOR_EXTRA_REM_IDX: i64 = 3;
-const MODE_SKIP: i64 = 0;
-const MODE_ASC: i64 = 1;
-const MODE_DESC: i64 = -1;
-const MODE_REM: i64 = 2;
 
 #[derive(Clone, Copy)]
 struct ForStateRegs {
@@ -63,10 +61,14 @@ impl Compiler {
         let r_lim = self.fn_mut().alloc_reg();
         self.compile_expr_single(start, r_ctrl);
         self.compile_expr_single(stop, r_lim);
-        let guard_jumps = self.emit_split_for_guards((start, r_ctrl), (stop, r_lim));
+        let (guard_jumps, bounds) =
+            self.emit_split_for_guards((start, r_ctrl), (stop, r_lim), step_val);
         let loop_idx = self.push_loop();
         let head = self.fn_mut().code.pc();
-        let end_pc = self.emit_canonical_for_body(var, r_ctrl, r_lim, step_val, body);
+        self.fn_mut().loops[loop_idx].counter = bounds.map(|range| (r_ctrl, range));
+        let step = IntRange::singleton(step_val);
+        let (add, _) = super::expr::bounded_operator(BINARY_OP_EXACT_ADD, bounds, Some(step));
+        let end_pc = self.emit_canonical_for_body(var, r_ctrl, r_lim, (step_val, add), body);
         if guard_jumps.is_empty() {
             self.pop_loop(loop_idx, end_pc);
         } else {
@@ -74,7 +76,7 @@ impl Compiler {
                 var,
                 (r_ctrl, r_lim, step_val),
                 &guard_jumps,
-                head,
+                bounds.is_none().then_some(head),
                 body,
             );
             self.pop_loop(loop_idx, after_cold);
@@ -84,17 +86,28 @@ impl Compiler {
 
     fn emit_split_for_guards(
         &mut self,
-        (start, r_ctrl): (&Expr, Register),
-        (stop, r_lim): (&Expr, Register),
-    ) -> Vec<Pc> {
+        start: (&Expr, Register),
+        stop: (&Expr, Register),
+        step: i64,
+    ) -> (Vec<Pc>, Option<IntRange>) {
         let mut misses = Vec::new();
-        if !is_safe_int_literal(start) {
-            self.emit_num_range_guard(r_ctrl, &mut misses);
-        }
-        if !is_safe_int_literal(stop) {
-            self.emit_num_range_guard(r_lim, &mut misses);
-        }
-        misses
+        let mut bound = |(expr, reg)| {
+            let value = safe_bound(expr);
+            if value.is_none() {
+                self.emit_num_range_guard(reg, &mut misses);
+            }
+            value
+        };
+        let first = bound(start);
+        let last = bound(stop);
+        // A guarded limit may be fractional. Only the initial value and step
+        // determine the counter's representation. Its final value stays on
+        // the starting side of the limit in the direction of travel.
+        let bounds = first.map(|n| {
+            let limit = last.unwrap_or(step.signum() * SAFE_FOR_LIMIT);
+            IntRange::singleton(n).join(IntRange::singleton(limit))
+        });
+        (misses, bounds)
     }
 
     fn emit_canonical_for_body(
@@ -102,7 +115,7 @@ impl Compiler {
         var: &str,
         r_ctrl: Register,
         r_lim: Register,
-        step_val: i64,
+        (step_val, add): (i64, u32),
         body: &Block,
     ) -> Pc {
         let head = self.fn_mut().code.pc();
@@ -116,12 +129,9 @@ impl Compiler {
             |this| {
                 let c_step = this.prog.const_exact_int(step_val);
                 let step_op = this.const_operand_or_load(c_step);
-                this.fn_mut().code.emit_binary(
-                    r_ctrl,
-                    Operand::register(r_ctrl),
-                    step_op,
-                    BINARY_OP_EXACT_ADD,
-                );
+                this.fn_mut()
+                    .code
+                    .emit_binary(r_ctrl, Operand::register(r_ctrl), step_op, add);
             },
             head,
         );
@@ -163,7 +173,7 @@ impl Compiler {
         var: &str,
         (r_ctrl, r_lim, step_val): (Register, Register, i64),
         guard_jumps: &[Pc],
-        head: Pc,
+        float_head: Option<Pc>,
         body: &Block,
     ) -> Pc {
         let j_after = self.fn_mut().code.jump(0);
@@ -178,12 +188,16 @@ impl Compiler {
         self.fn_mut().code.emit_load_const(r_step_in, cs);
         self.call_for_prep_helper((r_ctrl, r_lim, r_step_in), state);
         let j_skip = self.emit_eq_int_jump(state.mode, MODE_SKIP);
-        let j_rem = self.emit_eq_int_jump(state.mode, MODE_REM);
-        self.fn_mut().code.emit_move(r_ctrl, state.ctrl);
-        self.fn_mut().code.emit_move(r_lim, state.lim);
-        self.fn_mut().code.jump(head);
-        let rem_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(j_rem, rem_pc);
+        // With integer start and step, prepare_int_for returns only skip or
+        // remaining-count mode. Never send its unbounded counter to the fast loop.
+        if let Some(head) = float_head {
+            let j_rem = self.emit_eq_int_jump(state.mode, MODE_REM);
+            self.fn_mut().code.emit_move(r_ctrl, state.ctrl);
+            self.fn_mut().code.emit_move(r_lim, state.lim);
+            self.fn_mut().code.jump(head);
+            let rem_pc = self.fn_mut().code.pc();
+            self.fn_mut().code.patch_jump(j_rem, rem_pc);
+        }
         self.emit_cold_rem_loop(var, state, body);
         let after_cold = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(j_after, after_cold);

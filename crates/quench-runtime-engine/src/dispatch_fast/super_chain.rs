@@ -256,8 +256,7 @@ fn enter_program(vm: &mut Vm, program: ProgramId) {
 
 /// Notes on `callee`'s plan, when the construction left one, the parent it holds with.
 fn plan_super_parent(vm: &mut Vm, callee: Value) {
-    if let Some(index) = construct_plan_index(callee)
-        && vm.lane_stack.construct_plans[index].callee == callee
+    if let Some(index) = holding_construct_plan_index(vm, callee)
         && let Some(class) = vm.object_data(callee)
     {
         vm.lane_stack.construct_plans[index].super_parent = class.proto();

@@ -2,8 +2,7 @@ use super::destructure::AssignmentReference;
 use super::static_constants::StaticKey;
 use super::*;
 
-/// The false edges of a test (`FunctionCompiler::condition`); most tests have one.
-pub(super) type ConditionExits = smallvec::SmallVec<[usize; 2]>;
+pub(super) use crate::bytecode::ConditionExits;
 
 /// The TypeError message for assigning an immutable binding, as V8 words it.
 const ASSIGNMENT_TO_CONSTANT: &str = "Assignment to constant variable.";

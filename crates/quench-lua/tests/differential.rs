@@ -1,8 +1,8 @@
-//! Differential integration tests comparing `quench-lua` in every JIT mode byte-for-byte against `/usr/bin/lua5.4`.
+//! Differential integration tests comparing `quench-lua` in every JIT mode byte-for-byte against `lua5.4`.
 
 use std::process::{Command, Output};
 
-const LUA_ORACLE: &str = "/usr/bin/lua5.4";
+const LUA_ORACLE: &str = "lua5.4";
 const QUENCH_LUA: &str = env!("CARGO_BIN_EXE_quench-lua");
 
 fn run_bin(bin: &str, args: &[&str]) -> Output {
@@ -12,11 +12,13 @@ fn run_bin(bin: &str, args: &[&str]) -> Output {
         .unwrap_or_else(|e| panic!("failed to execute {bin}: {e}"))
 }
 
-/// Every tier agrees with the oracle: the case runs once per flagged JIT mode.
+/// Check the default invocation as well as every explicit mode against the same oracle.
 fn assert_matches_lua(case_name: &str, script: &str) {
     let ref_out = run_bin(LUA_ORACLE, &["-e", script]);
-    for (_, flag) in quench_runtime::JitMode::FLAGGED {
-        let test_out = run_bin(QUENCH_LUA, &[flag, "-e", script]);
+    let modes = quench_runtime::JitMode::FLAGGED.map(|(_, flag)| flag);
+    for flag in std::iter::once("default").chain(modes) {
+        let args = [flag, "-e", script];
+        let test_out = run_bin(QUENCH_LUA, &args[usize::from(flag == "default")..]);
         assert_eq!(
             ref_out.status.success(),
             test_out.status.success(),
@@ -82,6 +84,12 @@ fn diff_05_tables_constructors_and_raw() {
         print(t[1], t[2], t.x, t[4], t[3], rawlen(t))
         rawset(t, 1, "A"); rawset(t, "z", 99)
         print(rawget(t, 1), rawget(t, "z"), rawequal(t, t), rawequal(t, {}))
+        t["1"] = "named"
+        print(t[1], t["1"], rawget(t, "1"), t[1.0])
+        rawset(t, "1", "updated")
+        print(t[1], t["1"])
+        t["1"] = nil
+        print(t[1], t["1"])
     "#);
 }
 
@@ -258,18 +266,6 @@ fn diff_14_coroutines_across_pcall_xpcall_ipairs() {
 }
 
 #[test]
-fn diff_15_numeric_for_boundaries_and_floats() {
-    assert_matches_lua("numeric_for", r#"
-        local s1 = 0 for i = 1, 5 do s1 = s1 + i end
-        local s2 = 0 for i = 5, 1, -2 do s2 = s2 + i end
-        local s3 = 0 for i = 10, 1 do s3 = s3 + 1 end
-        local s4 = 0 for x = 0.0, 1.0, 0.5 do s4 = s4 + x end
-        local cnt = 0 for i = math.maxinteger - 2, math.maxinteger do cnt = cnt + 1 end
-        print(s1, s2, s3, s4, cnt)
-    "#);
-}
-
-#[test]
 fn diff_16_generic_for_break_repeat_goto() {
     assert_matches_lua("control_flow", r#"
         local sum = 0
@@ -314,11 +310,109 @@ fn diff_17_const_and_close_order_and_errors() {
     "#);
 }
 
+#[path = "differential/conditions.rs"]
+mod conditions;
+
 #[path = "differential/extra.rs"]
 mod extra;
 
 #[path = "differential/meta.rs"]
 mod meta;
 
+#[path = "differential/numeric_for.rs"]
+mod numeric_for;
+
 #[path = "differential/prelude.rs"]
 mod prelude;
+
+#[test]
+fn hot_loop_preserves_return_arity_and_side_effects() {
+    assert_matches_lua(
+        "hot_return_arity",
+        r#"
+        local function run(t, n)
+            for i = 1, 8 do
+                t[i] = t[i] + n
+            end
+            if n < 0 then return nil end
+        end
+        local t = {0,0,0,0,0,0,0,0}
+        for i = 1, 2000 do run(t, 1) end
+        print(select('#', run(t, 1)), select('#', run(t, -1)))
+        print(t[1], t[8], select('#', run(t, 0)))
+    "#,
+    );
+}
+
+#[test]
+fn cached_record_fields_survive_storage_changes() {
+    assert_matches_lua(
+        "record_storage",
+        r#"
+        local function read(t)
+            local a,b,c,d,e,f
+            for i=1,3 do a,b,c,d,e,f=t.a,t.b,t.c,t.d,t.e,t.f end
+            return a,b,c,d,e,f
+        end
+        local t={a=-17,b=19,c=false,d=true,e="five",f=42}
+        for i=1,5000 do
+            local a,b,c,d,e,f=read(t)
+            assert(a==-17 and b==19 and c==false and d and e=="five" and f==42)
+        end
+        print(read(t))
+        t.b=2.5
+        print(read(t))
+        t.e=nil
+        print(read(t))
+        t.f={x=1}
+        t.a=t.f.x
+        print((read(t)))
+    "#,
+    );
+}
+
+#[test]
+fn call_inputs_survive_lookup_reassignment_and_multivalue_arguments() {
+    assert_matches_lua(
+        "call_inputs",
+        r#"
+        local f = function(x) return "old", x end
+        local function replace()
+            f = function(x) return "new", x end
+            return 42
+        end
+        print(f((replace())))
+        print(f(7))
+        local count = 0
+        local function receiver()
+            count = count + 1
+            return setmetatable({id=count}, {__index=function(t, key)
+                print("lookup", key, t.id)
+                return function(self, ...) print(self.id, ...) end
+            end})
+        end
+        local function pair() print("pair"); return 8, 9 end
+        receiver():zero()
+        receiver():one((pair()))
+        receiver():many(7, pair())
+        local function forward(...) return receiver():forward(...) end
+        forward("a", nil, "b")
+        print(count)
+    "#,
+    );
+}
+
+#[test]
+fn return_values_are_packed_before_close_runs() {
+    assert_matches_lua(
+        "packed_close",
+        r#"
+        local function tail() print("tail"); return nil, 13 end
+        local function run()
+            local guard <close> = setmetatable({}, {__close=function() print("close") end})
+            return 11, tail()
+        end
+        print(run())
+    "#,
+    );
+}

@@ -128,8 +128,6 @@ impl Vm {
         native: Native,
         realm: Value,
     ) -> Result<(), JsError> {
-        let function = self.native_with_realm(native, realm, realm);
-        self.set_builtin_function_name(function, name)?;
-        self.set_builtin_value_named(object, name, function)
+        self.install_native_method(object, name, native, Some((realm, realm)))
     }
 }

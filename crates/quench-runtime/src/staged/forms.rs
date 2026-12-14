@@ -61,7 +61,7 @@ impl Arguments {
     }
 
     /// The registers the arguments name: a window's consecutive ones, or the list's in `records`.
-    pub(crate) fn registers(self, records: &[Register]) -> impl Iterator<Item = Register> + '_ {
+    pub fn registers(self, records: &[Register]) -> impl DoubleEndedIterator<Item = Register> + Clone + '_ {
         let (window, listed) = match self {
             Self::Window { first, count } => (first..first + count, &[][..]),
             Self::List(list) => (0..0, list.registers(records)),

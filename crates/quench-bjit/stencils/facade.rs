@@ -2,6 +2,7 @@
 //! `quench-runtime/src/staged/*.rs` compile unchanged under the stencil build: the layout
 //! numbers (`layout.rs`), a bare `Value`, and the stage the rows run on (`StencilStage`).
 
+use crate::layout::value_encoding::{is_double_bits, is_int_bits};
 pub(crate) use crate::layout::words;
 
 /// A tagged word. Only its constants and bit conversions exist here.
@@ -40,24 +41,6 @@ impl Value {
     /// The runtime's `Value::integer`: the int32 tag and the payload's low 32 bits.
     pub(crate) const fn integer(value: i32) -> Self {
         Self(crate::layout::value_encoding::int_bits(value))
-    }
-    /// The runtime's `Value::as_int`.
-    pub(crate) const fn as_int(self) -> Option<i32> {
-        if crate::layout::value_encoding::is_int_bits(self.0) {
-            Some(self.0 as u32 as i32)
-        } else {
-            None
-        }
-    }
-    /// The runtime's `Value::as_number`: a double's bits, or an int32 payload.
-    pub(crate) fn as_number(self) -> Option<f64> {
-        if crate::layout::value_encoding::is_double_bits(self.0) {
-            Some(f64::from_bits(self.0))
-        } else if crate::layout::value_encoding::is_int_bits(self.0) {
-            Some(self.0 as u32 as i32 as f64)
-        } else {
-            None
-        }
     }
     /// The runtime's `Value::number`: an integral value within int32 (but not -0) as an
     /// int32, NaN as the canonical NaN, any other double as its bits: `value_encoding::number_bits`,

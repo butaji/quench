@@ -202,7 +202,6 @@ macro_rules! vm_field_guard {
                 bound_parts_layout: _,
                 json_parse_cache: _,
                 closure: _,
-                resolver_function: _,
                 bound_function: _,
                 iterator_result_header: _,
                 descriptor: _,

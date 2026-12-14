@@ -317,3 +317,73 @@ fn record_pair<S: NumericStage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S
     let (left_record, right_record) = (is_record(stage, left), is_record(stage, right));
     stage.both(left_record, right_record)
 }
+
+/// The canonical boolean of the pair's equality, negated for `!=` and `!==`; the VM's where the
+/// words do not decide it.
+#[inline(always)]
+pub(super) fn equality<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    [left, right]: [Operand; 2],
+    (strict, negated): (bool, bool),
+) -> Step<S::Word, F::Control> {
+    #[cfg(not(stencil_build))]
+    if let Some(step) = crate::staged::compare::stored_equality(
+        stage, frame, destination, [left, right], Comparison::Equality { strict, negated },
+    ) {
+        return step;
+    }
+    let call = GeneralBinary {
+        operator: equality_binary_operator(strict, negated),
+        left,
+        right,
+    };
+    let (Some(left_word), Some(right_word)) = (
+        frame.operand_word(stage, left),
+        frame.operand_word(stage, right),
+    ) else {
+        return equality_by_vm(stage, frame, destination, call);
+    };
+    let (decided, equal) = decide(stage, [left_word, right_word], strict);
+    let result = if negated { stage.not(equal) } else { equal };
+    let (decision, fact) = frame.boolean(stage, result);
+    let Some(value) = decided_equality(stage, frame, (decided, decision), call) else {
+        return Step::Unresolved;
+    };
+    frame.write(stage, destination, value, fact);
+    Step::Value(value)
+}
+
+/// The word of an equality `decided` settles as `decision`; where it does not, the VM's equality, which
+/// may leave (`None`).
+#[inline(always)]
+fn decided_equality<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (decided, decision): (S::Cond, S::Word),
+    call: GeneralBinary,
+) -> Option<S::Word> {
+    stage.choose_leaving(
+        decided,
+        #[inline(always)] |_| Some(decision),
+        #[inline(always)]
+        |stage| frame.general_binary(stage, call).map(|(word, _)| word),
+    )
+}
+
+/// An equality whose operands the words do not hold (a constant, a field or a local): the VM's
+/// equality where the frame takes it.
+#[inline(always)]
+fn equality_by_vm<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    call: GeneralBinary,
+) -> Step<S::Word, F::Control> {
+    if !frame.general_operators() {
+        return Step::Unresolved;
+    }
+    let answer = frame.general_binary(stage, call);
+    crate::staged::callout::defining(stage, frame, answer, Some(destination))
+}

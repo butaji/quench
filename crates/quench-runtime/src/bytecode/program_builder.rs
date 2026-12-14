@@ -35,6 +35,13 @@ pub struct FunctionDraft {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct FloatBits(u64);
 
+/// A capture-free global closure supplied as ordinary guest bytecode.
+/// The same builder supplies the installed closure and its program body.
+pub struct GlobalBody {
+    pub name: &'static str,
+    pub draft: fn(&mut ProgramBuilder) -> FunctionDraft,
+}
+
 /// Incremental builder for frontend-agnostic `ResidualProgram` bytecode chunks.
 pub struct ProgramBuilder {
     key_rule: KeyRule,
@@ -100,6 +107,28 @@ impl ProgramBuilder {
         self.atoms.push(Rc::from(name));
         self.atom_ids.insert(name.to_owned(), id);
         id
+    }
+
+    /// Give referenced host strings the same literal identity as source
+    /// strings. An atom alone never proves a binding still holds its value.
+    pub fn intern_global_strings(&mut self, bindings: &[(&str, &str)]) {
+        for &(name, text) in bindings {
+            if self.atom_ids.contains_key(name) {
+                self.const_str(text);
+            }
+        }
+    }
+
+    /// Append only referenced host bodies after the source functions.
+    /// The host reserves these direct children of the wrapper by name.
+    pub fn intern_global_bodies(&mut self, bindings: &[GlobalBody]) {
+        for binding in bindings {
+            if let Some(&atom) = self.atom_ids.get(binding.name) {
+                let mut body = (binding.draft)(self);
+                body.name = Some(atom);
+                self.add_function(body);
+            }
+        }
     }
 
     /// Allocates the next inline cache site index, saturating at `SHARED_UNCACHED_SITE`.
@@ -303,6 +332,8 @@ fn draft_function(draft: FunctionDraft) -> Function {
         code: draft.code,
         wide: draft.wide,
         registers: draft.registers,
+        // Final bytecode has the same lazy liveness derivation as a lowered function.
+        register_roots: super::RegisterRoots::new(true),
         dispatch: DispatchClass::General,
         handlers: draft.handlers.into(),
         source_positions,
