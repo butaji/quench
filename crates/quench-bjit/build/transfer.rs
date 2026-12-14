@@ -102,7 +102,7 @@ pub(super) fn check_transfer(
     assert!(
         ok,
         "stencil {row}: relocation at {at} is not a jump or conditional branch (a call?): class {class} word {:08x} preceding bytes {:02x?}",
-        word_at(&source.code, at),
+        word_at(source.code, at),
         &source.code[at.saturating_sub(3)..at]
     );
 }

@@ -30,7 +30,7 @@ fn compile_in_workers(
     order: &[usize],
     parallelism: usize,
     arch: Arch,
-    read: fn(&[u8]) -> Vec<ObjectRow>,
+    read: RowReader,
 ) -> Vec<(Rows, Counts)> {
     let next = AtomicUsize::new(0);
     thread::scope(|scope| {

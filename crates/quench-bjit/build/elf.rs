@@ -54,7 +54,7 @@ fn class_of(machine: Machine, row: &str, kind: RelocationType) -> u8 {
 
 /// Follow the ELF reader's section index once per row. Multiple RELA sections
 /// targeting the same function form a chain in file order.
-pub fn rows(data: &[u8]) -> Vec<ObjectRow> {
+pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
     let file = ElfFile64::<LE>::parse(data).expect("an ELF64 little-endian object");
     let machine = file.elf_header().e_machine.get(LE);
     let sections = file.elf_section_table();
@@ -92,14 +92,14 @@ pub fn rows(data: &[u8]) -> Vec<ObjectRow> {
                 .expect("stencil relocations have explicit addends");
             relocs.extend(entries.iter().map(|entry| ObjectReloc {
                 offset: entry.r_offset.get(LE) as usize,
-                symbol: name_of(&symbols.symbols()[entry.r_sym(LE, false) as usize]).into_owned(),
+                symbol: name_of(&symbols.symbols()[entry.r_sym(LE, false) as usize]),
                 class: class_of(machine, &name, entry.r_type(LE, false)),
                 addend: entry.r_addend.get(LE),
             }));
         }
         rows.push(ObjectRow {
             name: name.into_owned(),
-            code: code.to_vec(),
+            code,
             relocs,
         });
     }
