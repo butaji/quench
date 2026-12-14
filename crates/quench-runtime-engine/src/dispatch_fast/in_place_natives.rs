@@ -32,7 +32,8 @@ impl Vm {
 
     /// `in_place_native_value` inlined into its caller: the lane's native call
     /// (`string_or_native_call_in_lane`) enters the family function from its own frame.
-    #[inline(always)]
+    // Optimized handlers fold the native's families. Debug handlers share this body.
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub(crate) fn in_place_native_value_inline(
         &mut self,
         code: &ResidualProgram,

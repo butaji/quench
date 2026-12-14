@@ -256,9 +256,7 @@ impl Calls {
                 self.normal[index] = Some(Stored::shared(&frame.stored).collect());
             }
             Some(cells) => {
-                let before = cells.len();
-                cells.retain(|cell| frame.stored.contains(cell));
-                if cells.len() == before {
+                if !Stored::intersect(cells, &frame.stored) {
                     return;
                 }
             }
@@ -270,7 +268,7 @@ impl Calls {
     /// still determines each cell's value, including writes through aliases.
     pub(super) fn resume(&self, body: u32, frame: &mut AbstractFrame) -> bool {
         let Some(cells) = &self.normal[body as usize] else { return false };
-        for &cell in cells {
+        for &cell in Stored::unchecked_suffix(cells, &frame.stored) {
             frame.remember(cell);
         }
         true

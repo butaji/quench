@@ -108,3 +108,20 @@ fn residual_math_requires_a_numeric_argument_and_an_emittable_row() {
         assert_eq!(residual, expected, "{expr}");
     }
 }
+
+#[test]
+fn residual_math_retains_the_interval_proved_by_the_interpreter_row() {
+    let body = common::solved("function run(x) { return Math.max(0, Math.imul(x | 0, 1)); }", "run");
+    let numbers = body.returned.value.reals();
+    assert_eq!((numbers.low, numbers.high), (0.0, f64::from(i32::MAX)));
+}
+
+#[test]
+fn the_extremum_row_accepts_a_single_residual_operand() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let body = common::solved("function run(x) { return Math.min(x | 0); }", "run");
+    assert!(body.before.iter().flatten().any(|row| matches!(
+        row.effect,
+        Some(Effect::Math { second: None, .. })
+    )));
+}

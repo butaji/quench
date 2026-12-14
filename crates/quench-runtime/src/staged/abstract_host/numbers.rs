@@ -1,8 +1,8 @@
 //! Apply a pure conversion to known inputs. A dynamic input can retain
 //! only the grammar when the consumer observes conversion success.
 use super::{Abstract, Effect, Slot, Type, ValueType};
-use crate::staged::abstract_frame::{LiteralChoice, constant_word};
-use crate::staged::{Constant, Domain, Invocation, call_native};
+use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
+use crate::staged::{Constant, Invocation, call_native};
 use crate::{ResidualProgram, Value};
 
 /// Rebox only an exact numeric word, using its proven representation.
@@ -29,7 +29,8 @@ impl Abstract {
     /// Once lookup proves a single Math function, its concrete and residual
     /// projections take the same row. Coercion may invoke user code.
     pub(in crate::staged) fn math_result(
-        &self,
+        &mut self,
+        frame: &mut AbstractFrame,
         callee: Slot,
         site: &Invocation,
         args: &[Slot],
@@ -46,7 +47,7 @@ impl Abstract {
         if let Some(folded) = folded_math(call, args) {
             return Some(folded);
         }
-        residual_math(call, args, site, program)
+        residual_math(self, frame, call, args, site, program)
     }
 
     #[cold]
@@ -173,27 +174,25 @@ fn fold_literals(
     Some(Fold::Choice(literal, results))
 }
 
-/// Only the declared arity and numeric operands bypass coercion.
+/// Coercion is unobservable only for numeric arguments. The shared
+/// operation decides which of these calls it can perform directly.
 fn residual_math(
+    stage: &mut Abstract,
+    frame: &mut AbstractFrame,
     call: call_native::MathCall,
     args: &[Slot],
     site: &Invocation,
     program: &ResidualProgram,
 ) -> Option<(Effect, Slot)> {
     let numeric = |arg: &Slot| arg.ty != Type::NEVER && arg.ty.is_subtype(Type::NUMBER);
-    if !call.is_row() || args.len() != usize::from(call.arity()) {
-        return None;
-    }
     match args {
         [a] if numeric(a) => {}
         [a, b] if numeric(a) && numeric(b) => {}
         _ => return None,
     }
     let mut registers = site.arguments.registers(&program.method_arguments);
-    let effect = Effect::Math { call, first: registers.next()?, second: registers.next() };
-    let ty = match call_native::math_operands(call) {
-        Domain::Int32 => Type::INT32,
-        Domain::Float64 => Type::NUMBER,
-    };
-    Some((effect, Slot::of_type(ty)))
+    let first = registers.next()?;
+    let second = registers.next();
+    let (value, ty) = call_native::math_from_frame(stage, frame, call, first, second)?;
+    Some((Effect::Math { call, first, second }, Slot { value, ty }))
 }
