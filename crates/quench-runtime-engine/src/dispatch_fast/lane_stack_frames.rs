@@ -1,6 +1,7 @@
 //! The lane stack frames: pushing, spilling and reading activations.
 
 use super::*;
+use quench_runtime::staged::call::EntryRoom;
 
 #[quench_macros::ext(LaneStackOps2)]
 impl LaneStack {
@@ -183,19 +184,25 @@ impl LaneStack {
         self.refresh_plain_bound(self.values.top().addr());
     }
 
-    /// The one depth check of a push: whether `more` activations fit under `activation_limit`
-    /// (capacity, the guest-call budget and a due collection, `refresh_activation_limit`).
+    /// The lane's room as the words `room_fits` reads: the values past its top, and the activations
+    /// admitted past its count and `pending` activations (`activation_limit`, capacity, the guest-call
+    /// budget and a due collection, `refresh_activation_limit`), against the demand of the caller.
     #[inline(always)]
-    fn admits_activations(&self, more: usize) -> bool {
-        self.activation_count() + more <= self.activation_limit.get()
-    }
-
-    /// The activations still admitted past `pending` more (`admits_activations`).
-    #[inline(always)]
-    fn activations_left(&self, pending: usize) -> usize {
-        self.activation_limit
-            .get()
-            .saturating_sub(self.activation_count() + pending)
+    pub(super) fn entry_room(
+        &self,
+        need_values: u64,
+        need_activations: u64,
+        pending: usize,
+    ) -> EntryRoom<u64> {
+        EntryRoom {
+            values: self.values.room() as u64,
+            activations: self
+                .activation_limit
+                .get()
+                .saturating_sub(self.activation_count() + pending) as u64,
+            need_values,
+            need_activations,
+        }
     }
 
     /// Records `target` as a callee of the call record whose link is `link`, in the order

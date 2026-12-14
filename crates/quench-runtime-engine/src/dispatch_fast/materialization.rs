@@ -32,18 +32,6 @@ impl Vm {
         self.lane.completion.raise(error);
     }
 
-    #[cold]
-    #[inline(never)]
-    fn materialize_deferred_lane_now(&mut self) {
-        let Some(DeferredLaneCall { cx, call_pc, .. }) = self.lane.deferred.take() else {
-            return;
-        };
-        let before = self.frames.len();
-        // SAFETY: the lane context is live while its run materializes.
-        unsafe { self.materialize_lane_activations(cx.cast::<LaneContext>()) };
-        self.resume_deferred_caller(call_pc, before);
-    }
-
     /// The deferred call's resumption once its activations became frames above `before`.
     fn resume_deferred_caller(&mut self, call_pc: usize, before: usize) {
         // The natives running beside the activations recorded the frame count without them;
@@ -69,20 +57,36 @@ impl Vm {
         unsafe { self.materialize_lane_activations(cx) };
     }
 
-    /// Makes the lane's activations frames.
+    /// The one materializer: makes the lane's activations frames. A deferred call (`lane.deferred`) is
+    /// taken with them, and its caller resumes at its call once they are frames.
     ///
     /// # Safety
     ///
     /// `cx` must be the live lane context of the run that is materializing.
-    unsafe fn materialize_lane_activations(&mut self, cx: *mut LaneContext) {
+    #[inline(never)]
+    pub(crate) unsafe fn materialize_lane_activations(&mut self, cx: *mut LaneContext) {
         debug_assert!(
             unsafe { (*cx).leaf.call }.is_null(),
             "a running leaf materializes at the lane's exit"
         );
+        let deferred = self.lane.deferred.take();
+        let before = self.frames.len();
         self.link_natives(cx);
-        if !self.lane_stack.has_frames() {
-            return;
+        if self.lane_stack.has_frames() {
+            // SAFETY: the lane's context lives while its run materializes.
+            unsafe { self.make_activation_frames(cx) };
         }
+        if let Some(DeferredLaneCall { call_pc, .. }) = deferred {
+            self.resume_deferred_caller(call_pc, before);
+        }
+    }
+
+    /// Makes each of the lane's activations a frame, outermost first, above the frames there are.
+    ///
+    /// # Safety
+    ///
+    /// `cx` must be the live lane context of the run that is materializing.
+    unsafe fn make_activation_frames(&mut self, cx: *mut LaneContext) {
         // Every frame taken off the stack where it is, each as the record its frame becomes reads
         // it, with what its side record carries (one-frame-one-call.md F4 (3)): no spill.
         let (activations, payloads): (Vec<Activation>, Vec<SidePayload>) =
@@ -152,7 +156,7 @@ impl Vm {
         );
         if let Some(boundary) = run.boundary {
             // The native's caller is now the innermost of its activations' frames, as when
-            // its deferred call is observed (`materialize_deferred_lane_now`).
+            // its deferred call is observed (`materialize_lane_activations`).
             let added = *self
                 .lane_stack
                 .boundary_frames

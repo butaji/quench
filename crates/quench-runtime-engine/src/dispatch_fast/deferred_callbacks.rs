@@ -196,6 +196,9 @@ impl Vm {
         cx: *mut LaneContext,
     ) -> bool {
         deferred.frames == self.frames.len()
+            // A native run from its frame (`call_from_frame_in_lane`) observes the frame stack; its
+            // activations are made frames on demand, never run beside.
+            && self.lane.native.is_none()
             && context_in_lane() == cx
             // Spills on purpose: the callback's trampoline header must be the only one, so a
             // header naming the trampoline already becomes a record (one-frame-one-call.md F2c).

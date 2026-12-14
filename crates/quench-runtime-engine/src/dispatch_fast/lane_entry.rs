@@ -97,11 +97,13 @@ impl Vm {
 
     /// Make a deferred lane native call's activations frames (`DeferredLaneCall`), as
     /// `call_native_in_lane` would have before calling: at every point that observes the frame
-    /// stack while a native runs, which guest code, a stack capture and a collection do.
+    /// stack while a native runs, which guest code, a stack capture and a collection do. Its
+    /// context is the deferred call's; the frames are `materialize_lane_activations`'s.
     #[inline(always)]
     pub(crate) fn materialize_deferred_lane(&mut self) {
-        if self.lane.deferred.is_some() {
-            self.materialize_deferred_lane_now();
+        if let Some(DeferredLaneCall { cx, .. }) = self.lane.deferred {
+            // SAFETY: the deferred call's lane runs, so its context lives.
+            unsafe { self.materialize_lane_activations(cx.cast::<LaneContext>()) };
         }
     }
 

@@ -13,24 +13,8 @@ use quench_runtime::staged::call::{EntryRoom, room_fits};
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
     room_fits(
         &mut Concrete::new(std::ptr::null()),
-        stack_room(vm, u64::from(target.room), 1, 0),
+        vm.lane_stack.entry_room(u64::from(target.room), 1, 0),
     )
-}
-
-/// The lane stack's room as the words `room_fits` reads: the values past its top and the activations
-/// admitted past its count and `pending` activations, against the demand `need_values` and `need_activations`.
-#[inline(always)]
-fn stack_room(vm: &Vm, need_values: u64, need_activations: u64, pending: usize) -> EntryRoom<u64> {
-    EntryRoom {
-        values: vm.lane_stack.values.room() as u64,
-        activations: vm
-            .lane_stack
-            .activation_limit
-            .get()
-            .saturating_sub(vm.lane_stack.activation_count() + pending) as u64,
-        need_values,
-        need_activations,
-    }
 }
 
 /// Whether `target` takes `argc` arguments and the lane stack holds it: `staged::call::admit_room` run on words.
@@ -312,8 +296,7 @@ pub(super) fn lane_room_in_lane(
     room: LaneRecoverySpace,
     pending: usize,
 ) -> EntryRoom<u64> {
-    stack_room(
-        unsafe { vm(cx) },
+    unsafe { vm(cx) }.lane_stack.entry_room(
         room.values as u64,
         room.activations as u64,
         pending,

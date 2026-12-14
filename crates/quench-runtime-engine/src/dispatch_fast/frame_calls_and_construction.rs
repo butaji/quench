@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
+use super::lane_native_calls::call_deferred_native_in_lane;
 
 /// Whether `args` lie in the running function's registers, as its call record's window does:
 /// the frame parked at the call (the lane's own, or the one the innermost activation becomes,
@@ -30,39 +31,33 @@ pub(super) fn registers_are_frames(vm: &Vm, cx: *mut LaneContext) -> bool {
     }
 }
 
-/// A native call at the lane `Call` record `ip` made from the running frame: the callee
-/// observes the frame stack, so lane activations become frames first, as leaving the lane
-/// would make them, and `call` runs from the innermost one. `None` leaves the error it raised
-/// in `Vm::lane_raised`.
+/// A native call at the lane `Call` record `ip` made from the running frame: the native runs from
+/// that frame, and its guest call-outs make the lane's activations frames on demand
+/// (`call_beside_lane_deferred`), as the general path would have made them before the call.
+/// `None` leaves the error it raised in `Vm::lane_raised`.
 #[inline(always)]
 pub(super) fn call_from_frame_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     call: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
 ) -> Option<Value> {
-    let vm = unsafe { vm(cx) };
     // SAFETY: `ip` is a record of the active view, which is the running function's.
     let call_pc = unsafe { record_pc(cx, ip) };
-    // SAFETY: the lane context is live while its run materializes.
-    unsafe { vm.materialize_lane_activations(cx) };
-    // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
-    // active view, which is the running frame's.
-    let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
-    resume_at_call_site(&mut vm.frames[frame], call_pc);
-    run_native_call_from_frame(vm, cx, ip, code, call)
+    call_deferred_native_in_lane(cx, call_pc, |vm, code| {
+        run_native_from_frame(vm, cx, ip, code, call)
+    })
 }
 
-/// The native call of `call_from_frame_in_lane`, once the frames hold the call's pc: the lane's
-/// native site is set for the call's duration, and the call's error is raised in the lane.
-fn run_native_call_from_frame(
+/// The native call of `call_from_frame_in_lane`: the lane's native site is set for the call's
+/// duration, so its calls of JavaScript run in this lane while it runs from this frame.
+fn run_native_from_frame(
     vm: &mut Vm,
     cx: *mut LaneContext,
     ip: Ip,
     code: &ResidualProgram,
     call: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
-) -> Option<Value> {
-    // The native branch of `Vm::call_value_with_target_inner`, whose callee this is; its
-    // calls of JavaScript run in this lane while it runs from this frame.
+) -> Result<Value, JsError> {
+    // The native branch of `Vm::call_value_with_target_inner`, whose callee this is.
     let site = LaneNativeCall {
         cx: cx.cast(),
         call: ip,
@@ -71,18 +66,7 @@ fn run_native_call_from_frame(
     let outer = vm.lane.native.replace(site);
     let result = call(vm, code);
     vm.lane.native = outer;
-    // The native's allocations may make a collection due, which the lane's safepoints take.
-    note_allocation(vm);
-    // A host edge can change the thread's guest-call allowance. Rebind the
-    // capacity certificate here, before any lane/native entry consumes it.
-    vm.lane_stack.refresh_activation_limit();
-    match result {
-        Ok(value) => Some(value),
-        Err(error) => {
-            vm.lane.completion.raise(error);
-            None
-        }
-    }
+    result
 }
 
 /// A lane `new` of a native that `Native::constructs_from_lane` admits, made as the general

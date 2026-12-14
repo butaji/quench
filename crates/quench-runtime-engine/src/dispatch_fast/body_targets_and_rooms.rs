@@ -208,9 +208,6 @@ pub(super) fn body_prepare_recovery_in_lane(
 #[inline(never)]
 pub(super) fn room_prepare_in_lane(cx: *mut LaneContext, room: LaneRecoverySpace) -> bool {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } {
-        return false;
-    }
     let values = vm.lane_stack.values.room() < room.values;
     let activations =
         vm.lane_stack.frame_capacity() - vm.lane_stack.activation_count() < room.activations;
