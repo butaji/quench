@@ -137,9 +137,7 @@ impl Vm {
     /// Points a declaration's realm index slot at the active realm's binding of `atom`, or at none.
     pub(super) fn refresh_global_lexical_slot(&self, slot: &Cell<u16>, atom: Atom) {
         let index = self
-            .realm
-            .global_lexical_bindings
-            .get_index_of(&atom)
+            .realm.binding_index(atom)
             .and_then(|index| u16::try_from(index).ok());
         slot.set(index.unwrap_or(NO_REALM_BINDING));
     }

@@ -119,8 +119,8 @@ impl Vm {
         match self.programs.root_slot(owner, slot) {
             RootSlotRule::Binding => self.slot_binding(slots, slot),
             RootSlotRule::GlobalLexical(atom) => {
-                match self.realm.global_lexical_bindings.get(&atom) {
-                    Some(value) => (!value.is_deleted()).then_some(*value),
+                match self.realm.binding(atom) {
+                    Some(value) => (!value.is_deleted()).then_some(value),
                     None => self.slot_binding(slots, slot),
                 }
             }

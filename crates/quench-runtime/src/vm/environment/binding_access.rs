@@ -139,18 +139,13 @@ impl Vm {
             }
             RootSlotRule::GlobalLexical(atom) => {
                 if let Some(index) = self
-                    .realm
-                    .global_lexical_bindings
-                    .get_index_of(&atom)
+                    .realm.binding_index(atom)
                     .and_then(|index| u16::try_from(index).ok())
                 {
                     self.programs
                         .set_root_binding_hint(owner, slot, RootBindingHint::Lexical(index));
                 }
-                self.realm
-                    .global_lexical_bindings
-                    .get(&atom)
-                    .copied()
+                self.realm.binding(atom)
                     .filter(|value| !value.is_deleted())
             }
             RootSlotRule::GlobalVar(_) | RootSlotRule::Binding | RootSlotRule::Import => None,

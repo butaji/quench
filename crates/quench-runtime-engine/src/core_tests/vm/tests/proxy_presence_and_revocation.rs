@@ -236,7 +236,7 @@ fn define_presence_entry(
     phase: &str,
 ) {
     if phase == "nonext" {
-        vm.object_data_mut(raw).unwrap().set_extensible(true);
+        vm.set_object_extensible(raw, true).unwrap();
     }
     vm.define_property_or_throw(
         program,
@@ -249,7 +249,7 @@ fn define_presence_entry(
     )
     .unwrap();
     if phase == "nonext" {
-        vm.object_data_mut(raw).unwrap().set_extensible(false);
+        vm.set_object_extensible(raw, false).unwrap();
     }
 }
 

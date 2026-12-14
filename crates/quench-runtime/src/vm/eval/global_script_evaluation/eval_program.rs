@@ -177,7 +177,7 @@ impl Vm {
     /// Whether a sloppy eval's declaration of `atom` conflicts with a lexical binding: a global
     /// lexical declaration of its caller, or the direct eval's own binding of it.
     fn conflicts_with_lexical(&self, atom: Atom, run: EvalRun) -> bool {
-        (!run.caller_scope && self.realm.global_lexical_declarations.contains(&atom))
+        (!run.caller_scope && self.realm.declares(atom))
             || (run.direct_eval
                 && self
                     .direct_eval_binding(atom)

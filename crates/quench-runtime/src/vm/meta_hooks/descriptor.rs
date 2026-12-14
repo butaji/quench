@@ -153,7 +153,7 @@ impl Vm {
         }
         self.object_data_mut(target)
             .expect("target object")
-            .set_proto(proto);
+            .mutation().set_prototype(proto);
         self.invalidate_after_prototype_change(target, keeps_shape);
     }
 

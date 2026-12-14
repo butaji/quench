@@ -169,7 +169,7 @@ impl Vm {
         }
         let caller = self.owner_view(owner);
         let scoped = self.dynamic_binding(caller, atom).is_some()
-            || self.realm.global_lexical_declarations.contains(&atom)
+            || self.realm.declares(atom)
             || self.function_environment_binding(p, caller.function(), atom)
             || self.name_binding(caller, atom).is_some()
             || self
@@ -205,7 +205,7 @@ impl Vm {
         if let Some(binding) = self.name_binding(self.owner_view(owner), atom) {
             return self.eval_binding_reference(owner, binding);
         }
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.realm.declares(atom) {
             return Ok(GLOBAL_LEXICAL_NAME_REFERENCE);
         }
         Ok(self.realm.globals)

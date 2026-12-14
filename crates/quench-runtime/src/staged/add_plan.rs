@@ -347,14 +347,14 @@ mod tests {
         );
         heap.object_mut(object)
             .expect("an object")
-            .set_extensible(false);
+            .mutation().set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         assert!(
             !add_by(&mut heap, object, first, Value::integer(1)),
             "a non-extensible object takes no property"
         );
         heap.object_mut(object)
             .expect("an object")
-            .set_extensible(true);
+            .mutation().set_integrity(crate::heap::mutation::Integrity::Extensible(true));
         heap.object_mut(object)
             .expect("an object")
             .mark_as_prototype();

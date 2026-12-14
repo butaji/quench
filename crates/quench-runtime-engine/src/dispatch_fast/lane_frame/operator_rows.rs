@@ -254,9 +254,11 @@ script_handler! {
                     let relation = const { binary_number_kind(OPERATOR as u32) == quench_runtime::staged::numeric::kind::RELATION_VALUE };
                     let result = if relation { operands.0 } else { Value::from_bits(value) };
                     // SAFETY: the record is this arithmetic record of the running view.
-                    unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, result) };
+                    // An int32 pair notes nothing, so only a noted pair asks whether the kinds settled.
                     // SAFETY: as the note's.
-                    if unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, const { form_facts(FORM).general }) } {
+                    if unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, result) }
+                        && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, const { form_facts(FORM).general }) }
+                    {
                         const NOTED_REGISTERS: u8 = OPERANDS_REGISTERS | OPERANDS_NOTED;
                         const NOTED_REGISTER_CONSTANT: u8 = OPERANDS_REGISTER_CONSTANT | OPERANDS_NOTED;
                         const NOTED_ANY: u8 = OPERANDS_ANY | OPERANDS_NOTED;

@@ -193,6 +193,18 @@ pub fn note_global_shadowed(table: u32) {
     });
 }
 
+/// The global object of `table` is discarded, or its realm's global lexical state is: every cell and the layout
+/// retire, as a shadowing declaration retires the slots and the layout (`note_global_shadowed`), and the bindings too.
+pub fn note_global_reset(table: u32) {
+    with_table(table, |held| {
+        held.epoch = held.epoch.wrapping_add(1);
+        held.layout_epoch = held.layout_epoch.wrapping_add(1);
+        held.slots.readers.reset();
+        held.bindings.readers.reset();
+        held.layout.retire(LAYOUT_OWNER);
+    });
+}
+
 /// The fact code takes by holding the layout of `table`'s global object now.
 pub fn global_layout_fact(table: u32) -> Option<GlobalLayoutFact> {
     with_table(table, |held| GlobalLayoutFact {

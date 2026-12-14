@@ -100,7 +100,7 @@ impl Vm {
             .insert((global, native), constructor);
         self.object_data_mut(constructor)
             .expect("realm dynamic function")
-            .set_proto(function);
+            .mutation().set_prototype(function);
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(

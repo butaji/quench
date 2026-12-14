@@ -143,11 +143,10 @@ impl Vm {
     fn read_realm(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.realm.globals = reader.value()?;
         self.proof.realm_native.forget();
-        self.realm.global_lexical_declarations = Snap::unsnap(reader)?;
-        self.realm.global_lexical_bindings = Snap::unsnap(reader)?;
-        self.realm.immutable_global_lexical_bindings = Snap::unsnap(reader)?;
-        self.realm.global_lexical_states = Snap::unsnap(reader)?;
-        self.realm.parked = Snap::unsnap(reader)?;
+        let lexical = Snap::unsnap(reader)?;
+        let inactive = Snap::unsnap(reader)?;
+        let parked = Snap::unsnap(reader)?;
+        self.realm.restore_lexical_state(lexical, inactive, parked);
         self.realm.intrinsics = Snap::unsnap(reader)?;
         self.realm.template_objects = Snap::unsnap(reader)?;
         // The restored realms' declarations may shadow names a derived view's hints read.

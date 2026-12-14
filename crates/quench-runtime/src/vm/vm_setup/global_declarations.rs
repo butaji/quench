@@ -13,7 +13,7 @@ impl Vm {
             return Ok(());
         };
         for atom in root.global_lexical_atoms().iter().copied() {
-            if self.realm.global_lexical_declarations.contains(&atom) {
+            if self.realm.declares(atom) {
                 return self
                     .syntax_error_result(program, "global lexical declaration already exists")
                     .map(|_| ());
@@ -43,22 +43,7 @@ impl Vm {
         let Some(root) = program.functions.first() else {
             return Ok(());
         };
-        let declared = root
-            .global_lexical_atoms()
-            .iter()
-            .fold(false, |declared, &atom| {
-                self.realm.global_lexical_declarations.insert(atom) | declared
-            });
-        if declared {
-            self.note_global_lexical_names();
-        }
-        for &atom in root.global_immutable_atoms() {
-            if root.global_lexical_atoms().contains(&atom) {
-                self.realm
-                    .immutable_global_lexical_bindings
-                    .insert_growing(atom as usize);
-            }
-        }
+        self.declare_global_lexicals(root.global_lexical_atoms(), root.global_immutable_atoms());
         self.check_global_var_conflicts(program, root)?;
         // A script's lexical bindings exist from instantiation, in their temporal dead zone until the
         // declaration initializes them (`StoreGlobalLexical` with `initialize`). They are created once
@@ -80,7 +65,7 @@ impl Vm {
         if root
             .global_var_atoms()
             .iter()
-            .any(|atom| self.realm.global_lexical_declarations.contains(atom))
+            .any(|atom| self.realm.declares(*atom))
         {
             return self
                 .syntax_error_result(
