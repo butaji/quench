@@ -47,13 +47,6 @@ pub fn outlay_ns(
     ir as u64 * (plan_ns_per_ir + compile_ns_per_ir * wall_permille / PER_MILLE)
 }
 
-/// The interpreter's time in ns over `work` bytecodes that code taking `share` per mille of it
-/// per bytecode leaves to the interpreter: the work at `interpreter_ns`, less the share the code
-/// still takes. Loop regions (`loop_model`) and lane bodies both save this much per iteration or entry.
-pub fn interpreted_ns(interpreter_ns: u64, work: u64, share: u64) -> u64 {
-    work * interpreter_ns * (PER_MILLE - share) / PER_MILLE
-}
-
 /// The future uses of a compile after `count` past ones (Lindy): `count / remaining_divisor`.
 pub fn future_count(priors: &Priors, count: u64) -> u64 {
     count / priors.remaining_divisor

@@ -6,7 +6,7 @@ use super::{Emit, RegexpMachine};
 use crate::staged::machine::{Binary, Extend, Lane, Relation};
 use quench_regexp::backtrack::UnitTest;
 use quench_regexp::backtrack::matcher::MatchStage;
-use quench_regexp::backtrack::native::NATIVE_ASCII_UNITS;
+use quench_regexp::backtrack::native::{CASE_BIT, NATIVE_ASCII_UNITS};
 
 /// The bits of a mask word, and the mask of a shift within one.
 const WORD_BITS: i64 = 64;
@@ -107,6 +107,74 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
             found = self.b.raw_binary(Staged::WITNESS, Binary::Or, found, hit);
         }
         found
+    }
+
+    fn unit_equal(&mut self, left: M::Word, right: M::Word) -> M::Word {
+        self.compare(Relation::Equal, left, right)
+    }
+
+    /// The ASCII fold of `unit`: a unit the folding table marks loses its case bit.
+    fn fold_unit(&mut self, unit: M::Word, unicode: bool) -> M::Word {
+        let folds = self.in_mask(self.plan.folds[usize::from(unicode)], unit);
+        let cleared = self.b.raw_binary_imm(Staged::WITNESS, Binary::And, unit, !i64::from(CASE_BIT));
+        self.b.raw_select(Staged::WITNESS, folds, cleared, unit)
+    }
+
+    /// A block loop: `more` is tested at `index`, which moves on by `delta` while it holds,
+    /// and the loop exits at the index where it fails.
+    fn scan_while(
+        &mut self,
+        start: M::Word,
+        delta: isize,
+        mut more: impl FnMut(&mut Self, M::Word) -> M::Word,
+    ) -> M::Word {
+        let (head, exit) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
+        let index = self.b.block_parameter(Staged::WITNESS, head, Lane::I64);
+        let stop = self.b.block_parameter(Staged::WITNESS, exit, Lane::I64);
+        self.b.goto(Staged::WITNESS, head, &[start]);
+        self.b.enter_open(Staged::WITNESS, head);
+        let flag = more(self, index);
+        let next = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, index, delta as i64);
+        self.b.branch_if(Staged::WITNESS, flag, (head, &[next]), (exit, &[index]));
+        self.b.enter_open(Staged::WITNESS, exit);
+        stop
+    }
+
+    /// A block loop over the pairs from `pairs` on: `step` must hold at each one before the
+    /// first of them reaches `end`, the loop branching out where it fails.
+    fn all_pairs(
+        &mut self,
+        (from, at): (M::Word, M::Word),
+        end: M::Word,
+        mut step: impl FnMut(&mut Self, (M::Word, M::Word)) -> M::Word,
+    ) -> M::Word {
+        let (head, body, next, done) = (
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
+        );
+        let (expected, actual) = (
+            self.b.block_parameter(Staged::WITNESS, head, Lane::I64),
+            self.b.block_parameter(Staged::WITNESS, head, Lane::I64),
+        );
+        let same = self.b.block_parameter(Staged::WITNESS, done, Lane::I8);
+        let (held, failed) = (self.b.raw_const(Staged::WITNESS, Lane::I8, 1), self.b.raw_const(Staged::WITNESS, Lane::I8, 0));
+        self.b.goto(Staged::WITNESS, head, &[from, at]);
+        self.b.enter_open(Staged::WITNESS, head);
+        let inside = self.compare(Relation::UnsignedLess, expected, end);
+        self.b.branch_if(Staged::WITNESS, inside, (body, &[]), (done, &[held]));
+        self.b.enter_open(Staged::WITNESS, body);
+        let flag = step(self, (expected, actual));
+        self.b.branch_if(Staged::WITNESS, flag, (next, &[]), (done, &[failed]));
+        self.b.enter_open(Staged::WITNESS, next);
+        let (expected, actual) = (
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, expected, 1),
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, actual, 1),
+        );
+        self.b.goto(Staged::WITNESS, head, &[expected, actual]);
+        self.b.enter_open(Staged::WITNESS, done);
+        same
     }
 
     /// The complement of a comparison is the opposite comparison, which a branch fuses with.

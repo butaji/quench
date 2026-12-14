@@ -26,19 +26,6 @@ impl Machine for Stencil {
     }
 
     #[inline(always)]
-    fn taken_end(&mut self, test: UnitTest, from: usize, to: usize) -> usize {
-        let mut index = from;
-        while index < to {
-            let unit = self.unit_at(index);
-            if !self.passes(unit, test) {
-                break;
-            }
-            index += 1;
-        }
-        index
-    }
-
-    #[inline(always)]
     fn ceiling(&mut self, position: usize, count: u32) -> usize {
         let length = self.s.p[LENGTH_SLOT];
         if count == UNBOUNDED {
@@ -75,21 +62,6 @@ impl Machine for Stencil {
     fn push_lazy(&mut self, pc: u32, _: UnitTest, ceiling: usize, position: usize) {
         let id = self.resume_id(RESUME_LAZY, pc);
         self.push_frame(id, ceiling, position);
-    }
-
-    #[inline(always)]
-    fn last_passing(&mut self, test: UnitTest, floor: usize, end: usize) -> Option<usize> {
-        let mut at = end - 1;
-        loop {
-            let unit = self.unit_at(at);
-            if self.passes(unit, test) {
-                return Some(at);
-            }
-            if at <= floor {
-                return None;
-            }
-            at -= 1;
-        }
     }
 
     #[inline(always)]
@@ -239,41 +211,6 @@ impl Machine for Stencil {
         } else {
             position - count as usize
         }
-    }
-
-    #[inline(always)]
-    fn run_start(&mut self, test: UnitTest, from: usize, to: usize) -> usize {
-        let mut index = from;
-        while index > to {
-            let unit = self.unit_at(index - 1);
-            if !self.passes(unit, test) {
-                break;
-            }
-            index -= 1;
-        }
-        index
-    }
-
-    #[inline(always)]
-    fn same_units(
-        &mut self,
-        (from, to): (usize, usize),
-        at: usize,
-        (ignore_case, unicode): (bool, bool),
-    ) -> bool {
-        let (mut expected, mut actual) = (from, at);
-        while expected < to {
-            let (left, right) = (self.unit_at(expected), self.unit_at(actual));
-            let folded = ignore_case
-                && left ^ right == CASE_BIT
-                && Self::mask_has(self.program.folds[usize::from(unicode)], left);
-            if left != right && !folded {
-                return false;
-            }
-            expected += 1;
-            actual += 1;
-        }
-        true
     }
 
     #[inline(always)]

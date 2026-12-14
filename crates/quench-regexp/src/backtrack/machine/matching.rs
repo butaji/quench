@@ -89,7 +89,7 @@ pub fn unit_repeat<M: Machine>(
     if !machine.require(fits) {
         return Step::Fail;
     }
-    let end = machine.taken_end(test, at.position, if greedy { ceiling } else { floor });
+    let end = taken_end(machine, test, at.position, if greedy { ceiling } else { floor });
     let short = machine.before(end, floor);
     let enough = machine.not(short);
     if !machine.require(enough) {

@@ -7,7 +7,10 @@
 //! Control flow is part of the machine: `require` fails the run where a flag does not hold,
 //! `when` makes an effect conditional, `choose` continues one of two ways. The interpreter
 //! reads the flag; an emitting machine branches on it and goes on along both paths.
-use super::matcher::{admits, assertion_holds, takes_unit, Admission, AssertionTest, MatchStage};
+use super::matcher::{
+    admits, assertion_holds, last_passing, run_start, same_units, taken_end, takes_unit,
+    Admission, AssertionTest, MatchStage,
+};
 
 // The instructions a lookbehind body runs, read backward, and backreferences either way.
 #[path = "machine/backward.rs"]

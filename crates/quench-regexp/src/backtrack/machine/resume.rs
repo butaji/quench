@@ -80,9 +80,10 @@ pub fn give_back<M: Machine>(
         machine.when(more, |machine| machine.keep_greedy(pc, floor, at));
         return Step::Continue(Cursor::at(pc, at));
     };
-    let Some(at) = machine.last_passing(test, floor, position) else {
+    let (found, at) = last_passing(machine, test, floor, position);
+    if !machine.require(found) {
         return Step::Fail;
-    };
+    }
     let more = machine.before(floor, at);
     machine.when(more, |machine| machine.keep_greedy(pc, floor, at));
     // The follower takes the unit at `at`: on past it.

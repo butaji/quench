@@ -29,6 +29,27 @@ pub trait MatchStage: crate::projection::Sealed {
     fn passes(&mut self, unit: Self::Unit, test: Self::Test) -> Self::Flag;
     /// Whether `unit` is in one of the inclusive ranges.
     fn in_ranges(&mut self, unit: Self::Unit, ranges: &[(u32, u32)]) -> Self::Flag;
+    /// Whether the units are the same code unit.
+    fn unit_equal(&mut self, left: Self::Unit, right: Self::Unit) -> Self::Flag;
+    /// A unit's form under case folding (`unicode` as the flag): two units are one character
+    /// where their forms are equal.
+    fn fold_unit(&mut self, unit: Self::Unit, unicode: bool) -> Self::Unit;
+    /// A loop of the stage's own: `more` is asked at each position from `start`, moved on by
+    /// `delta` units while it holds, and the position where it stops is the result.
+    fn scan_while(
+        &mut self,
+        start: Self::Pos,
+        delta: isize,
+        more: impl FnMut(&mut Self, Self::Pos) -> Self::Flag,
+    ) -> Self::Pos;
+    /// A loop of the stage's own over pairs of positions, both moved on one unit at a time from
+    /// `pairs` while the first is before `end`: whether `step` holds at every pair.
+    fn all_pairs(
+        &mut self,
+        pairs: (Self::Pos, Self::Pos),
+        end: Self::Pos,
+        step: impl FnMut(&mut Self, (Self::Pos, Self::Pos)) -> Self::Flag,
+    ) -> Self::Flag;
     fn not(&mut self, flag: Self::Flag) -> Self::Flag;
     fn differ(&mut self, left: Self::Flag, right: Self::Flag) -> Self::Flag;
     /// `condition && then`, where `then` is computed only if `condition` holds.
@@ -90,6 +111,37 @@ macro_rules! scalar_match_ops {
         fn or_else(&mut self, first: bool, otherwise: impl FnOnce(&mut Self) -> bool) -> bool {
             first || otherwise(self)
         }
+
+        #[inline(always)]
+        fn scan_while(
+            &mut self,
+            start: usize,
+            delta: isize,
+            mut more: impl FnMut(&mut Self, usize) -> bool,
+        ) -> usize {
+            let mut index = start;
+            while more(self, index) {
+                index = index.wrapping_add_signed(delta);
+            }
+            index
+        }
+
+        #[inline(always)]
+        fn all_pairs(
+            &mut self,
+            (mut expected, mut actual): (usize, usize),
+            end: usize,
+            mut step: impl FnMut(&mut Self, (usize, usize)) -> bool,
+        ) -> bool {
+            while expected < end {
+                if !step(self, (expected, actual)) {
+                    return false;
+                }
+                expected += 1;
+                actual += 1;
+            }
+            true
+        }
     };
 }
 // Re-exported so each stage names the macro by path (`matcher::scalar_match_ops!()`).
@@ -122,6 +174,87 @@ pub fn takes_unit<S: MatchStage>(stage: &mut S, test: S::Test, at: S::Pos) -> S:
         let unit = stage.unit_at(at);
         stage.passes(unit, test)
     })
+}
+
+/// Whether the units `left` and `right` are one character: equal, or, when folding, equal once
+/// each is folded. The case rule of every stage.
+#[inline(always)]
+pub fn same_unit<S: MatchStage>(
+    stage: &mut S,
+    (left, right): (S::Unit, S::Unit),
+    (ignore_case, unicode): (bool, bool),
+) -> S::Flag {
+    let equal = stage.unit_equal(left, right);
+    if !ignore_case {
+        return equal;
+    }
+    stage.or_else(equal, |stage| {
+        let (left, right) = (stage.fold_unit(left, unicode), stage.fold_unit(right, unicode));
+        stage.unit_equal(left, right)
+    })
+}
+
+/// Whether the units of `from..to` are one character each with those from `at` on
+/// (`same_unit`).
+#[inline(always)]
+pub fn same_units<S: MatchStage>(
+    stage: &mut S,
+    (from, to): (S::Pos, S::Pos),
+    at: S::Pos,
+    flags: (bool, bool),
+) -> S::Flag {
+    stage.all_pairs((from, at), to, |stage, (expected, actual)| {
+        let (left, right) = (stage.unit_at(expected), stage.unit_at(actual));
+        same_unit(stage, (left, right), flags)
+    })
+}
+
+/// The first position in `from..to` whose unit fails `test`, or `to`: a forward repeat's run.
+#[inline(always)]
+pub fn taken_end<S: MatchStage>(stage: &mut S, test: S::Test, from: S::Pos, to: S::Pos) -> S::Pos {
+    stage.scan_while(from, 1, |stage, index| {
+        let inside = stage.before(index, to);
+        stage.guarded(inside, |stage| {
+            let unit = stage.unit_at(index);
+            stage.passes(unit, test)
+        })
+    })
+}
+
+/// The start of the run of units that pass `test` back from `from`, down to at most `to`: a
+/// backward repeat's run.
+#[inline(always)]
+pub fn run_start<S: MatchStage>(stage: &mut S, test: S::Test, from: S::Pos, to: S::Pos) -> S::Pos {
+    stage.scan_while(from, -1, |stage, index| {
+        let inside = stage.before(to, index);
+        stage.guarded(inside, |stage| {
+            let before = stage.offset(index, -1);
+            let unit = stage.unit_at(before);
+            stage.passes(unit, test)
+        })
+    })
+}
+
+/// The last unit in `floor..end` that passes `test`, where `end` is above `floor`: its
+/// position, and whether it passes. Where none does the flag is false.
+#[inline(always)]
+pub fn last_passing<S: MatchStage>(
+    stage: &mut S,
+    test: S::Test,
+    floor: S::Pos,
+    end: S::Pos,
+) -> (S::Flag, S::Pos) {
+    let last = stage.offset(end, -1);
+    let at = stage.scan_while(last, -1, |stage, index| {
+        let unit = stage.unit_at(index);
+        let passes = stage.passes(unit, test);
+        let edge = stage.equal(index, floor);
+        let stop = stage.or_else(passes, |_| edge);
+        stage.not(stop)
+    });
+    let unit = stage.unit_at(at);
+    let found = stage.passes(unit, test);
+    (found, at)
 }
 
 /// Whether a body guarded by `guard` can start at `position`.
