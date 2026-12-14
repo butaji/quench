@@ -12,7 +12,6 @@ const LOOPS: Loops = Loops {
     warmup_taken: 64,
     ir_per_bytecode: 8,
     prior_runs: 100,
-    widen_after_leaves: 4,
     max_compilations: 8,
 };
 

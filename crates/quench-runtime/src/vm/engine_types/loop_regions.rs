@@ -213,23 +213,10 @@ pub struct LoopTier {
     pub iterations: u64,
     /// Entries the guards declined: each paid for the entry's guards and ran no iteration.
     pub declined: u32,
-    /// Each operation the code left at, with its leaves so far; and those whose int32
-    /// speculation the next compilation drops, sorted.
-    pub leaves: Vec<(usize, u16)>,
-    pub widened: Vec<usize>,
-    /// The element reads among them that left again as Numbers, which the next compilation reads untyped.
-    pub abandoned: Vec<usize>,
-    /// The field stores the code left at often enough once, which the next compilation planned
-    /// again from their sites' caches (`left_store`), sorted.
-    pub refed: Vec<usize>,
-    /// Entries the published code's guards declined in a row, and whether the next compilation
-    /// versions no loop bound on entry (`RegionPlan::entry_bounds`): a loop that appends past its
-    /// bound misses every versioned entry.
-    pub entry_misses: u16,
+    /// Whether the next compilation versions no loop bound on entry (`RegionPlan::entry_bounds`), set
+    /// once a missed entry's loop repays its entry (`LoopTier::missed_entry`): a loop that appends past
+    /// its bound misses every versioned entry.
     pub unbounded: bool,
-    /// Runs in a row that left inside the loop before its first backward edge (`LoopTier::weigh_run`): code that
-    /// pays its entry for no iteration, whose site gives up its native code past `widen_after_leaves` of them.
-    pub fruitless: u16,
     /// The entries up to which the site is known to repay its native code (`LoopSite::settle`):
     /// the iterations only add, so until the entries pass this count the check is not due.
     pub settle_at: u64,

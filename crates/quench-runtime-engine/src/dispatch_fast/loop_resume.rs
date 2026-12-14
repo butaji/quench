@@ -55,18 +55,18 @@ pub(crate) fn resume_loop(
     Some(continuation_left(
         cx,
         r,
-        (site, region),
+        region,
         pc as u32,
         continuation,
     ))
 }
 
-/// The body's leave for the continuation `continuation` of the loop `(site, region)`, whose
+/// The body's leave for the continuation `continuation` of the loop `region`, whose
 /// backward jump at `pc` (`resume_loop`).
 fn continuation_left(
     cx: *mut LaneContext,
     r: Registers,
-    (site, region): (&LoopSite, &crate::compiled::LoopRegion),
+    region: &crate::compiled::LoopRegion,
     pc: u32,
     continuation: LoopContinuation,
 ) -> LaneBodyLeft {
@@ -75,11 +75,7 @@ fn continuation_left(
     let script = |next| LaneBodyLeft::Resume(r, next, Carried::script(cx));
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => script(at(pc)),
-        LoopContinuation::Resume(next) => script(at(next)),
-        LoopContinuation::Exit(next) => {
-            count_arithmetic_leave(cx, site, next, region.header..=region.backedge);
-            script(at(next))
-        }
+        LoopContinuation::Resume(next) | LoopContinuation::Exit(next) => script(at(next)),
         // The backward jump's own record polls the interrupt.
         LoopContinuation::Safepoint => script(at(region.backedge)),
         LoopContinuation::Completed(next, value) => LaneBodyLeft::Completed(at(next), value),

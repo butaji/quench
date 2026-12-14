@@ -26,12 +26,11 @@ impl super::LoopSite {
         u64::from(self.backedge - self.header + 1)
     }
 
-    /// Weighs a native run that took `backedges` backward jumps against the entry it paid; `left` where it left inside
-    /// the loop (`LoopTier::weigh_run`).
-    pub(crate) fn note_run(&self, backedges: u64, left: bool) {
+    /// Weighs a native run that took `backedges` backward jumps against the entry it paid (`LoopTier::weigh_run`).
+    pub(crate) fn note_run(&self, backedges: u64) {
         self.declines_in_row.set(0);
         let mut tier = self.tier.borrow_mut();
-        tier.weigh_run(self.tiers, backedges, left);
+        tier.weigh_run(backedges);
         self.settle(&mut tier);
     }
 

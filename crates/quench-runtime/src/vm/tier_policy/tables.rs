@@ -31,7 +31,6 @@ pub(super) const MEASURED: Tiers = Tiers {
         warmup_taken: 64,
         ir_per_bytecode: 8,
         prior_runs: 128,
-        widen_after_leaves: 4,
         max_compilations: 16,
     },
     lane_body: LaneBody {

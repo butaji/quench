@@ -91,10 +91,6 @@ pub struct Loops {
     /// site's measured runs outweigh it as they mount (`loop_model::repaid_entries`), and it stops
     /// entering where its entries cost more than the iterations they ran save.
     pub prior_runs: u64,
-    /// Runs that leave at one operation before the site compiles again with that operation's
-    /// int32 speculation dropped (`LoopTier::left_at`): a sum that overflows on most runs
-    /// (SHA-256's rounds) is a double's, and one that overflowed once is not.
-    pub widen_after_leaves: u16,
     /// Compilations a site may make: each after the first widens a value the last one held as
     /// an `i32`, and a region has few such values.
     pub max_compilations: u32,

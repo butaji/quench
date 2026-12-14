@@ -138,10 +138,7 @@ fn loop_run_left_in_lane(
     });
     unsafe { vm(cx) }.refresh_body_bases(); // the region reloaded only its own payload's bases, not a body frame's below it
     // A run pays for its entry with the iterations it completed, wherever it leaves.
-    site.note_run(
-        entry.backedge_count(),
-        region.holds_exit(exit) || matches!(exit, LaneExit::Inlined { .. }),
-    );
+    site.note_run(entry.backedge_count());
     if nested {
         return region_left_in_lane(cx, r, site.function, exit);
     }
@@ -154,7 +151,8 @@ fn loop_entry_missed_in_lane(
     site: &LoopSite,
     exit: crate::compiled::LaneExit,
 ) -> LoopContinuation {
-    site.tier.borrow_mut().missed_entry(site.tiers);
+    site.tier.borrow_mut().missed_entry(site.tiers, site.span());
+    site.note_decline();
     site.declined(if matches!(exit, crate::compiled::LaneExit::Stub) {
         RegionDecline::Stub
     } else {
@@ -176,7 +174,7 @@ fn loop_exit_in_lane(
         LaneExit::At(pc) if region.holds_exit(exit) => LoopContinuation::Exit(pc as u32),
         LaneExit::At(pc) => LoopContinuation::Resume(pc as u32),
         LaneExit::Inlined { frame, pc } => {
-            inlined_continuation_in_lane(cx, r, site, (region, code), (frame, pc))
+            inlined_continuation_in_lane(cx, r, (region, code), (frame, pc))
         }
         // The call made the callee's activation, whose own records the lane runs next.
         LaneExit::Callee => LoopContinuation::Callee,

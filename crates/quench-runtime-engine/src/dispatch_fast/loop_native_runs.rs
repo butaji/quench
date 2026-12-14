@@ -122,7 +122,7 @@ fn continuation_attempt(
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
         LoopContinuation::Resume(pc) => LoopAttempt::At(loop_record_at(header, site, pc)),
-        LoopContinuation::Exit(pc) => exit_attempt(cx, header, site, region, pc),
+        LoopContinuation::Exit(pc) => exit_attempt(cx, header, site, pc),
         LoopContinuation::Inlined { frame, pc } => {
             inlined_attempt(cx, r, region, entry, header, site, frame, pc)
         }
@@ -193,73 +193,13 @@ fn inlined_attempt(
 }
 
 /// The attempt for a run that exits the region at `pc`: a loop left for a tier-up resumes at its header, and any
-/// other exit counts as an arithmetic leave (`count_arithmetic_leave`) before the general path runs it.
+/// other exit runs the general path at `pc`.
 #[inline]
-fn exit_attempt(
-    cx: *mut LaneContext,
-    header: Ip,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    pc: u32,
-) -> LoopAttempt {
+fn exit_attempt(cx: *mut LaneContext, header: Ip, site: &LoopSite, pc: u32) -> LoopAttempt {
     if loop_body::left_for_tier_up(cx, site, pc) {
         return LoopAttempt::At(loop_record_at(header, site, site.header));
     }
-    count_arithmetic_leave(cx, site, pc, region.header..=region.backedge);
     LoopAttempt::Leave(exit(loop_record_at(header, site, pc)))
-}
-
-/// Counts a leave at `pc` (`LoopTier::left_at`) where it is a Number operator, whose int32
-/// speculation a compilation can drop, an element read, whose observed type it can drop, an
-/// element store, whose append helper it can compile, a field store, whose VM store it can call
-/// (`Lowering::store_leaves`), or a capture read, whose root-held binding
-/// it can read by helper; a leave at any other guard (a shape, say) widens nothing.
-#[cold]
-pub(super) fn count_arithmetic_leave(
-    cx: *mut LaneContext,
-    site: &LoopSite,
-    pc: u32,
-    region: std::ops::RangeInclusive<u32>,
-) {
-    if !region.contains(&pc) {
-        return;
-    }
-    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
-    let machine = unsafe { vm(cx) };
-    let counted = machine
-        .programs
-        .get(machine.active.program)
-        .as_deref()
-        .and_then(|program| {
-            let body = program.function(site.function() as usize);
-            body.code.get(pc as usize).and_then(|packed| {
-                counted_leave(body.widened(*packed).op())
-            })
-        });
-    match counted {
-        Some((_, true)) => site.tier.borrow_mut().left_store(site.tiers, pc as usize),
-        Some((read, false)) => site
-            .tier
-            .borrow_mut()
-            .left_at(site.tiers, pc as usize, read),
-        None => {}
-    }
-}
-
-/// The element read and the store a leave at `op` counts (`count_arithmetic_leave`): `(reads, stores)`, for an
-/// instruction a compilation can widen.
-fn counted_leave(op: quench_runtime::bytecode::Op) -> Option<(bool, bool)> {
-    let stores = quench_runtime::staged::stores_field(op)
-        && matches!(
-            op.staged(),
-            Some(quench_runtime::bytecode::Decoder::Property)
-        ); // what decodes to `SetField` (`decode_property`), with no decode
-    (quench_runtime::staged::computes_numeric_binary(op)
-        || quench_runtime::staged::reads_element(op)
-        || op.stores_element()
-        || stores
-        || quench_runtime::staged::miss(op) == quench_runtime::staged::Miss::WalkScopes)
-        .then(|| (quench_runtime::staged::reads_element(op), stores))
 }
 
 /// Gives `site` its `header` record (`LoopSite::hookable`) once its region has code: the

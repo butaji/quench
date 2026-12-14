@@ -243,6 +243,11 @@ fn arithmetic_repr(
     }
 }
 
+/// Whether a site's feedback declines its int32 step: its kinds are not those its class speculates.
+fn declines(kinds: Option<&OperandKinds>) -> bool {
+    kinds.is_some_and(|kinds| !selected(kinds.class()).speculates())
+}
+
 /// Whether the row at `pc` is widened: named by a leave, recorded as declining its int32 step
 /// (`kinds`, its site's, where it is a caller instruction), or a loaded value among widened ones.
 fn row_widened(
@@ -251,17 +256,21 @@ fn row_widened(
     with_loads: bool,
     kinds: Option<&OperandKinds>,
 ) -> bool {
-    with_loads
-        || widened.contains(&pc)
-        || kinds.is_some_and(|kinds| !selected(kinds.class()).speculates())
+    with_loads || widened.contains(&pc) || declines(kinds)
 }
 
-/// Whether a loaded value (a heap row) is among the widened PCs.
-fn loads_widened(decoded: &[Decoded], header: u32, widened: &[usize]) -> bool {
-    decoded
-        .iter()
-        .enumerate()
-        .any(|(k, row)| row.heap.is_some() && widened.contains(&(header as usize + k)))
+/// Whether a loaded value (a heap row) is widened: named by a leave, or its site's feedback declines.
+fn loads_widened(
+    decoded: &[Decoded],
+    header: u32,
+    widened: &[usize],
+    kinds: &[Option<OperandKinds>],
+) -> bool {
+    decoded.iter().enumerate().any(|(k, row)| {
+        row.heap.is_some()
+            && (widened.contains(&(header as usize + k))
+                || declines(kinds.get(k).and_then(Option::as_ref)))
+    })
 }
 
 /// Where a web starts: unseen where the region is not entered with it, else the narrowest representation
@@ -295,7 +304,7 @@ pub fn representations(
     let header = span.header;
     // One loaded value that left for its int32 speculation widens every loaded value at once: the
     // next compile need not discover them one leave at a time.
-    let loads_widened = loads_widened(decoded, header, widened);
+    let loads_widened = loads_widened(decoded, header, widened, kinds);
     let entered = webs.entry_live(span);
     let mut reprs: Reprs = webs
         .orig

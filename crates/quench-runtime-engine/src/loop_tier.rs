@@ -3,6 +3,7 @@
 //! found were no `i32`.
 
 use super::*;
+use crate::compiled::loop_model;
 use crate::compiled::{ElementViews, LoopEntry, LoopRegion};
 
 #[path = "loop_tier/arrays.rs"]
@@ -25,36 +26,22 @@ pub(crate) use quench_runtime::vm::engine_types::LoopTier;
 
 #[quench_macros::ext(LoopTierOps1)]
 impl LoopTier {
-    /// Weighs a run that took `backedges` backward edges; `left` where it left inside the loop rather than at its
-    /// exit. Runs that each leave before their first backward edge, `widen_after_leaves` in a row, pay their entry
-    /// for nothing: the code goes and the site compiles no more, so its backward jump stays the interpreter's.
-    pub(crate) fn weigh_run(&mut self, tiers: &Tiers, backedges: u64, left: bool) {
+    /// Weighs a run that took `backedges` backward edges: its iterations join the loop's measured trips, which
+    /// the entry economics weigh (`LoopSite::settle`).
+    pub(crate) fn weigh_run(&mut self, backedges: u64) {
         self.runs = self.runs.saturating_add(1);
-        // A run does not clear `entry_misses`: a site whose published code misses its entry guard and then
-        // runs another way (the interpreter or a lower tier) would otherwise reset the count on every outer
-        // iteration and never widen (v_array_push_grow: a fresh array each outer trip, ~2,350 Ir per miss).
         self.iterations = self.iterations.saturating_add(backedges);
-        self.fruitless = if left && backedges == 0 {
-            self.fruitless.saturating_add(1)
-        } else {
-            0
-        };
-        if self.fruitless >= tiers.loops.widen_after_leaves {
-            self.compilations = tiers.loops.max_compilations;
-            if let Some(code) = self.code.take() {
-                code.retire();
-            }
-        }
     }
 
-    /// Counts an entry the published code's guards declined: past `widen_after_leaves` over the code's life,
-    /// the code goes and the next compilation versions no loop bound on entry, once.
-    pub(crate) fn missed_entry(&mut self, tiers: &Tiers) {
+    /// Handles an entry the published code's guards missed: where the loop's measured trips repay an entry
+    /// (`loop_model::trip_repays_entry`), the code goes and the next compilation versions no loop bound on
+    /// entry, once. The miss itself is weighed as a decline (`LoopSite::note_decline`).
+    pub(crate) fn missed_entry(&mut self, tiers: &Tiers, span: u64) {
         if self.unbounded || self.compilations >= tiers.loops.max_compilations {
             return;
         }
-        self.entry_misses += 1;
-        if self.entry_misses < tiers.loops.widen_after_leaves {
+        let trip = self.mean_trip().unwrap_or(0);
+        if !loop_model::trip_repays_entry(tiers, span, trip) {
             return;
         }
         self.unbounded = true;
@@ -102,73 +89,6 @@ impl LoopTier {
             .as_ref()
             .and_then(|code| code.lease())
             .is_some_and(|code| code.can_run_from(region, pc))
-    }
-
-    /// Counts a run of the code that left at `pc`. An operation or element read left `widen_after_leaves`
-    /// times joins the widened ones and the code goes, where a compilation remains: the next
-    /// entry compiles the loop holding that operation's result as a double.
-    pub(crate) fn left_at(&mut self, tiers: &Tiers, pc: usize, read: bool) {
-        let widened = self.widened.binary_search(&pc).is_ok();
-        if !(read || !widened)
-            || self.abandoned.binary_search(&pc).is_ok()
-            || self.compilations >= tiers.loops.max_compilations
-        {
-            return;
-        }
-        let at = self
-            .leaves
-            .iter()
-            .position(|(left, _)| *left == pc)
-            .unwrap_or_else(|| {
-                self.leaves.push((pc, 0));
-                self.leaves.len() - 1
-            });
-        self.leaves[at].1 += 1;
-        if self.leaves[at].1 < tiers.loops.widen_after_leaves {
-            return;
-        }
-        self.leaves.swap_remove(at);
-        let list = if widened {
-            &mut self.abandoned
-        } else {
-            &mut self.widened
-        };
-        list.push(pc);
-        list.sort_unstable();
-        if let Some(code) = self.code.take() {
-            code.retire();
-        }
-    }
-
-    /// Counts a run that left at the field store at `pc`, whose in-place arms missed
-    /// (`Lowering::store_leaves`). The first time it has left `widen_after_leaves` times the code
-    /// goes and the next compilation plans the store again from what its cache learned since
-    /// (a store the loop had not run yet had no plan); after that it widens as `left_at` does.
-    pub(crate) fn left_store(&mut self, tiers: &Tiers, pc: usize) {
-        if self.refed.binary_search(&pc).is_ok() {
-            return self.left_at(tiers, pc, false);
-        }
-        if self.compilations >= tiers.loops.max_compilations {
-            return;
-        }
-        let at = self
-            .leaves
-            .iter()
-            .position(|(left, _)| *left == pc)
-            .unwrap_or_else(|| {
-                self.leaves.push((pc, 0));
-                self.leaves.len() - 1
-            });
-        self.leaves[at].1 += 1;
-        if self.leaves[at].1 < tiers.loops.widen_after_leaves {
-            return;
-        }
-        self.leaves.swap_remove(at);
-        self.refed.push(pc);
-        self.refed.sort_unstable();
-        if let Some(code) = self.code.take() {
-            code.retire();
-        }
     }
 
     /// Whether code over the element `views` an entry found may run: typed code of no kind runs

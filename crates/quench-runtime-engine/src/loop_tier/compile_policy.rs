@@ -155,7 +155,6 @@ fn start_region(
         function_id: function,
         helpers: crate::compiled::process_lane_helpers(),
         global_reads: &mut |unit, table| machine.global_table(program, function, unit, table),
-        widened: &tier.widened,
         stores,
         calls,
     })
