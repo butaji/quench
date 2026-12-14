@@ -5,8 +5,9 @@ pub mod fold;
 pub mod leaves;
 pub use leaves::LeafSplicer;
 pub mod module;
+mod layout;
 mod parallel;
-use module::define_code;
+use layout::define_native_bodies;
 pub use module::{
     NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
 };
@@ -14,7 +15,6 @@ pub use module::{
 use cranelift_codegen::ir;
 use cranelift_module::{DataDescription, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
-use quench_emit::jit_backend::CompileLevel;
 
 /// Cranelift Module's function namespace. Indices refer to declaration order,
 /// including imports; these are symbolic identities, never process addresses.
@@ -51,6 +51,15 @@ pub struct NativeData {
     pub data_addresses: Vec<NativeDataAddress>,
 }
 
+/// How often a body runs in a run of the image: `Once` at most once, with no instruction repeated; `Hot` any
+/// number. It sets a body's compile (`Once` compiles for the cheap quick ISA, `Hot` for the module's own) and its
+/// place in the layout: the bodies that loop come first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Temperature {
+    Once,
+    Hot,
+}
+
 /// A symbol's signature has one authority: its definition, or its import.
 // A module holds one entry per symbol and emits each once; most are definitions, so
 // boxing them would add an allocation per function to save space on a few imports.
@@ -59,8 +68,7 @@ pub enum NativeFunction {
     Definition {
         name: String,
         function: ir::Function,
-        /// The Cranelift level the body compiles at: `Quick` for code that runs once, else the module's own.
-        level: CompileLevel,
+        temperature: Temperature,
     },
     Code(NativeCode),
     Import {
@@ -107,8 +115,8 @@ pub fn emit_native_module_for(
 }
 
 /// The object of `functions`, whose leaves are spliced in (`inline_leaves`, or `LeafSplicer` as each was defined),
-/// compiled for `isa`, except the bodies at `CompileLevel::Quick`, which compile for `quick` (the same target at
-/// that level, `jit_backend::relocatable_isa_level`). Data record `sites` (where given) is filled with the defined
+/// compiled for `isa`, except the `Temperature::Once` bodies, which compile for `quick` (the same target at the
+/// quick level, `jit_backend::relocatable_isa_level`). Data record `sites` (where given) is filled with the defined
 /// functions' site table (`jit_backend::code_sites`), which an image's unwinder reads.
 pub fn emit_native_module_with_sites(
     module_name: &str,
@@ -143,58 +151,6 @@ pub fn emit_native_module_with_sites(
 
 /// The site table of one defined function, by its declaration index.
 type DefinedSites = (u32, quench_emit::jit_backend::code_sites::CodeSites);
-
-/// Defines the bodies of `functions` in layout order (`partition_bodies`): the IR definitions compiled on workers
-/// (`parallel`), then the coded functions. Each definition's site table is recorded in that same order.
-fn define_native_bodies(
-    module: &mut ObjectModule,
-    isas: parallel::Isas<'_>,
-    functions: Vec<NativeFunction>,
-    (symbols, representatives): (&[cranelift_module::FuncId], &[usize]),
-    data_count: usize,
-) -> Result<Vec<DefinedSites>, String> {
-    let (codes, definitions) = partition_bodies(functions, (symbols, representatives), data_count)?;
-    let mut code_sites = Vec::new();
-    for (at, body) in parallel::compile_all(isas, definitions)? {
-        code_sites.push(define_compiled(module, symbols[at], at, body)?);
-    }
-    for (index, code) in codes {
-        define_code(module, symbols[index], code)?;
-    }
-    Ok(code_sites)
-}
-
-/// The bodies `define_native_bodies` defines: the coded functions by declaration index, and the checked IR
-/// definitions that fold into no earlier one, each with its symbol. The definitions are in layout order: the
-/// bodies that loop before the bodies that run once (`runs_once`), each group in declaration order. Cranelift
-/// appends a defined function to `.text` in the order it is defined, so this order is the image's.
-fn partition_bodies(
-    functions: Vec<NativeFunction>,
-    (symbols, representatives): (&[cranelift_module::FuncId], &[usize]),
-    data_count: usize,
-) -> Result<(Vec<(usize, NativeCode)>, Vec<parallel::Definition>), String> {
-    let mut codes = Vec::new();
-    let mut definitions = Vec::new();
-    for (index, definition) in functions.into_iter().enumerate() {
-        match definition {
-            NativeFunction::Code(code) => codes.push((index, code)),
-            NativeFunction::Definition { .. } if representatives[index] != index => {}
-            NativeFunction::Definition { name, function, level } => {
-                check_native_references(&name, &function, symbols.len(), data_count)?;
-                definitions.push((index, name, symbols[index], function, level));
-            }
-            NativeFunction::Import { .. } => {}
-        }
-    }
-    definitions.sort_by_key(|(_, _, _, _, level)| runs_once(*level));
-    Ok((codes, definitions))
-}
-
-/// Whether a body compiled at `level` runs once, so is laid out after the bodies that loop: `Quick` is the level
-/// `Temperature::Once` takes (`aot::projection::temperature`).
-fn runs_once(level: CompileLevel) -> bool {
-    level == CompileLevel::Quick
-}
 
 /// Defines one compiled function's bytes under its symbol: its declaration index with its site table.
 fn define_compiled(

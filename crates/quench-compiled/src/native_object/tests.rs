@@ -12,7 +12,7 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 
 use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
-    NativeFunctionAddress, emit_native_module, emit_native_object,
+    NativeFunctionAddress, Temperature, emit_native_module, emit_native_object,
 };
 use cranelift_codegen::ir::AbiParam;
 use quench_compiled::compiled::closed_code;
@@ -47,7 +47,7 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
     NativeFunction::Definition {
         name: name.into(),
         function,
-        level: quench_emit::jit_backend::CompileLevel::Optimized,
+        temperature: Temperature::Hot,
     }
 }
 
@@ -97,7 +97,7 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
         vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
-            level: quench_emit::jit_backend::CompileLevel::Optimized,
+            temperature: Temperature::Hot,
         }],
     )
     .unwrap();
@@ -113,7 +113,7 @@ fn object_links_and_loads_relocated_program_data() {
         vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
-            level: quench_emit::jit_backend::CompileLevel::Optimized,
+            temperature: Temperature::Hot,
         }],
         vec![NativeData {
             name: "answer".into(),
@@ -211,7 +211,7 @@ fn data_called_as_a_function_is_a_diagnostic() {
         vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
-            level: quench_emit::jit_backend::CompileLevel::Optimized,
+            temperature: Temperature::Hot,
         }],
         vec![NativeData {
             name: "data".into(),
@@ -402,20 +402,33 @@ fn publishing_with_an_existing_isa_inlines_a_forward_leaf_call() {
     assert_eq!(link_and_run(bytes), Some(PROGRAM_EXIT_STATUS as i32));
 }
 
+/// A coded function of `temperature`. Its bytes are never run: the layout test only reads symbol addresses.
+fn coded(name: &str, temperature: Temperature) -> NativeFunction {
+    NativeFunction::Code(NativeCode {
+        name: name.into(),
+        signature: signature(),
+        code: vec![0; 4],
+        alignment: 1,
+        relocations: Vec::new(),
+        temperature,
+    })
+}
+
 #[test]
 fn bodies_that_loop_are_laid_out_before_bodies_that_run_once() {
     use object::{Object, ObjectSymbol};
-    let leveled = |name: &str, level| match function(name, None) {
+    let tempered = |name: &str, temperature| match function(name, None) {
         NativeFunction::Definition { name, function, .. } => {
-            NativeFunction::Definition { name, function, level }
+            NativeFunction::Definition { name, function, temperature }
         }
         _ => unreachable!("`function` builds a definition"),
     };
     let bytes = emit_native_object(
         "layout",
         vec![
-            leveled("once", quench_emit::jit_backend::CompileLevel::Quick),
-            leveled("hot", quench_emit::jit_backend::CompileLevel::Optimized),
+            tempered("once", Temperature::Once),
+            coded("hot_code", Temperature::Hot),
+            tempered("hot", Temperature::Hot),
         ],
     )
     .unwrap();
@@ -426,6 +439,8 @@ fn bodies_that_loop_are_laid_out_before_bodies_that_run_once() {
             .unwrap()
             .address()
     };
+    // One sort over both kinds: the hot coded body and the hot definition keep declaration order, then the once body.
+    assert!(address("hot_code") < address("hot"));
     assert!(address("hot") < address("once"));
 }
 
@@ -435,7 +450,7 @@ fn folding_preserves_data_bindings_through_direct_calls() {
     let load = |name: &str, data| NativeFunction::Definition {
         name: name.into(),
         function: program_loading_function(&*isa, data),
-        level: quench_emit::jit_backend::CompileLevel::Optimized,
+        temperature: Temperature::Hot,
     };
     let mut bodies = [
         load("a", 0), load("b", 1), load("copy", 0),

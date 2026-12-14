@@ -3,19 +3,19 @@
 //! the object is the one a sequential compile writes.
 
 use cranelift_codegen::ir;
+use super::Temperature;
 use cranelift_module::ModuleReloc;
-use quench_emit::jit_backend::CompileLevel;
 use quench_emit::jit_backend::code_sites::CodeSites;
 use std::sync::Mutex;
 
-/// The ISAs a module's bodies compile for: the module's own, and the one `CompileLevel::Quick` bodies compile for.
+/// The ISAs a module's bodies compile for: the module's own, and the one `Temperature::Once` bodies compile for.
 pub(super) type Isas<'a> = (
     &'a dyn cranelift_codegen::isa::TargetIsa,
     &'a dyn cranelift_codegen::isa::TargetIsa,
 );
 
-/// A defined function to compile: its declaration index, name, symbol, IR and level.
-pub(super) type Definition = (usize, String, cranelift_module::FuncId, ir::Function, CompileLevel);
+/// A defined function to compile: its declaration index, name, symbol, IR and temperature.
+pub(super) type Definition = (usize, String, cranelift_module::FuncId, ir::Function, Temperature);
 
 /// A defined function's compiled code, as `ObjectModule::define_function_bytes` takes it, with its site table.
 pub(super) struct Compiled {
@@ -26,11 +26,11 @@ pub(super) struct Compiled {
     pub(super) sites: CodeSites,
 }
 
-/// The ISA a body at `level` compiles for: the quick one for `Quick`, the module's own for every other level.
-fn isa_for<'a>((hot, quick): Isas<'a>, level: CompileLevel) -> &'a dyn cranelift_codegen::isa::TargetIsa {
-    match level {
-        CompileLevel::Quick => quick,
-        _ => hot,
+/// The ISA a body of `temperature` compiles for: the quick one for `Once`, the module's own for `Hot`.
+fn isa_for<'a>((hot, quick): Isas<'a>, temperature: Temperature) -> &'a dyn cranelift_codegen::isa::TargetIsa {
+    match temperature {
+        Temperature::Once => quick,
+        Temperature::Hot => hot,
     }
 }
 
@@ -71,10 +71,10 @@ fn drain(
     queue: &Mutex<std::iter::Enumerate<std::vec::IntoIter<Definition>>>,
 ) -> Vec<(usize, usize, Result<Compiled, String>)> {
     let mut done = Vec::new();
-    while let Some((order, (index, name, id, function, level))) =
+    while let Some((order, (index, name, id, function, temperature))) =
         queue.lock().ok().and_then(|mut queue| queue.next())
     {
-        let isa = isa_for(isas, level);
+        let isa = isa_for(isas, temperature);
         done.push((order, index, compile(isa, id, name, function)));
     }
     done

@@ -4,14 +4,14 @@
 //! (`function`).
 use super::function::{self, Signature};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
-use super::temperature::Temperature;
+use super::temperature;
 use quench_emit::jit_backend::CompileLevel;
 use quench_layers::engine::closed::Storage;
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
 use super::statics::{Data, RootedData};
-use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, emit_native_module_with_sites};
+use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_bindings::ImportAccess;
@@ -406,7 +406,7 @@ fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, P
             Ok(defined) => functions.push(NativeFunction::Definition {
                 name: function_symbol(unit, index),
                 function: defined,
-                level: Temperature::of(&unit.stage(), index).level(),
+                temperature: temperature::of(&unit.stage(), index),
             }),
             Err(refused) => {
                 builder_context = FunctionBuilderContext::new();
@@ -454,7 +454,7 @@ fn main_definition(image: &Image, bodies: &[u32]) -> NativeFunction {
     NativeFunction::Definition {
         name: "main".to_owned(),
         function,
-        level: CompileLevel::Quick,
+        temperature: Temperature::Once,
     }
 }
 
