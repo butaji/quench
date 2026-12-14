@@ -72,12 +72,12 @@ impl Vm {
             return self.disposal_result_promise(p, completion);
         };
         let resource_count = values.len();
-        let resources = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let resources = self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             values,
-        ));
+        );
         let result = self.with_call_roots([resources], |vm| vm.promise_object())?;
-        let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let state = self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             vec![
                 resources,
@@ -85,7 +85,7 @@ impl Vm {
                 completion,
                 result,
             ],
-        ));
+        );
         self.continue_async_disposal(p, state)?;
         Ok(result)
     }

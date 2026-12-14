@@ -93,7 +93,7 @@ impl Vm {
         // its restricted keys, which no cache records (`shape_property_lookup_function`).
         // One-based arrays expose `"length"` as an ordinary property as well.
         self.object_data(target)
-            .is_some_and(|data| !data.was_used_as_prototype())
+            .is_some_and(|_| !self.heap.object_was_used_as_prototype(target))
             && (self.heap.ordinary_object(target).is_some()
                 || self.heap.function(target).is_some()
                 || self
@@ -180,7 +180,7 @@ impl Vm {
         if (!keeps_shape
             || self
                 .object_data(target)
-                .is_some_and(|data| data.was_used_as_prototype()))
+                .is_some_and(|_| self.heap.object_was_used_as_prototype(target)))
             && self.atom.meta_hooks.nil_retained_proto_epoch.is_some()
             && !self.atom.meta_hooks.proto_mutated_after_nil
         {

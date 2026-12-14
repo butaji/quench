@@ -5,10 +5,10 @@ use crate::heap::mutation::Integrity;
 use crate::heap::{ArrayObject, Object};
 
 fn array(heap: &mut Heap) -> Value {
-    heap.alloc_array(ArrayObject::new(
+    heap.alloc_new_array(
         Object::new(Value::NULL),
         [Value::integer(1), Value::integer(2)],
-    ))
+    )
 }
 
 #[test]

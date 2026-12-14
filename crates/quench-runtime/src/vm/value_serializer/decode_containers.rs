@@ -118,10 +118,10 @@ impl Vm {
 
     pub(super) fn new_wire_array(&mut self) -> Value {
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_new_array(
             Self::empty_object(prototype),
             Vec::new(),
-        ))
+        )
     }
 
     pub(super) fn wire_read_array_trailer(

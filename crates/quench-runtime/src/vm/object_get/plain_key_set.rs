@@ -54,7 +54,7 @@ impl Vm {
     fn plain_write_refused(&self, object: Value, data: &Object, key: PropertyKey) -> bool {
         !data.is_extensible()
             || data.is_module_namespace()
-            || data.deferred_module().is_some()
+            || self.heap.object_deferred_module(object).is_some()
             || (self.meta_newindex_installed() && self.has_metatable(data))
             || matches!(key, PropertyKey::String(atom) if self.is_meta_hook_write_atom(atom) && self.is_metatable(data))
             || (data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
@@ -171,8 +171,8 @@ impl Vm {
         !(data.has_exotic_access()
             || data.has_side_descriptors()
             || data.has_indexed_descriptors()
-            || data.boxed_primitive().is_some()
-            || data.deferred_module().is_some()
+            || self.heap.object_boxed_primitive(object).is_some()
+            || self.heap.object_deferred_module(object).is_some()
             || self.is_global_object(object))
     }
 

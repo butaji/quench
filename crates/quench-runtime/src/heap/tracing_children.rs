@@ -5,6 +5,7 @@ use super::*;
 struct CellEdges<'a, F> {
     owner: Value,
     properties: &'a ValueArena,
+    extras: &'a ExtrasArena,
     work: &'a mut Vec<Value>,
     object_roots: &'a mut F,
     trace_kind: GcTraceKind,
@@ -17,6 +18,7 @@ impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> CellEdges<'_, F> 
             self.owner,
             object,
             self.properties,
+            self.extras,
             self.work,
             self.object_roots,
             self.trace_kind,
@@ -184,6 +186,7 @@ impl Heap {
         owner: Value,
         cell: &Cell,
         properties: &ValueArena,
+        extras: &ExtrasArena,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -192,6 +195,7 @@ impl Heap {
         let mut edges = CellEdges {
             owner,
             properties,
+            extras,
             work,
             object_roots,
             trace_kind,

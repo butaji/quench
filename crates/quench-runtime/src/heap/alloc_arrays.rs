@@ -27,11 +27,28 @@ impl Heap {
         self.alloc_admitted_array(object, prototype)
     }
 
+    /// `alloc_array` of `ArrayObject::new(object, elements)`, with the object's extras taken from the arena.
+    #[inline(always)]
+    pub(crate) fn alloc_new_array(&mut self, object: Object, elements: impl Into<ArrayElements>) -> Value {
+        let array = self.new_array(object, elements);
+        self.alloc_array(array)
+    }
+
+    /// `ArrayObject::new` of `object` and `elements`, with the extras arena this heap owns.
+    pub(crate) fn new_array(&mut self, object: Object, elements: impl Into<ArrayElements>) -> ArrayObject {
+        ArrayObject::new(object, elements, &mut self.extras_arena)
+    }
+
+    /// `ArrayObject::fresh` of `prototype` and `elements`, with the extras arena this heap owns.
+    pub(crate) fn fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> ArrayObject {
+        ArrayObject::fresh(prototype, elements, &mut self.extras_arena)
+    }
+
     /// `alloc_array` of a fresh array (`ArrayObject::fresh`) of `prototype` and `elements`,
     /// with the prototype as given rather than decoded back from the header.
     #[inline(always)]
     pub(crate) fn alloc_fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> Value {
-        let object = ArrayObject::fresh(prototype, elements);
+        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
         self.alloc_admitted_array(object, prototype)
     }
 
@@ -82,7 +99,7 @@ impl Heap {
             Some(run) => unsafe { ArrayElements::young(run, len, element) },
             None => ArrayElements::from_fn(len, element),
         };
-        let object = ArrayObject::fresh(prototype, elements);
+        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
         self.alloc_admitted_array(object, prototype)
     }
 
@@ -93,7 +110,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn alloc_holes_array(&mut self, prototype: Value, len: usize) -> Value {
         let elements = ArrayElements::double_holes(len);
-        let object = ArrayObject::fresh(prototype, elements);
+        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
         self.alloc_admitted_array(object, prototype)
     }
 
@@ -112,7 +129,7 @@ impl Heap {
             Some(run) => unsafe { ArrayElements::young_from_parts(run, parts) },
             None => ArrayElements::from_parts(parts),
         };
-        let object = ArrayObject::fresh(prototype, elements);
+        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
         self.alloc_admitted_array(object, prototype)
     }
 

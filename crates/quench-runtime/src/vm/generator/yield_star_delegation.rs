@@ -130,7 +130,7 @@ impl Vm {
         destination: u16,
         unwrapped: Value,
     ) -> Result<Value, JsError> {
-        let env = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let env = self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             vec![
                 generator,
@@ -139,7 +139,7 @@ impl Vm {
                 Value::FALSE,
                 Value::TRUE,
             ],
-        ));
+        );
         self.then_with_natives(
             p,
             unwrapped,

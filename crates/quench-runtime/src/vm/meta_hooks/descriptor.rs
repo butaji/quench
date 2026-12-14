@@ -27,7 +27,7 @@ impl Vm {
         if next_meta.is_some()
             && self
                 .object_data(target)
-                .is_some_and(|data| data.was_used_as_prototype() && data.proto().is_null())
+                .is_some_and(|data| self.heap.object_was_used_as_prototype(target) && data.proto().is_null())
         {
             self.invalidate_after_prototype_change(target, false);
         }
@@ -116,9 +116,8 @@ impl Vm {
         };
         if keep && self.atom.meta_hooks.atoms.is_some() {
             self.heap
-                .object_mutation(descriptor)
-                .expect("descriptor checked as object")
-                .set_descriptor_hooks(hooks);
+                .set_object_descriptor_hooks(descriptor, hooks)
+                .expect("descriptor checked as object");
         }
         hooks
     }
@@ -239,7 +238,7 @@ impl Vm {
         let retain_nil = !self.atom.meta_hooks.index_mutated
             && self
                 .object_data(target)
-                .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
+                .is_some_and(|d| !self.heap.object_was_used_as_prototype(target) && !d.proto().is_null());
         if retain_nil
             && !undefined
                 .iter()

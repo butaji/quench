@@ -49,13 +49,13 @@ fn assert_shared_array_census(heap: &Heap, payload_bytes: usize, header_bytes: u
 #[test]
 fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     let mut heap = Heap::new();
-    let empty_direct = heap.alloc_array(ArrayObject::new(plain_object(), ArrayElements::new()));
+    let empty_direct = heap.alloc_new_array(plain_object(), ArrayElements::new());
     assert_empty_array_census(&heap);
 
     let source = ArrayElements::from([Value::integer(1), Value::integer(2), Value::integer(3)]);
     let source_payload_bytes = source.capacity() * size_of::<Value>();
     let header_bytes = source.allocated_bytes() - source_payload_bytes;
-    let direct = heap.alloc_array(ArrayObject::new(plain_object(), source.clone()));
+    let direct = heap.alloc_new_array(plain_object(), source.clone());
     assert!(direct.direct_array_index().is_some());
     assert_shared_array_census(&heap, source_payload_bytes, header_bytes);
 

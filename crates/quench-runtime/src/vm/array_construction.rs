@@ -36,10 +36,10 @@ impl Vm {
         if length_units <= crate::heap::MAX_DENSE_ARRAY_HOLE_LENGTH {
             return Some(self.heap.alloc_holes_array(prototype, length_units));
         }
-        let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let array = self.heap.alloc_new_array(
             Self::empty_object(prototype),
             Vec::new(),
-        ));
+        );
         self.heap.sparse_set_length(array, length as usize);
         Some(array)
     }

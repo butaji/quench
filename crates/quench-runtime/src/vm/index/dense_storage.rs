@@ -134,7 +134,7 @@ impl Vm {
         let mapped = self
             .heap
             .object(object)
-            .is_some_and(|data| data.arguments_map().is_some());
+            .is_some_and(|_| self.heap.object_arguments_map(object).is_some());
         let Some(mut data) = self.heap.object_store_mutation(object, value) else {
             unreachable!("dense element replacement requires an object")
         };

@@ -68,8 +68,8 @@ impl Vm {
         value: Value,
         output: &WireOutput,
     ) -> Result<(), JsError> {
-        if let Some(object) = self.heap.object_record(value) {
-            if object.structured_serialization() != crate::heap::StructuredSerialization::Ordinary {
+        if self.heap.object_record(value).is_some() {
+            if self.heap.object_structured_serialization(value) != crate::heap::StructuredSerialization::Ordinary {
                 return self.wire_host_object(program, serializer, hooks, value);
             }
             if object.has_error_data() {

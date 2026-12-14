@@ -45,7 +45,7 @@ fn promoted_object_records_remember_their_young_children() {
 #[test]
 fn promoted_array_records_remember_their_young_string_elements() {
     promoted_owner_remembers_its_young_child(
-        |heap| heap.alloc_array(ArrayObject::new(plain_object(), vec![Value::UNDEFINED])),
+        |heap| heap.alloc_new_array(plain_object(), vec![Value::UNDEFINED]),
         |heap| heap.alloc_string("young element".into()),
         |heap, owner, child| {
             heap.array_elements_mut(owner)

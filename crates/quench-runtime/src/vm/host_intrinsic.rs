@@ -235,7 +235,7 @@ impl Vm {
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
             || self.has_metatable(arr)
-            || arr.has_value_keys()
+            || self.heap.object_has_value_keys(tbl)
             || arr.has_indexed_descriptors()
             || arr.is_frozen()
             || self.heap.sparse_length(tbl).is_some()
@@ -256,7 +256,7 @@ impl Vm {
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
             || self.has_metatable(arr)
-            || arr.has_value_keys()
+            || self.heap.object_has_value_keys(tbl)
             || arr.has_indexed_descriptors()
             || arr.is_frozen()
             || !arr.is_extensible()
@@ -330,7 +330,7 @@ impl Vm {
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
             || self.has_metatable(arr)
-            || arr.has_value_keys()
+            || self.heap.object_has_value_keys(tbl)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;

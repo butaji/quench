@@ -39,8 +39,8 @@ fn for_each_promotion_age(mut scenario: impl FnMut(&mut Heap, PromotionAge)) {
 }
 
 fn minor_collection_traces_remembered_edges(heap: &mut Heap) {
-    let owner = heap.alloc_array(ArrayObject::new(plain_object(), vec![Value::UNDEFINED]));
-    let sparse = heap.alloc_array(ArrayObject::new(plain_object(), Vec::new()));
+    let owner = heap.alloc_new_array(plain_object(), vec![Value::UNDEFINED]);
+    let sparse = heap.alloc_new_array(plain_object(), Vec::new());
     heap.collect([owner, sparse]);
 
     let child = heap.alloc(Cell::Error("dense child".into()));
@@ -124,7 +124,7 @@ fn assert_unreferenced_old_owner_dies_at_full(
 
 fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age: PromotionAge) {
     let owner = heap.alloc_object(plain_object());
-    let array = heap.alloc_array(ArrayObject::new(plain_object(), vec![Value::UNDEFINED]));
+    let array = heap.alloc_new_array(plain_object(), vec![Value::UNDEFINED]);
     assert!(owner.direct_object_index().is_some());
     assert!(array.direct_array_index().is_some());
     heap.collect([owner, array]);

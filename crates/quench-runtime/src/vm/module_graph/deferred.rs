@@ -46,7 +46,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let Some(module) = self
             .object_data(namespace)
-            .and_then(|object| object.deferred_module().cloned())
+            .and_then(|_| self.heap.object_deferred_module(namespace).cloned())
         else {
             return Ok(namespace);
         };
@@ -137,7 +137,7 @@ impl Vm {
         // Only a deferred namespace can evaluate; most objects are rejected before the key.
         if !self
             .object_data(namespace)
-            .is_some_and(|object| object.deferred_module().is_some())
+            .is_some_and(|_| self.heap.object_deferred_module(namespace).is_some())
         {
             return Ok(());
         }

@@ -34,6 +34,7 @@ use super::{
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
+use super::extras_arena::ExtrasArena;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -65,6 +66,7 @@ macro_rules! parallel_mark_view {
         struct ParallelMarkView<'heap> {
             slots: &'heap SlotArena,
             properties: &'heap ValueArena,
+            extras: &'heap ExtrasArena,
             collection_arenas: &'heap CollectionArenas,
             marks: &'heap [AtomicU64],
             $($view: ParallelRecordMarks<'heap, $elem>,)*
@@ -86,6 +88,7 @@ macro_rules! parallel_mark_view {
                 Self {
                     slots: &heap.slots,
                     properties: &heap.properties,
+                    extras: &heap.extras_arena,
                     collection_arenas: &heap.collection_arenas,
                     marks: &heap.marks,
                     $($view: heap.$field.parallel_marks(),)*

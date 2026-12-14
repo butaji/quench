@@ -108,8 +108,8 @@ impl Vm {
     }
 
     pub(in crate::vm) fn constructed_name(&self, value: Value) -> Option<JsString> {
-        let object = self.object_data(value)?;
-        if object.was_used_as_prototype() {
+        self.object_data(value)?;
+        if self.heap.object_was_used_as_prototype(value) {
             return None;
         }
         if let Some((constructor, new_target_is_base)) = shape_names(&self.shapes, object.shape()).1

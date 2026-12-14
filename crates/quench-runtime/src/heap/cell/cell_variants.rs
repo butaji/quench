@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 #[rustfmt::skip]
 pub enum Cell {
     ArrayBuffer {

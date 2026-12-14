@@ -28,8 +28,8 @@ impl Vm {
         let object = self.heap.ordinary_object(target)?;
         (object.is_extensible()
             && !object.is_arguments_object()
-            && object.boxed_primitive().is_none()
-            && object.stack_data().is_none()
+            && self.heap.object_boxed_primitive(target).is_none()
+            && self.heap.object_stack_data(target).is_none()
             && !object.has_error_data())
         .then(|| object.shape())
     }

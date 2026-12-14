@@ -28,10 +28,11 @@ impl Vm {
             smallvec::SmallVec::<[u32; crate::heap::INHERITED_FIELD_CACHE_MAX_DEPTH]>::new();
         let mut link = prototype;
         for _ in 0..depth {
-            let object = self.heap.object(link)?;
-            if !object.was_used_as_prototype() {
+            self.heap.object(link)?;
+            if !self.heap.object_was_used_as_prototype(link) {
                 return None;
             }
+            let object = self.heap.object(link)?;
             subjects.push(object.watched_subject()?);
             link = object.proto();
         }

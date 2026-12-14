@@ -307,7 +307,7 @@ impl Vm {
                 .shape_entries(object.shape())
                 .nth(FUNCTION_NATIVE_NAME_DESCRIPTOR_INDEX)
                 .is_some_and(|(candidate, _)| candidate == key)
-            && (!object.was_used_as_prototype() || object.prototype_lookup_ready())
+            && (!self.heap.object_was_used_as_prototype(function) || self.heap.object_prototype_lookup_ready(function))
     }
 
     pub(super) fn reconfigure_function_name(&mut self, function: Value, key: PropertyKey) {
@@ -401,14 +401,13 @@ impl Vm {
     fn prepare_receiver_prototype_lookup(&mut self, receiver: Value) {
         let mut current = receiver;
         while let Some(data) = self.object_data(current) {
-            if self.proxy_parts(current).is_some() || data.prototype_lookup_ready() {
+            if self.proxy_parts(current).is_some() || self.heap.object_prototype_lookup_ready(current) {
                 break;
             }
             let next = data.proto();
             self.heap
-                .object_mutation(current)
-                .expect("lookup object")
-                .prepare_prototype_lookup();
+                .prepare_object_prototype_lookup(current)
+                .expect("lookup object");
             current = next;
         }
     }

@@ -7,7 +7,7 @@ use crate::HostExecutionContext;
 /// What a `Cell::Promise` owns, in one allocation: the promise's ordinary object and its
 /// state. Two boxes cost a promise an allocation header and a rounding more (200k live
 /// promises: 177 -> 186 MiB).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct PromiseCell {
     pub(crate) object: Object,
     pub(crate) record: PromiseRecord,

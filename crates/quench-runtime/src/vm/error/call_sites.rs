@@ -20,10 +20,10 @@ impl Vm {
             roots.push(root);
             sites.push(self.heap.root_value(root).unwrap());
         }
-        let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
+        let array = self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             sites,
-        ));
+        );
         for root in roots {
             self.heap.release_root(root);
         }
@@ -45,9 +45,8 @@ impl Vm {
         }
         let site = self.heap.alloc_object(object);
         self.heap
-            .object_mutation(site)
-            .expect("CallSite is an ordinary object")
-            .set_stack_data(StackData::CallSite(record.clone()));
+            .set_object_stack_data(site, StackData::CallSite(record.clone()))
+            .expect("CallSite is an ordinary object");
         site
     }
 

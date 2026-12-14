@@ -56,7 +56,7 @@ fn check_shape_departure(change: Change, inline: bool) {
     let mut heap = Heap::new();
     heap.track_slot_representations(&[(0, None), (1, None), (1, None), (2, Some((1, 1)))]);
     let (storage, values) = heap.initial_object_storage(1, &[Value::integer(1)], inline);
-    let object = heap.alloc_object(Object::with_property_storage(Value::NULL, storage, values));
+    let object = heap.alloc_object_with_storage(Value::NULL, storage, values);
     let reader = subscribe_publication_reader(&mut heap);
     let unrelated: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true), Default::default()));
     assert!(heap.properties.subscribe_shape(2, &unrelated));
@@ -113,7 +113,7 @@ fn publish_family(
     object: Object,
 ) -> Value {
     if let PublicationFamily::Array = family {
-        heap.alloc_array(ArrayObject::new(object, Vec::<Value>::new()))
+        heap.alloc_new_array(object, Vec::<Value>::new())
     } else if let PublicationFamily::Iterator = family {
         heap.alloc_iterator(IteratorRecord {
             object,

@@ -184,10 +184,10 @@ impl Vm {
     /// which it takes off the stack.
     fn template_array_step(&mut self, values: &mut Vec<Value>, count: usize) -> Value {
         let elements = values.split_off(values.len() - count);
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_new_array(
             Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
             elements,
-        ))
+        )
     }
 
     /// The object a `LiteralStep::Object` step makes of the site's last values on the build stack,

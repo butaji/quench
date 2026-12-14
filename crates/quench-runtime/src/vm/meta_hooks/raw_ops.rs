@@ -54,7 +54,7 @@ impl Vm {
             return Value::UNDEFINED;
         };
         self.object_data(target)
-            .and_then(|data| data.value_key_get(norm))
+            .and_then(|_| self.heap.object_value_key_get(target, norm))
             .unwrap_or(Value::UNDEFINED)
     }
 
@@ -169,7 +169,8 @@ impl Vm {
         } else {
             key.as_int().and_then(|n| usize::try_from(n).ok())?
         };
-        let in_map = array.has_value_keys() && array.value_key_get(norm).is_some();
+        let in_map = self.heap.object_has_value_keys(target)
+            && self.heap.object_value_key_get(target, norm).is_some();
         Some((one_based, slot, array.element_len(), in_map))
     }
 
@@ -248,7 +249,8 @@ impl Vm {
         let array = self.heap.array(target)?;
         (array.is_one_based()
             && slot < array.element_len()
-            && (!array.has_value_keys() || array.value_key_get(norm).is_none()))
+            && (!self.heap.object_has_value_keys(target)
+                || self.heap.object_value_key_get(target, norm).is_none()))
         .then_some(slot)
     }
 
@@ -407,10 +409,10 @@ impl Vm {
         let Some(norm) = self.normalize_table_key(key) else {
             return Err(self.next_error(p, "invalid key to 'next'"));
         };
-        let Some(data) = self.object_data(target) else {
+        if self.object_data(target).is_none() {
             return Err(self.next_error(p, "invalid key to 'next'"));
-        };
-        data.value_key_next(norm)
+        }
+        self.heap.object_value_key_next(target, norm).unwrap_or(Err(()))
             .map_err(|()| self.next_error(p, "invalid key to 'next'"))
     }
 }

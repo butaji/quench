@@ -95,7 +95,7 @@ impl Vm {
         iterator: Value,
         close_on_rejection: bool,
     ) -> Value {
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
+        self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
             vec![
                 if done { Value::TRUE } else { Value::FALSE },
@@ -106,7 +106,7 @@ impl Vm {
                     Value::FALSE
                 },
             ],
-        ))
+        )
     }
 
     pub(in crate::vm) fn async_from_sync_value(

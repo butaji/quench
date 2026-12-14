@@ -146,10 +146,10 @@ impl NumericFrame<Concrete> for Probe {}
 
 /// An array of `elements` in `heap`, and a probe frame holding it in register 0 and `key` in 1.
 fn array_of(heap: &mut Heap, elements: &[Value]) -> Value {
-    heap.alloc_array(ArrayObject::new(
+    heap.alloc_new_array(
         Object::new(Value::NULL),
         elements.to_vec(),
-    ))
+    )
 }
 
 fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {

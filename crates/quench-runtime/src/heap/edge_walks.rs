@@ -12,6 +12,7 @@ impl Heap {
         owner: Value,
         object: &Object,
         properties: &ValueArena,
+        extras: &ExtrasArena,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -21,6 +22,7 @@ impl Heap {
             owner,
             object,
             properties,
+            extras,
             |_, _, _| false,
             work,
             object_roots,
@@ -39,6 +41,7 @@ impl Heap {
         owner: Value,
         object: &Object,
         properties: &ValueArena,
+        extras: &ExtrasArena,
         mut mark_leaf: impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -60,8 +63,8 @@ impl Heap {
                 }
             }))
         } else {
-            Self::push_extras_roots(owner, object, work, object_roots, trace_kind, last_proto);
-            object.inline_properties()
+            Self::push_extras_roots(owner, object, extras, work, object_roots, trace_kind, last_proto);
+            object.inline_properties(extras)
         };
         if let Some(values) = inline {
             Self::push_inline_values(values, work, &mut mark_leaf, last_proto);
@@ -75,6 +78,7 @@ impl Heap {
     pub(super) fn push_extras_roots(
         owner: Value,
         object: &Object,
+        extras: &ExtrasArena,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -88,7 +92,7 @@ impl Heap {
             object.was_used_as_prototype(),
             work,
         );
-        object.visit_extras_roots(|value| work.push(value));
+        object.visit_extras_roots(extras, |value| work.push(value));
         // An array's elements are its walk's own (`array_children`); any other object keeps
         // its indexed store in its extras, so only this branch reaches one.
         if !object.is_array() {
@@ -162,6 +166,7 @@ impl Heap {
         owner: Value,
         array: &ArrayObject,
         properties: &ValueArena,
+        extras: &ExtrasArena,
         mut mark_string: impl FnMut(RecordId) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -172,6 +177,7 @@ impl Heap {
             owner,
             array,
             properties,
+            extras,
             work,
             object_roots,
             trace_kind,
@@ -282,6 +288,7 @@ impl Heap {
         owner: Value,
         function: &FunctionRecord,
         properties: &ValueArena,
+        extras: &ExtrasArena,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -291,6 +298,7 @@ impl Heap {
             owner,
             &function.object,
             properties,
+            extras,
             work,
             object_roots,
             trace_kind,

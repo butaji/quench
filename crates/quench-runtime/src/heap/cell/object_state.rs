@@ -302,16 +302,16 @@ impl Object {
         self.aux() & crate::value_vec::EXOTIC_ACCESS != 0
     }
     #[inline(always)]
-    pub(super) fn brand(&self, extras: &ExtrasArena) -> ObjectBrand {
+    pub(crate) fn brand(&self, extras: &ExtrasArena) -> ObjectBrand {
         self.rare(extras)
             .map_or(ObjectBrand::Ordinary, |rare| rare.brand)
     }
     #[inline(always)]
-    pub(super) fn element_facts(&self, extras: &ExtrasArena) -> ElementFacts {
+    pub(crate) fn element_facts(&self, extras: &ExtrasArena) -> ElementFacts {
         self.extras(extras)
             .map_or(ElementFacts(0), |record| ElementFacts(record.element_facts))
     }
-    pub(super) fn mark_element_fact(&mut self, extras: &mut ExtrasArena, bit: u8) {
+    pub(crate) fn mark_element_fact(&mut self, extras: &mut ExtrasArena, bit: u8) {
         self.extras_mut(extras).element_facts |= bit;
     }
     #[inline]

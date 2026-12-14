@@ -224,10 +224,10 @@ impl Vm {
     ) -> Option<Option<bool>> {
         match self.heap.ordinary_object(object) {
             Some(data) => {
-                if data.is_module_namespace() || data.deferred_module().is_some() {
+                if data.is_module_namespace() || self.heap.object_deferred_module(object).is_some() {
                     return None;
                 }
-                if !data.is_arguments_object() && data.boxed_primitive().is_none() {
+                if !data.is_arguments_object() && self.heap.object_boxed_primitive(object).is_none() {
                     let shape = data.shape();
                     return self.shape_own_query::<ENUMERABLE>(shape, key);
                 }
@@ -235,7 +235,7 @@ impl Vm {
             None => {
                 if matches!(self.heap.get(object), Some(Cell::Proxy { .. }))
                     || !self.object_data(object).is_some_and(|data| {
-                        !data.is_module_namespace() && data.deferred_module().is_none()
+                        !data.is_module_namespace() && self.heap.object_deferred_module(object).is_none()
                     })
                 {
                     return None;
