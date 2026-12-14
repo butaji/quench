@@ -82,6 +82,8 @@ pub struct Objects {
     /// Pool index to named property, excluding keys that may alias elements.
     pub(super) string_keys: Vec<Option<u32>>,
     pub(super) prototype: u32,
+    /// The atom `__proto__`: a store of it replaces a record's chain (`redirected`).
+    pub(super) proto_atom: u32,
     /// The atoms `undefined` and `null` name as keys.
     pub(super) nullish: [u32; 2],
     pub(super) length: u32,
@@ -111,6 +113,7 @@ impl Objects {
             }
         };
         let (prototype, length) = (atom("prototype"), atom("length"));
+        let proto_atom = atom("__proto__");
         let nullish = [atom("undefined"), atom("null")];
         let value_of = atom("valueOf");
         Self {
@@ -120,6 +123,7 @@ impl Objects {
                 .map(|site| site.atoms.to_vec())
                 .collect(),
             prototype,
+            proto_atom,
             length,
             nullish,
             value_of,
@@ -201,12 +205,19 @@ impl Abstract {
             return Some(Slot::ANY);
         }
         let site = self.holder_site(holder.1);
-        Some(self.site_load(site, atom, &mut Vec::new()))
+        Some(self.site_load(site, atom, &mut Vec::new(), &[]))
     }
 
-    /// The read of `atom` from the records of `site`: its own cell, then what its link reads.
+    /// The read of `atom` from the records of `site`: its own cell, then what its link reads. A
+    /// cell `stored` proves present is the whole read.
     #[cold]
-    pub(super) fn site_load(&mut self, site: Site, atom: u32, seen: &mut Vec<Site>) -> Slot {
+    pub(super) fn site_load(
+        &mut self,
+        site: Site,
+        atom: u32,
+        seen: &mut Vec<Site>,
+        stored: &[super::abstract_bindings::Stored],
+    ) -> Slot {
         if seen.contains(&site) {
             return Slot::UNSET;
         }
@@ -216,21 +227,21 @@ impl Abstract {
         }
         let (position, allocation) = self.sites[site as usize];
         let own = self.own(site, atom);
-        if self.objects.definite.contains(&(site, atom)) {
+        if self.objects.definite.contains(&(site, atom)) || self.proven_field(site, atom, stored) {
             return own;
         }
         let inherited = match self.objects.links.get(&site).copied() {
             Some(link) if records(self, link) => {
                 let links = self.sites(link.value).to_vec();
                 links.into_iter().fold(Slot::UNSET, |read, at| {
-                    let one = self.site_load(at, atom, seen);
+                    let one = self.site_load(at, atom, seen, stored);
                     read.join(self, one)
                 })
             }
             // No value reached the link yet: nothing is read through it yet either.
             Some(link) if link.ty == Type::NEVER => Slot::UNSET,
             Some(_) => Slot::ANY,
-            None => self.chain_end(site, (position, allocation), atom, seen),
+            None => self.chain_end(site, (position, allocation), atom, seen, stored),
         };
         own.join(self, inherited)
     }
@@ -323,6 +334,9 @@ impl Abstract {
         }
         if atom == self.objects.length {
             self.holed(base);
+        }
+        if atom == self.objects.proto_atom {
+            self.redirected(base);
         }
         let sites = self.sites(base.value).to_vec();
         for site in sites {
