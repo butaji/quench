@@ -1,6 +1,6 @@
 //! The compile of a module's defined functions on one worker per available CPU: a function's compile needs only
-//! the function, its symbol and the target, and the module takes the compiled bytes in declaration order, so the
-//! object is the one a sequential compile writes.
+//! the function, its symbol and the target, and the module takes the compiled bytes in the order they were given, so
+//! the object is the one a sequential compile writes.
 
 use cranelift_codegen::ir;
 use cranelift_module::ModuleReloc;

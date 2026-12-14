@@ -144,9 +144,8 @@ pub fn emit_native_module_with_sites(
 /// The site table of one defined function, by its declaration index.
 type DefinedSites = (u32, quench_emit::jit_backend::code_sites::CodeSites);
 
-/// Defines each function of `functions` in declaration order: code as it is, and the IR definitions compiled on
-/// workers (`parallel`), but a definition that folds into an earlier one (`fold`). The defined functions' site
-/// tables, by declaration index.
+/// Defines the bodies of `functions` in layout order (`partition_bodies`): the IR definitions compiled on workers
+/// (`parallel`), then the coded functions. Each definition's site table is recorded in that same order.
 fn define_native_bodies(
     module: &mut ObjectModule,
     isas: parallel::Isas<'_>,
@@ -155,24 +154,20 @@ fn define_native_bodies(
     data_count: usize,
 ) -> Result<Vec<DefinedSites>, String> {
     let (codes, definitions) = partition_bodies(functions, (symbols, representatives), data_count)?;
-    let mut compiled = parallel::compile_all(isas, definitions)?
-        .into_iter()
-        .peekable();
     let mut code_sites = Vec::new();
-    for (index, code) in codes {
-        while let Some((at, body)) = compiled.next_if(|(at, _)| *at < index) {
-            code_sites.push(define_compiled(module, symbols[at], at, body)?);
-        }
-        define_code(module, symbols[index], code)?;
-    }
-    for (at, body) in compiled {
+    for (at, body) in parallel::compile_all(isas, definitions)? {
         code_sites.push(define_compiled(module, symbols[at], at, body)?);
+    }
+    for (index, code) in codes {
+        define_code(module, symbols[index], code)?;
     }
     Ok(code_sites)
 }
 
 /// The bodies `define_native_bodies` defines: the coded functions by declaration index, and the checked IR
-/// definitions that fold into no earlier one, each with its symbol.
+/// definitions that fold into no earlier one, each with its symbol. The definitions are in layout order: the
+/// bodies that loop before the bodies that run once (`runs_once`), each group in declaration order. Cranelift
+/// appends a defined function to `.text` in the order it is defined, so this order is the image's.
 fn partition_bodies(
     functions: Vec<NativeFunction>,
     (symbols, representatives): (&[cranelift_module::FuncId], &[usize]),
@@ -191,7 +186,14 @@ fn partition_bodies(
             NativeFunction::Import { .. } => {}
         }
     }
+    definitions.sort_by_key(|(_, _, _, _, level)| runs_once(*level));
     Ok((codes, definitions))
+}
+
+/// Whether a body compiled at `level` runs once, so is laid out after the bodies that loop: `Quick` is the level
+/// `Temperature::Once` takes (`aot::projection::temperature`).
+fn runs_once(level: CompileLevel) -> bool {
+    level == CompileLevel::Quick
 }
 
 /// Defines one compiled function's bytes under its symbol: its declaration index with its site table.

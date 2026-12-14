@@ -403,6 +403,33 @@ fn publishing_with_an_existing_isa_inlines_a_forward_leaf_call() {
 }
 
 #[test]
+fn bodies_that_loop_are_laid_out_before_bodies_that_run_once() {
+    use object::{Object, ObjectSymbol};
+    let leveled = |name: &str, level| match function(name, None) {
+        NativeFunction::Definition { name, function, .. } => {
+            NativeFunction::Definition { name, function, level }
+        }
+        _ => unreachable!("`function` builds a definition"),
+    };
+    let bytes = emit_native_object(
+        "layout",
+        vec![
+            leveled("once", quench_emit::jit_backend::CompileLevel::Quick),
+            leveled("hot", quench_emit::jit_backend::CompileLevel::Optimized),
+        ],
+    )
+    .unwrap();
+    let file = object::File::parse(bytes.as_slice()).unwrap();
+    let address = |name: &str| {
+        file.symbols()
+            .find(|symbol| symbol.name().ok() == Some(name))
+            .unwrap()
+            .address()
+    };
+    assert!(address("hot") < address("once"));
+}
+
+#[test]
 fn folding_preserves_data_bindings_through_direct_calls() {
     let isa = quench_emit::jit_backend::target_isa().unwrap();
     let load = |name: &str, data| NativeFunction::Definition {
