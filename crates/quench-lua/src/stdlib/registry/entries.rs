@@ -76,11 +76,11 @@ quench_runtime::host_functions! {
     }
     TABLE {
         method "tbl_insert" (2, beside) => tc::host_tbl_insert as "insert", SequenceAppendOneBased;
-        method "tbl_remove" (1, beside) => tc::host_tbl_remove as "remove";
+        method "tbl_remove" (1, beside) => tc::host_tbl_remove as "remove", SequenceRemoveOneBased;
         method "tbl_concat" (1, beside) => tc::host_tbl_concat as "concat", SequenceConcatOneBased;
         method "tbl_sort" (1, beside) => tc::host_tbl_sort as "sort";
         method "tbl_pack" (0, beside) => tc::host_tbl_pack as "pack";
-        method "tbl_unpack" (1, beside) => tc::host_tbl_unpack as "unpack";
+        method "tbl_unpack" (1, beside) => tc::host_tbl_unpack as "unpack", SequenceUnpackOneBased;
         method "tbl_move" (4, beside) => tc::host_tbl_move as "move";
     }
     STRING {
