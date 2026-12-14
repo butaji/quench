@@ -23,10 +23,18 @@ macro_rules! chains {
         )),*]
     };
 }
+/// The number of `FUSED_CHAINS` entries whose family is `FUSED_WINDOW` (`chain_family`).
+const WINDOW_CHAIN_COUNT: usize =
+    quench_runtime::staged::chain_family_count(quench_runtime::staged::FUSED_WINDOW);
+
+/// The `FUSED_CHAINS` entries a window local's row may head, in table order.
+const WINDOW_CHAINS: [usize; WINDOW_CHAIN_COUNT] =
+    quench_runtime::staged::chain_family_indices(quench_runtime::staged::FUSED_WINDOW);
+
 // The window chains: a chain whose first row is a window local's (`FLAG_WINDOW`) installs its window
 // record (`FUSED_WINDOW`), whose links all run at the window's flag. The indices name `FUSED_CHAINS`.
 macro_rules! window_chains {
-    ($($chain:literal),*) => {
+    ($($chain:expr),*) => {
         [$((
             chain_row::<{ link!($chain, 0) }, { link!($chain, 1) }, { link!($chain, 2) }, { link!($chain, 3) }, { quench_runtime::staged::FUSED_WINDOW }>(),
             quench_runtime::staged::chain_raw_eligible(quench_runtime::staged::FUSED_CHAINS[$chain]),
@@ -41,9 +49,9 @@ fn plain_chain_table() -> [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()]
     quench_runtime::with_fused_chains!(chains)
 }
 
-/// The window chains' install table (`window_chains!`).
-fn window_chain_table() -> [ChainRow; 2] {
-    window_chains!(0, 1)
+/// The window chains' install table (`window_chains!`), in `WINDOW_CHAINS` order.
+fn window_chain_table() -> [ChainRow; WINDOW_CHAIN_COUNT] {
+    window_chains!(WINDOW_CHAINS[0], WINDOW_CHAINS[1])
 }
 
 /// The opcodes a chain record runs, in order: the links of its image (`seq` of leaves), up to its last.
@@ -107,8 +115,11 @@ fn matching_chain<'a>(
         .map(|index| &plain[index])
         .find(matches(plain_row));
     plain_match.or_else(|| {
-        table_bits(candidates)
-            .filter_map(|index| window.get(index))
+        WINDOW_CHAINS
+            .iter()
+            .zip(window)
+            .filter(|(index, _)| candidates & (1u128 << **index) != 0)
+            .map(|(_, chain)| chain)
             .find(matches(is_window_row))
     })
 }

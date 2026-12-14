@@ -158,11 +158,17 @@ macro_rules! build_fused_rows {
 
 const FUSED_ROW_COUNT: usize = with_fused_rows!(count_fused_rows);
 
+/// Whether a fused pair or chain whose head row is `head` is a window one: `head` is a local access row
+/// (`local_access_row`, the rows a window's local takes its window row for).
+pub const fn window_head(head: Op) -> bool {
+    local_access_row(head).is_some()
+}
+
 /// The family of the pair `a`, `b`, derived from the rows' facts (`FUSED_ROWS`' family column):
-/// `FUSED_WINDOW` where `a` is a local access row (`local_access_row`, the rows a window's local takes its window
-/// row for), `FUSED_RAW` where both rows are Number operators (`keeps_raw_number`), else `FUSED_PLAIN`.
+/// `FUSED_WINDOW` where `window_head(a)`, `FUSED_RAW` where both rows are Number operators (`keeps_raw_number`),
+/// else `FUSED_PLAIN`.
 pub const fn fusion_family(a: Op, b: Op) -> u8 {
-    if local_access_row(a).is_some() {
+    if window_head(a) {
         FUSED_WINDOW
     } else if a.keeps_raw_number() && b.keeps_raw_number() {
         FUSED_RAW

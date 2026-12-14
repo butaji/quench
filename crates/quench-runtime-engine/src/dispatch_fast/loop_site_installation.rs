@@ -7,6 +7,14 @@ use quench_runtime::vm::specializations::Specializations;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
 const MOVE_PAIR_SPAN: usize = 2;
+/// The links of a move pair followed by a jump, the `FUSED_CHAINS` entry (`fuse_chains`) whose head record
+/// `fused_into` tests.
+const MOVE_PAIR_JUMP: [u16; quench_rows::image::CHAIN_LINKS] = [
+    quench_runtime::staged::MOVE_ROW,
+    quench_runtime::staged::MOVE_ROW,
+    quench_runtime::staged::JUMP_ROW,
+    quench_rows::image::NO_OP,
+];
 
 /// Whether a record holds an own-field hint (`LaneInstruction::field_hint`) in a `field`
 /// operand: every field read or store's of its receiver, and a global name access's or top-level
@@ -133,7 +141,7 @@ fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize
     // jumps, and a move or add never fuses into a hot OSR latch (`then_fuses`), so only a move
     // chain can sit ahead of one.
     let pair = pc >= MOVE_PAIR_SPAN
-        && records[pc - MOVE_PAIR_SPAN].kind() == move_pair_jump_handler().kind();
+        && records[pc - MOVE_PAIR_SPAN].kind().image().as_chain() == Some(MOVE_PAIR_JUMP);
     // A branch table takes its entry's jump offset the same way (`row_jump`, `Edge::Entry`):
     // babel-minify-wtb's generator `switch` under --jit jumped to a site read as an offset.
     pair || table_entries.contains(pc)
