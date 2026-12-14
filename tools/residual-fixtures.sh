@@ -8,7 +8,7 @@
 # Usage: tools/residual-fixtures.sh QUENCH_BINARY
 Q=$1; ROOT=$(cd "$(dirname "$0")/.." && pwd); D=$ROOT/quench-bench/residual-fixtures; W=$(mktemp -d); fail=0
 while IFS='|' read -r run status line kind; do
-  file=${run%% *}; args=${run#* }; modes='--no-jit --b-jit --u-jit default'
+  file=${run%% *}; case $run in *' '*) args=${run#* };; *) args=;; esac; modes='--no-jit --b-jit --u-jit default'
   # An "engine" fixture is one the residual compiler refuses: it has no AOT build, so the aot mode is skipped.
   if [ "$kind" = aot ]; then modes="$modes aot"
     "$Q" compile "$D/$file" -o "$W/${file%.js}" --report "$W/${file%.js}.json" >/dev/null 2>&1 || { echo "FAIL $file: compile refused or failed"; fail=1; continue; }
