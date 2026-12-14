@@ -253,7 +253,7 @@ view_handler! {
                 // A register's `length`: an array's or a string's, as the site's tier decided.
                 let machine = unsafe { vm(script) };
                 frame.plan = Some(RecordPlan::length(if const { FLAG == crate::dispatch_fast::ARRAY_LENGTH_SITE } {
-                    quench_runtime::staged::ic::IcOp::ArrayLength { records: machine.heap_reads().live_array_records() as u64 }
+                    quench_runtime::staged::ic::IcOp::ArrayLength { records: bind_array_records(&mut stage, machine) }
                 } else {
                     quench_runtime::staged::ic::IcOp::StringLength { strings: machine.heap_reads().live_string_bases() }
                 }));

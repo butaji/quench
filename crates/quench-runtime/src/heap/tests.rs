@@ -16,6 +16,11 @@ mod write_barrier;
 
 mod parallel;
 
+fn share_array(heap: &mut Heap, elements: &ArrayElements) -> Value {
+    let shared = elements.retain(heap.element_arena_mut());
+    heap.alloc_fresh_array(Value::NULL, shared)
+}
+
 fn plain_object() -> Object {
     Object::new(Value::NULL)
 }
@@ -44,8 +49,8 @@ fn minor_collection_traces_remembered_edges(heap: &mut Heap) {
     heap.collect([owner, sparse]);
 
     let child = heap.alloc(Cell::Error("dense child".into()));
-    if let Some(elements) = heap.array_elements_mut(owner) {
-        elements.make_mut().set(0, child);
+    if let Some((elements, arena)) = heap.array_elements_mut(owner) {
+        elements.make_mut(arena).set(arena, 0, child);
     }
     let sparse_child = heap.alloc(Cell::Error("sparse child".into()));
     let sparse_index = MAX_DENSE_ARRAY_HOLE_LENGTH + 1;
@@ -58,8 +63,8 @@ fn minor_collection_traces_remembered_edges(heap: &mut Heap) {
     assert!(heap.get(sparse_child).is_some());
     assert!(heap.get(garbage).is_none());
 
-    if let Some(elements) = heap.array_elements_mut(owner) {
-        elements.make_mut().set(0, Value::UNDEFINED);
+    if let Some((elements, arena)) = heap.array_elements_mut(owner) {
+        elements.make_mut(arena).set(arena, 0, Value::UNDEFINED);
     }
     heap.collect([owner, sparse]);
     assert!(heap.get(child).is_none());
@@ -136,10 +141,8 @@ fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age:
         .unwrap()
         .set_inline_property(0, child);
     let element = heap.alloc_object(plain_object());
-    heap.array_elements_mut(array)
-        .unwrap()
-        .make_mut()
-        .set(0, element);
+    let (elements, arena) = heap.array_elements_mut(array).unwrap();
+    elements.make_mut(arena).set(arena, 0, element);
     let garbage = heap.alloc_object(plain_object());
     // The barrier logged both owners, so they are young until the minor traces them.
     assert!(!heap.is_old(owner) && !heap.is_old(array));

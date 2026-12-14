@@ -332,12 +332,12 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     }
 
     #[inline(always)]
-    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn addition_records(&mut self, stage: &mut Concrete) -> Option<u64> {
         // SAFETY: the heap is the lane's, live for the row.
         // The live table: a direct array receiver proves it reserved, and any other receiver
         // leaves at the access's family test before it is addressed.
         self.heap
-            .map(|heap| unsafe { &*heap }.heap_reads().live_array_records() as u64)
+            .map(|heap| super::bind_array_records(stage, unsafe { &*heap }))
     }
 
     /// The object records of the same heap, where a direct object's elements live.

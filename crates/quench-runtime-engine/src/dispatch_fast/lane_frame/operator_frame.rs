@@ -215,9 +215,9 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for Operator
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorFrame<ACC> {
     /// The live array record table of the lane's heap.
     #[inline(always)]
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
         // SAFETY: the running lane's context and heap, live for the row.
-        Some(unsafe { vm(self.cx) }.heap_reads().live_array_records() as u64)
+        Some(super::bind_array_records(stage, unsafe { vm(self.cx) }))
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).

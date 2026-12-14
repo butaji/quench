@@ -222,11 +222,11 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
 #[test]
 fn parallel_sweep_releases_shared_array_payloads() {
     let mut heap = Heap::new();
-    let elements = ArrayElements::from(vec![Value::UNDEFINED]);
+    let elements = ArrayElements::from_slice(heap.element_arena_mut(), &[Value::UNDEFINED]);
     let arrays = (0..PARALLEL_MARK_MINIMUM_CELLS)
-        .map(|_| heap.alloc_new_array(plain_object(), elements.clone()))
+        .map(|_| share_array(&mut heap, &elements))
         .collect::<Vec<_>>();
-    drop(elements);
+    elements.release(heap.element_arena_mut());
 
     heap.collect([]);
 
