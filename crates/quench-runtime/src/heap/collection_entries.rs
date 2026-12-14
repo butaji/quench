@@ -26,7 +26,6 @@ fn slot_count(count: usize) -> u32 {
 /// The key a deleted slot holds; no JavaScript value is the deleted sentinel.
 const HOLE: Value = Value::DELETED;
 
-#[expect(dead_code, reason = "relocatable records step 1: the call sites land in step 2")]
 mod arena_table;
 mod index;
 mod weak;
