@@ -422,3 +422,19 @@ impl Stage for Emit<'_, '_> {
         quench_runtime::staged::object::walk_prototypes(self, records, object, target, links)
     }
 }
+
+/// A compiled stage never rewrites words: a requicken leaves through its miss edge, and the interpreter
+/// switches the record when it runs the row after the exit (its feedback retires this code).
+impl quench_runtime::staged::helpers::requicken::Requicken for Emit<'_, '_> {
+    type Record = ();
+
+    fn requicken(
+        &mut self,
+        _record: (),
+        _to: quench_runtime::vm::engine_types::LaneRow,
+        _rule: quench_runtime::vm::rewrite::Rule,
+        _miss: ir::Block,
+    ) -> Option<()> {
+        None
+    }
+}

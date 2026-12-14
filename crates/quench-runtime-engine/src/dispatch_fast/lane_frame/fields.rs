@@ -146,7 +146,7 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// `FLAG` of a two-operand arithmetic record (`Binary`, `NumericAdd`) whose `a` names a numeric local target's
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
-pub(crate) const FLAG_LOCAL_RESULT: u8 = 21;
+pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
         && (op == quench_runtime::staged::BINARY_ROW

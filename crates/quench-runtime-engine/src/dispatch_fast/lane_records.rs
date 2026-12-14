@@ -75,11 +75,8 @@ pub(super) const HOLDER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 2;
 /// (`Vm::own_constant_operands`), as `INHERITED_HINT` no object's exact shape.
 pub(super) const OWN_CONSTANT_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
 
-/// The bits a loop site's address spans: the record keeps its low 16 bits in `a`, the next in `b`,
-/// the next in `c`, and the rest must be zero (`set_loop_site`).
-pub(super) const LOOP_SITE_B_SHIFT: u32 = 16;
+pub(super) use quench_runtime::vm::engine_types::{LOOP_SITE_B_SHIFT, LOOP_SITE_C_SHIFT};
 
-pub(super) const LOOP_SITE_C_SHIFT: u32 = 32;
 
 pub(super) const LOOP_SITE_HIGH_SHIFT: u32 = 48;
 
@@ -117,17 +114,6 @@ impl LaneInstruction {
     fn constant(&self) -> Value {
         // SAFETY: the view writes `constant` for every constant index.
         unsafe { self.operand.constant }
-    }
-
-    /// The loop site of a loop's backward jump record (`set_loop_site`): its address, split over
-    /// `a`, `b` and `c`, which a jump record leaves unused, so the operand keeps the jump's distance.
-    #[inline(always)]
-    fn loop_site(&self) -> &LoopSite {
-        let address = u64::from(self.a)
-            | u64::from(self.b) << LOOP_SITE_B_SHIFT
-            | u64::from(self.c) << LOOP_SITE_C_SHIFT;
-        // SAFETY: `install_loop_sites` writes the address of a live site of the view, which holds this record.
-        unsafe { &*(address as usize as *const LoopSite) }
     }
 
     /// Records `site` as this jump record's loop site; false where its address needs more than 48
