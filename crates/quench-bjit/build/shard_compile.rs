@@ -75,7 +75,7 @@ fn worker_count() -> usize {
 /// first, and heaviest first within each group.
 fn compile_order(jobs: &[Shard]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_key(|&shard| {
+    order.sort_by_cached_key(|&shard| {
         (
             jobs[shard].was_built(),
             std::cmp::Reverse(jobs[shard].weight),

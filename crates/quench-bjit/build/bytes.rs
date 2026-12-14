@@ -1,12 +1,8 @@
 //! Little-endian field reads and the object-row types the format readers produce.
 
-const U16_BYTES: usize = 2;
 const U32_BYTES: usize = 4;
 const U64_BYTES: usize = 8;
 
-pub fn u16_at(data: &[u8], at: usize) -> usize {
-    u16::from_le_bytes(data[at..at + U16_BYTES].try_into().unwrap()) as usize
-}
 pub fn u32_at(data: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(data[at..at + U32_BYTES].try_into().unwrap())
 }
