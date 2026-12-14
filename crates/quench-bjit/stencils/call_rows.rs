@@ -62,7 +62,7 @@ use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
 use crate::words::{Out, S, dead, hole64, leaving};
-use crate::{Row, Value};
+use crate::Value;
 use core::mem::transmute;
 
 unsafe extern "C" {
@@ -99,17 +99,6 @@ unsafe extern "C" {
 fn leave_by(s: &S, leave: Leave, payload: usize, pc: u64) -> S {
     let (status, word) = step_leave_of(&mut bound_stage(&s, 0), leave, payload as u64, pc);
     leaving(s, status, word)
-}
-
-macro_rules! go {
-    ($hole:ident, $s:expr) => {{
-        let s: S = $s;
-        let next: Row = transmute(&raw const $hole);
-        become next(
-            s.frame, s.ctx, s.p[0], s.p[1], s.p[2], s.p[3], s.f[0], s.f[1], s.f[2], s.f[3], s.f[4],
-            s.f[5], s.f[6], s.f[7],
-        )
-    }};
 }
 
 /// A packed step helper (`body_step_packed_in_lane`): (vm, residual, lane context, call pc, first word, immediate) -> status.
