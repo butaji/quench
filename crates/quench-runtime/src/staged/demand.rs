@@ -8,6 +8,7 @@
 //! Exactness: the exact sum of int32s is an integer far inside 2^53, so ToInt32 of it is its low 32 bits, and the low
 //! 32 bits of a sum are the sum of its operands' low 32 bits. A chain of wrapping sums ending in a ToInt32 therefore
 //! equals the exact computation's, and a value whose readers observe all of it never wraps.
+use super::int32_facts::{Int32Facts, sums_exactly};
 use super::{DecodeContext, NumberOperation, Operation, TruthRule};
 use crate::bitset::{BitRows, BitSet, INLINE_WORDS, slot_bit, words_contain, words_for};
 use crate::bytecode::unfold::visit_reads;
@@ -301,7 +302,8 @@ impl Flow {
 
 /// What the readers of one value observe of it, from nothing to all of it: `Unread` (the value is dead), `Truthiness` (only
 /// its truthiness is read, by a coercive ToBoolean or branch), `Low32` (only its low 32 bits are read, by a bitwise operator's
-/// ToInt32), or `Whole`. The readers of a value join: it is observed as the most demanding of them.
+/// ToInt32), or `Whole`. The readers of a value join: it is observed as the most demanding of them. Truthiness and Low32
+/// are incomparable (a truth test needs the exact value, a bitwise read only its low bits), so together they are Whole.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Demand {
     #[default]
@@ -313,7 +315,10 @@ pub enum Demand {
 
 impl Demand {
     pub fn join(self, other: Self) -> Self {
-        self.max(other)
+        match (self, other) {
+            (Self::Truthiness, Self::Low32) | (Self::Low32, Self::Truthiness) => Self::Whole,
+            _ => self.max(other),
+        }
     }
 }
 
@@ -349,11 +354,13 @@ struct Uses {
     defined: Option<usize>,
     /// The register a returning instruction hands to its caller, which observes it whole.
     returned: Option<usize>,
+    /// Whether the instruction is a sum of exact integers (`exact_sum`): its operands then observe what its result does.
+    exact_sum: bool,
     next: Neighbors,
 }
 
 impl Uses {
-    fn of(pc: usize, instruction: WideInstruction, len: usize, context: DecodeContext<'_>) -> Self {
+    fn of(pc: usize, instruction: WideInstruction, len: usize, context: DecodeContext<'_>, facts: &Int32Facts) -> Self {
         let mut next = instruction_successors(pc, instruction);
         next.retain(|target| *target < len);
         let defined = instruction.defined_register().map(usize::from);
@@ -361,8 +368,26 @@ impl Uses {
             reads: demanded(instruction, context),
             defined,
             returned: defined.filter(|_| instruction.split_return().1),
+            exact_sum: exact_sum(pc, instruction, context, facts),
             next,
         }
+    }
+}
+
+/// Whether `instruction` at `pc` is a Number `+`, `-`, `++` or `--` whose operands are all exact integers: its result is
+/// then exact, so ToInt32 of it is the low 32 bits of its operands' sum, which its operands' low 32 bits determine.
+fn exact_sum(pc: usize, instruction: WideInstruction, context: DecodeContext<'_>, facts: &Int32Facts) -> bool {
+    sum(Operation::number_of(instruction))
+        .is_some_and(|operands| operands.into_iter().all(|operand| exact_operand(pc, operand, context, facts)))
+}
+
+/// Whether `operand` at `pc` is an exact integer: a register the forward solve proves one (`Int32Facts::exact_integer`), or
+/// a constant whose type is one.
+fn exact_operand(pc: usize, operand: Operand, context: DecodeContext<'_>, facts: &Int32Facts) -> bool {
+    match (operand.register_index(), operand.constant_index()) {
+        (Some(register), _) => facts.exact_integer(pc, usize::from(register)),
+        (None, Some(index)) => context.constant(usize::from(index)).is_some_and(|c| sums_exactly(c.ty)),
+        (None, None) => false,
     }
 }
 
@@ -389,8 +414,9 @@ fn tested(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Re
 
 /// The demand on every register after each instruction of `code`, the least solution of the backward equations: a
 /// register's demand after an instruction is the join of what its successors read of it before them. Every demand is
-/// whole where `handled`, since a handler may read any register at any instruction it covers.
-pub fn demands(code: &[WideInstruction], registers: usize, context: DecodeContext<'_>, handled: bool) -> Demands {
+/// whole where `handled`, since a handler may read any register at any instruction it covers. `facts` are the forward
+/// solve's int32 and exact-integer proofs, which decide where a sum passes its demand to its operands.
+pub fn demands(code: &[WideInstruction], registers: usize, context: DecodeContext<'_>, handled: bool, facts: &Int32Facts) -> Demands {
     let rows = code.len() * registers;
     if handled {
         return Demands {
@@ -401,7 +427,7 @@ pub fn demands(code: &[WideInstruction], registers: usize, context: DecodeContex
     let uses: Vec<Uses> = code
         .iter()
         .enumerate()
-        .map(|(pc, &instruction)| Uses::of(pc, instruction, code.len(), context))
+        .map(|(pc, &instruction)| Uses::of(pc, instruction, code.len(), context, facts))
         .collect();
     let mut levels = vec![Demand::Unread; rows];
     let mut changed = true;
@@ -421,7 +447,7 @@ fn settle(uses: &[Uses], pc: usize, levels: &mut [Demand], registers: usize) -> 
         let demand = match uses[pc].returned == Some(register) {
             true => Demand::Whole,
             false => uses[pc].next.iter().fold(Demand::Unread, |joined, &next| {
-                let after = levels[next * registers + register];
+                let after = &levels[next * registers..(next + 1) * registers];
                 joined.join(before(&uses[next], after, register))
             }),
         };
@@ -434,19 +460,39 @@ fn settle(uses: &[Uses], pc: usize, levels: &mut [Demand], registers: usize) -> 
     changed
 }
 
-/// The demand on `register` before the instruction `uses` describes, given its demand `after` the instruction: what the
-/// instruction reads of it, joined with what passes through unless the instruction defines it.
-fn before(uses: &Uses, after: Demand, register: usize) -> Demand {
+/// The demand on `register` before the instruction `uses` describes, given the demands `after` it, one per register: what
+/// the instruction reads of it, joined with what passes through unless the instruction defines it.
+fn before(uses: &Uses, after: &[Demand], register: usize) -> Demand {
     let read = match &uses.reads {
         None => Demand::Whole,
         Some(reads) => reads
             .iter()
             .filter(|(read, _)| *read == register)
-            .fold(Demand::Unread, |joined, &(_, demand)| joined.join(demand)),
+            .fold(Demand::Unread, |joined, &(_, demand)| {
+                joined.join(read_demand(uses, after, demand))
+            }),
     };
     let passed = match uses.defined == Some(register) {
         true => Demand::Unread,
-        false => after,
+        false => after[register],
     };
     read.join(passed)
+}
+
+/// The demand a read places on its operand, given the demands `after` the instruction. An exact sum's operand observes
+/// what its result does where that is Unread or Low32, and the whole value otherwise, since a truth test or a whole read
+/// of the result needs the exact sum. Every other read keeps `demand`. This is monotone in `after`, as the fixpoint needs.
+fn read_demand(uses: &Uses, after: &[Demand], demand: Demand) -> Demand {
+    if !uses.exact_sum {
+        return demand;
+    }
+    let result = uses
+        .defined
+        .and_then(|defined| after.get(defined))
+        .copied()
+        .unwrap_or(Demand::Whole);
+    match result {
+        Demand::Unread | Demand::Low32 => result,
+        Demand::Truthiness | Demand::Whole => demand,
+    }
 }

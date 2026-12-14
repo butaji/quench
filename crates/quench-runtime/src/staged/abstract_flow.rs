@@ -90,13 +90,15 @@ impl<'code> Body<'code> {
         };
         let registers = entry.slots.len();
         let handled = self.blocks.kinds.iter().flatten().any(|kind| *kind == ControlEdge::Handler);
-        let demand = super::demand::demands(&self.code, registers, context, handled);
         let mut flow = Flow::new(self, context, stage, entry);
         if program.is_some() {
             flow.before = vec![None; self.code.len()];
             flow.program = program;
         }
         let entries = dataflow::solve(&mut flow);
+        // The demands run after the forward solve, so an additive op passes its result's demand to its operands only where
+        // the int32 facts prove them exact integers.
+        let demand = super::demand::demands(&self.code, registers, context, handled, &flow.int32);
         let mut speculated = flow.speculated;
         speculated.sort_unstable();
         speculated.dedup();
