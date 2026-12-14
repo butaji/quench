@@ -35,6 +35,17 @@ fn write_export_and_call() -> PathBuf {
     dir.join("b.mjs")
 }
 
+/// Writes an exporter's two-parameter function and an importer that calls it with `40` and `2` into a fresh scratch
+/// directory and returns the importer's path.
+fn write_export_and_add() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("aot_several_files_add");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create scratch directory");
+    std::fs::write(dir.join("a.mjs"), "export function add(x, y) { return x + y; }\n").expect("write a.mjs");
+    std::fs::write(dir.join("b.mjs"), "import { add } from './a.mjs';\nconsole.log(add(40, 2));\n").expect("write b.mjs");
+    dir.join("b.mjs")
+}
+
 /// Compiles `entry` as an image and runs it, asserting that the compile succeeds.
 fn build_and_run(entry: &PathBuf) -> Output {
     let binary = entry.with_extension("bin");
@@ -72,6 +83,13 @@ fn an_importer_reads_its_exporters_binding() {
 #[test]
 fn an_importer_calls_its_exporters_function() {
     let run = build_and_run(&write_export_and_call());
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+}
+
+#[test]
+fn an_importer_adds_its_exporters_function_arguments() {
+    let run = build_and_run(&write_export_and_add());
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
 }
