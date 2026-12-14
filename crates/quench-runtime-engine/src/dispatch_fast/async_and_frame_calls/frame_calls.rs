@@ -73,7 +73,7 @@ fn activate_frame_call_in_lane(call: &FrameCall) -> Option<Resumed> {
         call.i,
         call.passed,
     ));
-    let target = passed_target_in_lane(call.cx, call.callee, args.len())?;
+    let target = passed_target_in_lane(call.cx, call.callee)?;
     let this = call_this_in_lane(vm, &target, call.this)?;
     Some(
         match activate_passed_in_lane(call.cx, call.r, call.ip, &target, &args, this) {
