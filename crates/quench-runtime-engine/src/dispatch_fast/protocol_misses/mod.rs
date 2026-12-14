@@ -17,7 +17,7 @@ pub(crate) mod entry;
 pub(crate) use entry::entry_miss_of;
 pub(crate) mod returns;
 pub(crate) use returns::{
-    CONSTANT_KIND, RETURN_KIND, operator_return_code, return_miss_of, returning_code,
+    CONSTANT_KIND, RETURN_KIND, operator_leaf_key, operator_return_code, return_miss_of, returning_code,
 };
 pub(crate) mod frame_call;
 pub(crate) use frame_call::frame_call_miss_of;

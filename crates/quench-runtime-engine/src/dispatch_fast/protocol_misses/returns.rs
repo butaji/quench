@@ -24,6 +24,18 @@ pub(crate) const fn operator_return_code(operator: u8, leaf: u8) -> u16 {
     protocol_family::RETURN | (returning_code(OPERATOR_KIND + operator, leaf) as u16)
 }
 
+/// The leaf form a returning constant-right `Binary` keys its instances by (`returning_operator_row`'s and
+/// `returning_operator_miss`'s LEAF), so the leaves that compile alike share one instance. Release code reads
+/// the leaf only as whether a leaf runs (`LaneScriptReturn::leaf`); its exact form reaches the code only in
+/// `lane_return_leaf`'s debug check, so a debug build keeps every form.
+pub(crate) const fn operator_leaf_key(leaf: u8) -> u8 {
+    if cfg!(debug_assertions) || leaf == quench_runtime::staged::call_leaf::NOT_LEAF {
+        leaf
+    } else {
+        quench_runtime::staged::call_leaf::PLAIN_LEAF
+    }
+}
+
 /// A `match` on `$leaf` (0..=4) that binds `$l` to the const leaf form, as `by_leaf!` does for a
 /// const generic: here for a runtime parameter, so each arm is its own instantiation.
 macro_rules! leaf_arms {

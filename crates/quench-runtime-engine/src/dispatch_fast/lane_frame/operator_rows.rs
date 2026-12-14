@@ -9,61 +9,71 @@ use super::super::row_outcome::resolve_operator_row_full;
 mod operator_forms;
 pub(crate) use operator_forms::*;
 
-/// A returning constant-right `Binary`'s completion, or `None` where its protocol miss takes the record.
-fn returning_operator_step<const OP: u16, const OPERATOR: u8, const LEAF: u8, const INT32: bool, const MISS: u16>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
-    if i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER {
-        return None;
-    }
-    let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
-    // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
-    // stated as such, so the step decodes neither operand's kind.
-    let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
-    let right = Operand::constant(0).expect("constant index 0 fits an operand");
-    let number = if INT32 {
-        // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
-        match quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, destination, left, right) {
-            Some(NumberOperation::RelationValue(relation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
-                domain: quench_runtime::staged::Domain::Int32, ..relation })),
-            other => other,
-        }
-    } else {
-        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, destination, left, right)
-    };
-    let number = number?;
-    let mut stage = Concrete::new(std::ptr::null());
-    let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
-    frame.reads = Reads::of_jump(cx, Some(i.constant()));
-    match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
-        Step::Value(value) => {
-            // An int32 row's result is an integer already; a Float64 one is made as its canonical Value
-            // (`Value::number`), so an integral result is the integer it is.
-            let value = Value::from_bits(value);
-            let value = if INT32
-                || OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
-            {
-                value
-            } else {
-                value.as_number().map_or(value, Value::number)
-            };
-            Some(returned_in_lane::<LEAF>(cx, ip, value))
-        }
-        Step::Control(_) | Step::Unresolved => None,
-    }
+/// The int32 flag a returning constant-right `Binary` of `operator` is keyed by (`returning_operator_row`). An
+/// int32 constant changes its code only where the operation is integral (`numeric::by_facts`), which float
+/// division is not, so its rows with and without one are one instance.
+pub(crate) const fn operator_int32_key(operator: u8, int32: bool) -> bool {
+    int32 && operator as u32 != quench_runtime::vm::operations::BINARY_OP_FLOAT_DIV
 }
 
-miss_projection! { @raw
+/// The miss of a returning constant-right `Binary` of `operator` at leaf form `leaf` (`operator_return_code`).
+const fn operator_miss(operator: u8, leaf: u8) -> LaneRow {
+    protocol_miss(operator_return_code(operator, leaf))
+}
+
+script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
-    /// value) on a register and a constant, at leaf form `LEAF`, whose RETURN parameter is `MISS`
-    /// (`protocol_misses::operator_return_code`). The operator is static, so the row builds the staged
-    /// `Binary` operation directly (`numeric::int32_binary_operation` where the record's constant is an
+    /// value) on a register and a constant, at leaf form `LEAF` (`operator_leaf_key`), whose RETURN
+    /// parameter is `operator_return_code(OPERATOR, LEAF)` (`operator_miss`). The operator is static, so the
+    /// row builds the staged `Binary` operation directly (`numeric::int32_binary_operation` where the record's constant is an
     /// int32 `INT32`, else `numeric::binary_operation`): the left operand is the record's register, the
     /// right one its constant, which the record's immediate (the operator field) no longer holds, so the
     /// frame's reads answer it from the record's own constant word. It runs over the frame `returning_row`
     /// runs over, and completes the activation with its value. Any other step, and a record whose flags
     /// are not exactly the return, takes the record's protocol miss (`protocol_miss`), which completes the
     /// value itself.
-    pub(crate) fn returning_operator_row<OP: u16, OPERATOR: u8, LEAF: u8, INT32: bool, MISS: u16>(cx, r, ip, i, view)
-        chain [ let Some(resumed) = returning_operator_step::<OP, OPERATOR, LEAF, INT32, MISS>(cx, r, ip, i, view), else sibling!(const { protocol_miss(MISS) }.dispatch()); resume resumed ]
+    pub(crate) fn returning_operator_row<OP: u16, OPERATOR: u8, LEAF: u8, INT32: bool>(cx, r, ip, i, view) {
+        if i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER {
+            sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
+        }
+        let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
+        // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
+        // stated as such, so the step decodes neither operand's kind.
+        let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
+        let right = Operand::constant(0).expect("constant index 0 fits an operand");
+        let number = if INT32 {
+            // A relation to an int32 constant compares int32s: any other left operand leaves at the miss.
+            match quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, destination, left, right) {
+                Some(NumberOperation::RelationValue(relation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
+                    domain: quench_runtime::staged::Domain::Int32, ..relation })),
+                other => other,
+            }
+        } else {
+            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, destination, left, right)
+        };
+        let Some(number) = number else {
+            sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
+        };
+        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+        frame.reads = Reads::of_jump(cx, Some(i.constant()));
+        match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
+            Step::Value(value) => {
+                // An int32 row's result is an integer already; a Float64 one is made as its canonical Value
+                // (`Value::number`), so an integral result is the integer it is.
+                let value = Value::from_bits(value);
+                let value = if INT32
+                    || OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
+                {
+                    value
+                } else {
+                    value.as_number().map_or(value, Value::number)
+                };
+                resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
+            }
+            Step::Control(_) | Step::Unresolved => sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view),
+        }
+    }
 }
 
 /// The activation completed with the value its returning record made (`returning_operator_row` and its miss).

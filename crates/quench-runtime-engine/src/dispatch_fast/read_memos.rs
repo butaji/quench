@@ -397,6 +397,11 @@ pub(super) fn operation_in_place(
 /// `BinaryOperator`'s value) at leaf form `LEAF` (`protocol_misses::returns`): `returning_operator_miss`
 /// of an arithmetic operator, `returning_relation_miss` of a relational one; `None` for any other value.
 pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> Option<LaneRow> {
+    by_leaf!(operator_leaf_key(LEAF), |KEY| returning_operator_miss_of_key::<KEY>(operator))
+}
+
+/// `returning_operator_miss_of` at the canonical leaf form `LEAF` (`operator_leaf_key`).
+const fn returning_operator_miss_of_key<const LEAF: u8>(operator: u8) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
             lane_row!(returning_operator_miss::<{ $op }, LEAF>; $op, LEAF)

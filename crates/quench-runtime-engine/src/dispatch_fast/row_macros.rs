@@ -162,23 +162,21 @@ macro_rules! returning_row_of {
 }
 
 /// The lane row of a returning constant-right `Binary` of arithmetic operator `$op` at leaf form
-/// `$leaf`, whose constant is an int32 where `$int32` (`returning_operator_row`): its RETURN parameter is
-/// `operator_return_code($op, $leaf)`, which its miss body (`returning_operator_miss_of`) completes.
+/// `$leaf`, whose constant is an int32 where `$int32` (`returning_operator_row`), each keyed by its canonical
+/// form (`operator_leaf_key`, `operator_int32_key`); its miss body (`returning_operator_miss_of`) completes.
 macro_rules! returning_operator_row_of {
     ($op:expr, $leaf:expr, $int32:expr) => {
         lane_row!(
             returning_operator_row::<
                 { quench_runtime::bytecode::BINARY_ROW as u16 },
                 { $op as u8 },
-                { $leaf },
-                { $int32 },
-                { operator_return_code($op as u8, $leaf) },
+                { operator_leaf_key($leaf) },
+                { operator_int32_key($op as u8, $int32) },
             >;
             quench_runtime::bytecode::BINARY_ROW as u16,
             $op as u8,
-            $leaf,
-            $int32,
-            operator_return_code($op as u8, $leaf)
+            operator_leaf_key($leaf),
+            operator_int32_key($op as u8, $int32)
         )
     };
 }
