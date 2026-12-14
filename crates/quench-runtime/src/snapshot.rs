@@ -352,6 +352,10 @@ mod containers;
 mod window;
 pub(crate) use window::Window;
 
+#[path = "snapshot/mapped.rs"]
+mod mapped;
+pub use mapped::MappedImage;
+
 #[path = "snapshot/host.rs"]
 mod host;
 pub use host::{SnapshotReader, SnapshotWriter};
