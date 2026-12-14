@@ -226,12 +226,15 @@ pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
 
 /// The home of `rep`'s own class among `vars`, or the other Number home for a Number.
 fn own_var(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    let other = match rep {
+    class(rep).and_then(|at| vars[at]).or_else(|| other_number(vars, rep))
+}
+
+fn other_number(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
+    match rep {
         Rep::Int32 => vars[FLOAT64],
         Rep::Float64 => vars[INT32],
         _ => None,
-    };
-    class(rep).and_then(|at| vars[at]).or(other)
+    }
 }
 
 /// Defines a register's homes `vars` with `value` of representation `rep`: its class's home, and the other Number
@@ -250,12 +253,7 @@ pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, r
     };
     let first = converted(builder, home)?;
     builder.def_var(variable, first);
-    let beside = match home {
-        Rep::Int32 => vars[FLOAT64],
-        Rep::Float64 => vars[INT32],
-        _ => None,
-    };
-    if let Some((variable, home)) = beside {
+    if let Some((variable, home)) = other_number(vars, home) {
         let second = converted(builder, home)?;
         builder.def_var(variable, second);
     }

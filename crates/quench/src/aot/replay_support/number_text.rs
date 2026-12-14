@@ -20,10 +20,8 @@ const SIGNIFICAND_BITS: i32 = BINARY64.fraction_bits as i32 + 1;
 pub(super) use super::number_format::{FRACTION_BITS, FRACTION_MASK};
 /// The all-ones biased exponent that marks infinity.
 pub(super) const INFINITE_EXPONENT: u64 = BINARY64.exponent_mask();
-/// The exponent bias of binary64: the biased exponent of 2^0.
-pub(super) const EXPONENT_BIAS: i32 = BINARY64.bias();
 /// The unbiased exponent of the smallest normal binary64, 2^-1022.
-const MIN_EXPONENT: i32 = 1 - EXPONENT_BIAS;
+const MIN_EXPONENT: i32 = 1 - BINARY64.bias();
 /// Bits of a 64-bit word: the width of the top bits `assemble` rounds from.
 const WORD_BITS: i32 = 64;
 /// Bits of a `Big` limb.
@@ -430,7 +428,7 @@ fn top_bits(value: &Big, top: i32) -> (u64, bool) {
 fn assemble(bits: u64, sticky: bool, exponent: i32) -> f64 {
     // The value's binary exponent, and the significand bits a normal or subnormal result keeps.
     let unbiased = exponent + WORD_BITS - 1;
-    if unbiased > EXPONENT_BIAS {
+    if unbiased > BINARY64.bias() {
         return f64::INFINITY;
     }
     // Below the normal range a result keeps fewer bits, none at all far below it.
@@ -441,7 +439,7 @@ fn assemble(bits: u64, sticky: bool, exponent: i32) -> f64 {
         let biased = significand >> FRACTION_BITS;
         return f64::from_bits(significand & FRACTION_MASK | biased << FRACTION_BITS);
     }
-    pack(significand, (unbiased + EXPONENT_BIAS).max(0) as u64)
+    pack(significand, (unbiased + BINARY64.bias()).max(0) as u64)
 }
 
 /// The significand `bits` keeps once its lowest `drop` bits are rounded half to even; `sticky`

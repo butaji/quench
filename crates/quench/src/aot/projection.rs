@@ -104,34 +104,13 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     if quench_runtime::compile::estimated_instructions(bytes) > JS_COMPILED_MAX_INSTRUCTIONS as u64 {
         return None;
     }
-    let cached = Cached::of(entry)?;
-    if cached.refused.is_file() {
-        return None;
-    }
-    if !cached.image.is_file() {
-        let target = quench_runtime::vm::native_code::NativeTarget::host();
-        let (owned, at) = (entry.to_path_buf(), target.clone());
-        let built = std::thread::Builder::new()
-            .name("quench-residual".into())
-            .stack_size(quench_runtime::WORKER_STACK_SIZE)
-            .spawn(move || program_object(&owned, &at, ProjectionScope::Online))
-            .ok()?
-            .join()
-            .ok()?;
-        match built {
-            Ok(object) => cached.link(&object).ok()?,
-            Err(reason) => {
-                let _ = std::fs::write(&cached.refused, reason);
-                return None;
-            }
-        }
-    }
+    let image = Cached::of(entry)?.resolve(entry)?;
     if quench_runtime::trace::Channel::JsJit.on() {
         // The differential's engagement line: this run is the image's, not an engine's.
         eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
     }
-    let failed = std::process::Command::new(&cached.image).args(arguments).exec();
-    eprintln!("quench: the image {} could not start: {failed}", cached.image.display());
+    let failed = std::process::Command::new(&image).args(arguments).exec();
+    eprintln!("quench: the image {} could not start: {failed}", image.display());
     None
 }
 
@@ -162,6 +141,36 @@ impl Cached {
             refused: directory.join(format!("{key}.refused")),
             directory,
         })
+    }
+
+    /// Only a miss needs a worker. Remember a refusal even on the first run in an empty cache.
+    fn resolve(self, entry: &Path) -> Option<std::path::PathBuf> {
+        if self.refused.is_file() {
+            return None;
+        }
+        if self.image.is_file() {
+            return Some(self.image);
+        }
+        let target = quench_runtime::vm::native_code::NativeTarget::host();
+        let owned = entry.to_path_buf();
+        let built = std::thread::Builder::new()
+            .name("quench-residual".into())
+            .stack_size(quench_runtime::WORKER_STACK_SIZE)
+            .spawn(move || program_object(&owned, &target, ProjectionScope::Online))
+            .ok()?
+            .join()
+            .ok()?;
+        match built {
+            Ok(plan) => {
+                self.link(&plan).ok()?;
+                Some(self.image)
+            }
+            Err(reason) => {
+                std::fs::create_dir_all(&self.directory).ok()?;
+                let _ = std::fs::write(&self.refused, reason);
+                None
+            }
+        }
     }
 
     /// Links `object` to the cached image.
