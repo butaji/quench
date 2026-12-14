@@ -27,28 +27,70 @@ pub trait Dependency: Copy {
     fn id(self) -> u32;
 }
 
-/// A value fixed while `D` holds: a residual may fold it, recorded against `D`.
+/// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Dep(u32);
+
+impl Dep {
+    pub const fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
+impl Dependency for Dep {
+    fn id(self) -> u32 {
+        self.0
+    }
+}
+
+/// The version of a dependency. It advances each time the dependency changes; a value folded at a generation holds
+/// only while that generation is still current.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Generation(pub u64);
+
+impl Generation {
+    /// The generation a dependency starts at.
+    pub const INITIAL: Generation = Generation(1);
+}
+
+/// A dependency at a generation: what a folded value rests on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub dependency: Dep,
+    pub generation: Generation,
+}
+
+/// A value fixed while `D` holds: a residual may fold it, recorded against `D` at a generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stable<T, D: Dependency> {
     value: T,
     dependency: D,
+    generation: Generation,
 }
 
 impl<T, D: Dependency> Stable<T, D> {
-    /// `value` under `dependency`, promoted by the fact an edge proved of it.
-    pub fn promote<F: Fact<Subject = T>>(value: Dyn<T>, proof: Proven<'_, F>, dependency: D) -> Self {
+    /// `value` under `dependency` at `generation`, promoted by the fact an edge proved of it.
+    pub fn promote<F: Fact<Subject = T>>(
+        value: Dyn<T>,
+        proof: Proven<'_, F>,
+        dependency: D,
+        generation: Generation,
+    ) -> Self {
         let _ = proof;
-        Self { value: value.0, dependency }
+        Self { value: value.0, dependency, generation }
     }
-    /// A static value is stable under any dependency.
-    pub fn lift(value: Static<T>, dependency: D) -> Self {
-        Self { value: value.0, dependency }
+    /// A static value is stable under any dependency, still recorded at `generation`.
+    pub fn lift(value: Static<T>, dependency: D, generation: Generation) -> Self {
+        Self { value: value.0, dependency, generation }
     }
     pub fn get(&self) -> &T {
         &self.value
     }
     pub fn dependency(&self) -> D {
         self.dependency
+    }
+    pub fn generation(&self) -> Generation {
+        self.generation
     }
 }
 
@@ -117,22 +159,16 @@ mod tests {
             f64::from(*subject as i32) == *subject
         }
     }
-    #[derive(Clone, Copy)]
-    struct Shape(u32);
-    impl Dependency for Shape {
-        fn id(self) -> u32 {
-            self.0
-        }
-    }
 
     #[test]
     fn promotion_needs_an_edge_proof() {
         Edge::scope(|edge| {
             let value = Dyn::new(3.0);
             let proof = edge.check(Int32, value.get()).expect("3 is an int32");
-            let stable = Stable::promote(value, proof, Shape(7));
+            let stable = Stable::promote(value, proof, Dep::new(7), Generation::INITIAL);
             assert_eq!(*stable.get(), 3.0);
             assert_eq!(stable.dependency().id(), 7);
+            assert_eq!(stable.generation(), Generation::INITIAL);
             assert!(edge.check(Int32, &0.5).is_none());
         });
     }
