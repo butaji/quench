@@ -11,6 +11,19 @@ pub enum Home {
     Scratch(u16),
 }
 
+/// Where a rebuilt frame resumes: the pc it runs, and whether that pc is a saved continuation
+/// (`Frame::pc_is_resume`), which a stack capture reads as the call before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resume {
+    /// The call at this pc returned: the frame runs the record after it, as a continuation.
+    After(u32),
+    /// The frame runs this pc itself, as a continuation: a `yield*` step's call record, or the
+    /// record a settling activation suspended after.
+    At(u32),
+    /// The frame runs this exit record, keeping the continuation flag it has.
+    Exit(u32),
+}
+
 /// The interpreter frame a leave rebuilds, register by register: each live interpreter register
 /// with the home its value is in when the leave happens. A register not listed is dead there and
 /// keeps the value it has.

@@ -9,6 +9,7 @@ use super::lane_frame::{LANE_YIELD, LaneControl, LaneFrame, Suspender, yield_sta
 use super::*;
 use quench_runtime::staged::{Concrete, Step, SuspendEffect, Suspending, Suspension};
 use quench_runtime::vm::activation::{JobRoot, SuspendKind};
+use quench_runtime::vm::engine_types::frame_lens::Resume;
 
 script_handler! {
     /// `yield` of a generator activation that suspends in place (`Suspender::of_yield`): a
@@ -351,8 +352,7 @@ fn resume_settling_frame(
     mut frame: Box<quench_runtime::vm::Frame>,
     pc: usize,
 ) -> Box<quench_runtime::vm::Frame> {
-    frame.pc = pc;
-    frame.pc_is_resume = true;
+    put_resume(&mut frame, Resume::At(pc as u32));
     let depth = vm.lane_stack.activation_count() - 1;
     vm.lane_stack
         .take_iterators(depth, &mut frame.active_iterators);
