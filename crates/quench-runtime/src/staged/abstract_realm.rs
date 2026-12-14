@@ -229,17 +229,50 @@ impl Abstract {
             })
     }
 
-    /// Whether every site `slot` names is the prototype object a closure site's functions carry
-    /// (`closure_prototype`) until a store replaces it.
+    /// Only closure prototypes. A join with an immediate keeps the same
+    /// sites, so the sites alone cannot rule out absence.
     pub fn prototype_object(&self, slot: Slot) -> bool {
         let sites = self.sites(slot.value);
-        !sites.is_empty() && sites.iter().all(|&site| matches!(self.sites[site as usize].0, Position::Prototype(_)))
+        !sites.is_empty()
+            && slot.ty.is_subtype(Type::language(ValueType::Object))
+            && sites.iter().all(|&site| matches!(self.sites[site as usize].0, Position::Prototype(_)))
     }
 
-    /// The fields the records of `site` hold, each with the join of every value stored there, the
-    /// stores of keys the solve does not know (`ANY_KEY`) included.
+    /// All field joins, including stores through unknown keys.
     pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
-        self.objects.cells.range((site, 0)..=(site, u32::MAX)).map(|(&(_, atom), &value)| (atom, value))
+        self.objects.cells_of(site)
+    }
+
+    /// A prototype needs no storage if every field is held whole. Walk the
+    /// graph once per proof. An edge to an unfinished site needs identity
+    /// at runtime, while a shared, finished child needs no further work.
+    pub fn prototype_held(&self, root: Slot, leaf: fn(&Self, Slot) -> bool) -> bool {
+        if !self.prototype_object(root) {
+            return false;
+        }
+        let mut active = crate::bitset::BitSet::default();
+        let mut done = crate::bitset::BitSet::default();
+        let mut work = smallvec::SmallVec::<[(Site, bool); 8]>::new();
+        work.extend(self.sites(root.value).iter().map(|&site| (site, false)));
+        while let Some((site, exiting)) = work.pop() {
+            let index = site as usize;
+            if exiting {
+                active.remove(index);
+                done.insert_growing(index);
+            } else if !done.contains(index) {
+                if !active.insert_growing(index) {
+                    return false;
+                }
+                work.push((site, true));
+                for field in self.objects.fields(site).filter(|&value| !leaf(self, value)) {
+                    if !self.prototype_object(field) {
+                        return false;
+                    }
+                    work.extend(self.sites(field.value).iter().map(|&child| (child, false)));
+                }
+            }
+        }
+        true
     }
 
     /// The realm natives every site `callee` names is, where each is one.
@@ -272,5 +305,51 @@ impl Abstract {
                 });
         let first = made.next()??;
         (first != Made::Opaque && made.all(|other| other == Some(first))).then_some(first)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prototype_sites_do_not_prove_presence() {
+        let mut stage = Abstract::default();
+        let root = stage.closure_prototype(0);
+        let optional = root.join(&mut stage, undefined());
+        assert_eq!(stage.sites(root.value), stage.sites(optional.value));
+        assert!(stage.prototype_held(root, |_, _| false));
+        assert!(!stage.prototype_held(optional, |_, _| false));
+    }
+
+    #[test]
+    fn shared_prototypes_fold_until_a_field_closes_a_cycle() {
+        let mut stage = Abstract::default();
+        let [root, left, right, child] = [0, 1, 2, 3].map(|site| stage.closure_prototype(site));
+        stage.define(root, 1, left);
+        stage.define(root, 2, right);
+        stage.define(left, 1, child);
+        stage.define(right, 1, child);
+        assert!(stage.prototype_held(root, |_, _| false));
+        stage.define(child, 1, left);
+        assert!(!stage.prototype_held(root, |_, _| false));
+        assert!(!stage.prototype_held(left, |_, _| false));
+    }
+
+    #[test]
+    fn prototype_proof_follows_deep_chains_and_checks_the_leaf() {
+        let mut stage = Abstract::default();
+        let root = stage.closure_prototype(0);
+        let mut tail = root;
+        for site in 1..4096 {
+            let next = stage.closure_prototype(site);
+            stage.define(tail, 1, next);
+            tail = next;
+        }
+        stage.define(tail, 1, undefined());
+        assert!(stage.prototype_held(root, |_, field| field == undefined()));
+        assert!(!stage.prototype_held(root, |_, _| false));
+        stage.define(tail, 2, tail);
+        assert!(!stage.prototype_held(root, |_, field| field == undefined()));
     }
 }

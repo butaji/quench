@@ -94,7 +94,11 @@ pub struct Objects {
 impl Objects {
     /// Unknown-key reads and escape follow just this record's outgoing edges.
     pub(super) fn fields(&self, site: Site) -> impl Iterator<Item = Slot> + '_ {
-        self.cells.range((site, 0)..=(site, u32::MAX)).map(|(_, &slot)| slot)
+        self.cells_of(site).map(|(_, slot)| slot)
+    }
+
+    pub(super) fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
+        self.cells.range((site, 0)..=(site, u32::MAX)).map(|(&(_, atom), &value)| (atom, value))
     }
 
     /// The objects of `program`, none stored yet.
