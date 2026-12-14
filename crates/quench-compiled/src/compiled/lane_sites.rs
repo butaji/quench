@@ -23,7 +23,7 @@ impl Vm {
     /// The PCs of `unit` whose by-name loads read the global scope as the lane's own does
     /// (`dispatch_fast::name_resolution`): in a function whose unresolved names are
     /// global and resolve statically, a name no internal binding owns; each with its constant
-    /// where the name is an immutable global (`builtins::immutable_globals`), else with the
+    /// where the name is an immutable global (`builtins::IMMUTABLE_GLOBALS`), else with the
     /// cell it reads now as a Stable fact (`Vm::stable_global_read`).
     pub fn global_reads_in_lane(
         &mut self,

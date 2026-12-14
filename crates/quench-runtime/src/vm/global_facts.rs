@@ -66,7 +66,7 @@ pub enum ReceiverLink {
 /// What a lane body's by-name global read takes when it is compiled (`Vm::lane_global_reads`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlobalRead {
-    /// An immutable global's value (`builtins::immutable_globals`), which no binding changes.
+    /// An immutable global's value (`builtins::IMMUTABLE_GLOBALS`), which no binding changes.
     Constant(Value),
     /// A global cell's value, of type `ty`, held under `fact` by code that runs while the realm
     /// of global object `global` is active: the one the VM's field at `realm_offset` names.

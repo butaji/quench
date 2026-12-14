@@ -176,6 +176,8 @@ impl Value {
     pub const DELETED: Self = Self(TAG_DELETED);
     /// The canonical NaN `number` stores every NaN as.
     pub(crate) const NAN: Self = Self(CANONICAL_NAN);
+    /// The Number infinity: a double, which `number` stores as its own bits.
+    pub(crate) const INFINITY: Self = Self(f64::INFINITY.to_bits());
     /// An activation's `arguments` binding whose object does not exist yet
     /// (`CallPlan::forwards_arguments`). Not a heap reference, and distinct from every value a
     /// guest operation produces.
