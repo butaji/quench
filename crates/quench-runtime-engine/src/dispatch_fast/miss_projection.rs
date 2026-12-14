@@ -96,23 +96,23 @@ macro_rules! miss_projection {
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
     }};
-    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, $($rule:tt)+ then exit ; $($rest:tt)+) => {{
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, rewrite::Rule::$rule:ident then exit ; $($rest:tt)+) => {{
         if $test {
-            requicken($cx, $ip, $row, $($rule)+);
+            requicken($cx, $ip, $row, rewrite::Rule::$rule);
             return exit($cx, LaneExit::At(($ip) as usize));
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
     }};
-    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, $($rule:tt)+ then resume ; $($rest:tt)+) => {{
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, rewrite::Rule::$rule:ident then resume ; $($rest:tt)+) => {{
         if $test {
-            requicken($cx, $ip, $row, $($rule)+);
+            requicken($cx, $ip, $row, rewrite::Rule::$rule);
             miss_fallback!($cx, $r, $ip, $view, $carry);
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
     }};
-    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, $($rule:tt)+ then sibling!($h:expr) ; $($rest:tt)+) => {{
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, rewrite::Rule::$rule:ident then sibling!($h:expr) ; $($rest:tt)+) => {{
         if $test {
-            requicken($cx, $ip, $row, $($rule)+);
+            requicken($cx, $ip, $row, rewrite::Rule::$rule);
             sibling!($h, $r, $ip, carried_view!($carry, $cx, $view));
         }
         miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
