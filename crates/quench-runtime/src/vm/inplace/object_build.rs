@@ -33,7 +33,7 @@ impl Vm {
         if data.has_exotic_access()
             || data.has_side_descriptors(self.heap.extras_arena())
             || data.boxed_primitive(self.heap.extras_arena()).is_some()
-            || data.holds_index_keys(self.heap.extras_arena())
+            || data.holds_index_keys(self.heap.extras_arena(), self.heap.element_arena())
         {
             return None;
         }

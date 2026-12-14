@@ -307,11 +307,8 @@ impl Vm {
                 let last_index_atom = self.atom.runtime.last_index;
                 let last_index = self.get_property(p, source, last_index_atom)?;
                 let index = self.regexp_to_length_value(p, last_index)?;
-                let units = self
-                    .heap
-                    .string(input)
-                    .expect("the input is a string")
-                    .units();
+                let input_string = self.heap.string(input).expect("the input is a string");
+                let units = input_string.units();
                 let next = super::super::regexp::advance_string_index_units(units, index, unicode);
                 self.set_property_with_program_mode(
                     p,

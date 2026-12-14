@@ -204,7 +204,7 @@ impl Vm {
                 bound_length(length, bound_count),
                 self.heap
                     .string(name)
-                    .map(ToString::to_string)
+                    .map(|string| string.to_string())
                     .unwrap_or_default(),
             ));
         }
@@ -257,7 +257,7 @@ impl Vm {
         Ok(self
             .heap
             .string(target_name)
-            .map(ToString::to_string)
+            .map(|string| string.to_string())
             .unwrap_or_default())
     }
 }

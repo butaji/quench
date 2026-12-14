@@ -32,7 +32,7 @@ pub(crate) struct ExtrasRecord {
 unsafe impl Relocatable for ExtrasRecord {}
 
 impl ExtrasRecord {
-    /// A record with undefined inline values (as `DisplacedInline`) and no elements or rare extras.
+    /// A record with undefined inline values and no elements or rare extras.
     pub(crate) const EMPTY: Self = Self {
         inline_properties: [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         arena_start: 0,
@@ -170,23 +170,6 @@ impl ExtrasArena {
         let index = self.record(id).rare;
         self.rare.release(index);
         self.records.release(id, 1);
-    }
-
-    /// A copy of the record and of its rare extras, as a new record that owns its own rare slot.
-    /// The caller owns the copy's `elements` run: this arena does not count its owners.
-    pub(crate) fn duplicate(&mut self, id: ArenaId<ExtrasRecord>) -> Option<ArenaId<ExtrasRecord>> {
-        let copy_id = self.alloc()?;
-        // SAFETY: an `ExtrasRecord` is words with no `Drop`; the copy's `elements` run is the
-        // caller's to own, as the doc above says, so this bitwise copy counts no owner.
-        let mut record = unsafe { std::ptr::read(self.record(id)) };
-        record.rare = NO_PART;
-        if let Some(rare) = self.rare(id).cloned() {
-            let index = self.rare.take()?;
-            *self.rare.get_mut(index) = rare;
-            record.rare = index;
-        }
-        *self.record_mut(copy_id) = record;
-        Some(copy_id)
     }
 
     /// The rare slots, first to last, slot 0 included, for a snapshot's rare section.

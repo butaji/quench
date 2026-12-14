@@ -10,6 +10,12 @@ impl UniqueElements {
         unsafe { std::slice::from_raw_parts(self.0.wide_ptr(arena), self.0.len(arena)) }
     }
 
+    /// The number of values the unique run holds.
+    #[inline(always)]
+    pub(crate) fn len(&self, arena: &ElementArena) -> usize {
+        self.0.len(arena)
+    }
+
     #[inline]
     pub(super) fn set_others(&mut self, arena: &mut ElementArena, others: u32) {
         self.0.set_others(arena, others);

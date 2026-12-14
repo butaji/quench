@@ -117,7 +117,7 @@ impl Vm {
         let search = AsciiSearch {
             meta,
             regex,
-            input,
+            input: &input,
             bytes,
             exec,
         };

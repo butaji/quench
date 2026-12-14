@@ -393,7 +393,8 @@ impl Vm {
     #[inline(always)]
     pub fn string_code_point_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let raw = string_unit_index(index)?;
-        let units = self.heap.string(receiver)?.units();
+        let string = self.heap.string(receiver)?;
+        let units = string.units();
         Some(
             crate::staged::strings::relative_unit(units, raw, false)
                 .and_then(|position| crate::staged::strings::code_point_at(units, position))

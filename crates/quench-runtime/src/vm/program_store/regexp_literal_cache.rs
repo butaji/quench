@@ -31,15 +31,16 @@ impl ProgramStore {
         id: ProgramId,
         start: usize,
         count: usize,
+        arena: &mut crate::heap::ElementArena,
     ) -> Option<crate::heap::ArrayElements> {
         let entry = self.entry_mut(id)?;
         let end = start.checked_add(count)?;
         let key = u32::try_from(start).ok()?;
         if let Some(cached) = entry.const_arrays.get(&key) {
-            return Some(cached.clone());
+            return Some(cached.retain(arena));
         }
-        let elements = crate::heap::ArrayElements::from_slice(entry.constants.get(self.heap.element_arena(), start..end)?);
-        entry.const_arrays.insert(key, elements.clone());
+        let elements = crate::heap::ArrayElements::from_slice(arena, entry.constants.get(start..end)?);
+        entry.const_arrays.insert(key, elements.retain(arena));
         Some(elements)
     }
 

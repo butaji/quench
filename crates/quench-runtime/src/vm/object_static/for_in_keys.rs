@@ -3,7 +3,6 @@
 //! skip its key's lookup (`ForInOwnKeys`).
 
 use super::*;
-use crate::heap::ArrayElements;
 use crate::staged::iteration::{
     FOR_IN_CURSOR, FOR_IN_EPOCH, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SHAPE,
     FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next,
@@ -180,22 +179,19 @@ impl Vm {
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
-            let values = self
+            let (target, arena) = self
                 .heap
-                .array_mut(state)
-                .expect("spared for-in state")
-                .elements_mut(self.heap.extras_arena(), self.heap.element_arena())
-                .make_mut(self.heap.element_arena());
+                .array_elements_mut(state)
+                .expect("spared for-in state");
+            let values = target.make_mut(arena);
             elements
                 .into_iter()
                 .enumerate()
-                .for_each(|(index, value)| values.set(self.heap.element_arena(), index, value));
+                .for_each(|(index, value)| values.set(arena, index, value));
             return state;
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
-        let object =
-            self.heap.alloc_fresh_values(self.proto.array, &elements);
-        self.heap.alloc_array(object)
+        self.heap.alloc_fresh_values(self.proto.array, &elements)
     }
 
     /// Takes the spared state of a finished loop, if its record no collection has passed since
@@ -336,11 +332,11 @@ impl Vm {
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        let Some(array) = self.heap.array_mut(state) else {
+        let Some((array, extras, arena)) = self.heap.unlogged_array_mut(state, next) else {
             return;
         };
-        if !array.replace_in_place(FOR_IN_CURSOR, next) {
-            array.elements_mut(self.heap.extras_arena(), self.heap.element_arena()).make_mut(self.heap.element_arena()).set(self.heap.element_arena(), FOR_IN_CURSOR, next);
+        if !array.replace_in_place(FOR_IN_CURSOR, next, extras, arena) {
+            array.elements_mut(extras, arena).make_mut(arena).set(arena, FOR_IN_CURSOR, next);
         }
     }
 
@@ -467,7 +463,7 @@ impl Vm {
     /// The array of for-in `keys` with `prototype`.
     pub(super) fn alloc_for_in_key_array(
         &mut self,
-        keys: crate::heap::ArrayElements,
+        keys: impl AsRef<[Value]>,
         prototype: Value,
     ) -> Value {
         self.heap.alloc_new_array(

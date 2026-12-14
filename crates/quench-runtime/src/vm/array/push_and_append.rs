@@ -34,7 +34,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(values))
+            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(arena, values))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -134,7 +134,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(this, |elements, arena| elements.extend_from_slice(args))
+            .grow_array_elements(this, |elements, arena| elements.extend_from_slice(arena, args))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -180,7 +180,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(this, |elements, arena| elements.push(value))
+            .grow_array_elements(this, |elements, arena| elements.push(arena, value))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -221,10 +221,10 @@ impl Vm {
         {
             return Some(true);
         }
-        let Some(object) = self.heap.array_mut(array) else {
+        if self.heap.array_mut(array).is_none() {
             return Some(false);
-        };
-        object.materialize_inline_elements();
+        }
+        self.heap.materialize_inline_array_elements(array);
         None
     }
 
@@ -240,10 +240,10 @@ impl Vm {
             && self
                 .heap
                 .grow_array_elements(array, |elements, arena| {
-                    while elements.len() < index {
-                        elements.push(Value::DELETED);
+                    while elements.len(arena) < index {
+                        elements.push(arena, Value::DELETED);
                     }
-                    elements.push(stored);
+                    elements.push(arena, stored);
                 })
                 .is_some()
     }
@@ -255,19 +255,19 @@ impl Vm {
         length: usize,
         stored: Value,
     ) -> bool {
-        let Some(object) = self.heap.array_store_mut(array, stored) else {
+        let Some((elements, arena)) = self.heap.array_store_elements_mut(array, stored) else {
             return false;
         };
         if index < length {
             // In place where the backing takes it: a literal starts as `hole_array`'s double
             // holes, which a copy would widen for good (`set_dense_element`).
-            super::super::index::set_dense_element(object.elements_mut(self.heap.extras_arena(), self.heap.element_arena()), index, stored);
+            super::super::index::set_dense_element(elements, arena, index, stored);
             return true;
         }
         self.heap.push_double_element(array, stored)
             || self
                 .heap
-                .grow_array_elements(array, |elements, arena| elements.push(stored))
+                .grow_array_elements(array, |elements, arena| elements.push(arena, stored))
                 .is_some()
     }
 
@@ -290,7 +290,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(values))
+            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(arena, values))
             .is_none()
         {
             unreachable!("matched an array above");

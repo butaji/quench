@@ -223,12 +223,13 @@ impl Vm {
         let mapped = function.arguments_are_mapped();
         let mut array = self.heap.new_array(
             Self::empty_object(self.proto.object),
-            crate::heap::ArrayElements::from_slice(args),
+            args,
         );
-        array.set_arguments_object(self.heap.extras_arena_mut());
+        let (extras, elements) = self.heap.arenas_mut();
+        array.set_arguments_object(extras, elements);
         if function.arguments_alias_parameters() {
             let count = crate::vm::arguments::mapped_argument_count(function, args.len());
-            array.set_arguments_map(self.heap.extras_arena_mut(), count);
+            array.set_arguments_map(extras, elements, count);
         }
         // The realm's template gives the whole object at once; the first one of a realm
         // defines its properties one by one, which records the template.

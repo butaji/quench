@@ -87,11 +87,11 @@ impl Vm {
     /// `store_fresh_array_element`, which ends the same.
     #[inline(always)]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
-        if let Some(object) = self.heap.record_array_store_mut_unlogged(array, value)
-            && let Some(elements) = object.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()).unique_mut()
-            && index < elements.len()
+        if let Some((elements, arena)) = self.heap.unlogged_array_elements_mut(array, value)
+            && let Some(elements) = elements.unique_mut(arena)
+            && index < elements.len(arena)
         {
-            elements.set(self.heap.element_arena(), index, value);
+            elements.set(arena, index, value);
             return;
         }
         self.store_fresh_array_element(array, index, value);
@@ -317,10 +317,10 @@ impl Vm {
         let sorted_count = values.len();
         // Each Set of a dense array's present element writes an own writable data element.
         if sorted_count == length && self.can_copy_back(object, length) {
-            let Some(array) = self.heap.array_mut(object) else {
+            let Some((elements, arena)) = self.heap.array_elements_mut(object) else {
                 unreachable!("matched an array above");
             };
-            super::index::mutable_array_elements(array.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena())).copy_from(self.heap.element_arena(), 0, values);
+            super::index::mutable_array_elements(elements, arena).copy_from(arena, 0, values);
             return Ok(object);
         }
         self.write_sorted_elements(p, object, values, sorted_count, undefined_count, length)?;

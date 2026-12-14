@@ -36,7 +36,7 @@ impl Vm {
                 .iter()
                 .map(|key| self.heap.root_value(*key).unwrap())
                 .collect::<Vec<_>>();
-            Ok(self.alloc_for_in_key_array(elements.into(), self.proto.array))
+            Ok(self.alloc_for_in_key_array(elements, self.proto.array))
         })();
         self.release_for_in_roots(visited_objects, own_keys, keys);
         outcome

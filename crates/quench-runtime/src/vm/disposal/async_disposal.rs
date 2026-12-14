@@ -71,11 +71,8 @@ impl Vm {
         let Some(values) = self.take_stack_resources(stack)? else {
             return self.disposal_result_promise(p, completion);
         };
-        let resource_count = values.len(self.heap.element_arena());
-        let resources = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            values,
-        );
+        let resource_count = values.len();
+        let resources = self.heap.alloc_new_array(Self::empty_object(self.proto.array), values);
         let result = self.with_call_roots([resources], |vm| vm.promise_object())?;
         let state = self.heap.alloc_new_array(
             Self::empty_object(self.proto.array),
@@ -99,9 +96,10 @@ impl Vm {
 
     fn set_async_disposal_state_value(&mut self, state: Value, slot: usize, value: Value) {
         if let Some((elements, arena)) = self.heap.array_elements_mut(state) {
-            let mut updated = elements.to_vec();
+            let mut updated = elements.to_vec(arena);
             updated[slot] = value;
-            *elements = updated.into();
+            let fresh = crate::heap::ArrayElements::from_slice(arena, &updated);
+            std::mem::replace(elements, fresh).release(arena);
         }
     }
 

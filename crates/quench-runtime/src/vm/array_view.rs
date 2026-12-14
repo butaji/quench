@@ -75,9 +75,9 @@ impl Vm {
             mode,
             text.is_some() || matches!(self.heap.get(search), Some(Cell::BigInt(_))),
         );
-        let content = self.content_matches(search, text);
+        let content = self.content_matches(search, text.as_ref());
         let settle = |index, hole| self.settle_search_stop(array, index, hole, search, mode);
-        array_search::search(elements, range, reverse, &needle, content, settle)
+        array_search::search(elements, self.heap.element_arena(), range, reverse, &needle, content, settle)
     }
 
     /// The content comparison of `search`, whose string `text` is given: a string equals a value
@@ -90,7 +90,7 @@ impl Vm {
     ) -> impl Fn(Value) -> bool + 'a {
         move |value| match text {
             Some(text) => {
-                value == search || self.heap.string(value).is_some_and(|other| other == text)
+                value == search || self.heap.string(value).is_some_and(|other| other == *text)
             }
             None => self.strict_equal(value, search),
         }

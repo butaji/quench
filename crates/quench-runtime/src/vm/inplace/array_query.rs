@@ -55,12 +55,12 @@ impl Vm {
     /// nothing, so the backing is reversed and the receiver returned. Moving values within one
     /// array stores no new reference. The array is looked up once.
     pub fn plain_array_reverse(&mut self, receiver: Value, _args: &[Value]) -> Option<Value> {
-        let array = self.heap.array_store_mut(receiver, Value::UNDEFINED)?;
-        if !array.holds_ordinary_elements(self.heap.extras_arena()) {
+        if !self.heap.array(receiver)?.holds_ordinary_elements(self.heap.extras_arena()) {
             return None;
         }
-        super::super::index::mutable_array_elements(array.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()))
-            .reverse_unless_holed(self.heap.element_arena())
+        let (elements, arena) = self.heap.array_elements_mut(receiver)?;
+        super::super::index::mutable_array_elements(elements, arena)
+            .reverse_unless_holed(arena)
             .then_some(receiver)
     }
 

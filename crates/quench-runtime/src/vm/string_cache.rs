@@ -161,7 +161,7 @@ impl Vm {
         let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) else {
             return None;
         };
-        let text = left.concat(right);
+        let text = left.concat(&right);
         Some(self.heap.alloc_string(text))
     }
 

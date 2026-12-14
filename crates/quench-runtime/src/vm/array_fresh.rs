@@ -6,8 +6,8 @@ impl Vm {
     /// Append an own data element to an unexposed dense array. No guest code runs.
     pub(super) fn append_fresh_array_element(&mut self, array: Value, value: Value) -> usize {
         let Some(length) = self.heap.grow_array_elements(array, |elements, arena| {
-            elements.push(value);
-            elements.len()
+            elements.push(arena, value);
+            elements.len(arena)
         }) else {
             unreachable!("fresh array owner remains an array");
         };
@@ -22,13 +22,12 @@ impl Vm {
     /// each step; only the growth past the end (`grow_fresh_array_element`) is out of line.
     #[inline(always)]
     pub(super) fn store_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some(object) = self.heap.array_store_mut(array, value) else {
+        let Some((elements, arena)) = self.heap.array_store_elements_mut(array, value) else {
             unreachable!("fresh array owner remains an array");
         };
-        let elements = object.elements_mut(self.heap.extras_arena(), self.heap.element_arena());
-        if index < elements.len(self.heap.element_arena()) {
+        if index < elements.len(arena) {
             // In place where the backing takes it: `hole_array`'s double holes stay unwidened.
-            super::index::set_dense_element(elements, index, value);
+            super::index::set_dense_element(elements, arena, index, value);
         } else {
             self.grow_fresh_array_element(array, index, value);
         }
@@ -39,18 +38,18 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn grow_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some(object) = self.heap.array_store_mut(array, value) else {
+        let Some((elements, arena)) = self.heap.array_store_elements_mut(array, value) else {
             unreachable!("fresh array owner remains an array");
         };
-        let elements = super::index::mutable_array_elements(object.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()));
+        let elements = super::index::mutable_array_elements(elements, arena);
         debug_assert_eq!(
             index,
-            elements.len(),
+            elements.len(arena),
             "a fresh array grows by one element at a time"
         );
-        let capacity = elements.capacity(self.heap.element_arena());
-        elements.push(self.heap.element_arena(), value);
-        let grown = elements.capacity(self.heap.element_arena()) - capacity;
+        let capacity = elements.capacity(arena);
+        elements.push(arena, value);
+        let grown = elements.capacity(arena) - capacity;
         self.heap.charge_payload_growth(grown * size_of::<Value>());
     }
 }

@@ -12,7 +12,7 @@ impl Vm {
         if left == right {
             return relation.of_ordering(std::cmp::Ordering::Equal);
         }
-        relation.of_ordering(left_string.order(right_string))
+        relation.of_ordering(left_string.order(&right_string))
     }
 
     /// An equality `op` of two strings, by their words, else their texts; `None` unless both are strings.

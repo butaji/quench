@@ -17,7 +17,7 @@ impl Vm {
         // A String wrapper's index properties are its text's (`string_wrapper`).
         // Its length is read without the units: boxing a rope for a sloppy function's `this`
         // left it flat for its life (V8-v7 RegExp's harness check: 491 input variants, 1.6 MB).
-        if let Some(units) = self.heap.string(value).map(JsString::len) {
+        if let Some(units) = self.heap.string(value).map(|string| string.len()) {
             let length = self.atom.length;
             self.set_property_with_attributes(
                 object,

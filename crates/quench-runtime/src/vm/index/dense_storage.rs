@@ -92,8 +92,8 @@ impl Vm {
             return false;
         }
         self.heap
-            .record_array_store_mut_unlogged(object, value)
-            .is_some_and(|array| array.replace_in_place(index, value))
+            .unlogged_array_mut(object, value)
+            .is_some_and(|(array, extras, arena)| array.replace_in_place(index, value, extras, arena))
     }
 
     /// `try_replace_dense_element` of an array whose object is a record and whose elements no

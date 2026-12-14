@@ -3,20 +3,11 @@
 use super::Mutation;
 use crate::ModuleSource;
 use crate::bytecode::Atom;
-use crate::heap::{ArrayElements, DescriptorHooks, Heap, NormalizedKey};
+use crate::heap::{ArrayElements, Heap, NormalizedKey};
 use crate::value::Value;
 use crate::vm::program_store::ProgramId;
 
 impl Mutation<'_> {
-    /// Caches the descriptor hooks of a metatable's descriptor.
-    pub fn set_descriptor_hooks(&mut self, hooks: DescriptorHooks) {
-        self.object.set_descriptor_hooks(self.extras, self.elements, hooks);
-    }
-
-    /// Drops the cached descriptor hooks, so the next read computes them again.
-    pub fn drop_descriptor_hooks(&mut self) {
-        self.object.drop_descriptor_hooks(self.extras);
-    }
 
     /// Brands the object a module namespace, which makes it exotic.
     pub fn set_module_namespace(&mut self) {
@@ -49,10 +40,11 @@ impl Mutation<'_> {
         }
     }
 
-    /// The object's elements for a store, after the proofs that read them retire.
+    /// The object's elements for a store, with the element arena they live in.
     #[inline(always)]
-    pub fn elements_mut(&mut self) -> &mut ArrayElements {
-        self.object.elements_mut(self.extras, self.elements)
+    pub fn elements_and_arena(&mut self) -> (&mut ArrayElements, &mut crate::heap::ElementArena) {
+        let elements = self.object.elements_mut(self.extras, self.elements);
+        (elements, &mut *self.elements)
     }
 }
 

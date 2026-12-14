@@ -175,7 +175,7 @@ impl Vm {
                 output.extend_from_slice(b"null");
             }
         } else if let Some(text) = self.heap.string(value) {
-            write_json_string(text, output);
+            write_json_string(&text, output);
         } else {
             return self.heap.is_symbol(value).then_some(false);
         }
@@ -237,7 +237,7 @@ impl Vm {
         self.json_container(p, array, w, |vm, w| {
             let dense = vm
                 .array_search_elements(array)
-                .map(|elements| elements.len(self.heap.element_arena()));
+                .map(|elements| elements.len(vm.heap.element_arena()));
             let length = match dense {
                 Some(length) => length,
                 None => vm.json_array_length(p.ok_or(JsonStop::Plain)?, array, w)?,

@@ -263,9 +263,9 @@ impl Vm {
         }
         // A Number store logs nothing.
         let mut object = self.heap.object_store_mutation(value, Value::integer(0))?;
-        let elements = object.ordinary_elements_for_store()?;
-        let elements = crate::vm::index::mutable_array_elements(elements);
-        Some((elements.as_mut_ptr(self.heap.element_arena()), elements.len()))
+        let (elements, arena) = object.ordinary_elements_for_store()?;
+        let elements = crate::vm::index::mutable_array_elements(elements, arena);
+        Some((elements.as_mut_ptr(arena), elements.len(arena)))
     }
 
     /// The elements of the record array `value` for an in-place store of `stored`, unlogged

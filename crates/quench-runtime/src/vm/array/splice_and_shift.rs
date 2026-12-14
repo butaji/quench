@@ -245,10 +245,11 @@ impl Vm {
         else {
             return false;
         };
-        let Some(removed_object) = self.heap.array_mut(removed) else {
+        let Some((elements, arena)) = self.heap.array_elements_mut(removed) else {
             unreachable!("matched an array above");
         };
-        *removed_object.elements_mut(self.heap.extras_arena(), self.heap.element_arena()) = taken.into();
+        let fresh = crate::heap::ArrayElements::from_slice(arena, &taken);
+        std::mem::replace(elements, fresh).release(arena);
         true
     }
 
@@ -278,12 +279,12 @@ impl Vm {
         if !moved_present || !self.array_indices_store_plainly(this, length..new_length) {
             return None;
         }
-        let Some(object) = self.heap.array_mut(this) else {
+        let Some((elements, arena)) = self.heap.array_elements_mut(this) else {
             unreachable!("matched an array above");
         };
-        let elements = super::super::index::mutable_array_elements(object.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena()));
-        let taken = elements[start..start + delete_count].to_vec();
-        elements.splice(self.heap.element_arena(), start..start + delete_count, items);
+        let elements = super::super::index::mutable_array_elements(elements, arena);
+        let taken = elements.values(arena)[start..start + delete_count].to_vec();
+        elements.splice(arena, start..start + delete_count, items);
         Some(taken)
     }
 

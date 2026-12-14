@@ -127,16 +127,6 @@ impl std::ops::DerefMut for Object {
     }
 }
 
-/// Inline property values held by an `ExtrasRecord`; undefined until an object moves its own in.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct DisplacedInline(pub(super) [Value; INLINE_PROPERTY_COUNT]);
-
-impl Default for DisplacedInline {
-    fn default() -> Self {
-        Self([Value::UNDEFINED; INLINE_PROPERTY_COUNT])
-    }
-}
-
 /// The storage position of an object without property values (`ValueVec::new`): the only
 /// one an array without extras has, as its payload word holds its element backing instead.
 pub(super) const EMPTY_POSITION: u32 = ValueVec::new().into_parts().0 & VALUE_VEC_START_BITS;
@@ -208,25 +198,6 @@ pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_BASE: u32 = PROTO_OBJECT_RE
 pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_END: u32 = PROTO_ARRAY_RECORD_BASE;
 
 impl Object {
-    /// A copy of this object: the word copies bit for bit, and a copy with extras owns a new
-    /// record and rare slot (`ExtrasArena::duplicate`). Objects own their extras, so there is no
-    /// `Clone` for them, and no `Drop`: a dead object's record is released by its sweep
-    /// (`release_storage`).
-    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena) -> Self {
-        let payload = match self.extras_id() {
-            Some(id) => Self::tag_extras(extras.duplicate(id).expect("the object extras arena's range")),
-            // An array's word is its element backing, which the object alone does not own
-            // (`ArrayObject::duplicate` copies it).
-            None if self.meta() & OBJECT_ARRAY != 0 => u64::from(EMPTY_POSITION),
-            None => self.payload,
-        };
-        Self {
-            head: ObjectHead {
-                payload,
-                layout: self.layout,
-            },
-        }
-    }
 }
 /// An array: its object, which keeps named properties in the arena, and its dense element
 /// backing. The backing has no field of its own: without extras, the object's payload word

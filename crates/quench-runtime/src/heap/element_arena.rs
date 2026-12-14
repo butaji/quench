@@ -41,27 +41,6 @@ pub(crate) struct RunHeader {
 pub(crate) const ELEMENT_RUN_HEADER_WORDS: usize = std::mem::size_of::<RunHeader>() / 8;
 const _: () = assert!(std::mem::size_of::<RunHeader>() % 8 == 0);
 
-/// The word each header field sits in, counted from the run's first word.
-pub(crate) const RUN_OWNERS_WORD: usize = std::mem::offset_of!(RunHeader, owners) / 8;
-/// The word of the `len` field.
-pub(crate) const RUN_LEN_WORD: usize = std::mem::offset_of!(RunHeader, len) / 8;
-/// The word of the `capacity` field.
-pub(crate) const RUN_CAPACITY_WORD: usize = std::mem::offset_of!(RunHeader, capacity) / 8;
-/// The word of the `others` field.
-pub(crate) const RUN_OTHERS_WORD: usize = std::mem::offset_of!(RunHeader, others) / 8;
-/// The word of the `front` field.
-pub(crate) const RUN_FRONT_WORD: usize = std::mem::offset_of!(RunHeader, front) / 8;
-/// The byte offset of the `owners` field within its run.
-pub(crate) const RUN_OWNERS_BYTE: usize = std::mem::offset_of!(RunHeader, owners);
-/// The byte offset of the `len` field within its run.
-pub(crate) const RUN_LEN_BYTE: usize = std::mem::offset_of!(RunHeader, len);
-/// The byte offset of the `capacity` field within its run.
-pub(crate) const RUN_CAPACITY_BYTE: usize = std::mem::offset_of!(RunHeader, capacity);
-/// The byte offset of the `others` field within its run.
-pub(crate) const RUN_OTHERS_BYTE: usize = std::mem::offset_of!(RunHeader, others);
-/// The byte offset of the `front` field within its run.
-pub(crate) const RUN_FRONT_BYTE: usize = std::mem::offset_of!(RunHeader, front);
-
 /// How a run stores its values: a `Value` word each, a narrow `u32` each (two to a word), or a
 /// raw double word each (`DOUBLE_LEN`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

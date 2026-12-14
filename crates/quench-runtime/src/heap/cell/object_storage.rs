@@ -576,9 +576,15 @@ impl Object {
 
     /// Takes `source`'s property values, given `properties`, the arena's duplicate of
     /// `source.properties()`, and returns the storage this object held before.
+    /// The storage handle and inline slots a copy of this object takes, read before the copy's
+    /// target is borrowed.
+    pub(crate) fn copy_source(&self, extras: &ExtrasArena) -> (ValueVec, [Value; INLINE_PROPERTY_COUNT]) {
+        (self.properties(extras), self.inline_values(extras))
+    }
+
     pub(crate) fn copy_property_storage_from(
         &mut self,
-        source: &Self,
+        source_inline: [Value; INLINE_PROPERTY_COUNT],
         properties: ValueVec,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
@@ -587,8 +593,7 @@ impl Object {
         let previous = self.properties(extras);
         self.set_properties(properties, arena, extras, elements);
         if properties.has_inline_property_storage() {
-            let values = source.inline_values(extras);
-            self.store_inline_values(extras, elements, values);
+            self.store_inline_values(extras, elements, source_inline);
         }
         previous
     }

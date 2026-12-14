@@ -242,7 +242,7 @@ impl Vm {
                     let Some(elements) = vm.heap.array_elements(array) else {
                         unreachable!("match owns its fresh result array");
                     };
-                    return Ok(if elements.is_empty(self.heap.element_arena()) {
+                    return Ok(if elements.is_empty(vm.heap.element_arena()) {
                         Value::NULL
                     } else {
                         array

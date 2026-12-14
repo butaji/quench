@@ -269,7 +269,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(env) else {
             return Err(JsError("async delegate reaction state is invalid".into()));
         };
-        let held_values = elements.as_slice();
+        let held_values = elements.values_cow(self.heap.element_arena());
         let [generator, destination, throwing, adapter, _async_from_sync] = &*held_values else {
             return Err(JsError("async delegate reaction state is malformed".into()));
         };

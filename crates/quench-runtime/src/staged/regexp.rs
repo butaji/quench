@@ -211,10 +211,6 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         self.b.read_variable(Staged::WITNESS, self.top)
     }
 
-    fn next(&mut self, pc: u32) {
-        self.b.goto(Staged::WITNESS, self.tables.instructions[pc as usize + 1], &[]);
-    }
-
     fn goto(&mut self, pc: u32) {
         self.b.goto(Staged::WITNESS, self.tables.instructions[pc as usize], &[]);
     }

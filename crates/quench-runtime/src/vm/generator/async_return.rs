@@ -87,7 +87,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(environment) else {
             return Err(JsError("async generator return state is invalid".into()));
         };
-        let held_values = elements.as_slice();
+        let held_values = elements.values_cow(self.heap.element_arena());
         let [generator, promise] = &*held_values else {
             return Err(JsError("async generator return state is malformed".into()));
         };
@@ -157,7 +157,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(environment) else {
             return Err(JsError("async generator return state is invalid".into()));
         };
-        let held_values = elements.as_slice();
+        let held_values = elements.values_cow(self.heap.element_arena());
         let [generator, promise] = &*held_values else {
             return Err(JsError("async generator return state is malformed".into()));
         };
@@ -186,7 +186,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(environment) else {
             return Err(JsError("async delegate return state is invalid".into()));
         };
-        let held_values = elements.as_slice();
+        let held_values = elements.values_cow(self.heap.element_arena());
         let [generator, iterator, destination] = &*held_values else {
             return Err(JsError("async delegate return state is malformed".into()));
         };

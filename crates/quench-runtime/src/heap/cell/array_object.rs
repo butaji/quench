@@ -304,17 +304,6 @@ impl ArrayObject {
 }
 
 impl ArrayObject {
-    /// A copy of this array: its object (`Object::duplicate`), and its backing, which a copy without
-    /// extras owns in its payload word.
-    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena, arena: &mut ElementArena) -> Self {
-        let mut object = self.object.duplicate(extras);
-        if self.is_inline_elements() {
-            object.payload = self.object.payload;
-        } else if !object.has_extras() {
-            object.payload = self.elements(extras).retain(arena).into_raw();
-        }
-        Self { object }
-    }
 }
 
 impl std::ops::Deref for ArrayObject {

@@ -130,11 +130,11 @@ impl Vm {
         proto: Value,
     ) -> Result<bool, JsError> {
         let _stack = self.enter_stack()?;
-        if let Some(Cell::Proxy {
+        if let Some(&Cell::Proxy {
             target: underlying,
             handler,
             ..
-        }) = self.heap.get(target).cloned()
+        }) = self.heap.get(target)
         {
             return self.proxy_set_prototype_of(p, target, underlying, handler, proto);
         }

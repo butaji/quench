@@ -130,17 +130,20 @@ impl Vm {
         target: Value,
         p: &ResidualProgram,
     ) -> Result<(), JsError> {
-        let Some(source) = self.object_data(source).cloned() else {
+        let Some(source_object) = self.object_data(source) else {
             return Err(self.type_error(p, "evaluated module namespace is invalid".into()));
         };
-        if self.heap.copy_property_storage(&source, target)
+        let proto = source_object.proto();
+        let is_namespace = source_object.is_module_namespace(self.heap.extras_arena());
+        let bindings = source_object.module_bindings(self.heap.extras_arena()).to_vec();
+        if self.heap.copy_property_storage(source, target)
             && let Some(mut edge) = self.heap.object_mutation(target)
         {
-            edge.set_prototype(source.proto());
-            if source.is_module_namespace(self.heap.extras_arena()) {
+            edge.set_prototype(proto);
+            if is_namespace {
                 edge.set_module_namespace();
             }
-            edge.set_module_bindings(source.module_bindings(self.heap.extras_arena()).to_vec());
+            edge.set_module_bindings(bindings);
             edge.set_deferred_module(None);
         }
         self.retire_dependency(crate::vm::specializations::PROTOTYPE_LINKS);

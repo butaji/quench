@@ -3,7 +3,6 @@
 use super::exact_int::float_to_exact_int64;
 use super::wtf16::Units;
 use super::*;
-use crate::heap::ArrayElements;
 use crate::host::HostIntrinsic;
 use crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
 use std::io::Write;
@@ -194,7 +193,7 @@ impl Vm {
             }
         }
         self.heap
-            .alloc_fresh_array(Value::NULL, ArrayElements::from_slice(&extra))
+            .alloc_fresh_values(Value::NULL, &extra)
     }
 
     /// `PackTrailingReturns` of `args`, whose last is the first value of the call before it.
@@ -204,18 +203,18 @@ impl Vm {
             self.last_return_count(),
             &self.call.extra_returns,
         )?;
-        let elements = if extra.is_empty() {
-            ArrayElements::from_slice(window)
-        } else {
-            let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT]>::from_slice(window);
-            values.extend_from_slice(extra);
-            ArrayElements::from_slice(&values)
-        };
-        self.reset_extra_returns_if_set();
         // The array the host function makes (`NativeContext::create_indexed_table`): a zero-based
         // Array, which the spread call (`CallArray`) reads as its argument list.
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        Some(self.heap.alloc_fresh_array(prototype, elements))
+        let fresh = if extra.is_empty() {
+            self.heap.alloc_fresh_values(prototype, window)
+        } else {
+            let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT]>::from_slice(window);
+            values.extend_from_slice(extra);
+            self.heap.alloc_fresh_values(prototype, &values)
+        };
+        self.reset_extra_returns_if_set();
+        Some(fresh)
     }
 
     fn intrinsic_raw_next(&mut self, args: &[Value]) -> Option<Value> {
@@ -296,7 +295,7 @@ impl Vm {
             return None;
         }
         let (elements, arena) = self.heap.array_elements_mut(tbl)?;
-        let taken = super::index::mutable_array_elements(elements).remove(self.heap.element_arena(), self.heap.element_arena(), index);
+        let taken = super::index::mutable_array_elements(elements, arena).remove(arena, index);
         Some(self.set_return_values(&[hole_as_undefined(taken)]))
     }
 

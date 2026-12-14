@@ -230,7 +230,7 @@ impl Vm {
             let result = self.heap.root_value(result_root).unwrap();
             if self
                 .heap
-                .grow_array_elements(result, |elements, arena| elements.push(value))
+                .grow_array_elements(result, |elements, arena| elements.push(arena, value))
                 .is_none()
             {
                 unreachable!("fresh copy target remains an array");
@@ -275,17 +275,19 @@ impl Vm {
         if self.present_dense_elements(source, 0..length).is_none() {
             return false;
         }
-        let elements = self
+        let values = self
             .heap
             .array(source)
             .expect("matched an array above")
             .elements(self.heap.extras_arena())
-            .clone();
-        *self
+            .values_cow(self.heap.element_arena())
+            .to_vec();
+        let elements = crate::heap::ArrayElements::from_slice(self.heap.element_arena_mut(), &values);
+        let (target, arena) = self
             .heap
-            .array_mut(array)
-            .expect("matched an array above")
-            .elements_mut(self.heap.extras_arena(), self.heap.element_arena()) = elements;
+            .array_elements_mut(array)
+            .expect("matched an array above");
+        std::mem::replace(target, elements).release(arena);
         true
     }
 }

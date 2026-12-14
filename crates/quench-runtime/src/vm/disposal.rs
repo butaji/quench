@@ -202,7 +202,7 @@ impl Vm {
     fn alloc_disposal_stack(
         &mut self,
         prototype: Value,
-        entries: impl Into<crate::heap::ArrayElements>,
+        entries: impl AsRef<[Value]>,
         async_stack: bool,
     ) -> Result<Value, JsError> {
         let stack = self.heap.alloc_object(Self::empty_object(prototype));

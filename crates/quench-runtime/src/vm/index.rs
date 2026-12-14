@@ -37,9 +37,14 @@ fn quench_runtime_trace_on() -> bool {
 /// otherwise. A double backing that copies here would lose the kind for good (`KEEP_WIDE`),
 /// so every dense store takes this path, not only the one that replaces a present element.
 #[inline(always)]
-pub fn set_dense_element(elements: &mut crate::heap::ArrayElements, index: usize, value: Value) {
-    if !elements.replace_in_place(index, value) {
-        mutable_array_elements(elements).set(self.heap.element_arena(), self.heap.element_arena(), index, value);
+pub fn set_dense_element(
+    elements: &mut crate::heap::ArrayElements,
+    arena: &mut crate::heap::ElementArena,
+    index: usize,
+    value: Value,
+) {
+    if !elements.replace_in_place(arena, index, value) {
+        mutable_array_elements(elements, arena).set(arena, index, value);
     }
 }
 

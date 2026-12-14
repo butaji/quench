@@ -316,7 +316,7 @@ impl Vm {
         let index = last_index.as_number()?;
         let input = self.heap.string(subject)?;
         Some(steady_search(
-            meta, input, slot, last_index, index, captures,
+            meta, &input, slot, last_index, index, captures,
         ))
     }
 

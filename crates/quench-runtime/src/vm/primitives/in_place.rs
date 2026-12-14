@@ -55,7 +55,8 @@ impl Vm {
         ) {
             return None;
         }
-        let flat = self.heap.string(receiver)?.existing_flat()?;
+        let string = self.heap.string(receiver)?;
+        let flat = string.existing_flat()?;
         let length = flat.view().len() as i64;
         let range = in_place_range(native, length, args)?;
         let text = flat.substring(range);

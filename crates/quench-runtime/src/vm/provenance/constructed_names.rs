@@ -108,7 +108,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn constructed_name(&self, value: Value) -> Option<JsString> {
-        self.object_data(value)?;
+        let object = self.object_data(value)?;
         if self.heap.object_was_used_as_prototype(value) {
             return None;
         }

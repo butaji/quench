@@ -131,6 +131,6 @@ impl Vm {
         let Some(input) = self.heap.string(value) else {
             return Err(self.type_error(program, "RegExp.escape requires a string value".into()));
         };
-        Ok(self.heap.alloc_string(escape_regexp_string(input)))
+        Ok(self.heap.alloc_string(escape_regexp_string(&input)))
     }
 }

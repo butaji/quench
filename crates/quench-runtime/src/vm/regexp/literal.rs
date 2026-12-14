@@ -135,11 +135,8 @@ impl Vm {
         (source, flags_text): (JsString, Value),
         owner: crate::heap::RegExpLegacyOwner,
     ) -> Result<Rc<crate::heap::RegExpMeta>, JsError> {
-        let flags = self
-            .heap
-            .string(flags_text)
-            .expect("checked above")
-            .host_string();
+        let flags_string = self.heap.string(flags_text).expect("checked above");
+        let flags = flags_string.host_string();
         // The compiler checked the literal's pattern and flags (early errors), so its
         // matcher compiles on the first match (`Vm::regexp_matcher`), as a snapshot's
         // patterns do: a module evaluates every literal it holds, and most never run

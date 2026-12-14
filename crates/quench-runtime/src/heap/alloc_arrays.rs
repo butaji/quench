@@ -47,11 +47,6 @@ impl Heap {
         ArrayObject::new(object, elements, &mut self.extras_arena, &mut self.element_arena)
     }
 
-    /// `ArrayObject::fresh` of `prototype` and `elements`, with the extras arena this heap owns.
-    pub(crate) fn fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> ArrayObject {
-        ArrayObject::fresh(prototype, elements, &mut self.extras_arena, &mut self.element_arena)
-    }
-
     /// `alloc_array` of a fresh array (`ArrayObject::fresh`) of `prototype` and `elements`,
     /// with the prototype as given rather than decoded back from the header.
     #[inline(always)]

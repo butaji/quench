@@ -251,7 +251,7 @@ impl Vm {
             source_shape,
             memoizes: excluded.is_empty()
                 && self.shapes[target_shape as usize].storage_len() == 0
-                && !self.heap.object_was_used_as_prototype(target),
+                && !target_data.was_used_as_prototype(self.heap.extras_arena()),
         }
     }
 

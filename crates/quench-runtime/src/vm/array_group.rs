@@ -62,7 +62,7 @@ impl Vm {
         if let Some(existing) = self.group_bucket_of(grouped, key_atom, key) {
             if self
                 .heap
-                .grow_array_elements(existing, |elements, arena| elements.push(value))
+                .grow_array_elements(existing, |elements, arena| elements.push(arena, value))
                 .is_none()
             {
                 return Err(JsError("array group bucket is not an array".into()));

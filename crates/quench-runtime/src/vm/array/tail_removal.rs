@@ -14,7 +14,7 @@ impl Vm {
         let records = self.heap.array_record_base()?;
         // A shorter array falsifies the proofs a prototype's elements and the running lane's
         // storage proofs hold, so they retire before the removal.
-        object.announce_shrinking();
+        object.announce_shrinking(self.heap.extras_arena());
         match crate::staged::builtins::concrete_array_pop(records, this) {
             Some(popped) => Some(popped),
             None => self.array_pop_slow(this),
@@ -40,8 +40,8 @@ impl Vm {
             return None;
         }
         // Removing stores no reference, which the write barrier passes.
-        let array = self.heap.array_store_mut(this, Value::UNDEFINED)?;
-        super::super::index::mutable_array_elements(array.elements_mut(self.heap.extras_arena(), self.heap.element_arena(), self.heap.extras_arena(), self.heap.element_arena())).pop(self.heap.element_arena())
+        let (elements, arena) = self.heap.array_store_elements_mut(this, Value::UNDEFINED)?;
+        super::super::index::mutable_array_elements(elements, arena).pop(arena)
     }
 
     pub(in crate::vm) fn array_pop_native(

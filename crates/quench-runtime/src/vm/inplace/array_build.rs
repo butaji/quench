@@ -174,9 +174,13 @@ impl Vm {
     /// as the general join reads it); `None` for a wide string or a value that is not a string.
     fn with_join_text<R>(&self, value: Value, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
         let existing = self.heap.flat_text(value);
+        let owned;
         let units = match &existing {
             Some(text) => text.units(),
-            None => self.heap.string(value)?.flat().view(),
+            None => {
+                owned = self.heap.string(value)?;
+                owned.flat().view()
+            }
         };
         match units {
             Units::Ascii(bytes) => Some(f(bytes)),

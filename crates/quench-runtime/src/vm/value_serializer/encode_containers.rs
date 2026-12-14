@@ -72,10 +72,11 @@ impl Vm {
             if self.heap.object_structured_serialization(value) != crate::heap::StructuredSerialization::Ordinary {
                 return self.wire_host_object(program, serializer, hooks, value);
             }
-            if object.has_error_data() {
+            let object = self.heap.object(value).expect("an object record is an object");
+            if object.has_error_data(self.heap.extras_arena()) {
                 return self.wire_error(program, serializer, hooks, value);
             }
-            if object.is_module_namespace() || self.is_promise(value) {
+            if object.is_module_namespace(self.heap.extras_arena()) || self.is_promise(value) {
                 return Err(self.uncloneable_with(program, hooks, value));
             }
             if let Some((_, inner)) = self.boxed_primitive_data(value) {

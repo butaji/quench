@@ -55,9 +55,6 @@ impl ElementFacts {
     /// The facts that keep elements from being ordinary and dense.
     pub(crate) const NOT_ORDINARY: u8 =
         Self::INDEXED_DESCRIPTORS | Self::LENGTH_DESCRIPTOR | Self::SPARSE_ELEMENTS;
-    /// Every defined bit.
-    pub(crate) const ALL: u8 =
-        Self::NOT_ORDINARY | Self::SIDE_DESCRIPTORS | Self::PROTOTYPE | Self::OBSERVED_VALUES;
 
     #[inline]
     pub(crate) fn has(self, bit: u8) -> bool {

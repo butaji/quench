@@ -210,7 +210,7 @@ impl Vm {
             .collect::<Vec<_>>();
         let arguments = self.heap.alloc_new_array(
             Self::empty_object(self.realm_object_prototype(self.realm.globals)),
-            crate::heap::ArrayElements::from_slice(&values),
+            &values,
         );
         self.with_call_roots([arguments], |vm| {
             vm.initialize_arguments_object(arguments, Some(function), &values, expose_callee)?;
