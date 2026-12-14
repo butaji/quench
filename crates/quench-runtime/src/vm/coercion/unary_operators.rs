@@ -49,10 +49,12 @@ impl Vm {
                 };
                 self.as_exact_int64(operand).is_some()
                     || operand.as_number().is_some()
+                    || !self.meta_hook_reachable(hook, operand)
                     || self.raw_meta_hook(operand, hook).is_none()
             }
             crate::bytecode::UNARY_OP_SEQUENCE_LENGTH => {
                 self.heap.is_string(operand)
+                    || !self.meta_hook_reachable(super::MetaHook::Len, operand)
                     || self.raw_meta_hook(operand, super::MetaHook::Len).is_none()
             }
             _ => return None,

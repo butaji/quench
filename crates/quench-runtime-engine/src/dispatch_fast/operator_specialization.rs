@@ -211,8 +211,8 @@ fn operand_form(
     right: quench_runtime::bytecode::Operand,
 ) -> u8 {
     use lane_frame::{
-        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
-        OPERANDS_REGISTERS,
+        OPERANDS_ANY, OPERANDS_CONSTANT_REGISTER, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT,
+        OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
     };
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
     let int32_constant = |operand: quench_runtime::bytecode::Operand| {
@@ -226,6 +226,7 @@ fn operand_form(
         (Some(Register), Some(Constant)) if int32_constant(right) => OPERANDS_REGISTER_INT32,
         (Some(Register), Some(Constant)) => OPERANDS_REGISTER_CONSTANT,
         _ if int32_constant(left) || int32_constant(right) => OPERANDS_INT32,
+        (Some(Constant), Some(Register)) => OPERANDS_CONSTANT_REGISTER,
         _ => OPERANDS_ANY,
     }
 }
@@ -257,8 +258,9 @@ const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() ->
 macro_rules! operator_forms {
     ($op:expr) => {{
         use lane_frame::{
-            OPERANDS_ANY, OPERANDS_GUARDED, OPERANDS_INT32, OPERANDS_PROVEN, OPERANDS_PROVEN_INT32,
-            OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
+            OPERANDS_ANY, OPERANDS_CONSTANT_REGISTER, OPERANDS_GUARDED, OPERANDS_INT32,
+            OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTER_CONSTANT,
+            OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
         };
         macro_rules! at {
             ($acc:expr) => {
@@ -268,6 +270,7 @@ macro_rules! operator_forms {
                     binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_CONSTANT>(),
                     binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_INT32>(),
                     binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_INT32>(),
+                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_CONSTANT_REGISTER>(),
                 ]
             };
         }
@@ -293,7 +296,7 @@ macro_rules! operator_forms {
 }
 
 /// The plain operand forms of an operator row (`operand_form`).
-const OPERAND_FORMS: usize = 5;
+const OPERAND_FORMS: usize = 6;
 /// The proven forms of an operator row: proven, proven int32 and guarded (`ACC_NONE` only).
 const PROVEN_FORMS: usize = 3;
 /// The plain forms of one operator at every accumulator.

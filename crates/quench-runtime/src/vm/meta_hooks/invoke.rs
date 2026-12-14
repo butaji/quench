@@ -120,6 +120,9 @@ impl Vm {
         left: Value,
         right: Value,
     ) -> Option<Result<Value, JsError>> {
+        if !self.meta_hook_reachable(hook, left) && !self.meta_hook_reachable(hook, right) {
+            return None;
+        }
         let method = self
             .raw_meta_hook(left, hook)
             .or_else(|| self.raw_meta_hook(right, hook))?;
@@ -132,6 +135,9 @@ impl Vm {
         hook: MetaHook,
         value: Value,
     ) -> Option<Result<Value, JsError>> {
+        if !self.meta_hook_reachable(hook, value) {
+            return None;
+        }
         let method = self.raw_meta_hook(value, hook)?;
         Some(self.call_value(p, method, Value::UNDEFINED, &[value, value]))
     }
@@ -142,7 +148,11 @@ impl Vm {
         left: Value,
         right: Value,
     ) -> Option<Result<bool, JsError>> {
-        if left == right || self.object_data(left).is_none() || self.object_data(right).is_none() {
+        if left == right
+            || !self.meta_hook_installed(MetaHook::Eq)
+            || self.object_data(left).is_none()
+            || self.object_data(right).is_none()
+        {
             return None;
         }
         let method = self
@@ -193,6 +203,9 @@ impl Vm {
     }
 
     fn meta_bin_hook(&self, left: Value, right: Value, hook: MetaHook) -> Option<Value> {
+        if !self.meta_hook_reachable(hook, left) && !self.meta_hook_reachable(hook, right) {
+            return None;
+        }
         self.raw_meta_hook(left, hook)
             .or_else(|| self.raw_meta_hook(right, hook))
     }
@@ -203,6 +216,9 @@ impl Vm {
         callee: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
+        if !self.meta_hook_reachable(MetaHook::Call, callee) {
+            return None;
+        }
         let hook = self.raw_meta_hook(callee, MetaHook::Call)?;
         let mut forwarded = smallvec::SmallVec::<[Value; 8]>::with_capacity(args.len() + 1);
         forwarded.push(callee);
