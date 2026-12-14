@@ -2,6 +2,7 @@
 
 use super::*;
 use super::collection_entries::CollectionArenas;
+use super::element_arena::ElementArena;
 
 #[derive(Default)]
 pub struct Heap {
@@ -149,6 +150,8 @@ pub struct Heap {
     pub(super) max_threshold: usize,
     pub(super) collection_state: CollectionState,
     pub(super) properties: ValueArena,
+    /// Array element backings, one run each (`element_arena`), named by `ElementRun`.
+    pub(super) element_arena: ElementArena,
     pub(super) roots: RootTable,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,
