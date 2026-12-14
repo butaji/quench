@@ -4,6 +4,9 @@ pub(crate) use crate::layout::shared_words;
 #[path = "../../quench-runtime/src/staged/stage.rs"]
 mod stage;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/helpers/requicken_trait.rs"]
+pub(crate) mod requicken_trait;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]

@@ -19,11 +19,12 @@
 //! The predicates a chain's `when TEST` reads are inventoried in `predicates.rs`: a predicate with a
 //! staged row names it there, and the interpreter's wrapper (`concrete_*`) is the one Concrete body.
 //!
-//! Every stage that rewrites a record chooses its `Requicken::Record` and body; a stage that does not
-//! rewrite (a compiled tier) has no `Requicken` impl, so a chain that names `requicken` does not compile for it.
+//! Every projection implements `Requicken` (`requicken_trait.rs`): the interpreter chooses its `Record` and body
+//! and rewrites; a compiled tier (Emit, the stencil stage) never rewrites and returns `None` through its miss edge.
 
 #[cfg(not(stencil_build))]
 pub mod predicates;
+pub mod requicken_trait;
 #[cfg(not(stencil_build))]
 pub mod requicken;
 pub mod sibling;

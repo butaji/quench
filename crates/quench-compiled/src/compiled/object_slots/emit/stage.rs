@@ -427,6 +427,8 @@ impl Stage for Emit<'_, '_> {
 /// switches the record when it runs the row after the exit (its feedback retires this code).
 impl quench_runtime::staged::helpers::requicken::Requicken for Emit<'_, '_> {
     type Record = ();
+    type Row = quench_runtime::vm::engine_types::LaneRow;
+    type Rule = quench_runtime::vm::rewrite::Rule;
 
     fn requicken(
         &mut self,

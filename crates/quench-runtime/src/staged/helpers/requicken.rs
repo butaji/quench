@@ -7,11 +7,13 @@
 //! from `CASES`, first match wins.
 
 use crate::bytecode::REGISTER_MASK;
-use crate::staged::{BINARY_ROW, Concrete, NUMERIC_ADD_ROW, Stage};
+use crate::staged::{BINARY_ROW, Concrete, NUMERIC_ADD_ROW};
 use crate::vm::engine_types::{
     ACC_B, ACC_C, ACC_NONE, Ip, LaneRow, RowKind, loop_header_site, record_row,
 };
 use crate::vm::rewrite::{self, Rule};
+
+pub use super::requicken_trait::Requicken;
 
 /// The flag a two-operand arithmetic record (`Binary`, `NumericAdd`) carries when its `a` names a numeric
 /// local target's frame slot: the row computes into that register and moves the value to the slot.
@@ -41,23 +43,10 @@ impl LaneRecord {
     }
 }
 
-/// A stage that switches the row of a record it runs. A sub-trait, so a stage that cannot rewrite
-/// has no impl and a chain naming `requicken` does not compile for it.
-pub trait Requicken: Stage {
-    /// The record this stage rewrites: a lane record for the interpreter, a site for a compiled stage.
-    type Record: Copy;
-    /// Switches `record` to `to`, justified by `rule`. `None` leaves through the stage's miss edge.
-    fn requicken(
-        &mut self,
-        record: Self::Record,
-        to: LaneRow,
-        rule: Rule,
-        miss: Self::Miss,
-    ) -> Option<()>;
-}
-
 impl Requicken for Concrete {
     type Record = LaneRecord;
+    type Row = LaneRow;
+    type Rule = Rule;
 
     #[inline(always)]
     fn requicken(&mut self, record: LaneRecord, to: LaneRow, rule: Rule, _miss: ()) -> Option<()> {

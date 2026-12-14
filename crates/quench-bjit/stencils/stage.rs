@@ -135,6 +135,19 @@ pub(crate) fn stage_site(stage: &mut StencilStage) -> u64 {
 
 crate::projection!(StencilStage => StencilStage);
 
+/// The stencil stage never rewrites a record: a requicken leaves through its miss edge (`Miss = ()`), and the
+/// interpreter switches the record when it runs the row after the exit.
+impl crate::staged::requicken_trait::Requicken for StencilStage {
+    type Record = ();
+    type Row = ();
+    type Rule = ();
+
+    #[inline(always)]
+    fn requicken(&mut self, _record: (), _to: (), _rule: (), _miss: ()) -> Option<()> {
+        None
+    }
+}
+
 impl Machine for StencilStage {
     type Word = u64;
 
