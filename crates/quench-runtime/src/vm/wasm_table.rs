@@ -1,17 +1,7 @@
 use super::*;
-
-pub(super) fn table_range(
-    start: u64,
-    length: u64,
-    available: usize,
-) -> Result<std::ops::Range<usize>, JsError> {
-    crate::wasm::memory::checked_range(
-        start,
-        usize::try_from(length).map_err(|_| out_of_bounds_table())?,
-        available,
-    )
-    .map_err(|_| out_of_bounds_table())
-}
+use crate::heap::{TableTarget, WasmTableElements};
+use crate::staged::wasm_machine::{ConcreteTableBulk, TableSource};
+use crate::staged::wasm_table_bulk as bulk;
 
 /// The index type of a table, from its `table64` flag.
 pub(super) fn table_index_type(table64: bool) -> crate::WasmType {
@@ -19,17 +9,6 @@ pub(super) fn table_index_type(table64: bool) -> crate::WasmType {
         crate::WasmType::I64
     } else {
         crate::WasmType::I32
-    }
-}
-
-/// The type of a copy's length: i64 only when both the destination and the source are i64.
-pub(super) fn copy_length_type(
-    destination: crate::WasmType,
-    source: crate::WasmType,
-) -> crate::WasmType {
-    match (destination, source) {
-        (crate::WasmType::I64, crate::WasmType::I64) => crate::WasmType::I64,
-        _ => crate::WasmType::I32,
     }
 }
 
@@ -195,99 +174,61 @@ impl Vm {
             .ok_or_else(out_of_bounds_table)
     }
 
-    pub fn wasm_table_fill(
-        &mut self,
-        table: Value,
-        index: u64,
-        value: Value,
-        length: u64,
-    ) -> Result<(), JsError> {
-        if !self.wasm_table_accepts(table, value) {
-            return Err(JsError::validation("invalid Wasm table reference".into()));
+    /// The elements of `table` for a write, and its index limit (`WasmTableBulk`'s `index_limit`).
+    fn table_cell_mut(&mut self, table: Value) -> Result<(&mut WasmTableElements, u64), JsError> {
+        match self.heap.get_mut(table) {
+            Some(Cell::WasmTable {
+                elements, table64, ..
+            }) => Ok((elements, crate::wasm::table::table_index_limit(*table64))),
+            _ => Err(JsError::validation("invalid Wasm table binding".into())),
         }
-        let target = self.wasm_element_target(value);
-        let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(table) else {
-            unreachable!()
-        };
-        let range = table_range(index, length, elements.len())?;
-        elements.fill(range, value, target);
-        Ok(())
     }
 
-    pub fn wasm_table_grow(
-        &mut self,
-        table: Value,
-        initial: Value,
-        delta: u64,
-    ) -> Result<Option<u64>, JsError> {
-        if !self.wasm_table_accepts(table, initial) {
-            return Err(JsError::validation("invalid Wasm table reference".into()));
-        }
-        let target = self.wasm_element_target(initial);
-        let Some(Cell::WasmTable {
-            elements, table64, ..
-        }) = self.heap.get_mut(table)
-        else {
-            unreachable!()
-        };
-        let old_size = elements.len();
-        let limit = elements
-            .maximum
-            .unwrap_or_else(|| crate::wasm::table::table_index_limit(*table64));
-        let Some(length) = usize::try_from(delta)
-            .ok()
-            .and_then(|delta| old_size.checked_add(delta))
-            .filter(|length| (*length as u64) <= limit)
-        else {
-            return Ok(None);
-        };
-        let before = elements.external_bytes();
-        if !elements.try_grow(length, initial, target) {
-            return Ok(None);
-        }
-        let after = elements.external_bytes();
-        self.heap.adjust_external_bytes(before, after);
-        Ok(Some(old_size as u64))
-    }
-
-    pub fn wasm_table_init(
+    /// The elements of `table` for a write, the elements of `source` (another table) for a read, and
+    /// the index limit of `table`.
+    fn table_pair_mut(
         &mut self,
         table: Value,
         source: Value,
-        output: u64,
-        input: u64,
-        length: u64,
-    ) -> Result<(), JsError> {
+    ) -> Result<(&mut WasmTableElements, &WasmTableElements, u64), JsError> {
+        match self.heap.get_mut_and_ref(table, source) {
+            Some((
+                Cell::WasmTable {
+                    elements, table64, ..
+                },
+                Cell::WasmTable { elements: read, .. },
+            )) => Ok((
+                elements,
+                read,
+                crate::wasm::table::table_index_limit(*table64),
+            )),
+            _ => Err(JsError::validation("invalid Wasm table binding".into())),
+        }
+    }
+
+    /// The values of element segment `source` (none where it is dropped) and the row each presents.
+    fn element_segment_rows(
+        &self,
+        source: Value,
+    ) -> Result<(Vec<Value>, Vec<TableTarget>), JsError> {
         let values = if source == Value::UNDEFINED {
-            &[][..]
+            Vec::new()
         } else {
             match self.heap.get(source) {
-                Some(Cell::WasmElements(values)) => values.as_slice(),
+                Some(Cell::WasmElements(values)) => values.clone(),
                 _ => return Err(JsError::validation("invalid Wasm element binding".into())),
             }
         };
-        let input = table_range(input, length, values.len())?;
-        let output = table_range(output, length, self.wasm_table_elements(table)?.len())?;
-        let values = values[input].to_vec();
-        let targets: Vec<_> = values
+        let rows = values
             .iter()
             .map(|value| self.wasm_element_target(*value))
             .collect();
-        let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(table) else {
-            unreachable!()
-        };
-        elements.copy_in(output.start, &values, &targets);
-        Ok(())
+        Ok((values, rows))
     }
 
-    pub fn wasm_table_copy(
-        &mut self,
-        destination: Value,
-        source: Value,
-        output: u64,
-        input: u64,
-        length: u64,
-    ) -> Result<(), JsError> {
+    /// Checks that the elements of `source` may be copied into `destination` (their reference types
+    /// are compatible).
+    fn check_table_copy(&self, destination: Value, source: Value) -> Result<(), JsError> {
         let facts = |table| match self.heap.get(table) {
             Some(Cell::WasmTable {
                 element_type,
@@ -303,42 +244,105 @@ impl Vm {
                 "incompatible Wasm table copy types".into(),
             ));
         }
-        // Both ranges are checked before writes, including empty copies.
-        let output = table_range(output, length, self.wasm_table_elements(destination)?.len())?;
-        let input = table_range(input, length, self.wasm_table_elements(source)?.len())?;
-        self.wasm_table_elements_copy(destination, source, output, input);
         Ok(())
     }
 
-    /// Copies the checked `input` range of the table `source` into the `output` range of the table
-    /// `destination`; within one table the copy is an overlapping move.
-    fn wasm_table_elements_copy(
+    /// `table.fill`: the `length` elements from `index` take `value`.
+    pub fn wasm_table_fill(
+        &mut self,
+        table: Value,
+        index: u64,
+        value: Value,
+        length: u64,
+    ) -> Result<(), JsError> {
+        if !self.wasm_table_accepts(table, value) {
+            return Err(JsError::validation("invalid Wasm table reference".into()));
+        }
+        let row = self.wasm_element_target(value);
+        let (elements, index_limit) = self.table_cell_mut(table)?;
+        let mut stage = ConcreteTableBulk {
+            table: elements,
+            source: TableSource::Own,
+            index_limit,
+        };
+        bulk::fill(&mut stage, index, value.to_bits(), row, length)
+            .map_err(JsError::wasm_trap_error)
+    }
+
+    /// `table.grow`: the size before the growth, or `None` where the table cannot grow by `delta`.
+    pub fn wasm_table_grow(
+        &mut self,
+        table: Value,
+        initial: Value,
+        delta: u64,
+    ) -> Result<Option<u64>, JsError> {
+        if !self.wasm_table_accepts(table, initial) {
+            return Err(JsError::validation("invalid Wasm table reference".into()));
+        }
+        let row = self.wasm_element_target(initial);
+        let (elements, index_limit) = self.table_cell_mut(table)?;
+        let before = elements.external_bytes();
+        let mut stage = ConcreteTableBulk {
+            table: elements,
+            source: TableSource::Own,
+            index_limit,
+        };
+        let size = bulk::grow(&mut stage, delta, initial.to_bits(), row);
+        let after = stage.table.external_bytes();
+        self.heap.adjust_external_bytes(before, after);
+        Ok((size as i64 != bulk::GROW_REFUSED).then_some(size))
+    }
+
+    /// `table.init`: `length` elements of element segment `source`, from `input`, are written to
+    /// `table` from `output`.
+    pub fn wasm_table_init(
+        &mut self,
+        table: Value,
+        source: Value,
+        output: u64,
+        input: u64,
+        length: u64,
+    ) -> Result<(), JsError> {
+        let (values, rows) = self.element_segment_rows(source)?;
+        let (elements, index_limit) = self.table_cell_mut(table)?;
+        let mut stage = ConcreteTableBulk {
+            table: elements,
+            source: TableSource::Segment {
+                values: &values,
+                rows: &rows,
+            },
+            index_limit,
+        };
+        bulk::init(&mut stage, output, input, length).map_err(JsError::wasm_trap_error)
+    }
+
+    /// `table.copy`: `length` elements of `source` from `input` are written to `destination` from
+    /// `output`; within one table the copy is an overlapping move.
+    pub fn wasm_table_copy(
         &mut self,
         destination: Value,
         source: Value,
-        output: std::ops::Range<usize>,
-        input: std::ops::Range<usize>,
-    ) {
+        output: u64,
+        input: u64,
+        length: u64,
+    ) -> Result<(), JsError> {
+        self.check_table_copy(destination, source)?;
         if destination == source {
-            let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(destination) else {
-                unreachable!()
+            let (elements, index_limit) = self.table_cell_mut(destination)?;
+            let mut stage = ConcreteTableBulk {
+                table: elements,
+                source: TableSource::Own,
+                index_limit,
             };
-            elements.copy_within(input, output.start);
+            bulk::copy(&mut stage, output, input, length).map_err(JsError::wasm_trap_error)
         } else {
-            let Some((
-                Cell::WasmTable {
-                    elements: destination_elements,
-                    ..
-                },
-                Cell::WasmTable {
-                    elements: source_elements,
-                    ..
-                },
-            )) = self.heap.get_mut_and_ref(destination, source)
-            else {
-                unreachable!()
+            let (elements, read, index_limit) = self.table_pair_mut(destination, source)?;
+            let mut stage = ConcreteTableBulk {
+                table: elements,
+                source: TableSource::Table(read),
+                index_limit,
             };
-            destination_elements.copy_from(output, source_elements, input);
+            bulk::copy(&mut stage, output, input, length).map_err(JsError::wasm_trap_error)
         }
     }
 }

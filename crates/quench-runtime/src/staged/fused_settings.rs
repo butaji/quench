@@ -47,7 +47,7 @@ pub const fn chain_last_row(chain: [u16; 4]) -> u16 {
 #[inline]
 pub const fn chain_raw_eligible(chain: [u16; 4]) -> u8 {
     chain_raw_links(chain)
-        | (if number_operator(row_op(chain_last_row(chain))) {
+        | (if row_op(chain_last_row(chain)).keeps_raw_number() {
             1 << CHAIN_RAW_OUT
         } else {
             0
@@ -64,7 +64,7 @@ pub const NUMERIC_MULTIPLY_ROW: u16 = Op::NumericMultiply as u16;
 
 /// Whether the result of a `FUSED_CHAINS` link may stay raw where the next link reads it: the next
 /// link is a keyed element access (`keyed_element`), which reads its key as a Number, or both links
-/// are Number operators (`number_operator`). Bit `k` is for link `k`; the last link and a link whose
+/// are Number operators (`keeps_raw_number`). Bit `k` is for link `k`; the last link and a link whose
 /// next link is `NO_LINK` name none. `fuse_chains` also requires, per record, that the register is
 /// read only there and dies after (or is overwritten by) the next link.
 pub(crate) const fn chain_raw_links(chain: [u16; 4]) -> u8 {
@@ -91,7 +91,7 @@ pub const fn chain_keyed_links(_chain: [u16; 4]) -> u8 {
 /// so a raw key would take the row's miss every time.
 #[inline]
 pub(super) const fn raw_result_link(producer: Op, consumer: Op) -> bool {
-    number_operator(producer) && number_operator(consumer)
+    producer.keeps_raw_number() && consumer.keeps_raw_number()
 }
 
 /// The absent fourth link of a three-link `FUSED_CHAINS` entry.
@@ -106,7 +106,7 @@ pub const FUSED_PLAIN: u8 = 0;
 /// bit where liveness proves that (`fuse_rows`); otherwise the bit is clear. `B` must be a value row: a
 /// jump's target liveness is not checked, so no jump pair names this mode.
 pub const FUSED_DEAD_FIRST: u8 = 1;
-/// `FUSED_ROWS` mode: `A` is a Number operator (`number_operator`) whose double result is written as
+/// `FUSED_ROWS` mode: `A` is a Number operator (`keeps_raw_number`) whose double result is written as
 /// its raw double bits, not canonicalized to an int32 where integral (`LaneFrame::raw_result`). `B`
 /// is a Number operator that reads `A`'s register, so it takes the raw double as its Number; `A`'s
 /// register is dead after the pair, or `B` writes it. A table mode, realized as `raw_bit(0)` where

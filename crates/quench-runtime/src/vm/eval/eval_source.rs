@@ -220,8 +220,7 @@ impl Vm {
         }
         (0..crate::compile::AtomPrefix::len(self) as Atom)
             .filter(|atom| {
-                (caller_has_global_variables
-                    && self.realm.global_lexical_declarations.contains(atom))
+                (caller_has_global_variables && self.realm.declares(*atom))
                     || self
                         .direct_eval_binding(*atom)
                         .is_some_and(|binding| binding.conflicts_with_var())

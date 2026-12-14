@@ -1,6 +1,7 @@
 //! Storage is derived from the solved effects, independently of instruction
 //! encoding. A site has one contiguous run of fields in property order.
 //! Captured slots and fields share the same packing rule.
+use quench_runtime::staged::closed_numbers::{Absent, absent_bytes};
 use super::representation::{join, rep_of};
 use super::{Rep, SlotAt, closed_code, ir};
 use quench_runtime::staged::abstract_flow::Solved;
@@ -160,11 +161,7 @@ impl Storage {
                 && place.held == Held::Word
             {
                 let value = *missing.get_or_insert_with(|| {
-                    closed_code::constant(
-                        builder,
-                        ir::types::I64,
-                        closed_code::UNDEFINED_WORD as i64,
-                    )
+                    closed_code::absent(builder, Absent::Undefined)
                 });
                 super::field_write(builder, address, *place, value);
             }
@@ -181,7 +178,7 @@ impl Storage {
             if place.held == Held::Word {
                 let start = place.offset as usize;
                 bytes[start..start + FIELD_BYTES]
-                    .copy_from_slice(&closed_code::UNDEFINED_WORD.to_le_bytes());
+                    .copy_from_slice(&absent_bytes(Absent::Undefined));
             }
         }
         Some(bytes)

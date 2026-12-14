@@ -13,7 +13,7 @@
 //! lane at each change that could falsify one (`retire_array_storage_proofs`): structural
 //! access to an array's elements (`ArrayObject::elements_mut`, the only path that can
 //! replace, grow, shrink or detach a record array's backing), a unique backing gaining an owner
-//! (`ArrayElements::clone`), an object becoming frozen (`Object::set_frozen`, the only
+//! (`ArrayElements::clone`), an object becoming frozen (`Mutation::set_integrity`, the only
 //! writer of the frozen bit), a prototype (`Object::mark_as_prototype`) or gaining indexed
 //! descriptors or an arguments map, and every
 //! collection, whose sweep may free an array and reuse its record. An array's identity is

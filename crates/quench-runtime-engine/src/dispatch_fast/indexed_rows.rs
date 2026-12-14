@@ -1,6 +1,7 @@
 //! dispatch_fast: indexed rows.
 #![allow(unused_imports)]
 use super::*;
+use super::quickening::field_site_at;
 
 /// `plain_keyed_get` at lane site `ip`, recording the own slot a symbol or index key's proof
 /// gives for the site's next read (`Vm::site_keyed_own_read`). Out of line: the site's hits
@@ -184,7 +185,7 @@ pub(super) fn requicken_typed(
     // SAFETY: `ip` is a live element record of the view; an element record's operand holds no
     // loop site or call target, so its immediate is free for the kind.
     unsafe { (*ip.cast_mut()).operand.imm = index };
-    let handler = element_typed_row(read, index);
+    let handler = element_typed_row(field_site_at(cx, ip), read, index);
     requicken(cx, ip, handler);
 }
 

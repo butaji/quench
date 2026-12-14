@@ -43,7 +43,9 @@ pub(super) const BARE: bool = cfg!(all(
 ));
 
 /// The projection's object of a program, or why it refuses it.
-pub(super) type Built = Result<Vec<u8>, String>;
+pub(super) type Built = Result<Plan, String>;
+
+pub(super) use tier::Plan;
 
 /// The object of the script `entry` lowered for `target`.
 fn program_object(
@@ -53,11 +55,14 @@ fn program_object(
     if !BARE {
         return Err("no bare support object on this target".into());
     }
-    use quench_rows::Projection;
     let (program, realm) = specialized(entry)?;
+    let contract = tier::contract(&program)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
-    let mut aot = tier::Aot { target, realm, path: path.display().to_string() };
-    aot.project_program(&program, &tier::ClosedWorld)
+    let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
+    quench_rows::lifecycle::specialize(&program, &contract, &mut aot).map_err(|decline| match decline {
+        quench_rows::lifecycle::Decline::Refused(reason) => reason,
+        quench_rows::lifecycle::Decline::NothingToSpecialize => "no fact to specialize on".to_owned(),
+    })
 }
 
 /// Project on the compiler stack for both compilation and cached execution.
@@ -75,42 +80,73 @@ pub(super) fn project(
 
 /// Runs the script `entry` with `arguments` (`process.argv.slice(2)`) as its image: the process becomes the image
 /// (`exec`), so this returns only where the projection refuses the script (`None`: the engine runs it) or the image
-/// cannot start. The image is linked once per object into the cache directory, which later runs reuse.
+/// cannot start. The projection runs once per script and compiler (`Cached`): a later run execs the cached image, or
+/// goes straight to the engine where the projection refused, so no run after the first pays the solve.
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     use std::os::unix::process::CommandExt;
-    let target = quench_runtime::vm::native_code::NativeTarget::host();
-    let object = project(entry, &target).ok()?.join().ok()?.ok()?;
-    let image = cached_image(&object).ok()?;
+    let cached = Cached::of(entry)?;
+    if cached.refused.is_file() {
+        return None;
+    }
+    if !cached.image.is_file() {
+        let target = quench_runtime::vm::native_code::NativeTarget::host();
+        let built = project(entry, &target).ok()?.join().ok()?;
+        match built {
+            Ok(object) => cached.link(&object).ok()?,
+            Err(reason) => {
+                let _ = std::fs::write(&cached.refused, reason);
+                return None;
+            }
+        }
+    }
     if quench_runtime::trace::Channel::JsJit.on() {
         // The differential's engagement line: this run is the image's, not an engine's.
         eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
     }
-    let failed = std::process::Command::new(&image).args(arguments).exec();
-    eprintln!("quench: the image {} could not start: {failed}", image.display());
+    let failed = std::process::Command::new(&cached.image).args(arguments).exec();
+    eprintln!("quench: the image {} could not start: {failed}", cached.image.display());
     None
 }
 
-/// The image of `object`, linked into the cache directory under the object's digest unless a run linked it before.
-fn cached_image(object: &[u8]) -> Result<std::path::PathBuf, String> {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    object.hash(&mut hasher);
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))
-        .unwrap_or_else(std::env::temp_dir);
-    let directory = base.join("quench").join("images");
-    let image = directory.join(format!("{:016x}-{}", hasher.finish(), object.len()));
-    if image.is_file() {
-        return Ok(image);
+/// Where a script's projection is cached: keyed by the script's path and bytes and by this compiler's own build
+/// (its executable's length and modification time), its image, or the reason the projection refused it.
+struct Cached {
+    directory: std::path::PathBuf,
+    image: std::path::PathBuf,
+    refused: std::path::PathBuf,
+}
+
+impl Cached {
+    fn of(entry: &Path) -> Option<Self> {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        entry.canonicalize().ok()?.hash(&mut hasher);
+        std::fs::read(entry).ok()?.hash(&mut hasher);
+        let compiler = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+        (compiler.len(), compiler.modified().ok()).hash(&mut hasher);
+        let base = std::env::var_os("XDG_CACHE_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))
+            .unwrap_or_else(std::env::temp_dir);
+        let directory = base.join("quench").join("images");
+        let key = format!("{:016x}", hasher.finish());
+        Some(Self {
+            image: directory.join(&key),
+            refused: directory.join(format!("{key}.refused")),
+            directory,
+        })
     }
-    let work = directory.join(format!("work-{}", std::process::id()));
-    std::fs::create_dir_all(&work).map_err(|error| error.to_string())?;
-    let staged = work.join("image");
-    let linked = super::image_link::link_object(object, &staged, &work)
-        .and_then(|()| std::fs::rename(&staged, &image).map_err(|error| error.to_string()));
-    let _ = std::fs::remove_dir_all(&work);
-    linked.map(|()| image)
+
+    /// Links `object` to the cached image.
+    fn link(&self, object: &Plan) -> Result<(), String> {
+        let work = self.directory.join(format!("work-{}", std::process::id()));
+        std::fs::create_dir_all(&work).map_err(|error| error.to_string())?;
+        let staged = work.join("image");
+        let linked = super::image_link::link_object(object, &staged, &work)
+            .and_then(|()| std::fs::rename(&staged, &self.image).map_err(|error| error.to_string()));
+        let _ = std::fs::remove_dir_all(&work);
+        linked
+    }
 }
 
 /// The dynamic code one of `files` runs (`ResidualProgram::dynamic_code`), with the file that runs it.

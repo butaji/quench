@@ -52,8 +52,6 @@ impl Admission {
 
 #[quench_macros::ext(OperandKindsOps1)]
 impl OperandKinds {
-    /// A site that never declined its int32 handler.
-    pub const NONE: Self = Self(0);
     /// An int32 operand met in an execution that declined.
     pub const INT32: Self = Self(1 << 0);
     /// A Number that is no int32.

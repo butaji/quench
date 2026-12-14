@@ -359,7 +359,7 @@ mod tests {
             None,
             "the object is not of the listed shape"
         );
-        heap.object_mut(object)
+        heap.object_mutation(object)
             .expect("an object")
             .mark_as_prototype();
         let prototype = state(&mut heap, held, [u64::from(shape), epoch]);

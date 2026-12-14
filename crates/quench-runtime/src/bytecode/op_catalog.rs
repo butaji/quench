@@ -312,3 +312,6 @@ op_predicates! {
 
 #[cfg(test)]
 mod class_table_tests;
+
+#[cfg(test)]
+mod raw_number_tests;

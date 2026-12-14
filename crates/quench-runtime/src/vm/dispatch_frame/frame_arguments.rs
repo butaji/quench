@@ -297,16 +297,14 @@ impl Vm {
         if let Some((shape, properties)) =
             self.arguments_template_properties(callable, args, expose_callee)?
         {
-            self.object_data_mut(arguments)
-                .expect("arguments object is an array")
-                .set_arguments_object();
+            self.heap
+                .set_fresh_arguments_object(arguments)
+                .expect("arguments object is an array");
             self.heap
                 .initialize_object_properties(arguments, shape, &properties);
             return Ok(());
         }
-        if let Some(object) = self.object_data_mut(arguments) {
-            object.set_arguments_object();
-        }
+        self.heap.set_fresh_arguments_object(arguments);
         self.define_length_property(arguments, self.atom.length, args.len())?;
         let callee = self.intern_atom("callee");
         self.initialize_callee_property(arguments, callee, callable, expose_callee)?;

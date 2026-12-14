@@ -382,7 +382,7 @@ pub fn link(
     let proven = Proven::new(layout, &entry);
     let (mut leaves, failed) = Leaves::open(layout)?;
     let targets = branch_targets(layout, &mut leaves, &starts, &parts, n, g)?;
-    let (body_exits, routines) = certified_exits(layout, &body, (g, n), &mut leaves)?;
+    let (body_exits, routines) = certified_exits(layout, (planned, labels), &body, (g, n), &mut leaves)?;
     let stubs = link_stubs(layout, planned, g, &starts)?;
     let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
@@ -462,13 +462,63 @@ fn row_map(
 /// The body's exit targets and routines (`exit_targets`), certified for the b-jit exits census (`checks_certificate::b_jit_exits`).
 fn certified_exits(
     layout: &Layout,
+    (planned, labels): (&[Planned], &[String]),
     body: &[&Planned],
     (g, n): (usize, usize),
     leaves: &mut Leaves,
 ) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), Refusal> {
     let (body_exits, routines) = exit_targets(layout, body, (g, g + n), leaves)?;
     certify_exits(layout, &body_exits, n);
+    certify_exit_kinds(layout, planned, labels, body);
     Ok((body_exits, routines))
+}
+
+/// The body's exits summed by the kind of the row each part belongs to (`labels`) and by what the
+/// exit is (`ExitClass`), for the census by row kind (`checks_certificate::b_jit_exit_kinds`).
+fn certify_exit_kinds(layout: &Layout, planned: &[Planned], labels: &[String], body: &[&Planned]) {
+    if labels.is_empty() {
+        return;
+    }
+    let owners = planned
+        .iter()
+        .enumerate()
+        .flat_map(|(k, row)| std::iter::repeat_n(k, row.pre.len() + 1 + row.post.len()));
+    let mut kinds = std::collections::BTreeMap::<&str, [usize; 3]>::new();
+    for (owner, part) in owners.zip(body) {
+        let counts = kinds.entry(row_kind(labels.get(owner).map_or("?", String::as_str))).or_default();
+        for exit in &part.exits {
+            counts[exit_class(exit)] += 1;
+        }
+    }
+    super::super::checks_certificate::b_jit_exit_kinds(layout.id, &kinds);
+}
+
+/// What an exit is, as the census counts it: 0 a guard that leaves the code (`Spilling`, `At`), 1 the
+/// status a helper left with (an effect, `Status`), 2 a fast arm's miss into its helper (`Ahead`).
+fn exit_class(exit: &Exit) -> usize {
+    match exit {
+        Exit::Spilling(_) | Exit::At(_) => 0,
+        Exit::Status => 1,
+        Exit::Ahead(_) => 2,
+    }
+}
+
+/// The variant a Debug `Some(Variant...)` word names.
+fn some_variant(word: &str) -> Option<&str> {
+    let inner = word.strip_prefix("Some(")?;
+    inner.split(|c: char| !c.is_alphanumeric() && c != '_').next()
+}
+
+/// The kind a row label (`kind heap step`, as Debug) names: its heap row's or step's variant where it
+/// has one (a numeric `kind` is only a placeholder then), else its numeric kind.
+fn row_kind(label: &str) -> &str {
+    let mut words = label.splitn(2, ' ');
+    let kind = words.next().unwrap_or("?");
+    let rest = words.next().unwrap_or("");
+    rest.split(' ')
+        .find_map(some_variant)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(kind)
 }
 
 /// Certifies the body's exit count over its `rows` compiled rows for the b-jit exits census

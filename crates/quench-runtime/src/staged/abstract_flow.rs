@@ -191,6 +191,7 @@ impl<'a> Flow<'a> {
     /// `frame`.
     fn run(&mut self, block: usize, frame: &mut AbstractFrame) -> Option<AbstractControl> {
         let range = self.blocks.ranges[block].clone();
+        let end = range.end;
         let mut control = None;
         for pc in range {
             frame.refinements.clear();
@@ -204,6 +205,7 @@ impl<'a> Flow<'a> {
                 *before = Some(Snapshot::from(&*frame));
             }
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
+            self.literal_filled(frame, pc, end);
             // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
             // row that may miss defines what the VM's general operation does there.
             let speculated = self.stage.get_mut().speculated();
@@ -219,6 +221,18 @@ impl<'a> Flow<'a> {
             }
         }
         control
+    }
+
+    /// An array literal its block's definitions fill below its length holds every element below it
+    /// (`Abstract::made_dense`): its records are made with them, before code may read one.
+    fn literal_filled(&mut self, frame: &AbstractFrame, pc: usize, end: usize) {
+        let make = self.code[pc];
+        if make.op() != crate::bytecode::Op::MakeArray {
+            return;
+        }
+        if let Some(length) = super::allocation::literal_defined(make, &self.code[pc + 1..end]) {
+            self.stage.get_mut().made_dense(frame.slot(make.result_register()), length);
+        }
     }
 
     /// A row whose int32 path ran a guard the words did not decide (an overflow) may leave at its

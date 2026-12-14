@@ -320,7 +320,14 @@ impl HostStepFrame<Abstract> for AbstractFrame {
             GlobalName::LexicalStore { declaration, .. } => {
                 (Self::lexical(stage, declaration)?, true)
             }
-            GlobalName::Typeof { .. } => return answer(Slot::ANY),
+            // `typeof name` reads the name, an unresolvable one as `undefined` where a read raises.
+            GlobalName::Typeof { atom, .. } => {
+                let read = self.read(stage, Binding::Name(atom));
+                return answer(match read == Slot::UNSET {
+                    true => super::abstract_objects::undefined(),
+                    false => read,
+                });
+            }
         };
         if !store {
             return answer(self.read(stage, binding));

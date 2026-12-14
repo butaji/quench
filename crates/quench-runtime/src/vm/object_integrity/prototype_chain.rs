@@ -155,9 +155,9 @@ impl Vm {
             return Ok(false);
         }
         self.heap.mark_prototype(proto);
-        self.object_data_mut(target)
+        self.heap.object_mutation(target)
             .expect("object validated")
-            .set_proto(proto);
+            .set_prototype(proto);
         self.invalidate_after_prototype_change(target, keeps_shape);
         Ok(true)
     }

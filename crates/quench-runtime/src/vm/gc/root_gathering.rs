@@ -85,22 +85,7 @@ impl Vm {
     }
 
     fn append_global_lexical_roots(&self, roots: &mut Vec<Value>) {
-        // The active realm's top-level lexical bindings, then every inactive realm's.
-        roots.extend(self.realm.global_lexical_bindings.values().copied());
-        roots.extend(
-            self.realm
-                .global_lexical_states
-                .iter()
-                .chain(
-                    self.realm
-                        .parked
-                        .iter()
-                        .map(|parked| (&parked.global, &parked.state)),
-                )
-                .flat_map(|(global, state)| {
-                    std::iter::once(*global).chain(state.bindings.values().copied())
-                }),
-        );
+        self.realm.push_global_lexical_roots(roots);
     }
 
     fn append_builtin_constructor_roots(&self, roots: &mut Vec<Value>) {

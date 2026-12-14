@@ -2,7 +2,7 @@
 use super::super::module::Edge;
 use super::{Definer, Signature};
 use quench_layers::engine::closed::Rep;
-use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
 use quench_runtime::staged::{Invocation, Receiver};
@@ -85,7 +85,7 @@ impl Definer<'_, '_, '_> {
                 (Receiver::This { path: None }, _) => {
                     self.this.ok_or("a `this` the caller takes none of")?
                 }
-                _ => code::constant(self.builder, types::I64, code::UNDEFINED_WORD as i64),
+                _ => code::absent(self.builder, quench_runtime::staged::closed_numbers::Absent::Undefined),
             };
             passed.push(this);
         }

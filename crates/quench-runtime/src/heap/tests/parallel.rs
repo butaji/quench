@@ -70,11 +70,11 @@ fn record_chain(heap: &mut Heap, keys: [Value; 2]) -> (Value, Vec<Value>) {
             elements.extend(keys);
         }
         let object = heap.alloc_object(plain_object());
-        heap.object_mut(object)
+        heap.object_mutation(object)
             .unwrap()
             .set_inline_property(0, link);
         let property = heap.alloc_string(format!("object:{index}").into());
-        heap.object_mut(object)
+        heap.object_mutation(object)
             .unwrap()
             .set_inline_property(1, property);
         strings.push(property);

@@ -228,9 +228,12 @@ fn plan_rows(
     Ok(planned)
 }
 
-/// The label each decoded row carries in a dumped body's row table (`link::row_map`); none unless dumping.
+/// The label each decoded row carries in a dumped body's row table (`link::row_map`) and in the exits
+/// census by row kind (`checks_certificate::b_jit_exit_kinds`); none unless dumping or tracing `jones`.
 fn row_labels(decoded: &[Decoded]) -> Vec<String> {
-    if super::super::super::diagnostics::native_dump_directory().is_some() {
+    if super::super::super::diagnostics::native_dump_directory().is_some()
+        || quench_runtime::trace::Channel::Jones.on()
+    {
         decoded
             .iter()
             .map(|row| format!("{:?} {:?} {:?}", row.kind, row.heap, row.step))

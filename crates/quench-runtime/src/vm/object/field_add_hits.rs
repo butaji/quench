@@ -82,7 +82,7 @@ impl Vm {
         (first.layouts[0] == receiver.layout_id()
             && first.atom == atom
             && first.proof_holds(receiver.proto_link())
-            && !(self.atom.meta_hooks.newindex_installed && self.has_metatable(receiver)))
+            && !(self.meta_newindex_installed() && self.has_metatable(receiver)))
         .then(|| first.transition())
     }
 

@@ -29,10 +29,13 @@ impl Vm {
                 .collect(),
             "Deferred Module",
         )?;
-        let Some(object) = self.object_data_mut(namespace) else {
+        if self
+            .heap
+            .set_fresh_deferred_module(namespace, module.clone())
+            .is_none()
+        {
             return Err(self.type_error(p, "module namespace allocation failed".into()));
-        };
-        object.set_deferred_module(Some(module.clone()));
+        }
         Ok(namespace)
     }
 
@@ -116,8 +119,8 @@ impl Vm {
             }
             Err(error) => {
                 let settled = self.settle_static_module(p, &cache_key, Err(error));
-                if let Some(object) = self.object_data_mut(namespace) {
-                    object.set_deferred_module(Some(module));
+                if let Some(mut edge) = self.heap.object_mutation(namespace) {
+                    edge.set_deferred_module(Some(module));
                 }
                 settled?;
                 Ok(namespace)

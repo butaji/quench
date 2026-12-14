@@ -126,6 +126,14 @@ impl<'b> MachineAccess for Builder<'b> {
         self.function_builder().ins().stack_addr(types::I64, slot, offset)
     }
 
+    fn slot_pointer(&mut self, _staged: Staged, pointer: Lane, slot: ir::StackSlot) -> ir::Value {
+        self.function_builder().ins().stack_addr(machine_type(pointer), slot, 0)
+    }
+
+    fn symbol_pointer(&mut self, _staged: Staged, pointer: Lane, symbol: ir::GlobalValue) -> ir::Value {
+        self.function_builder().ins().symbol_value(machine_type(pointer), symbol)
+    }
+
     fn slot_store(&mut self, _staged: Staged, slot: ir::StackSlot, lane: Lane, value: ir::Value, offset: i32) {
         self.function_builder().ins().stack_store(machine_type(lane), value, slot, offset);
     }

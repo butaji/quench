@@ -31,11 +31,8 @@ pub(super) fn operator_immediate_in_bounds(
         R::BinaryOperator => {
             instruction.binary_operator() <= crate::vm::operations::LAST_BINARY_OPERATOR
         }
-        R::AdditionOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32
-        }
-        R::MultiplicationOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Multiplication as u32
+        R::AdditionOperator | R::MultiplicationOperator => {
+            crate::bytecode::role_operator(role) == Some(instruction.binary_operator())
         }
         R::UnaryOperator => unary_operator_in_bounds(instruction.unary_operator()),
         R::FunctionNamePrefix => {

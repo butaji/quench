@@ -13,20 +13,57 @@ pub fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) -> bool {
 }
 
 /// The work one entry of a body runs, which repays the entry's cost (`Priors::body_entry_ns`), a few
-/// hundred instructions the lane's own run of a short leaf never pays: a loop, a call its code makes
-/// natively, or length. Each tier reads it off what it has of the body (the bytecode before a plan,
-/// the planned unit, the placed body); `amortizes` is the one rule over it.
+/// hundred instructions the lane's own run of a short leaf never pays: the bytecodes its loops run
+/// per entry, a call its code makes natively, or length. Each tier reads it off what it has of the
+/// body (the bytecode before a plan, the planned unit, the placed body, and the lane's measured
+/// trips once the body has run); `amortizes` is the one rule over it.
 #[derive(Clone, Copy)]
 pub struct EntryWork {
-    pub loops: bool,
+    pub loop_work: LoopWork,
     pub calls: bool,
     pub length: usize,
 }
 
+/// The bytecodes one entry runs inside its loops.
+#[derive(Clone, Copy)]
+pub enum LoopWork {
+    /// The body closes no loop.
+    None,
+    /// The body loops but no entry has run its loops yet: their trips may repay any entry.
+    Unmeasured,
+    /// The lane measured it: each loop's span times its mean trip (`LaneView::loop_work`).
+    Measured(u64),
+}
+
+impl LoopWork {
+    /// The loop work of `code`, before any run measured it.
+    pub fn of_code(loops: bool) -> Self {
+        if loops { Self::Unmeasured } else { Self::None }
+    }
+
+    /// `self`, measured by the lane at `view` where the body loops.
+    pub fn measured_at(self, view: &crate::compiled::lane_interface::LaneView) -> Self {
+        match self {
+            Self::None => Self::None,
+            _ => Self::Measured(crate::compiled::lane_interface::lane_view_loop_work(view)),
+        }
+    }
+
+    fn bytecodes(self) -> u64 {
+        match self {
+            Self::None => 0,
+            Self::Unmeasured => u64::MAX,
+            Self::Measured(work) => work,
+        }
+    }
+}
+
 impl EntryWork {
-    /// Whether the work repays an entry of `tier`'s body (`Tiers::amortizing_instructions`).
+    /// Whether the work repays an entry of `tier`'s body (`Tiers::amortizing_instructions`): a
+    /// native call, or the bytecodes it runs per entry, straight-line and in its loops.
     pub fn amortizes(self, tiers: &Tiers, tier: crate::compiled::admission::Tier) -> bool {
-        self.loops || self.calls || self.length >= tiers.amortizing_instructions(tier)
+        let threshold = tiers.amortizing_instructions(tier) as u64;
+        self.calls || (self.length as u64).saturating_add(self.loop_work.bytecodes()) >= threshold
     }
 }
 
@@ -40,7 +77,7 @@ pub fn amortizes_entry(
     direct: &[DirectCallee],
 ) -> bool {
     EntryWork {
-        loops: closes_loop(&unit.instructions),
+        loop_work: LoopWork::of_code(closes_loop(&unit.instructions)),
         calls: !unit.frames.is_empty() || calls_itself(direct, function),
         length: unit.instructions.len(),
     }

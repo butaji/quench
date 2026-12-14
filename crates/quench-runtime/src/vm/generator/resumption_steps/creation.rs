@@ -146,13 +146,11 @@ impl Vm {
         ));
         frame.locals[usize::from(slot)] = arguments;
         self.initialize_arguments_object(arguments, context.callee(), args, mapped)?;
-        if function.arguments_alias_parameters()
-            && let Some(object) = self.object_data_mut(arguments)
-        {
-            object.set_arguments_map(crate::vm::arguments::mapped_argument_count(
-                function,
-                args.len(),
-            ));
+        if function.arguments_alias_parameters() {
+            self.heap.set_fresh_arguments_map(
+                arguments,
+                crate::vm::arguments::mapped_argument_count(function, args.len()),
+            );
         }
         Ok(())
     }

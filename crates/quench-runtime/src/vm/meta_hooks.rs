@@ -45,9 +45,59 @@ pub enum MetaHook {
 }
 
 impl MetaHook {
+    /// Every hook, in slot order.
+    pub(crate) const ALL: [MetaHook; META_HOOK_COUNT] = [
+        Self::Index,
+        Self::NewIndex,
+        Self::Call,
+        Self::Add,
+        Self::Sub,
+        Self::Mul,
+        Self::Div,
+        Self::FloorDiv,
+        Self::Mod,
+        Self::Pow,
+        Self::Neg,
+        Self::BitAnd,
+        Self::BitOr,
+        Self::BitXor,
+        Self::BitNot,
+        Self::Shl,
+        Self::Shr,
+        Self::Concat,
+        Self::Len,
+        Self::Eq,
+        Self::Lt,
+        Self::Le,
+    ];
+
     #[inline]
     pub(crate) const fn index(self) -> usize {
         self as usize
+    }
+}
+
+/// A set of `MetaHook`s, one bit per hook.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HookSet(u32);
+
+impl HookSet {
+    /// The set of `hook` alone.
+    #[inline(always)]
+    pub const fn of(hook: MetaHook) -> Self {
+        Self(1 << hook as u32)
+    }
+
+    /// Whether `hook` is in the set.
+    #[inline(always)]
+    pub const fn contains(self, hook: MetaHook) -> bool {
+        self.0 & (1 << hook as u32) != 0
+    }
+
+    /// The union of both sets.
+    #[inline(always)]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 }
 
@@ -56,7 +106,10 @@ impl MetaHook {
 pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) atoms: Option<Box<[Atom; META_HOOK_COUNT]>>,
     pub(in crate::vm) index_mutated: bool,
-    pub(in crate::vm) newindex_installed: bool,
+    /// The hooks some metatable has held while attached: an edge fact, grown at an attachment
+    /// (`attach_descriptor`) and at a write of a hook onto a metatable
+    /// (`note_meta_descriptor_write`), never shrunk. A hook outside it needs no lookup.
+    pub(in crate::vm) installed: HookSet,
     pub(in crate::vm) nil_retained_proto_epoch: Option<u64>,
     pub(in crate::vm) proto_mutated_after_nil: bool,
     pub(in crate::vm) prototype_atoms: Vec<u64>,
@@ -95,9 +148,22 @@ impl Vm {
     }
 
     /// Reports whether any descriptor with `MetaHook::NewIndex` has been attached or written.
-    #[inline]
+    #[inline(always)]
     pub fn meta_newindex_installed(&self) -> bool {
-        self.atom.meta_hooks.newindex_installed
+        self.meta_hook_installed(MetaHook::NewIndex)
+    }
+
+    /// Whether some metatable has held `hook` while attached (`MetaHookState::installed`).
+    #[inline(always)]
+    pub(crate) fn meta_hook_installed(&self, hook: MetaHook) -> bool {
+        self.atom.meta_hooks.installed.contains(hook)
+    }
+
+    /// The hook `atom` names, if any.
+    pub(in crate::vm) fn meta_hook_of_atom(&self, atom: Atom) -> Option<MetaHook> {
+        let atoms = self.atom.meta_hooks.atoms.as_deref()?;
+        let index = atoms.iter().position(|hook_atom| *hook_atom == atom)?;
+        MetaHook::ALL.get(index).copied()
     }
 
     /// Reports whether any prototype shape changed after a typed `nil` assignment was retained.
@@ -113,8 +179,7 @@ impl Vm {
     /// Reports whether an object admits a cached property add transition under current hook state.
     #[inline(always)]
     pub(in crate::vm) fn object_admits_cached_add(&self, data: &Object) -> bool {
-        data.admits_cached_add()
-            && !(self.atom.meta_hooks.newindex_installed && self.has_metatable(data))
+        data.admits_cached_add() && !(self.meta_newindex_installed() && self.has_metatable(data))
     }
 
     #[inline(always)]
@@ -149,28 +214,32 @@ impl Vm {
         }
     }
 
-    /// Invalidates cached assumptions when a descriptor's `Index` or `NewIndex` hook changes.
+    /// A write of a hook onto a metatable: the hook joins the installed set, the metatable's
+    /// derived hooks drop, and a write of `Index` or `NewIndex` drops the assumptions read from them.
     #[inline]
     pub(in crate::vm) fn note_meta_descriptor_write(&mut self, object: Value, key: PropertyKey) {
-        let Some(atoms) = self.atom.meta_hooks.atoms.as_deref() else {
+        if self.atom.meta_hooks.atoms.is_none()
+            || !self
+                .object_data(object)
+                .is_some_and(|data| self.is_metatable(data))
+        {
+            return;
+        }
+        let PropertyKey::String(atom) = key else {
             return;
         };
-        if !self.object_data(object).is_some_and(|data| self.is_metatable(data)) {
+        let Some(hook) = self.meta_hook_of_atom(atom) else {
             return;
-        }
-        let index = PropertyKey::string(atoms[MetaHook::Index.index()]);
-        let new_index = PropertyKey::string(atoms[MetaHook::NewIndex.index()]);
-        if key == index || key == new_index {
-            self.object_data_mut(object)
-                .expect("descriptor checked as object")
-                .drop_descriptor_hooks();
-        }
-        if key == index {
+        };
+        self.heap
+            .object_mutation(object)
+            .expect("descriptor checked as object")
+            .drop_descriptor_hooks();
+        if hook == MetaHook::Index {
             self.note_primitive_meta_index_write(object);
             self.record_meta_index_mutation();
-        } else if key == new_index {
-            self.record_meta_newindex_installed();
         }
+        self.record_meta_hooks_installed(HookSet::of(hook));
     }
 
     #[cold]
@@ -191,11 +260,15 @@ impl Vm {
         self.clear_meta_assumptions();
     }
 
-    #[cold]
-    #[inline(never)]
-    pub(in crate::vm) fn record_meta_newindex_installed(&mut self) {
-        self.atom.meta_hooks.newindex_installed = true;
-        self.clear_meta_assumptions();
+    /// Grows the installed set by `hooks`; a `NewIndex` among them drops the assumptions that
+    /// stores see no hook.
+    #[inline]
+    pub(in crate::vm) fn record_meta_hooks_installed(&mut self, hooks: HookSet) {
+        let state = &mut self.atom.meta_hooks;
+        state.installed = state.installed.union(hooks);
+        if hooks.contains(MetaHook::NewIndex) {
+            self.clear_meta_assumptions();
+        }
     }
 
     #[cold]
@@ -269,7 +342,7 @@ impl Vm {
         receiver: Value,
         atom: Atom,
     ) -> bool {
-        if self.atom.meta_hooks.newindex_installed
+        if self.meta_newindex_installed()
             || self.atom.meta_hooks.index_mutated
             || self.proto_mutated_after_nil()
         {
@@ -294,7 +367,7 @@ impl Vm {
         value: Value,
         is_add_site: bool,
     ) -> bool {
-        if self.is_meta_hook_write_atom(atom) || self.atom.meta_hooks.newindex_installed {
+        if self.is_meta_hook_write_atom(atom) || self.meta_newindex_installed() {
             return true;
         }
         if !value.is_undefined() {

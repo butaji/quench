@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
+use quench_runtime::vm::engine_types::EntryFacts;
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -34,9 +35,11 @@ impl LaneMethod {
         direct: Box<[DirectCallee]>,
         (closed, realm_bound): (bool, bool),
         invalidation: Invalidation,
+        entry: EntryFacts,
+        view: &crate::compiled::lane_interface::LaneView,
     ) -> Option<Self> {
         let placed = place_base_body(function, &body)?;
-        let amortizes = base_amortizes(tiers, &body, &direct);
+        let amortizes = base_amortizes(tiers, &body, &direct, view);
         Some(base_lane_method(
             body,
             placed,
@@ -45,6 +48,7 @@ impl LaneMethod {
             amortizes,
             (closed, realm_bound),
             invalidation,
+            entry,
         ))
     }
 }
@@ -58,9 +62,11 @@ fn base_lane_method(
     amortizes: bool,
     (closed, realm_bound): (bool, bool),
     invalidation: Invalidation,
+    entry_facts: EntryFacts,
 ) -> LaneMethod {
     let (memory, entry, rows) = placed;
     LaneMethod {
+        entry_facts,
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
         stable: base_stable(&mut body),
         invalidation,
@@ -134,10 +140,16 @@ fn base_stable(body: &mut Body) -> StableFacts {
     }
 }
 
-/// Whether a base body of `body` pays for its entry: it loops, covers enough instructions, or makes direct calls.
-fn base_amortizes(tiers: &Tiers, body: &Body, direct: &[DirectCallee]) -> bool {
+/// Whether a base body of `body` pays for its entry: the bytecodes it covers and its loops run per
+/// entry, as the lane measured them at `view`, repay it, or it makes direct calls.
+fn base_amortizes(
+    tiers: &Tiers,
+    body: &Body,
+    direct: &[DirectCallee],
+    view: &crate::compiled::lane_interface::LaneView,
+) -> bool {
     crate::compiled::lane_facts::EntryWork {
-        loops: body.loops,
+        loop_work: crate::compiled::lane_facts::LoopWork::of_code(body.loops).measured_at(view),
         calls: !direct.is_empty(),
         length: body.covered,
     }
@@ -165,6 +177,7 @@ impl LaneMethod {
     ) -> Self {
         let entry = Self::linked_entry(entry);
         Self {
+            entry_facts: EntryFacts::of(true),
             dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &[]),
             stable: StableFacts::default(),
             invalidation,
@@ -297,6 +310,7 @@ impl Vm {
         callees: Callees,
         (code, invalidation): (&[WideInstruction], Invalidation),
         caller: &crate::compiled::lane_interface::LaneView,
+        entry: EntryFacts,
     ) -> LaneBodyOutcome {
         let closed = callees.closed(code, |pc| {
             crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32).is_empty()
@@ -315,6 +329,8 @@ impl Vm {
             callees.owned,
             (closed, realm_bound),
             invalidation,
+            entry,
+            caller,
         ) else {
             return LaneBodyOutcome::Declined;
         };
@@ -468,6 +484,7 @@ impl Vm {
             inputs.callees,
             (inputs.region.instructions(), inputs.invalidation),
             caller,
+            EntryFacts::of(body.call_plan(program).addresses_locals),
         )
     }
 }

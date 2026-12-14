@@ -136,12 +136,7 @@ impl Vm {
     /// Whether `value` is a realm's global object, live or parked.
     pub(in crate::vm) fn is_global_object(&self, value: Value) -> bool {
         value == self.realm.globals
-            || self.realm.global_lexical_states.contains_key(&value)
-            || self
-                .realm
-                .parked
-                .as_ref()
-                .is_some_and(|parked| parked.global == value)
+            || self.realm.holds_inactive_global(value)
     }
 
     pub(super) fn is_realm_global(&self, value: Value) -> bool {

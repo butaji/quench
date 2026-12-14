@@ -10,10 +10,13 @@
 //! `% 0` itself (`note_unless_int32`, whose int32 path is one tag test). It only ever gains bits,
 //! and a site that stayed int32 holds `OperandKinds::NONE`: all int32, or never run. The interpreter
 //! records it in every mode, JIT tiers or not. Readers combine it with what they sampled
-//! (`Vm::site_operand_kinds`).
+//! (`Vm::region_operand_specializations`).
 
+use super::quickening::OPERAND_FEEDBACK;
 use super::*;
 use oxc_ast::ast::BinaryOperator;
+use quench_rows::specialization::{Observed, SiteFact, Specialization};
+use quench_runtime::vm::specializations::Specializations;
 
 #[path = "operand_feedback/kinds.rs"]
 mod kinds;
@@ -110,12 +113,16 @@ pub(crate) unsafe fn note_unless_int32(
     ip: Ip,
     (left, right): (Value, Value),
     result: Value,
-) {
+) -> bool {
+    if int32_words(left, right, result) {
+        return false;
+    }
     // SAFETY: the caller's contract.
-    if !int32_words(left, right, result) && !unsafe { noted_by_words(cx, ip, left, right) } {
+    if !unsafe { noted_by_words(cx, ip, left, right) } {
         // SAFETY: the caller's contract.
         unsafe { note_completed(cx, ip, left, right, result) }
     }
+    true
 }
 
 /// Whether the record's byte holds every class its operator form can still add: a Number form's
@@ -129,7 +136,11 @@ pub(crate) unsafe fn note_unless_int32(
 pub(crate) unsafe fn form_noted(cx: *mut LaneContext, ip: Ip, any: bool) -> bool {
     // SAFETY: the caller's contract.
     let kinds = unsafe { feedback_cell(cx, ip) }.get();
-    if any { kinds.settled() } else { kinds.class() == OperandClass::Number }
+    if any {
+        kinds.settled()
+    } else {
+        kinds.class() == OperandClass::Number
+    }
 }
 
 /// Whether the record's byte already holds the kinds of two operands their words decide
@@ -182,20 +193,6 @@ impl Vm {
         }
     }
 
-    /// The kinds the instruction at `pc` of `function` met where its int32 handler declined,
-    /// for the specializers that choose int32, double, string or generic variants: `NONE` for
-    /// a function with no lane view (the kinds are recorded by it only), an instruction with
-    /// no feedback byte, and a site that never declined, whose readers fall back to what they
-    /// sampled.
-    pub(crate) fn site_operand_kinds(
-        &self,
-        program: ProgramId,
-        function: u32,
-        pc: usize,
-    ) -> OperandKinds {
-        region_kinds(self.specialized_region(program, function), pc)
-    }
-
     fn specialized_region(&self, program: ProgramId, function: u32) -> Option<&SpecializedRegion> {
         self.programs
             .views_in_lane(program)
@@ -204,16 +201,41 @@ impl Vm {
             .map(|view| &view.records)
     }
 
-    /// Resolve the function once for the whole region.
-    pub(crate) fn region_operand_kinds(
+    /// The specializations of the instructions of `pcs` in `function`, resolved once for the whole region: what
+    /// each instruction's specializers choose their int32, double, string or generic variants from, the kinds its
+    /// int32 handler declined (`OperandKinds::of_specialization`). A function with no lane view, an instruction with no feedback
+    /// byte, and a site that never declined all name `NONE`, whose readers fall back to what they sampled.
+    pub(crate) fn region_operand_specializations(
         &self,
         program: ProgramId,
         function: u32,
         pcs: std::ops::RangeInclusive<usize>,
-    ) -> Vec<OperandKinds> {
+    ) -> Vec<Specialization> {
         let region = self.specialized_region(program, function);
-        pcs.map(|pc| region_kinds(region, pc)).collect()
+        let specializations = self.specializations().borrow();
+        pcs.map(|pc| operand_specialization(&specializations, function, region, pc))
+            .collect()
     }
+}
+
+/// The specialization of the site at `pc` to the kinds its feedback byte holds, resting on the feedback
+/// (`OPERAND_FEEDBACK`): the fact names what the byte holds, and the byte's own bits are what the edge saw.
+fn operand_specialization(
+    specializations: &Specializations,
+    function: u32,
+    region: Option<&SpecializedRegion>,
+    pc: usize,
+) -> Specialization {
+    let kinds = u16::from(region_kinds(region, pc).0);
+    let site = quench_runtime::vm::specializations::instr_site(function, pc)
+        .expect("a region's pc fits a site");
+    specializations
+        .observe(
+            site,
+            OPERAND_FEEDBACK,
+            (SiteFact::Operands(kinds), Observed::Operands(kinds)),
+        )
+        .expect("a region's pc and operand kinds fit a site fact")
 }
 
 fn region_kinds(region: Option<&SpecializedRegion>, pc: usize) -> OperandKinds {
@@ -256,13 +278,14 @@ fn declared_parameter_languages(
 fn site_operator(instruction: WideInstruction) -> Option<u32> {
     let op = instruction.op();
     match op.immediate_role() {
-        quench_runtime::bytecode::ImmediateRole::AdditionOperator => {
-            return Some(BinaryOperator::Addition as u32);
-        }
         quench_runtime::bytecode::ImmediateRole::BinaryOperator => {
             return Some(instruction.binary_operator());
         }
-        _ => {}
+        role => {
+            if let Some(operator) = quench_runtime::bytecode::role_operator(role) {
+                return Some(operator);
+            }
+        }
     }
     quench_runtime::bytecode::InstructionField::ALL
         .iter()

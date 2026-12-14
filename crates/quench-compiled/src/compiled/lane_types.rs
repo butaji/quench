@@ -1,7 +1,6 @@
 //! Plain data the lane and the compiled tiers both speak: the lane stack's words, a body's locals, an operand
 //! site's class and the capture-stores tag. Owned below both (the compiled tiers' crate), so neither reaches
 //! into the other for them.
-use quench_runtime::Value;
 
 /// The words of a lane run's direct calls that change per entry (`Vm::stack_entry_in_lane`): the end of
 /// the frames the run may nest above the activations' top, and the end of the values' capacity, which
@@ -38,15 +37,8 @@ pub struct LaneStackWords {
     pub storage: LaneStackStorage,
 }
 
-/// What a body entered on a lane context reads of its function's locals.
-#[derive(Clone, Copy)]
-pub struct BodyLocals {
-    /// The locals' address and count (`JsStepDispatch::native_locals`).
-    pub locals: *mut Value,
-    pub count: usize,
-    /// The word of the storage the environment-owned ones live in (`JsStepDispatch::environment_storage`).
-    pub environment: u64,
-}
+/// What a body entered on a lane context reads of its function's locals (defined with the body's publication facts).
+pub use quench_runtime::vm::engine_types::BodyLocals;
 
 /// Which caller's rows `body_locals` resolves the locals for. The two callers answer alike for an activation with
 /// a window and for a frame whose storage covers its function; they differ in the shapes named on each variant. The

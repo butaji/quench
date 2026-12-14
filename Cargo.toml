@@ -20,6 +20,7 @@ members = [
     "crates/quench-layers",
     "crates/quench-stack",
     "crates/quench-rows",
+    "crates/quench-tier-order",
     "crates/quench-tier-corpus",
     "crates/quench-bjit",
     "crates/quench-stencils",
@@ -34,6 +35,38 @@ members = [
     "crates/quench-analysis-test",
     "crates/quench-fuzz",
 ]
+# quench-tier-order does not compile while a measured tier is slower than the one below
+# (the tier order as a type): a member, outside the default build.
+default-members = [
+    "quench-bench",
+    "crates/quench-gate",
+    "crates/quench-lint",
+    "crates/quench-lua",
+    "crates/quench-macros",
+    "crates/quench",
+    "crates/quench-node-test",
+    "crates/quench-runtime",
+    "crates/quench-runtime-intl",
+    "crates/quench-runtime-engine",
+    "crates/quench-compiled",
+    "crates/quench-layers",
+    "crates/quench-stack",
+    "crates/quench-rows",
+    "crates/quench-tier-corpus",
+    "crates/quench-bjit",
+    "crates/quench-stencils",
+    "crates/quench-alloc",
+    "crates/quench-regexp",
+    "crates/quench-intl",
+    "crates/quench-temporal",
+    "crates/quench-test262",
+    "crates/quench-wasm",
+    "crates/quench-wasm-test",
+    "crates/quench-symbols",
+    "crates/quench-analysis-test",
+    "crates/quench-fuzz",
+]
+
 
 # Function arity and type size are not review caps here; every other clippy lint stays at
 # its default level, plus the redundancy rules below (AGENTS.md "Check once", "One fact, one

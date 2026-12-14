@@ -14,7 +14,7 @@ struct WrappingInt32Stage;
 crate::projection!(WrappingInt32Stage => Concrete);
 
 macro_rules! wrapping_int32_arithmetic {
-    ($($operation:ident => $operator:ident, $method:ident, $instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
+    ($($operation:ident => $operator:ident, $method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         impl NumberArithmeticStage<i32> for WrappingInt32Stage {
             type Output = i32;
             $(

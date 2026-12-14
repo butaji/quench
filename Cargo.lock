@@ -2192,6 +2192,7 @@ dependencies = [
  "quench-emit",
  "quench-macros",
  "quench-regexp",
+ "quench-rows",
  "quench-runtime",
  "rustc-hash",
  "smallvec",
@@ -2365,6 +2366,7 @@ name = "quench-runtime-engine"
 version = "0.1.0"
 dependencies = [
  "cranelift-codegen",
+ "cranelift-frontend",
  "cranelift-module",
  "cranelift-native",
  "cranelift-object",
@@ -2439,6 +2441,13 @@ dependencies = [
 [[package]]
 name = "quench-tier-corpus"
 version = "0.1.0"
+
+[[package]]
+name = "quench-tier-order"
+version = "0.1.0"
+dependencies = [
+ "quench-rows",
+]
 
 [[package]]
 name = "quench-wasm"

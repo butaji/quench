@@ -51,7 +51,7 @@ pub use step::{Stepped, step};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an int32 or `undefined`/`null` as a word (`Optional`: the int32 sign-extended, absent
-/// `closed_code::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
+/// `ValueLayout::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
 /// build knows, or one no single word holds, is no register word at all (`Static`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rep {
@@ -214,12 +214,13 @@ pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Opt
     if let Some(boolean) = value.as_bool() {
         return Some((constant(builder, types::I8, i64::from(boolean)), Rep::Byte));
     }
-    let word = match value {
-        _ if value.is_null() => 0,
-        _ if value.is_undefined() => closed_code::UNDEFINED_WORD as i64,
+    use staged::closed_numbers::Absent;
+    let absent = match value {
+        _ if value.is_null() => Absent::Null,
+        _ if value.is_undefined() => Absent::Undefined,
         _ => return None,
     };
-    Some((constant(builder, types::I64, word), Rep::Word))
+    Some((closed_code::absent(builder, absent), Rep::Word))
 }
 
 /// The truthiness of an operand's `(word, representation)`: a boolean's byte, a word's (an object's address, 0 for `null`)
@@ -229,11 +230,8 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
     match operand {
         (word, Rep::Byte) => Some(word),
         (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
-        // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
-        (word, Rep::Optional) => {
-            let int32 = staged::closed_access::narrow_int32(stage.machine(), word);
-            Some(stage.ne_imm(int32, 0u64))
-        }
+        // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
+        (word, Rep::Optional) => Some(staged::closed_numbers::optional_truthy(stage.machine(), word)),
         (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
             stage, number,
         )),
@@ -260,7 +258,7 @@ fn int32_word(
     })
 }
 
-/// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the
+/// An int32 register as itself; an int32-or-absent word (`ValueLayout::ABSENT_INT32`) as its low half, with the
 /// test that it is present.
 fn optional_int_of(
     stage: &mut Emit<'_, '_>,
@@ -269,8 +267,8 @@ fn optional_int_of(
     match operand {
         (word, Rep::Int32) => Some((word, None)),
         (word, Rep::Optional) => {
-            let present = closed_code::optional_present(stage.builder, word);
-            Some((staged::closed_access::narrow_int32(stage.machine(), word), Some(present)))
+            let (int32, present) = staged::closed_numbers::optional_int(stage.machine(), word);
+            Some((int32, Some(present)))
         }
         _ => None,
     }
@@ -280,7 +278,7 @@ fn optional_int_of(
 /// (an int32-or-absent's, `Rep::Optional`) its int32 sign-extended.
 fn widened(stage: &mut Emit<'_, '_>, value: ir::Value, held: staged::sealed::Held) -> ir::Value {
     match held {
-        staged::sealed::Held::Word => closed_code::sign_extended(stage.builder, value),
+        staged::sealed::Held::Word => staged::closed_numbers::sign_extended(stage.builder, value),
         _ => stage.i32_to_f64(value),
     }
 }

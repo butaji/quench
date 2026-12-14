@@ -70,25 +70,27 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
     let second: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(readers.subscribe(1, &first));
     assert!(readers.subscribe(1, &first));
-    assert_eq!(readers.readers.len(), 1);
-    assert_eq!(Rc::strong_count(&first), 1);
+    assert_eq!(
+        Rc::strong_count(&first),
+        1,
+        "readers hold code weakly"
+    );
     assert!(readers.subscribe(2, &second));
-    readers.retire(1);
+    assert!(readers.retire(1));
     assert!(!first.is_published());
-    assert!(second.is_published());
+    assert!(
+        second.is_published(),
+        "a change of another owner leaves the code standing"
+    );
+    assert!(!readers.retire(1), "an owner whose readers retired has none left");
     let third: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    assert!(readers.subscribe(2, &third));
-    assert_eq!(readers.readers.len(), 2, "reuse the retired owner's node");
     let bytes = readers.memory_bytes();
+    assert!(readers.subscribe(2, &third));
+    assert_eq!(readers.memory_bytes(), bytes, "the retired reader's slot is reused");
     drop(second);
     let fourth: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(readers.subscribe(2, &fourth));
-    assert_eq!(
-        readers.readers.len(),
-        2,
-        "prune and reuse a dead non-head reader"
-    );
-    assert_eq!(readers.memory_bytes(), bytes);
+    assert_eq!(readers.memory_bytes(), bytes, "a dead reader is released and its slot reused");
     readers.reset();
     assert!(!third.is_published() && !fourth.is_published());
 }

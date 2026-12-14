@@ -31,9 +31,9 @@ impl Vm {
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::Boolean), prototype);
-        self.object_data_mut(prototype)
-            .expect("primitive prototype")
-            .set_boxed_primitive(Value::FALSE);
+        self.heap
+            .set_fresh_boxed_primitive(prototype, Value::FALSE)
+            .expect("primitive prototype");
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(

@@ -11,6 +11,7 @@ use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::value_encoding::ValueLayout;
 use quench_runtime::staged::{self, DecodeContext};
 use quench_runtime::vm::native_code::NativeTarget;
 
@@ -66,9 +67,8 @@ pub(super) const ENTRY_PATH: &str = "quench_entry_path";
 
 /// A string's bytes as a string value: its length word, then its bytes (`replay_support::text`'s layout).
 fn string_value(name: String, text: &str) -> NativeData {
-    const STRING_NON_ASCII: u64 = 1 << 63;
-    let flag = if text.is_ascii() { 0 } else { STRING_NON_ASCII };
-    let mut bytes = (text.len() as u64 | flag).to_le_bytes().to_vec();
+    let word = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
+    let mut bytes = word.to_le_bytes().to_vec();
     bytes.extend_from_slice(text.as_bytes());
     word_data(name, bytes, false)
 }

@@ -106,3 +106,16 @@ fn opening_a_dead_zone_needs_the_plain_local_proof_to_disappear() {
         assert_eq!(function.written_frame_slots(&program).slot(slot).is_some(), safe);
     }
 }
+
+#[test]
+fn a_script_var_a_function_adds_a_fraction_to_settles() {
+    let returned =
+        solved_from_script("var x = 0; function step() { x = x + 0.5; return x; } step();", "step").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "step returns {returned:?}");
+}
+
+#[test]
+fn a_sum_of_a_number_and_undefined_is_a_number() {
+    let returned = solved_from_script("function f(k) { var u = k > 0 ? 1.5 : undefined; return u + 1; } f(3); f(-1);", "f").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "f returns {returned:?}");
+}

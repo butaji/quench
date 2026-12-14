@@ -26,7 +26,7 @@ pub struct GlobalSlot {
     pub realm_offset: i32,
 }
 
-/// A global lexical binding's word in the active realm's declarative record (`Realm::global_lexical_bindings`), which code reads (and,
+/// A global lexical binding's word in the active realm's declarative record (`Realm::binding_at`), which code reads (and,
 /// where nothing holds the binding's value, writes) live at its address. The record's words stay where they are until a new
 /// declaration moves them, which retires every holder of the global layout (`Vm::note_global_shadowing`), so the address is
 /// held under that layout, with the realm that owns the record.
@@ -212,8 +212,8 @@ impl Vm {
         };
         let Some(table) = self
             .heap
-            .object_mut(globals)
-            .map(crate::heap::Object::global_values_table)
+            .object_mutation(globals)
+            .map(|mut edge| edge.observe_global_values())
         else {
             return GlobalRead::Dynamic;
         };
@@ -261,11 +261,7 @@ impl Vm {
 
     /// The index of the active realm's global lexical binding `atom`, if it is declared and bound.
     fn global_lexical_index(&self, atom: Atom) -> Option<usize> {
-        self.realm
-            .global_lexical_declarations
-            .contains(&atom)
-            .then(|| self.realm.global_lexical_bindings.get_index_of(&atom))
-            .flatten()
+        self.realm.binding_index(atom)
     }
 
     /// The byte offset in the VM of the active realm's global object, which code that folds a
@@ -291,8 +287,8 @@ impl Vm {
         }?;
         let table = self
             .heap
-            .object_mut(globals)
-            .map(crate::heap::Object::global_values_table)?;
+            .object_mutation(globals)
+            .map(|mut edge| edge.observe_global_values())?;
         let cell = GlobalCell::Slot(u32::from(hint.slot));
         note_slot_store(table, cell, store);
         let inherited = self.heap.object(globals)?.was_used_as_prototype();
@@ -332,15 +328,15 @@ impl Vm {
         let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
-            .object_mut(globals)
-            .map(crate::heap::Object::global_values_table)?;
+            .object_mutation(globals)
+            .map(|mut edge| edge.observe_global_values())?;
         let held =
             crate::heap::global_value_fact(table, GlobalCell::Binding(u32::try_from(index).ok()?))
                 .is_some();
-        if store && (held || self.realm.immutable_global_lexical_bindings.contains(atom as usize)) {
+        if store && (held || self.realm.is_immutable(atom)) {
             return None;
         }
-        let (_, word) = self.realm.global_lexical_bindings.get_index(index)?;
+        let (_, word) = self.realm.binding_at(index)?;
         Some(LexicalSlot {
             address: std::ptr::from_ref(word).addr(),
             layout: crate::heap::global_layout_fact(table)?,
@@ -355,60 +351,18 @@ impl Vm {
         let index = self.global_lexical_index(atom)?;
         let table = self
             .heap
-            .object_mut(self.realm.globals)
-            .map(crate::heap::Object::global_values_table)?;
+            .object_mutation(self.realm.globals)
+            .map(|mut edge| edge.observe_global_values())?;
         crate::heap::global_value_fact(table, GlobalCell::Binding(u32::try_from(index).ok()?))
-    }
-
-    /// Binds global lexical `atom` to `value` in the active realm, noting a name it declared
-    /// for the first time (`note_global_lexical_names`), a record that grew (a declared name's
-    /// binding retained: the words code reads live may have moved, `LexicalSlot`) and an assignment
-    /// to an initialized binding, which retires the code holding its value.
-    pub(super) fn bind_global_lexical(&mut self, atom: Atom, value: Value) {
-        let assigned = self
-            .realm
-            .global_lexical_bindings
-            .get_full(&atom)
-            .filter(|(_, _, held)| !held.is_deleted())
-            .map(|(index, _, _)| index);
-        let retained = self.realm.global_lexical_bindings.len();
-        if self.realm.bind_global_lexical(atom, value) {
-            self.note_global_lexical_names();
-        } else if self.realm.global_lexical_bindings.len() != retained {
-            self.note_global_shadowing();
-        }
-        if let Some(index) = assigned {
-            self.note_global_lexical_write(index);
-        }
     }
 
     /// Initializes the active realm's global lexical binding of `atom`, which a script's own declaration
     /// of it makes: the binding is in its temporal dead zone from the script's instantiation
     /// (`instantiate_global_declarations`). The write retires the code that holds the binding's value.
     pub(super) fn initialize_global_lexical(&mut self, atom: Atom, value: Value) {
-        match self.realm.global_lexical_bindings.get_index_of(&atom) {
+        match self.realm.binding_index(atom) {
             Some(index) => self.assign_global_lexical_at(index, value),
             None => self.bind_global_lexical(atom, value),
-        }
-    }
-
-    /// Assigns `value` to the active realm's initialized global lexical binding at `index`, which
-    /// `global_lexical_store_at` has proved is mutable and holds an initialized value of the name.
-    pub(super) fn assign_global_lexical_at(&mut self, index: usize, value: Value) {
-        if let Some((_, word)) = self.realm.global_lexical_bindings.get_index_mut(index) {
-            *word = value;
-        }
-        self.note_global_lexical_write(index);
-    }
-
-    /// The code holding the value of the active realm's global lexical binding at `index` retires:
-    /// an assignment to an initialized binding (`bind_global_lexical`, `assign_global_lexical_at`).
-    /// The write is noted whether or not code read the global scope yet (`Object::note_global_binding_write`).
-    fn note_global_lexical_write(&mut self, index: usize) {
-        if let Ok(index) = u32::try_from(index)
-            && let Some(globals) = self.heap.object_mut(self.realm.globals)
-        {
-            globals.note_global_binding_write(index);
         }
     }
 

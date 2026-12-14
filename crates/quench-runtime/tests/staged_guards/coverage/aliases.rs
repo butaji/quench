@@ -128,7 +128,6 @@ fn element_and_arithmetic_aliases() -> Vec<Alias> {
         alias!(calls, Operation::Call(_)),
         alias!(calls_array, Operation::SpreadCall { .. }),
         alias!(jumps, Operation::Jump),
-        alias!(returns, Operation::Return { .. }),
     ]
 }
 

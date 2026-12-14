@@ -1,12 +1,13 @@
 //! Control transfers and selections of a closed function: the branches, jumps and returns its blocks end with,
 //! the choice of a value by a test or an index, and the dispatch over a sealed class set. The rules are
-//! `quench_runtime::staged::closed_numbers`; `unreachable` is the one Cranelift-only entry.
+//! `quench_runtime::staged::closed_numbers` and `staged::emitted_words`.
 use super::*;
 
 use quench_emit::Builder;
 use quench_runtime::staged::closed_numbers as staged;
+use quench_runtime::staged::emitted_words;
 
-/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`UNDEFINED_WORD`), else to `present`.
+/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`ValueLayout::UNDEFINED_WORD`), else to `present`.
 pub fn branch_on_nullish(
     builder: &mut Builder<'_>,
     word: ir::Value,
@@ -76,10 +77,9 @@ pub fn ret(builder: &mut Builder<'_>, values: &[ir::Value]) {
     staged::ret(builder, values);
 }
 
-/// Ends a block after a call that never returns (the throw edge): no run reaches the trap. A trap is not a
-/// machine primitive, so this stays the Cranelift entry (`Raw::unreachable`).
+/// Ends a block after a call that never returns (the throw edge): no run reaches the trap.
 pub fn unreachable(builder: &mut Builder<'_>) {
-    builder.unreachable();
+    emitted_words::unreachable(builder);
 }
 
 /// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its

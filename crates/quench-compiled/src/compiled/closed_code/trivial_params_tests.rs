@@ -1,6 +1,7 @@
+use cranelift_frontend::FunctionBuilder;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use cranelift_codegen::entity::SecondaryMap;
 use cranelift_codegen::ir::BlockArg;
@@ -18,7 +19,7 @@ fn looping(changes: bool) -> ir::Function {
     signature.returns.push(AbiParam::new(types::I64));
     let mut function = ir::Function::with_name_signature(ir::UserFuncName::default(), signature);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut function, &mut context);
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let [entry, header, back, exit] = [(); 4].map(|_| builder.create_block());
     builder.append_block_params_for_function_params(entry);
     let held = builder.append_block_param(header, types::I64);
@@ -34,11 +35,7 @@ fn looping(changes: bool) -> ir::Function {
     builder.switch_to_block(exit);
     builder.ins().return_(&[held]);
     builder.seal_all_blocks();
-    builder.finalize(
-        quench_emit::jit_backend::target_isa()
-            .unwrap()
-            .frontend_config(),
-    );
+    builder.finalize(quench_emit::jit_backend::target_isa().unwrap().frontend_config());
     function
 }
 

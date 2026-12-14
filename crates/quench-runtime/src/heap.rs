@@ -253,6 +253,7 @@ mod mark_records;
 mod mark_state;
 mod mark_values;
 mod mark_work;
+pub mod mutation;
 mod object_storage;
 mod property_adds;
 mod property_reads;

@@ -113,7 +113,7 @@ fn assert_unreferenced_old_owner_dies_at_full(
     child: Value,
 ) {
     // An old record that loses its last reference survives minors and dies at a full one.
-    heap.object_mut(owner)
+    heap.object_mutation(owner)
         .unwrap()
         .set_inline_property(0, Value::UNDEFINED);
     collect_minor(heap, [owner, array]);
@@ -132,7 +132,7 @@ fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age:
 
     // Young records reachable only through stores into old records.
     let child = heap.alloc_object(plain_object());
-    heap.object_mut(owner)
+    heap.object_mutation(owner)
         .unwrap()
         .set_inline_property(0, child);
     let element = heap.alloc_object(plain_object());
@@ -165,7 +165,7 @@ fn records_written_twice_are_logged_once(heap: &mut Heap) {
     let owner = heap.alloc_object(plain_object());
     heap.collect([owner]);
     for value in 0..4 {
-        heap.object_mut(owner)
+        heap.object_mutation(owner)
             .unwrap()
             .set_inline_property(0, Value::number(f64::from(value)));
     }

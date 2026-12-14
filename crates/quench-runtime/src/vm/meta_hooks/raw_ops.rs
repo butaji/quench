@@ -226,8 +226,8 @@ impl Vm {
             || self
                 .object_data(target)
                 .is_some_and(Object::has_value_keys);
-        if needs_map && let Some(data) = self.object_data_mut(target) {
-            data.value_key_set(norm, key, value);
+        if needs_map && let Some(mut edge) = self.heap.object_mutation(target) {
+            edge.set_value_key(norm, key, value);
         }
     }
 

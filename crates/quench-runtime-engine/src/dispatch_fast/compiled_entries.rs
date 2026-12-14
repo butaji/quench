@@ -181,18 +181,18 @@ pub(crate) fn lane_context_frame(cx: &LaneContext) -> usize {
 }
 const _: [fn(&LaneContext) -> usize; 2] = [lane_context_frame, crate::compiled::lane_interface::lane_context_frame];
 
-/// `Vm::region_operand_kinds`: the operand kinds of a region's pcs, resolved once for its function.
-#[unsafe(export_name = "quench_lane_region_operand_kinds")]
-pub(crate) fn region_operand_kinds(
+/// `Vm::region_operand_specializations`: the operand specializations of a region's pcs, resolved once for its function.
+#[unsafe(export_name = "quench_lane_region_operand_specializations")]
+pub(crate) fn region_operand_specializations(
     vm: &Vm,
     program: ProgramId,
     function: u32,
     pcs: std::ops::RangeInclusive<usize>,
-) -> Vec<quench_runtime::vm::engine_types::OperandKinds> {
-    vm.region_operand_kinds(program, function, pcs)
+) -> Vec<quench_rows::specialization::Specialization> {
+    vm.region_operand_specializations(program, function, pcs)
 }
-const _: [fn(&Vm, ProgramId, u32, std::ops::RangeInclusive<usize>) -> Vec<quench_runtime::vm::engine_types::OperandKinds>; 2] =
-    [region_operand_kinds, crate::compiled::lane_interface::region_operand_kinds];
+const _: [fn(&Vm, ProgramId, u32, std::ops::RangeInclusive<usize>) -> Vec<quench_rows::specialization::Specialization>; 2] =
+    [region_operand_specializations, crate::compiled::lane_interface::region_operand_specializations];
 
 /// `Vm::proven_callee`: the closure of `callee` a site proved, as the direct callee it makes.
 #[unsafe(export_name = "quench_lane_proven_callee")]

@@ -65,6 +65,11 @@ pub struct Objects {
     /// The sites whose records code the solve does not see may hold (`Abstract::release`): their
     /// cells read any value.
     pub(super) released: crate::bitset::BitSet,
+    /// The fewest elements every record of an array site holds from its making on, for a site no code has left a
+    /// hole in or shrunk (`Abstract::dense_at`); its elements below that are all present.
+    pub(super) lengths: HashMap<Site, u32>,
+    /// The array sites a store past their elements, a removal or a length store may have left holes in or shrunk.
+    pub(super) holey: Vec<Site>,
     /// The functions of released closures, which code the solve does not see may call with any
     /// arguments, not yet entered (`Abstract::take_released`).
     entries: Vec<u32>,
@@ -165,6 +170,9 @@ impl Abstract {
         if base.ty.is_subtype(Type::NULLISH) {
             return Slot::UNSET;
         }
+        if let Some(read) = self.primitive_load(base, atom) {
+            return read;
+        }
         if self.escaped() || !records(self, base) {
             return Slot::ANY;
         }
@@ -175,6 +183,25 @@ impl Abstract {
                 .unwrap_or_else(|| self.delegated_load(base, site, atom, stored, &mut seen));
             read.join(self, one)
         })
+    }
+
+    /// A named read from a String or a Number, which has no own property but a String's `length` and indices: the
+    /// length an int32 at least 0, any other atom what its realm prototype (`String.prototype`, `Number.prototype`)
+    /// holds, read through its holder's site as from a record linked to it. `None` where `base` may be another value.
+    #[cold]
+    fn primitive_load(&mut self, base: Slot, atom: u32) -> Option<Slot> {
+        let string = Type::language(ValueType::String);
+        let holder = [(string, Holder::StringPrototype), (Type::NUMBER, Holder::NumberPrototype)]
+            .into_iter()
+            .find(|&(kind, _)| base.ty != Type::NEVER && base.ty.is_subtype(kind))?;
+        if holder.0 == string && atom == self.objects.length {
+            return crate::typed_ir::IntRange::bounds(0, i64::from(i32::MAX)).map(Slot::of_ints);
+        }
+        if self.escaped() {
+            return Some(Slot::ANY);
+        }
+        let site = self.holder_site(holder.1);
+        Some(self.site_load(site, atom, &mut Vec::new()))
     }
 
     /// The read of `atom` from the records of `site`: its own cell, then what its link reads.
@@ -226,6 +253,56 @@ impl Abstract {
         read.join(self, undefined())
     }
 
+    /// `base`'s element at `key`: where `key` lies below its fewest elements (`within_elements`) an own
+    /// element of each record, which shadows its prototypes; else `element_of`.
+    pub fn element_at(&mut self, base: Slot, key: Slot) -> Slot {
+        if !self.within_elements(base, key) {
+            return self.element_of(base);
+        }
+        let sites = self.sites(base.value).to_vec();
+        sites.into_iter().fold(Slot::UNSET, |read, site| {
+            let own = self.own(site, ELEMENTS);
+            read.join(self, own)
+        })
+    }
+
+    /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
+    /// (`dense_at`).
+    pub(super) fn within_elements(&self, base: Slot, key: Slot) -> bool {
+        let range = key.ty.is_subtype(Type::NUMBER).then(|| key.ty.int_range().or_else(|| key.value.reals().int32())).flatten();
+        let sites = match records(self, base) && !self.escaped() {
+            true => self.sites(base.value),
+            false => &[],
+        };
+        let fewest = sites.iter().map(|&site| self.dense_at(site)).min().flatten();
+        matches!((range, fewest), (Some(range), Some(fewest)) if range.min >= 0 && range.max < i64::from(fewest))
+    }
+
+    /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
+    /// shrunk its records, or code the solve does not see holds them.
+    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
+        let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(site as usize);
+        kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
+    }
+
+    /// Records that the records of `site` hold at least `length` elements from their making on, none a hole.
+    pub(super) fn made_dense(&mut self, record: Slot, length: u32) {
+        for site in self.sites(record.value).to_vec() {
+            let least = self.objects.lengths.get(&site).map_or(length, |&known| known.min(length));
+            self.objects.lengths.insert(site, least);
+        }
+    }
+
+    /// Records that code may have left holes in, or shrunk, the records `base` may be.
+    pub(super) fn holed(&mut self, base: Slot) {
+        for site in self.sites(base.value).to_vec() {
+            if self.objects.lengths.contains_key(&site) && !self.objects.holey.contains(&site) {
+                self.objects.holey.push(site);
+                self.mark_grown();
+            }
+        }
+    }
+
     /// The VM's named store or definition of `value` as `atom` of `base`: joined into each site's
     /// cell (a weak update: one cell for every record of the site). A store to a record of no
     /// known site, or of a released one, releases the value.
@@ -243,6 +320,9 @@ impl Abstract {
         if !records(self, base) {
             self.release([value]);
             return;
+        }
+        if atom == self.objects.length {
+            self.holed(base);
         }
         let sites = self.sites(base.value).to_vec();
         for site in sites {

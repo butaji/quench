@@ -21,10 +21,11 @@ use quench_layers::engine::closed_code::frontend::{
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    Op, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
+    Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{Snapshot, Effect};
+use quench_runtime::staged::demand::Wraps;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
 /// it returns; with the representation each register keeps over the whole function.
@@ -38,8 +39,8 @@ pub(super) struct Signature {
     reps: Vec<Reps>,
     /// The representation each parameter of `homes` is passed in.
     passed: Vec<Rep>,
-    /// Each pc's wrapped register (`truncated_sums`): an int32 sum the pc before defined for this pc's ToInt32 alone.
-    wraps: Vec<Option<Register>>,
+    /// The wrapping int32 sums and the reads that take their int32s (`staged::demand`).
+    wraps: Wraps,
     /// Whether the function takes its `this`, a record's address, as its first parameter.
     this: bool,
 }
@@ -53,7 +54,7 @@ fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> 
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Register>>), String> {
+fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
     let solved = solved(module, index)?;
     let function = module.program.function(solved.source as usize);
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
@@ -67,16 +68,17 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Regist
             continue;
         };
         let at = usize::from(register);
-        let op = Op::NAMES[instruction.op() as usize];
+        let op = instruction.op();
         reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
-            .map_err(|why| format!("pc {pc} {op}: {why}"))?;
+            .map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
     }
     let wraps = match function.handlers.is_empty() {
         true => wrapped(module, (&code, &solved), &reps),
-        false => vec![None; code.len() + 1],
+        false => Wraps::default(),
     };
-    for register in wraps.iter().flatten() {
-        let at = usize::from(*register);
+    let wrapped = code.iter().zip(&wraps.wrapping).filter(|(_, wrapping)| **wrapping);
+    for register in wrapped.filter_map(|(instruction, _)| instruction.defined_register()) {
+        let at = usize::from(register);
         reps[at] = reps[at].with(Some(Rep::Int32))?;
     }
     if index != module.entry {
@@ -132,9 +134,9 @@ fn definition_reps(
     Ok(reps)
 }
 
-/// Each pc's wrapped register (`truncated_sums`) over the function's `code`, whose operands are int32 where the solve
-/// proves them so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Vec<Option<Register>> {
+/// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
+/// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
+fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
     let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
         (Some(register), Some(Some(before))) => {
             let slot = before.slots[usize::from(register)];
@@ -143,7 +145,9 @@ fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), r
         (Some(_), _) => false,
         (None, _) => homes::constant_is_int32(module.program, operand),
     };
-    quench_runtime::compile::aot_facts::truncated_sums(code, &solved.leaders, int32)
+    quench_runtime::staged::demand::wraps(
+        code, reps.len(), |pc| quench_runtime::staged::Operation::number_of(code[pc]), int32,
+    )
 }
 
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
@@ -288,7 +292,7 @@ impl<'f> Definer<'_, '_, 'f> {
                 continue;
             };
             open = self.instruction(pc, instruction, before).map_err(|why| {
-                format!("pc {pc} {}: {why}", Op::NAMES[instruction.op() as usize])
+                format!("pc {pc} {:?}: {why}", instruction.op())
             })?;
         }
         if open {
@@ -365,7 +369,7 @@ impl<'f> Definer<'_, '_, 'f> {
             generic: true,
             call: true,
             unobserved_return_count: self.module.stage().unobserved_return_count(solved(self.module, self.index)?.source),
-            truncated_sum: self.signature.wraps[pc + 1].is_some(),
+            truncated_sum: self.signature.wraps.wrapping.get(pc).copied().unwrap_or(false),
             host,
             field,
             store,
@@ -384,7 +388,7 @@ impl<'f> Definer<'_, '_, 'f> {
             before,
             refused: None,
             this: self.this,
-            wrapped: None,
+            wrapped: &[],
         };
         (self.builder, homes)
     }
@@ -397,7 +401,7 @@ impl<'f> Definer<'_, '_, 'f> {
         plans: ClosedPlans,
     ) -> Result<Stepped, String> {
         let (facts, context) = (self.module.facts, self.module.context);
-        let wrapped = self.signature.wraps[pc];
+        let wrapped = self.signature.wraps.low.get(pc).map_or(&[][..], Vec::as_slice);
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = wrapped;
         let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)

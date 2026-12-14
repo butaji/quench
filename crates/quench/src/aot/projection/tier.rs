@@ -1,6 +1,6 @@
 //! AOT as the closed-world `Projection` of the row algebra (`quench_rows`): `Tier::Aot` is the `Emit` projection of a
 //! closed program, its one entry `project_program`. The program it takes names each function's control flow over
-//! its rows; the facts it assumes are the closed world (`ClosedWorld`), from which the one abstract solver
+//! its rows; the facts it assumes are the image contract (`contract`), from which the one abstract solver
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::Region;
@@ -12,14 +12,51 @@ use quench_runtime::vm::native_code::NativeTarget;
 /// solve's facts of it hold everywhere it runs.
 pub(super) const CLOSED_WORLD: u32 = 0;
 
-/// The facts of a closed program: the closed world itself, at every point.
-pub(super) struct ClosedWorld;
+/// The image contract: all an AOT residual may assume, and nothing more. An image is the program and the support
+/// object (`replay_support`) alone, so it assumes that
+/// - the program is the whole world: it constructs no code at run time (`eval`, `new Function`, `with`; the engine
+///   image runs those, behind `--engine-for-dynamic-code`), so every fact the closed solve proves of it holds on
+///   every run (`CLOSED_WORLD`);
+/// - values cross to the support object in the one value encoding (`staged::value_encoding::ValueLayout`), which
+///   both include from one file;
+/// - the target is the one it is projected for (`NativeTarget`).
+///
+/// Everything else is a run-time input the residual reads at an edge and never folds: the arguments, the
+/// environment, standard input and the clock. The contract is the one fact an edge proves of the program
+/// (`contract`); the projection takes no other.
+#[derive(Clone, Copy)]
+struct ClosedWorld;
 
-impl quench_rows::projection::Facts for ClosedWorld {
-    fn holds(&self, fact: u32) -> bool {
-        fact == CLOSED_WORLD
+impl quench_rows::Fact for ClosedWorld {
+    type Subject = ResidualProgram;
+    fn holds(self, program: &ResidualProgram) -> bool {
+        program.dynamic_code().is_none()
     }
 }
+
+/// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
+/// changed script, never patched).
+const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
+
+/// The snapshot an image is specialized against: the closed world, proven of `program` at the edge, or why the
+/// program is outside the contract.
+pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, String> {
+    use quench_rows::snapshot::{Proof, Snapshot};
+    use quench_rows::{Edge, Generation, Stamp};
+    let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
+    let proof = Edge::scope(|edge| edge.check(ClosedWorld, program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)));
+    match proof {
+        Some(proof) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof])),
+        None => Err(format!(
+            "{} constructs code at run time: outside the image contract",
+            program.dynamic_code().unwrap_or_default()
+        )),
+    }
+}
+
+/// A projection's plan: the relocatable object of a closed program, which nothing runs. Only the lifecycle's
+/// `specialize` makes one, and only installing it (`image_link::link_object`) makes an executable.
+pub(in crate::aot) type Plan = quench_rows::lifecycle::Plan<quench_rows::lifecycle::Pending, Vec<u8>>;
 
 /// The AOT projection of `program`, for `target`, its entry script named `path`.
 pub(super) struct Aot<'a> {

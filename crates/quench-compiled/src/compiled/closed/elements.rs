@@ -26,7 +26,7 @@ fn optional_element(
     })
 }
 /// An element `word` in the type of the hole `absent` it meets: an int32 element read as int32-or-absent is its
-/// sign-extended word (`closed_code::ABSENT_INT32`'s encoding); any other element already has the hole's type.
+/// sign-extended word (`ValueLayout::ABSENT_INT32`'s encoding); any other element already has the hole's type.
 fn held_as_absent(stage: &mut Emit<'_, '_>, word: ir::Value, absent: Absent) -> ir::Value {
     match (stage.builder.func().dfg.value_type(word), absent.ty()) {
         (ir::types::I32, ir::types::I64) => closed_code::sign_extended(stage.builder, word),

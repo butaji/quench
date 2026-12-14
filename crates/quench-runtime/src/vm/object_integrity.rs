@@ -1,3 +1,4 @@
+use crate::heap::mutation::Integrity;
 use super::property_key::PropertyKey;
 use super::*;
 
@@ -282,10 +283,10 @@ impl Vm {
     /// Makes the ordinary object `target` non-extensible, then each of its own properties
     /// non-configurable, and non-writable too when `freeze`.
     fn seal_ordinary_object(&mut self, target: Value, freeze: bool) {
-        if let Some(object) = self.object_data_mut(target) {
-            object.set_extensible(false);
+        if let Some(mut object) = self.heap.object_mutation(target) {
+            object.set_integrity(Integrity::Extensible(false));
             if freeze {
-                object.set_frozen(true);
+                object.set_integrity(Integrity::Frozen(true));
             }
         }
         let mut atoms = self.own_named_keys(target);

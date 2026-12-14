@@ -51,6 +51,11 @@ impl<'b> MachineFlow for Builder<'b> {
     type Block = ir::Block;
     type Table = ir::JumpTable;
 
+    fn unreachable(&mut self, _staged: Staged) {
+        let code = ir::TrapCode::user(1).unwrap_or(ir::TrapCode::STACK_OVERFLOW);
+        self.function_builder().ins().trap(code);
+    }
+
     fn new_block(&mut self, _staged: Staged) -> ir::Block {
         self.function_builder().create_block()
     }

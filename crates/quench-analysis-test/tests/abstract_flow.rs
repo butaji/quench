@@ -237,24 +237,18 @@ fn solved_blocks_keep_the_branch_targets_used_for_emission() {
 }
 
 #[test]
-fn only_the_sole_truncating_reader_can_consume_a_wrapped_sum() {
-    use quench_runtime::compile::aot_facts::truncated_sums;
+fn a_truncating_reader_requires_proven_int32_inputs() {
+    use quench_runtime::staged::{Operation, demand};
     let source = "function fold(x, y) { return (x + y) | 0; }";
     let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
-    let code: Vec<_> = program
-        .function(common::named(&program, "fold"))
-        .instructions()
-        .collect();
-    let mut leaders = solved(source, "fold").leaders;
-    let wrapped = truncated_sums(&code, &leaders, |_, _| true);
-    let reader = wrapped
-        .iter()
-        .position(Option::is_some)
-        .expect("a truncating use");
-    assert_eq!(wrapped[reader], code[reader - 1].defined_register());
-    assert!(truncated_sums(&code, &leaders, |_, _| false)[reader].is_none());
-    leaders.insert(reader);
-    assert!(truncated_sums(&code, &leaders, |_, _| true)[reader].is_none());
+    let function = program.function(common::named(&program, "fold"));
+    let code: Vec<_> = function.instructions().collect();
+    let operation = |pc: usize| Operation::number_of(code[pc]);
+    let solve = |known| demand::wraps(&code, usize::from(function.registers), operation, |_, _| known);
+    let wrapped = solve(true);
+    let sum = wrapped.wrapping.iter().position(|&wrap| wrap).expect("a wrapping sum");
+    assert!(wrapped.reads_low(sum + 1, code[sum].defined_register().unwrap()));
+    assert!(!solve(false).wrapping[sum]);
 }
 
 #[test]

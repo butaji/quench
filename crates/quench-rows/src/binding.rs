@@ -27,28 +27,133 @@ pub trait Dependency: Copy {
     fn id(self) -> u32;
 }
 
-/// A value fixed while `D` holds: a residual may fold it, recorded against `D`.
+/// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its kind is part
+/// of its identity, so a shape id and a prototype id never collide, and nothing outside this crate picks raw ids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Dep(u32);
+
+/// The kinds of dependency, each its own id space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum DepKind {
+    /// One of the program-wide facts (`Global`).
+    Global = 0,
+    /// A shape (a layout id): its field offsets and forms.
+    Shape = 1,
+    /// A prototype object's identity and contents.
+    Prototype = 2,
+    /// An owner a published code read (a slot owner, a global cell, a layout) in a reader table's own space.
+    Owner = 3,
+}
+
+/// The program-wide facts a specialization may rest on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Global {
+    /// The program's text: it never changes.
+    ProgramText = 0,
+    /// The solver's speculative operand kinds (`BindingTime::Stable`).
+    OperandKinds = 1,
+    /// The storage forms the layouts hold.
+    LayoutForms = 2,
+    /// The sites' operand feedback bytes, which only gain bits.
+    OperandFeedback = 3,
+    /// An AOT image's closed world: fixed for every run.
+    ClosedWorld = 4,
+}
+
+/// Bits of a dependency's id below its kind.
+const DEP_INDEX_BITS: u32 = 30;
+
+impl Dep {
+    const fn of(kind: DepKind, index: u32) -> Self {
+        assert!(index < 1 << DEP_INDEX_BITS, "a dependency index fits below its kind");
+        Self((kind as u32) << DEP_INDEX_BITS | index)
+    }
+    /// The dependency at `index` of `kind`.
+    pub const fn of_kind(kind: DepKind, index: u32) -> Self {
+        Self::of(kind, index)
+    }
+    pub const fn global(fact: Global) -> Self {
+        Self::of(DepKind::Global, fact as u32)
+    }
+    pub const fn shape(id: u32) -> Self {
+        Self::of(DepKind::Shape, id)
+    }
+    pub const fn prototype(id: u32) -> Self {
+        Self::of(DepKind::Prototype, id)
+    }
+    pub const fn owner(id: u32) -> Self {
+        Self::of(DepKind::Owner, id)
+    }
+    pub const fn kind(self) -> DepKind {
+        match self.0 >> DEP_INDEX_BITS {
+            0 => DepKind::Global,
+            1 => DepKind::Shape,
+            2 => DepKind::Prototype,
+            _ => DepKind::Owner,
+        }
+    }
+    /// The dependency's index within its kind: dense, so a registry keeps one flat table per kind.
+    pub const fn index(self) -> u32 {
+        self.0 & ((1 << DEP_INDEX_BITS) - 1)
+    }
+}
+
+impl Dependency for Dep {
+    fn id(self) -> u32 {
+        self.0
+    }
+}
+
+/// The version of a dependency. It advances each time the dependency changes; a value folded at a generation holds
+/// only while that generation is still current.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Generation(pub u64);
+
+impl Generation {
+    /// The generation a dependency starts at.
+    pub const INITIAL: Generation = Generation(1);
+}
+
+/// A dependency at a generation: what a folded value rests on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Stamp {
+    pub dependency: Dep,
+    pub generation: Generation,
+}
+
+/// A value fixed while `D` holds: a residual may fold it, recorded against `D` at a generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stable<T, D: Dependency> {
     value: T,
     dependency: D,
+    generation: Generation,
 }
 
 impl<T, D: Dependency> Stable<T, D> {
-    /// `value` under `dependency`, promoted by the fact an edge proved of it.
-    pub fn promote<F: Fact<Subject = T>>(value: Dyn<T>, proof: Proven<'_, F>, dependency: D) -> Self {
+    /// `value` under `dependency` at `generation`, promoted by the fact an edge proved of it.
+    pub fn promote<F: Fact<Subject = T>>(
+        value: Dyn<T>,
+        proof: Proven<'_, F>,
+        dependency: D,
+        generation: Generation,
+    ) -> Self {
         let _ = proof;
-        Self { value: value.0, dependency }
+        Self { value: value.0, dependency, generation }
     }
-    /// A static value is stable under any dependency.
-    pub fn lift(value: Static<T>, dependency: D) -> Self {
-        Self { value: value.0, dependency }
+    /// A static value is stable under any dependency, still recorded at `generation`.
+    pub fn lift(value: Static<T>, dependency: D, generation: Generation) -> Self {
+        Self { value: value.0, dependency, generation }
     }
     pub fn get(&self) -> &T {
         &self.value
     }
     pub fn dependency(&self) -> D {
         self.dependency
+    }
+    pub fn generation(&self) -> Generation {
+        self.generation
     }
 }
 
@@ -117,22 +222,16 @@ mod tests {
             f64::from(*subject as i32) == *subject
         }
     }
-    #[derive(Clone, Copy)]
-    struct Shape(u32);
-    impl Dependency for Shape {
-        fn id(self) -> u32 {
-            self.0
-        }
-    }
 
     #[test]
     fn promotion_needs_an_edge_proof() {
         Edge::scope(|edge| {
             let value = Dyn::new(3.0);
             let proof = edge.check(Int32, value.get()).expect("3 is an int32");
-            let stable = Stable::promote(value, proof, Shape(7));
+            let stable = Stable::promote(value, proof, Dep::owner(7), Generation::INITIAL);
             assert_eq!(*stable.get(), 3.0);
-            assert_eq!(stable.dependency().id(), 7);
+            assert_eq!(stable.dependency(), Dep::owner(7));
+            assert_eq!(stable.generation(), Generation::INITIAL);
             assert!(edge.check(Int32, &0.5).is_none());
         });
     }

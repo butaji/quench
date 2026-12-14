@@ -359,6 +359,34 @@ pub enum PairFact {
     Absent,
 }
 
+/// The representation of a compared operand's word, as a frame names it: a Number of either domain, an absent-capable
+/// Number, a word, a byte, or none the pair's facts can decide (`Other`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Held {
+    Int32,
+    Float64,
+    Optional,
+    Word,
+    Byte,
+    Other,
+}
+
+/// The `PairFact` the operands' representations decide: two Numbers of one domain (int32 where both are int32), or,
+/// where `absent_equal`, two absent-capable Numbers (`Absent`); two words or two bytes by identity.
+pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact> {
+    let number = |held: Held| matches!(held, Held::Int32 | Held::Float64 | Held::Optional);
+    if absent_equal && number(left) && number(right) {
+        return Some(PairFact::Absent);
+    }
+    match (left, right) {
+        (Held::Int32, Held::Int32) => Some(PairFact::Number(super::Domain::Int32)),
+        (left, right) if number(left) && number(right) => Some(PairFact::Number(super::Domain::Float64)),
+        (Held::Word, Held::Word) => Some(PairFact::Identity),
+        (Held::Byte, Held::Byte) => Some(PairFact::Boolean),
+        _ => None,
+    }
+}
+
 /// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `negated`.
 #[cfg(not(stencil_build))]
 #[inline(always)]

@@ -221,7 +221,7 @@ impl Calls {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
             let fields = self.prefix[callee as usize]
-                .get_or_insert_with(|| receiver_prefix(program, callee as usize, context));
+                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(program, callee as usize, context));
             if index == 0 {
                 common.clone_from(fields);
             } else {
@@ -380,41 +380,6 @@ fn propagate(
     }
     stage.readers = Readers::default();
     solved
-}
-
-/// The atoms function `index` stores on `this` in its entry's straight line, before `this` is
-/// read, passed or branched past: a construction's fresh record is reached by no other code
-/// until then, so no read can see it without them. The line ends at the first instruction
-/// other than a register, local or environment move, a constant, a Number operation or such a
-/// store.
-#[cold]
-fn receiver_prefix(
-    program: &ResidualProgram,
-    index: usize,
-    context: DecodeContext<'_>,
-) -> Vec<u32> {
-    use super::Operation;
-    let mut atoms = Vec::new();
-    for instruction in program.function(index).instructions() {
-        match Operation::<(), ()>::decode(instruction, context) {
-            Some(Operation::SetField {
-                base: None, atom, ..
-            }) => atoms.push(atom),
-            Some(
-                Operation::Move { .. }
-                | Operation::LoadConst { .. }
-                | Operation::LoadLocalPlain { .. }
-                | Operation::StoreLocalPlain { .. }
-                | Operation::InitializeLocal { .. }
-                | Operation::LoadCallee { .. }
-                | Operation::LoadCapture { .. }
-                | Operation::LoadEnvLocal { .. }
-                | Operation::Number(_),
-            ) => {}
-            _ => break,
-        }
-    }
-    atoms
 }
 
 /// A function whose closure was released may be called by anything with anything.

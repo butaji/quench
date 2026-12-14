@@ -8,6 +8,8 @@ impl Traits {
     pub(crate) const PRIVATE_BRAND_CHECK: Self = Self(0, 1 << 52);
     /// The op that tests whether its receiver already holds the constant fields its defines give. Tagged: `ConstantFieldsHeld`.
     pub(crate) const HELD_FIELDS_TEST: Self = Self(0, 1 << 53);
+    /// A Number operator row: its double result may stay a raw word (`FUSED_RAW`), and it reads such a result only as a Number.
+    pub(crate) const RAW_NUMBER_RESULT: Self = Self(0, 1 << 54);
     /// A read of a rest parameter's kept values: an index read, its length, or a call spreading them.
     pub(crate) const REST_VALUES_READ: Self = Self(0, 1 << 24);
     /// A read of the length of the activation's passed arguments.

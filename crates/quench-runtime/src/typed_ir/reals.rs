@@ -116,6 +116,8 @@ impl Reals {
     /// threshold moves on at the next round, so the thresholds only keep ranges a fixpoint proves.
     pub fn widen(self, before: Self) -> Self {
         let grown = self.hull(before);
+        // A threshold bounds the interval: it lies at or past the bound it replaces (a fraction past int32's last
+        // integer goes on to the infinity, or the widened interval would lose it and never settle).
         let below = |low: f64| match low {
             low if low >= 0.0 => 0.0,
             low if low >= f64::from(i32::MIN) => f64::from(i32::MIN),

@@ -299,10 +299,6 @@ impl Vm {
     pub fn object_data(&self, value: Value) -> Option<&Object> {
         self.heap.object(value)
     }
-    #[quench_macros::test_visible]
-    pub(in crate::vm) fn object_data_mut(&mut self, value: Value) -> Option<&mut Object> {
-        self.heap.object_mut(value)
-    }
     #[inline]
     pub fn is_object_like(&self, value: Value) -> bool {
         self.heap.object(value).is_some()

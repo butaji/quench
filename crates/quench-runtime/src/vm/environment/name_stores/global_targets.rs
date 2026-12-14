@@ -72,7 +72,7 @@ impl Vm {
 
         // A global environment reference consults its declarative record at
         // PutValue, including declarations installed while evaluating the RHS.
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.realm.declares(atom) {
             return self.store_global_lexical_assignment(p, atom, value);
         }
 

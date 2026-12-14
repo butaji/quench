@@ -35,6 +35,8 @@ pub mod wasm_table_rules;
 pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
+mod abstract_prefix;
+pub mod demand;
 #[cfg(not(stencil_build))]
 mod abstract_arith;
 #[cfg(not(stencil_build))]
@@ -347,6 +349,7 @@ pub(crate) mod wasm_simd_concrete;
 pub mod wasm_simd_lanes;
 pub mod wasm_simd_rules;
 pub mod wasm_step;
+pub mod wasm_table_bulk;
 pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]

@@ -78,6 +78,24 @@ fn literal_elements(make: WideInstruction, following: &[WideInstruction]) -> Opt
     ordered.then_some(elements)
 }
 
+#[cfg(not(stencil_build))]
+/// The elements array literal `make` holds once its definitions in `following` have run: its `array_length`
+/// when they define every index below it before code may write its register again, else none (an elision
+/// leaves a hole). `following` ends where control may leave the straight line (a block's end): no code
+/// observes the literal before its definitions, which hold its one reference.
+pub fn literal_defined(make: WideInstruction, following: &[WideInstruction]) -> Option<u32> {
+    let (array, length) = (make.result_register(), make.array_length());
+    let mut defined = crate::bitset::BitSet::new(length);
+    for next in following {
+        if next.op().is_define_array_element() && next.register_b() == array {
+            defined.checked_insert(next.imm() as usize);
+        } else if next.written_registers().any(|written| written == array) {
+            break;
+        }
+    }
+    (defined.iter().count() == length).then(|| u32::try_from(length).ok()).flatten()
+}
+
 /// The empty allocations both JIT tiers make inline from a space's cursor and captured template.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InlineEmpty {

@@ -36,15 +36,15 @@ fn bind_namespace_export(
     atom: quench_runtime::bytecode::Atom,
     slot: usize,
 ) {
-    let object = vm.object_data_mut(namespace).unwrap();
-    object.set_proto(Value::NULL);
-    object.set_module_namespace();
-    object.set_module_bindings(vec![(
-        atom,
-        super::super::program_store::ProgramId::MAIN,
-        u16::try_from(slot).unwrap(),
-    )]);
-    object.set_extensible(false);
+    vm.make_module_namespace(
+        namespace,
+        vec![(
+            atom,
+            super::super::program_store::ProgramId::MAIN,
+            u16::try_from(slot).unwrap(),
+        )],
+    )
+    .unwrap();
 }
 
 /// A module namespace whose single export `answer` is still uninitialized, with its atom.

@@ -10,7 +10,7 @@ const HEX_ALPHA_OFFSET: u8 = 10;
 const DIGIT_BITS: u32 = HEX_BASE.ilog2();
 
 pub(crate) fn parse_lua_number_str(text: &str) -> Option<NumLit> {
-    evaluate(super::NUMERAL.scan(text.as_bytes(), false)?)
+    evaluate(super::NUMERAL.scan(text.as_bytes(), None)?)
 }
 
 pub(super) fn scan_number_token(
@@ -20,7 +20,7 @@ pub(super) fn scan_number_token(
     span: Span,
 ) -> Result<NumLit, String> {
     let token = super::NUMERAL
-        .scan(&bytes[*pos..], true)
+        .scan(&bytes[*pos..], Some(b".."))
         .ok_or_else(|| bad_num(span))?;
     let value = evaluate(token).ok_or_else(|| bad_num(span))?;
     *pos += token.len();

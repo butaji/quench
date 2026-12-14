@@ -2,8 +2,9 @@
 
 use super::super::property_key::PropertyKey;
 use super::super::*;
-use super::MetaHook;
+use super::{HookSet, MetaHook};
 use crate::heap::DescriptorHooks;
+use crate::vm::shape_lookup::VACANT_SLOT;
 use smallvec::SmallVec;
 
 impl Vm {
@@ -44,9 +45,7 @@ impl Vm {
             .is_some_and(|data| self.is_metatable(data));
         self.mark_descriptor_object(descriptor);
         let hooks = self.descriptor_hooks(descriptor, attached_before);
-        if hooks.has_newindex {
-            self.record_meta_newindex_installed();
-        }
+        self.record_meta_hooks_installed(hooks.hooks);
         self.descriptor_prototype(target, hooks.index_table)
     }
 
@@ -114,21 +113,36 @@ impl Vm {
         }
         let hooks = DescriptorHooks {
             index_table: self.descriptor_index_table(descriptor),
-            has_newindex: self
-                .meta_hook_atom(MetaHook::NewIndex)
-                .and_then(|atom| {
-                    let d = self.object_data(descriptor)?;
-                    let slot = self.shape_slot(d.shape(), atom)?;
-                    self.slot_data_value(d, slot)
-                })
-                .is_some_and(|v| !v.is_undefined()),
+            hooks: self.descriptor_hook_set(descriptor),
         };
         if keep && self.atom.meta_hooks.atoms.is_some() {
-            self.object_data_mut(descriptor)
+            self.heap
+                .object_mutation(descriptor)
                 .expect("descriptor checked as object")
                 .set_descriptor_hooks(hooks);
         }
         hooks
+    }
+
+    /// The hooks `descriptor`'s own slots hold.
+    fn descriptor_hook_set(&self, descriptor: Value) -> HookSet {
+        let Some(data) = self.object_data(descriptor) else {
+            return HookSet::default();
+        };
+        let held = |&(key, slot): &(PropertyKey, u32)| {
+            let PropertyKey::String(atom) = key else {
+                return None;
+            };
+            let hook = self.meta_hook_of_atom(atom)?;
+            let value =
+                (slot != VACANT_SLOT).then(|| self.slot_data_value(data, slot as usize))??;
+            (!value.is_undefined()).then_some(HookSet::of(hook))
+        };
+        let entries = &self.shape_lookup_index(data.shape()).entries;
+        entries
+            .iter()
+            .filter_map(held)
+            .fold(HookSet::default(), HookSet::union)
     }
 
     /// The prototype a metatable whose `__index` table is `index_table` gives `target`: that
@@ -151,9 +165,10 @@ impl Vm {
         if !proto.is_null() {
             self.adopt_prototype(proto);
         }
-        self.object_data_mut(target)
+        self.heap
+            .object_mutation(target)
             .expect("target object")
-            .set_proto(proto);
+            .set_prototype(proto);
         self.invalidate_after_prototype_change(target, keeps_shape);
     }
 

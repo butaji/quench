@@ -12,18 +12,6 @@ use super::machine::{
 };
 use super::sealed::Held;
 
-/// Bytes of a string value's length word, before its bytes.
-pub const STRING_LENGTH_BYTES: i64 = 8;
-
-/// The length word's flag of a string with a unit past ASCII.
-pub const STRING_NON_ASCII: u64 = 1 << 63;
-
-
-/// What a closure's record is aligned to, and the low bits of a closure set's word that hold its member's tag, which
-/// that alignment frees.
-pub const CLOSURE_RECORD_ALIGN: i64 = 16;
-pub const CLOSURE_TAG_MASK: i64 = CLOSURE_RECORD_ALIGN - 1;
-
 /// Bytes of one word of a call's argument record: a trampoline loads word `n` from `n` times this.
 pub const RECORD_WORD_BYTES: u32 = 8;
 
@@ -32,7 +20,7 @@ pub fn lane_constant<M: MachineScalar>(m: &mut M, lane: Lane, bits: i64) -> M::W
     m.raw_const(Staged::WITNESS, lane, bits)
 }
 
-/// The low int32 of the 64-bit word `word` (an int32-or-absent's low half, `ABSENT_INT32`).
+/// The low int32 of the 64-bit word `word` (an int32-or-absent's low half, `ValueLayout::ABSENT_INT32`).
 pub fn narrow_int32<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word)
 }

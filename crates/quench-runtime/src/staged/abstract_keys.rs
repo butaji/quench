@@ -102,7 +102,7 @@ impl Abstract {
         }
         let mut read = match key.ty.is_subtype(Type::NULLISH) {
             true => Slot::UNSET,
-            false => self.element_of(base),
+            false => self.element_at(base, key),
         };
         if !key.ty.is_subtype(index()) {
             for atom in self.objects.nullish {
@@ -126,6 +126,10 @@ impl Abstract {
                 self.named_store(base, atom, value);
             }
             return single_atom(&atoms);
+        }
+        // A store at or past the fewest elements may leave a hole below it; one below them replaces an element.
+        if !self.within_elements(base, key) {
+            self.holed(base);
         }
         let cell = if key.ty.is_subtype(index()) {
             ELEMENTS

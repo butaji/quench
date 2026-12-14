@@ -1,7 +1,7 @@
 //! A finite grammar for a pure text conversion. Each input range selects
 //! a column of four-bit successors. Both the concrete scanner and Emit
 //! read the same transitions. No table addresses survive specialization.
-use crate::staged::{Concrete, Stage, closed_access, closed_numbers, region::Region, sealed};
+use crate::staged::{Concrete, Stage, value_encoding::ValueLayout, region::Region, sealed};
 
 const BITS: u64 = 4;
 const MASK: u64 = (1 << BITS) - 1;
@@ -53,12 +53,12 @@ impl Grammar {
 
     /// The significant bytes of a conversion, or the first source token
     /// when its caller has already found a numeral start.
-    pub fn scan<'a>(&self, bytes: &'a [u8], token: bool) -> Option<&'a [u8]> {
+    pub fn scan<'a>(&self, bytes: &'a [u8], delimiter: Option<&[u8]>) -> Option<&'a [u8]> {
         let mut stage = Concrete::new(std::ptr::null());
         let (mut state, mut start, mut end) = (0, 0, 0);
         for (i, &byte) in bytes.iter().enumerate() {
             let next = self.step(&mut stage, state, u64::from(byte));
-            if token && (next >= TRAILING || bytes[i..].starts_with(b"..")) {
+            if delimiter.is_some_and(|stop| next >= TRAILING || bytes[i..].starts_with(stop)) {
                 break;
             }
             if next == REJECT {
@@ -77,12 +77,12 @@ impl Grammar {
     /// A text word or an absence sentinel. Read neither a missing header
     /// nor the first byte of an empty string.
     pub fn recognizes<S: Stage>(&self, s: &mut S, text: S::Word) -> S::Cond {
-        let present = s.ugt_imm(text, closed_numbers::UNDEFINED_WORD as u64);
+        let present = s.ugt_imm(text, ValueLayout::UNDEFINED_WORD as u64);
         let length = s.choose(
             present,
             |s| {
                 let header = sealed::read(s, text, sealed::Place::word(0, sealed::Held::Word));
-                s.and_imm(header, !closed_access::STRING_NON_ASCII)
+                s.and_imm(header, !ValueLayout::STRING_NON_ASCII)
             },
             |s| s.constant(0),
         );
@@ -105,7 +105,7 @@ impl Grammar {
             let byte = s.load_u8(
                 Region::Fields.readonly(),
                 address,
-                closed_access::STRING_LENGTH_BYTES as i32,
+                ValueLayout::STRING_LENGTH_BYTES as i32,
             );
             let next = self.step(s, state, byte);
             let index = s.add_imm(index, 1u64);
