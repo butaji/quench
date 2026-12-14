@@ -31,3 +31,15 @@ link abc 2
 link abc 1
 link def 2
 link def 1
+
+# One trained name can match several spellings. Keep every hit in byte order,
+# even when the input declares them in reverse and the training repeats a name.
+printf 'Cs_second\nCs_first\nCs_second\n' >trained
+cat >app.c <<'C'
+int Csz_second(void){return 3;}
+int Csa_second(void){return 2;}
+int Csb_first(void){return 1;}
+int main(void){return 0;}
+C
+"$driver" "${flags[@]}" app.c -Wl,--symbol-ordering-file=trained
+printf 'Csa_second\nCsz_second\nCsb_first\n' | cmp - app.order

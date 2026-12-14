@@ -1,4 +1,4 @@
-//! The constants the link-layout tools (`symbol-order`, `bolt-profile`) share. The tools read only `nm` and
+//! Shared symbol input for link-layout tools. The tools read only `nm` and
 //! profiler output, so they depend on nothing of the engine: as bins of `quench-wasm-test` they built that
 //! package's library and the whole runtime graph under its feature set (7 min) to train a link order.
 
@@ -7,3 +7,73 @@ pub const RUST_SYMBOL_PREFIX: &str = "_R";
 
 /// `nm` symbol kinds that name code.
 pub const CODE_KINDS: &[&str] = &["t", "T", "w", "W"];
+
+/// One owned nm output. Training borrows names from it, while BOLT needs
+/// the original table order to number local copies.
+pub struct CodeTable(String);
+
+/// GNU nm omits the size field for zero-sized symbols. Such labels still
+/// participate in link order, but cannot own instruction samples.
+pub struct CodeSymbol<'a> {
+    pub address: &'a str,
+    pub size: Option<&'a str>,
+    pub local: bool,
+    pub name: &'a str,
+}
+
+impl CodeTable {
+    pub fn read(binary: &str) -> Result<Self, String> {
+        let output = std::process::Command::new("nm")
+            .args(["-p", "-S", "--defined-only", binary])
+            .output()
+            .map_err(|error| format!("nm: {error}"))?;
+        if !output.status.success() {
+            return Err(format!("nm: {}", String::from_utf8_lossy(&output.stderr)));
+        }
+        String::from_utf8(output.stdout)
+            .map(Self)
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn code(&self) -> impl Iterator<Item = CodeSymbol<'_>> {
+        self.0.lines().filter_map(|line| {
+            let mut fields = line.split_ascii_whitespace();
+            let address = fields.next()?;
+            let next = fields.next()?;
+            let (size, kind) = if next.len() == 1 {
+                (None, next)
+            } else {
+                (Some(next), fields.next()?)
+            };
+            let name = fields.next()?;
+            if !CODE_KINDS.contains(&kind) {
+                return None;
+            }
+            Some(CodeSymbol {
+                address,
+                size,
+                local: kind == "t",
+                name,
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sized_functions_and_labels_keep_table_order() {
+        let table = CodeTable("0010 000a t z\n0020 D data\n0030 T a\n0040 0001 W z".into());
+        let code: Vec<_> = table.code().map(|s| (s.name, s.size, s.local)).collect();
+        assert_eq!(
+            code,
+            [
+                ("z", Some("000a"), true),
+                ("a", None, false),
+                ("z", Some("0001"), false)
+            ]
+        );
+    }
+}

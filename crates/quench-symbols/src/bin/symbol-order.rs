@@ -29,7 +29,7 @@
 //! link that `llvm-bolt` rewrites, BOLT moves the Rust functions into its own hot text and
 //! leaves that code in place (`bolt-profile`), packed instead of scattered through the gaps.
 
-use std::{collections::HashSet, env, fs, process::Command, process::ExitCode};
+use std::{collections::HashSet, env, fs, process::ExitCode};
 
 /// The suffix thin LTO gives a promoted local symbol: a module hash, which
 /// changes between builds while the function is the same.
@@ -58,26 +58,7 @@ const PROCESS_RUNTIME: &[&str] = &[
     "frame_dummy",
 ];
 
-use quench_symbols::RUST_SYMBOL_PREFIX;
-
-use quench_symbols::CODE_KINDS;
-
-/// The binary's code symbols, by mangled name.
-fn code_symbols(binary: &str) -> Result<Vec<String>, String> {
-    let output = Command::new("nm")
-        .args(["--defined-only", binary])
-        .output()
-        .map_err(|error| format!("nm: {error}"))?;
-    let text = String::from_utf8(output.stdout).map_err(|error| error.to_string())?;
-    Ok(text
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let (_, kind, name) = (fields.next()?, fields.next()?, fields.next()?);
-            CODE_KINDS.contains(&kind).then(|| name.to_owned())
-        })
-        .collect())
-}
+use quench_symbols::{CodeTable, RUST_SYMBOL_PREFIX};
 
 /// The functions a profile executed, in first-appearance order. Callgrind
 /// compresses a repeated name to its `(id)`, which the first use defines.
@@ -168,96 +149,70 @@ fn run_phase(profiles: &[String]) -> Result<Vec<String>, String> {
     Ok(order)
 }
 
-/// Appends the binary's copies of `names` not yet ordered.
-fn place<'a>(
-    names: impl IntoIterator<Item = String>,
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) {
-    for name in names {
-        for name in known.get(stable_name(&name)).into_iter().flatten() {
-            if seen.insert(*name) {
-                order.push(name);
+/// All copies of a stable name are adjacent, ordered by full name. Profiles
+/// may use a different LTO hash, so each match places every current copy.
+struct Order<'a> {
+    copies: Vec<(&'a str, &'a str)>,
+    seen: Vec<u64>,
+    names: Vec<&'a str>,
+}
+
+impl<'a> Order<'a> {
+    fn new(symbols: impl Iterator<Item = &'a str>) -> Self {
+        let mut copies: Vec<_> = symbols.map(|name| (stable_name(name), name)).collect();
+        copies.sort_unstable();
+        copies.dedup();
+        Self {
+            seen: vec![0; copies.len().div_ceil(u64::BITS as usize)],
+            copies,
+            names: Vec::new(),
+        }
+    }
+
+    fn place(&mut self, names: impl IntoIterator<Item = impl AsRef<str>>) {
+        for name in names {
+            let key = stable_name(name.as_ref());
+            let first = self.copies.partition_point(|&(stable, _)| stable < key);
+            let group = &self.copies[first..];
+            if group.first().is_none_or(|&(stable, _)| stable != key) {
+                continue;
+            }
+            // A profile can only select a whole group. Mark its first slot once.
+            let word = &mut self.seen[first / u64::BITS as usize];
+            let mask = 1 << (first % u64::BITS as usize);
+            if *word & mask == 0 {
+                *word |= mask;
+                self.names.extend(
+                    group
+                        .iter()
+                        .take_while(|&&(stable, _)| stable == key)
+                        .map(|&(_, full)| full),
+                );
             }
         }
     }
-}
 
-/// The binary's copies of each stable name (`stable_name`): a profile may come from an earlier
-/// link of the same build, so names are matched without LTO module hashes, and the binary's
-/// current names are written. A name can belong to several local copies, which a profile cannot
-/// tell apart; every copy is ordered.
-fn known_names(symbols: &[String]) -> std::collections::HashMap<&str, Vec<&str>> {
-    let mut known: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
-    for name in symbols {
-        known.entry(stable_name(name)).or_default().push(name);
-    }
-    known
-}
-
-/// Places the process runtime, then the functions the `--sets` profiles execute.
-fn place_sets<'a>(
-    sets: &[String],
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) -> Result<(), String> {
-    place(
-        PROCESS_RUNTIME.iter().map(|name| (*name).to_owned()),
-        known,
-        seen,
-        order,
-    );
-    place(by_sets(sets)?, known, seen, order);
-    Ok(())
-}
-
-/// Places the run tiers in order: the first tier, the `--dense` family, then each later tier.
-fn place_run_tiers<'a>(
-    run: &[Vec<String>],
-    dense: &[String],
-    symbols: &[String],
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) -> Result<(), String> {
-    let (first_tier, later_tiers) = run
-        .split_first()
-        .map_or((&[][..], &[][..]), |(first, later)| {
-            (first.as_slice(), later)
-        });
-    place(run_phase(first_tier)?, known, seen, order);
-    let dense_names = symbols
-        .iter()
-        .filter(|name| dense.iter().any(|pattern| name.contains(pattern.as_str())))
-        .cloned();
-    place(dense_names, known, seen, order);
-    for tier in later_tiers {
-        place(ranked(tier)?, known, seen, order);
-    }
-    Ok(())
-}
-
-/// Places the start-up profiles' functions, each profile after the process runtime.
-fn place_startup<'a>(
-    profiles: &[String],
-    known: &std::collections::HashMap<&'a str, Vec<&'a str>>,
-    seen: &mut HashSet<&'a str>,
-    order: &mut Vec<&'a str>,
-) -> Result<(), String> {
-    for profile in profiles {
-        place(
-            PROCESS_RUNTIME
+    /// The first run tier precedes dense families, then later tiers follow.
+    fn tiers(&mut self, run: &[Vec<String>], dense: &[String]) -> Result<(), String> {
+        let mut tiers = run.iter();
+        if let Some(first) = tiers.next() {
+            self.place(run_phase(first)?);
+        }
+        if !dense.is_empty() {
+            let mut matched: Vec<_> = self
+                .copies
                 .iter()
-                .map(|name| (*name).to_owned())
-                .chain(executed(profile)?),
-            known,
-            seen,
-            order,
-        );
+                .map(|&(_, name)| name)
+                .filter(|name| dense.iter().any(|pattern| name.contains(pattern.as_str())))
+                .collect();
+            matched.sort_unstable();
+            self.place(matched);
+        }
+        for tier in tiers {
+            self.place(ranked(tier)?);
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn run(
@@ -269,19 +224,23 @@ fn run(
     dense: &[String],
     foreign_first: bool,
 ) -> Result<(), String> {
-    let symbols = code_symbols(binary)?;
-    let known = known_names(&symbols);
-    let mut seen = HashSet::new();
-    let mut order: Vec<&str> = Vec::new();
+    let table = CodeTable::read(binary)?;
+    let mut order = Order::new(table.code().map(|symbol| symbol.name));
     if !sets.is_empty() {
-        place_sets(sets, &known, &mut seen, &mut order)?;
+        order.place(PROCESS_RUNTIME);
+        order.place(by_sets(sets)?);
     }
-    place_run_tiers(run, dense, &symbols, &known, &mut seen, &mut order)?;
-    place_startup(profiles, &known, &mut seen, &mut order)?;
+    order.tiers(run, dense)?;
+    for profile in profiles {
+        order.place(PROCESS_RUNTIME);
+        order.place(executed(profile)?);
+    }
     if foreign_first {
-        order.sort_by_key(|name| name.starts_with(RUST_SYMBOL_PREFIX));
+        order
+            .names
+            .sort_by_key(|name| name.starts_with(RUST_SYMBOL_PREFIX));
     }
-    write_order(out, &order)
+    write_order(out, &order.names)
 }
 
 /// Writes `order`, one symbol per line, to `out`.
@@ -363,5 +322,17 @@ fn main() -> ExitCode {
             eprintln!("error: {error}");
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_follow_the_first_profile_hit_once_in_name_order() {
+        let mut order = Order::new(["x.llvm.2", "a", "x.llvm.1", "x.llvm.2"].into_iter());
+        order.place(["missing", "x.llvm.9", "a", "x"]);
+        assert_eq!(order.names, ["x.llvm.1", "x.llvm.2", "a"]);
     }
 }
