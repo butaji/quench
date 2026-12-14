@@ -1,6 +1,8 @@
 //! The forms the field sites project over (`quickening::quicken`): one table per family of field rows.
 
+use super::super::quickening::{FieldSite, quicken_site};
 use super::*;
+use quench_rows::Dep;
 
 /// The typed keyed read and write rows of each native kind (`element_typed_row`).
 pub(super) const TYPED_FORMS: [LaneRow; 2 * quench_runtime::staged::typed_elements::NATIVE_KINDS] =
@@ -64,18 +66,18 @@ pub(super) const fn plain_field_row(op: u16) -> LaneRow {
     panic!("a plain field row of FIELD_FORMS")
 }
 
-/// The field form the site fact `site` of `op` quickens to (`quicken`): `guard(site, leaf(op))`.
-pub(super) fn project_site(op: u16, site: u8) -> Option<LaneRow> {
-    super::quickening::quicken(
-        FIELD_FORMS,
-        op,
-        ACC_NONE,
-        super::quickening::NO_OPERATOR,
-        u32::from(site),
-    )
+/// The field form the storage form `site` of `op` quickens to where `at` saw it, resting on `dependency`
+/// (`quicken_site`): `guard(site, leaf(op))`.
+pub(super) fn project_site(
+    at: FieldSite<'_>,
+    op: u16,
+    site: u8,
+    dependency: Dep,
+) -> Option<LaneRow> {
+    quicken_site(at, FIELD_FORMS, op, site, dependency)
 }
 
 /// The field form of a site whose fact a picker proved listed (`project_site`).
-pub(super) fn field_form(op: u16, site: u8) -> LaneRow {
-    project_site(op, site).expect("a field form of FIELD_FORMS")
+pub(super) fn field_form(at: FieldSite<'_>, op: u16, site: u8, dependency: Dep) -> LaneRow {
+    project_site(at, op, site, dependency).expect("a field form of FIELD_FORMS")
 }

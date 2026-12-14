@@ -283,7 +283,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The operator specializations that run last, past the fusions and the accumulator check.
-    pub(super) fn specialize_tail(&mut self) {
+    pub(super) fn specialize_tail(&mut self, edge: crate::dispatch_fast::quickening::SiteEdge<'_>) {
         // Last, so the fusions above and the accumulator check see each record's generated row.
         if !self.facts.wasm {
             specialize_plain_operators(
@@ -292,6 +292,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &mut self.scanned.records,
                 self.spec.int_kinds.as_ref(),
                 &mut self.spec.int_speculating,
+                edge,
             );
             specialize_register_operands(&mut self.scanned.records);
         }
@@ -359,11 +360,12 @@ impl<'a, 'live> Lane<'a, 'live> {
     pub(super) fn into_view(
         mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-        sites: &[quench_runtime::bytecode::FieldSite],
+        (sites, function): (&[quench_runtime::bytecode::FieldSite], u32),
         tiers: &'static Tiers,
     ) -> LaneView {
         let (records, string_case_filters) = self.finish_records(heap);
         LaneView {
+            function,
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
             field_records: hinted_records(&self.facts.decoded, &self.spec.loops, false),

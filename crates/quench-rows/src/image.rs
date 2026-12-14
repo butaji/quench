@@ -31,7 +31,8 @@ pub const CHAIN_LINKS: usize = 4;
 const CHAIN_SETTINGS_SHIFT: u32 = BODY_SHIFT + CHAIN_LINKS as u32 * OP_BITS;
 const FORM_MASK: u64 = u16::MAX as u64;
 const GUARD_FACT_SHIFT: u32 = BODY_SHIFT + OP_BITS;
-const GUARD_FORM_SHIFT: u32 = GUARD_FACT_SHIFT + u16::BITS;
+const GUARD_FORM_SHIFT: u32 = GUARD_FACT_SHIFT + u32::BITS;
+const FACT_MASK: u64 = u32::MAX as u64;
 /// The bits a guard's form holds.
 pub const GUARD_FORM_BITS: u32 = u64::BITS - GUARD_FORM_SHIFT;
 /// The bits a leaf's form holds.
@@ -102,8 +103,8 @@ impl RowImage {
             | form << (LEAF_FORM_SHIFT - BODY_SHIFT);
         Self::pack(Shape::Leaf, body)
     }
-    /// Opcode `op`'s row at form `form`, specialized on site fact `fact`.
-    pub const fn guard(op: u16, fact: u16, form: u64) -> RowImage {
+    /// Opcode `op`'s row at form `form`, specialized on site fact `fact` (a `SiteFact::id`).
+    pub const fn guard(op: u16, fact: u32, form: u64) -> RowImage {
         let body = (op as u64 & OP_MASK)
             | (fact as u64) << (GUARD_FACT_SHIFT - BODY_SHIFT)
             | form << (GUARD_FORM_SHIFT - BODY_SHIFT);
@@ -160,11 +161,11 @@ impl RowImage {
         }
     }
     /// A guard's opcode, fact and form.
-    pub const fn as_guard(self) -> Option<(u16, u16, u64)> {
+    pub const fn as_guard(self) -> Option<(u16, u32, u64)> {
         match self.shape() {
             Some(Shape::Guard) => Some((
                 self.op_at(BODY_SHIFT),
-                ((self.0 >> GUARD_FACT_SHIFT) & FORM_MASK) as u16,
+                ((self.0 >> GUARD_FACT_SHIFT) & FACT_MASK) as u32,
                 self.0 >> GUARD_FORM_SHIFT,
             )),
             _ => None,
@@ -221,7 +222,7 @@ impl RowImage {
             }
             Some(Shape::Guard) => {
                 let (op, fact, form) = self.as_guard().expect("a guard image");
-                Combinator::guard(u32::from(fact), Combinator::leaf(Self::leaf_ref(op, form)))
+                Combinator::guard(fact, Combinator::leaf(Self::leaf_ref(op, form)))
             }
             Some(Shape::Pair) => {
                 let (a, b) = self.as_pair().expect("a pair image");
