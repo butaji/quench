@@ -307,11 +307,9 @@ fn shard_inputs(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) -> Vec<cache::
     for extra in EXTRA_WATCHED {
         files.add(&mut common, &manifest_dir().join(extra));
     }
-    for family in Family::ALL {
-        let Some(shard) = parts.iter().position(|(of, _)| *of == family) else {
-            continue;
-        };
-        let sources = Discovery::new(out, family, shard)
+    let families: std::collections::BTreeSet<_> = parts.iter().map(|(family, _)| *family).collect();
+    for family in families {
+        let sources = Discovery::new(out, family)
             .sources(&mut files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = common;

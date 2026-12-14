@@ -21,14 +21,6 @@ pub(super) enum Family {
 }
 
 impl Family {
-    pub(super) const ALL: [Family; 5] = [
-        Family::Fixed,
-        Family::Js,
-        Family::Wasm,
-        Family::Regexp,
-        Family::Call,
-    ];
-
     /// The cfgs that select the family's modules in `rows.rs` and `stencils/staged.rs`: the fixed
     /// rows' own cfg, or the family's name as `stencil_family`.
     pub(super) fn args(self) -> Vec<String> {

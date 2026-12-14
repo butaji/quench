@@ -39,8 +39,9 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
     }
 }
 
-/// The dependency query for a family's representative shard. Its command
-/// and cache key share the same flags, root source and generated inputs.
+/// A family's cfg selects its source modules. Generated rows only invoke macros
+/// in those modules, so discover dependencies with the fixed shard's empty
+/// includes. Each real shard binds its own generated inputs in `shard_inputs`.
 pub(super) struct Discovery {
     deps: PathBuf,
     args: Vec<String>,
@@ -48,7 +49,7 @@ pub(super) struct Discovery {
 }
 
 impl Discovery {
-    pub(super) fn new(out: &Path, family: Family, shard: usize) -> Self {
+    pub(super) fn new(out: &Path, family: Family) -> Self {
         let args = base_args()
             .into_iter()
             .filter(|arg| !arg.starts_with("--emit"))
@@ -58,7 +59,7 @@ impl Discovery {
         Self {
             deps: out.join(format!("rows_{}.d", family.name())),
             args,
-            generated: generated_files(out, shard),
+            generated: generated_files(out, FIXED_ROWS_SHARD),
         }
     }
 
