@@ -215,18 +215,23 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
 /// The variable of `vars` that keeps a value of representation `rep`: its class's, a Number's other Number home, or
 /// the register's only one.
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    let other = match rep {
-        Rep::Int32 => vars[FLOAT64],
-        Rep::Float64 => vars[INT32],
-        _ => None,
-    };
-    class(rep).and_then(|at| vars[at]).or(other).or_else(|| {
+    own_var(vars, rep).or_else(|| {
         let mut kept = vars.iter().flatten();
         match (kept.next(), kept.next()) {
             (Some(&only), None) => Some(only),
             _ => None,
         }
     })
+}
+
+/// The home of `rep`'s own class among `vars`, or the other Number home for a Number.
+fn own_var(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
+    let other = match rep {
+        Rep::Int32 => vars[FLOAT64],
+        Rep::Float64 => vars[INT32],
+        _ => None,
+    };
+    class(rep).and_then(|at| vars[at]).or(other)
 }
 
 /// Defines a register's homes `vars` with `value` of representation `rep`: its class's home, and the other Number
@@ -419,7 +424,7 @@ impl Homes for Registers<'_> {
         let at = usize::from(register);
             // A definition of a value the build holds whole (`undefined` beside int32 definitions) keeps no word where no
         // home of its class exists: its readers fold it by fact (`held`).
-        let homeless = class(rep).is_some() && self.vars.get(at).is_some_and(|vars| var_for(vars, rep).is_none());
+        let homeless = class(rep).is_some() && self.vars.get(at).is_some_and(|vars| own_var(vars, rep).is_none());
         if homeless && self.reps.get(at).is_some_and(|reps| reps.held) {
             return;
         }
