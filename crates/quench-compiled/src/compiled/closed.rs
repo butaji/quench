@@ -44,7 +44,7 @@ pub use step::{Stepped, step};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an int32 or `undefined`/`null` as a word (`Optional`: the int32 sign-extended, absent
-/// `closed_code::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
+/// `ValueLayout::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
 /// build knows, or one no single word holds, is no register word at all (`Static`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rep {
@@ -167,6 +167,7 @@ pub enum Flow {
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
+    use quench_runtime::staged::closed_numbers::{Absent, absent_word};
     match value.number_int32() {
         Some(int) => (
             staged::closed_access::lane_constant(stage.machine(), Lane::I32, i64::from(int)),
@@ -176,11 +177,8 @@ fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir:
             staged::closed_access::lane_constant(stage.machine(), Lane::F64, value.to_bits() as i64),
             Rep::Float64,
         ),
-        None if value.is_null() => (stage.constant(0), Rep::Word),
-        None if value.is_undefined() => (
-            stage.constant(closed_code::UNDEFINED_WORD as u64),
-            Rep::Word,
-        ),
+        None if value.is_null() => (absent_word(stage.machine(), Absent::Null), Rep::Word),
+        None if value.is_undefined() => (absent_word(stage.machine(), Absent::Undefined), Rep::Word),
         None => (stage.constant(0), Rep::Static),
     }
 }
@@ -192,7 +190,7 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
     match operand {
         (word, Rep::Byte) => Some(word),
         (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
-        // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
+        // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
         (word, Rep::Optional) => {
             let int32 = staged::closed_access::narrow_int32(stage.machine(), word);
             Some(stage.ne_imm(int32, 0u64))
@@ -223,7 +221,7 @@ fn int32_word(
     })
 }
 
-/// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the
+/// An int32 register as itself; an int32-or-absent word (`ValueLayout::ABSENT_INT32`) as its low half, with the
 /// test that it is present.
 fn optional_int_of(
     stage: &mut Emit<'_, '_>,

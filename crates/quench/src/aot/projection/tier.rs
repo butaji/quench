@@ -1,6 +1,6 @@
 //! AOT as the closed-world `Projection` of the row algebra (`quench_rows`): `Tier::Aot` is the `Emit` projection of a
 //! closed program, its one entry `project_program`. The program it takes names each function's control flow over
-//! its rows (`regions`); the facts it assumes are the closed world (`ClosedWorld`), from which the one abstract solver
+//! its rows (`regions`); the facts it assumes are the image contract (`ImageContract`), from which the one abstract solver
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::{BlockId, Edge, FunctionId, Program, Region};
@@ -13,12 +13,49 @@ use quench_runtime::vm::native_code::NativeTarget;
 /// solve's facts of it hold everywhere it runs.
 pub(super) const CLOSED_WORLD: u32 = 0;
 
-/// The facts of a closed program: the closed world itself, at every point.
-pub(super) struct ClosedWorld;
+/// The image contract: all an AOT residual may assume, and nothing more. An image is the program and the support
+/// object (`replay_support`) alone, so it assumes that
+/// - the program is the whole world: it constructs no code at run time (`eval`, `new Function`, `with`; the engine
+///   image runs those, behind `--engine-for-dynamic-code`), so every fact the closed solve proves of it holds on
+///   every run (`CLOSED_WORLD`);
+/// - values cross to the support object in the one value encoding (`staged::value_encoding::ValueLayout`), which
+///   both include from one file;
+/// - the target is the one it is projected for (`NativeTarget`).
+///
+/// Everything else is a run-time input the residual reads at an edge and never folds: the arguments, the
+/// environment, standard input and the clock. The contract is proven once, at the edge (`of`), and is the only
+/// facts the projection takes, so a residual cannot assume more than an image guarantees.
+pub(super) struct ImageContract {
+    _proven: (),
+}
 
-impl quench_rows::projection::Facts for ClosedWorld {
+impl ImageContract {
+    /// The contract of `program`, or why the program is outside it (the dynamic code it runs).
+    pub(super) fn of(program: &ResidualProgram) -> Result<Self, String> {
+        match program.dynamic_code() {
+            Some(construct) => Err(format!("{construct} constructs code at run time: outside the image contract")),
+            None => Ok(Self { _proven: () }),
+        }
+    }
+}
+
+impl quench_rows::projection::Facts for ImageContract {
     fn holds(&self, fact: u32) -> bool {
         fact == CLOSED_WORLD
+    }
+}
+
+/// A projection's plan: the relocatable object of a closed program, which nothing runs. Only the projection builds
+/// one (`Aot::project_program`, a pure function of the program, its contract and the target), and only installing
+/// it (`image_link::link_object`) makes an executable: the planner writes no file and runs no guest code.
+pub(in crate::aot) struct Pending {
+    object: Vec<u8>,
+}
+
+impl Pending {
+    /// The object's bytes, which installation links.
+    pub(in crate::aot) fn object(&self) -> &[u8] {
+        &self.object
     }
 }
 
@@ -33,16 +70,16 @@ quench_stack::projection!([] Aot<'_> => Emit);
 
 impl Projection for Aot<'_> {
     const TIER: Tier = Tier::Aot;
-    /// The relocatable object of the closed program, which `image_link` links to an image.
-    type Residual = Vec<u8>;
+    /// The plan of the closed program, which only installation (`image_link`) makes an executable.
+    type Residual = Pending;
     /// Why the projection refuses the program: the first row or fact it could not project.
     type Refusal = String;
 
-    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
+    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Pending, String> {
         Err("a combinator alone is no closed program".into())
     }
 
-    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
+    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Pending, String> {
         Err("a region alone is no closed program".into())
     }
 
@@ -50,14 +87,14 @@ impl Projection for Aot<'_> {
         &mut self,
         program: &Program,
         facts: &impl quench_rows::projection::Facts,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Pending, String> {
         if !facts.holds(CLOSED_WORLD) {
             return Err("an open world".into());
         }
         if *program != regions(self.program) {
             return Err("a program that is not the closed program's own regions".into());
         }
-        super::module::object(self.program, self.target, &self.path)
+        super::module::object(self.program, self.target, &self.path).map(|object| Pending { object })
     }
 }
 

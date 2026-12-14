@@ -8,7 +8,8 @@ use super::module::Module;
 use super::objects::held_of;
 use quench_layers::engine::NativeData;
 use quench_layers::engine::closed::{Rep, SlotAt};
-use quench_layers::engine::closed_code::{UNDEFINED_WORD, ir};
+use quench_layers::engine::closed_code::ir;
+use quench_runtime::staged::closed_numbers::{Absent, absent_bytes};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::sealed::{Held, Place};
 use quench_runtime::staged::Operation;
@@ -83,7 +84,7 @@ impl Statics {
             .reps
             .iter()
             .flat_map(|rep| match rep.and_then(held_of) {
-                Some(Held::Word) => UNDEFINED_WORD.to_le_bytes(),
+                Some(Held::Word) => absent_bytes(Absent::Undefined),
                 _ => [0; CELL_BYTES],
             })
             .collect();

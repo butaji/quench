@@ -3,7 +3,7 @@ use super::super::homes::{self, Registers};
 use super::super::module::Edge;
 use super::Definer;
 use quench_layers::engine::closed::{Homes, Rep};
-use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::AbstractFrame;
@@ -58,7 +58,7 @@ impl Definer<'_, '_, '_> {
                     self.operand(Operand::register(register), Rep::Word, before)?
                 }
                 (Receiver::This { path: None }, _) => self.this.ok_or("a `this` the caller takes none of")?,
-                _ => code::constant(self.builder, types::I64, code::UNDEFINED_WORD as i64),
+                _ => code::absent(self.builder, quench_runtime::staged::closed_numbers::Absent::Undefined),
             };
             passed.push(this);
         }
@@ -86,7 +86,7 @@ impl Definer<'_, '_, '_> {
                 before,
                 refused: None,
                 this: self.this,
-                wrapped: None,
+                wrapped: &[],
             };
             homes.write(self.builder, site.result, value, rep);
             if let Some(why) = homes.refused {

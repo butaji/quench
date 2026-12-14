@@ -32,9 +32,9 @@ pub(crate) fn derive_lane_view<'live>(
     lane.specialize_operators(function_id);
     let fused = lane.fuse_records();
     lane.fall_back_hazards(fused);
-    lane.specialize_tail();
+    lane.specialize_tail(super::quickening::SiteEdge::new(heap, function_id));
     lane.run_entries();
-    lane.into_view(heap, sites, tiers)
+    lane.into_view(heap, (sites, function_id), tiers)
 }
 
 /// A host without lane execution (`Execution::runs_lane`) derives no lane view.

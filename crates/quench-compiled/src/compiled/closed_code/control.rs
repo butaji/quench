@@ -7,7 +7,7 @@ use quench_emit::Builder;
 use quench_runtime::staged::closed_numbers as staged;
 use quench_runtime::staged::emitted_words;
 
-/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`UNDEFINED_WORD`), else to `present`.
+/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`ValueLayout::UNDEFINED_WORD`), else to `present`.
 pub fn branch_on_nullish(
     builder: &mut Builder<'_>,
     word: ir::Value,

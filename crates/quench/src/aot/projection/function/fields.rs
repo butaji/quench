@@ -77,7 +77,7 @@ impl Definer<'_, '_, '_> {
             before,
             refused: None,
             this: self.this,
-            wrapped: None,
+            wrapped: &[],
         };
         homes.write(self.builder, register, value, rep);
         homes.refused.map_or(Ok(()), Err)

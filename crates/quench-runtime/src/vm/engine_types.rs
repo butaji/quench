@@ -74,7 +74,7 @@ mod lane_instructions;
 pub use lane_instructions::*;
 mod lane_rows;
 mod row_images;
-pub use row_images::{GuardRow, LeafRow};
+pub use row_images::{LeafRow, operand_class};
 pub use lane_rows::*;
 mod lane_methods;
 pub use lane_methods::*;

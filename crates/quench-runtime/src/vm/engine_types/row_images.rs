@@ -127,6 +127,20 @@ const fn chain_image(params: &[u64]) -> RowImage {
     )
 }
 
+/// The operand class bit of operand form `form` (`OPERANDS_*`): each form is one class of operand pair, the bit a
+/// `SiteFact::Operands` of an operator site holds.
+pub const fn operand_class(form: u8) -> u16 {
+    1 << form
+}
+
+/// The site fact of an operator row at operand form `form`: the one operand class it was chosen for.
+const fn operand_fact(form: u64) -> u32 {
+    match quench_rows::specialization::SiteFact::Operands(operand_class(form as u8)).id() {
+        Some(id) => id,
+        None => panic!("an operand form names a class bit"),
+    }
+}
+
 /// The image of row `name` at `params`: the word its kind is (`RowKind::of`).
 pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
     if let (Some(family), [op, rest @ ..]) = (position(&LEAF_FAMILIES, name), params) {
@@ -137,7 +151,7 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
         return RowImage::pair(*a as u16, *b as u16, settings);
     }
     if let (true, [op, acc, operator, fact]) = (same(name, OPERATOR_FAMILY), params) {
-        return RowImage::guard(*op as u16, *fact as u16, *acc << FLAG_BITS | *operator);
+        return RowImage::guard(*op as u16, operand_fact(*fact), *acc << FLAG_BITS | *operator);
     }
     if same(name, CHAIN_FAMILY) {
         return chain_image(params);
@@ -184,27 +198,25 @@ impl super::RowKind {
     }
 }
 
-/// A quickened row, read from its image: opcode `op` at accumulator `acc` and operator `operator`,
-/// specialized on site fact `fact` (`RowKind::guard`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GuardRow {
-    pub op: u16,
-    pub acc: u8,
-    pub operator: u8,
-    pub fact: u16,
-}
+/// A generated row's site flag that names no fact (`FLAG_UNREAD`): the row is the plain leaf.
+const NO_SITE_FACT: u8 = 0;
 
 impl super::RowKind {
-    /// The quickened form this row is, where it is one (`Shape::Guard`).
-    pub const fn guard(self) -> Option<GuardRow> {
-        let Some((op, fact, form)) = self.image().as_guard() else {
-            return None;
-        };
-        Some(GuardRow {
-            op,
-            acc: (form >> FLAG_BITS) as u8,
-            operator: (form & FLAG_MASK) as u8,
-            fact,
-        })
+    /// The quickened form this row is, as the combinator it projects: `guard(fact, leaf(op, form))`, `fact` a
+    /// `SiteFact::id`. An operator row's fact is its operand class (`SiteFact::Operands`, `Shape::Guard`); a
+    /// generated row's, its site flag as the form it was chosen for (`SiteFact::Form`) over the leaf at its accumulator. A row chosen by no site fact is no quickened form.
+    pub fn quickened(self) -> Option<quench_rows::Combinator> {
+        use quench_rows::specialization::SiteFact;
+        use quench_rows::{Combinator, RowRef};
+        if self.image().as_guard().is_some() {
+            return Some(self.image().combinator());
+        }
+        match self.leaf()? {
+            LeafRow::Generated { op, acc, flag } if flag != NO_SITE_FACT => Some(Combinator::guard(
+                SiteFact::Form(u16::from(flag)).id()?,
+                Combinator::leaf(RowRef::new(op, u16::from(acc) << FLAG_BITS)),
+            )),
+            _ => None,
+        }
     }
 }

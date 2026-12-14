@@ -78,3 +78,10 @@ fn a_called_script_function_is_entered_with_its_arguments() {
         10,
     );
 }
+
+#[test]
+fn a_script_var_a_function_adds_a_fraction_to_settles() {
+    let returned =
+        solved_from_script("var x = 0; function step() { x = x + 0.5; return x; } step();", "step").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "step returns {returned:?}");
+}

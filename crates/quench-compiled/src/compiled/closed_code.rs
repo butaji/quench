@@ -10,15 +10,10 @@ pub mod ir;
 pub use float_live::keep_floats;
 pub mod trivial_params;
 pub use trivial_params::remove_trivial_params;
-mod words;
-pub use words::{
-    ABSENT_INT32, CLOSURE_RECORD_ALIGN, CLOSURE_TAG_MASK, NULL_INT32, NULL_NUMBER, UNDEFINED_WORD,
-};
-pub use quench_runtime::staged::closed_access::{STRING_LENGTH_BYTES, STRING_NON_ASCII};
 
 mod numbers;
 pub use numbers::{
-    absent_as_null, absent_equal, constant, narrow, null_as_zero, null_number, number, number_bits,
+    absent, absent_as_null, absent_equal, constant, narrow, null_as_zero, null_number, number, number_bits,
     optional_as_number, optional_null_zero, optional_number, optional_of_number, optional_present,
     present, scalar_machine, widen,
 };
