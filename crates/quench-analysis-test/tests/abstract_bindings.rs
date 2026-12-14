@@ -262,3 +262,34 @@ fn an_early_capture_read_keeps_the_marker_even_on_one_branch() {
         assert!(matches!(solve.before[0].as_ref().unwrap().effect, Some(Effect::Open(_))), "{init}");
     }
 }
+
+#[test]
+fn stored_facts_intersect_by_identity_across_different_initialization_orders() {
+    use quench_runtime::staged::abstract_bindings::{Binding, Stored};
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    let cells = [
+        Stored::Local(1),
+        Stored::Binding(Binding::Name(1)),
+        Stored::Field(1, 1),
+        Stored::Captured(Binding::Name(1)),
+    ];
+    let mut stage = Abstract::default();
+    for mask in 0..(1 << cells.len()) {
+        let mut other = AbstractFrame::new(1, Slot::ANY);
+        other.stored = cells.iter().enumerate()
+            .filter_map(|(i, &cell)| (mask & (1 << i) != 0).then_some(cell))
+            .collect();
+        for _ in 0..cells.len() {
+            let mut frame = AbstractFrame::new(1, Slot::ANY);
+            frame.stored = cells.to_vec();
+            let mut expected = cells.to_vec();
+            expected.retain(|cell| other.stored.contains(cell));
+            frame.join(&mut stage, &other);
+            assert_eq!(frame.stored, expected);
+            if !other.stored.is_empty() {
+                other.stored.rotate_left(1);
+            }
+        }
+    }
+}
