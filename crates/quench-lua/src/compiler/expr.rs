@@ -15,6 +15,7 @@ use quench_runtime::vm::operations::{
     BINARY_OP_FLOAT_DIV, BINARY_OP_FLOAT_POW, BINARY_OP_FLOOR_DIVIDE, BINARY_OP_FLOOR_REMAINDER,
     BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_SHL, BINARY_OP_INT64_SHR,
     BINARY_OP_INT64_XOR, BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, binary_operator,
+    unary_operator,
 };
 
 pub(super) const LUA_TRUTH_FLAG: u16 = TruthRule::NullishOrFalse as u16;
@@ -251,7 +252,14 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let src = self.compile_expr_to_reg(expr);
         match op {
-            UnOp::Not => self.emit_lua_not(src, dst),
+            UnOp::Not => {
+                self.fn_mut().code.emit_unary(
+                    dst,
+                    src,
+                    LUA_TRUTH_FLAG,
+                    unary_operator::LogicalNot,
+                );
+            }
             UnOp::Neg => {
                 self.fn_mut()
                     .code
@@ -279,19 +287,6 @@ impl Compiler {
         };
         self.fn_mut().code.emit_load_const(dst, c);
         true
-    }
-
-    fn emit_lua_not(&mut self, src: Register, dst: Register) {
-        let j_falsy = self.fn_mut().code.jump_if(src, LUA_TRUTH_FLAG, false, 0);
-        let c_false = self.prog.const_bool(false);
-        self.fn_mut().code.emit_load_const(dst, c_false);
-        let j_end = self.fn_mut().code.jump(0);
-        let falsy_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(j_falsy, falsy_pc);
-        let c_true = self.prog.const_bool(true);
-        self.fn_mut().code.emit_load_const(dst, c_true);
-        let end_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(j_end, end_pc);
     }
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
