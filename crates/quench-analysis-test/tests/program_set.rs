@@ -208,7 +208,7 @@ fn a_module_body_record_of_a_second_file_is_static() {
     let mut stage = Abstract::default();
     let solved = solve_modules(&mut stage, &set, &[0, 1]);
     let body = set.global(1, 0);
-    let lifetimes: Vec<Lifetime> = plans(&set, &stage, &solved, &every_field_placed)
+    let lifetimes: Vec<Lifetime> = plans(Some(&set), &stage, &solved, &every_field_placed)
         .into_iter()
         .filter(|plan| plan.owner() == Some(body))
         .map(|plan| plan.lifetime())

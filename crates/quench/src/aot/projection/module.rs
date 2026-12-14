@@ -276,7 +276,7 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
     import_stores(&stage)?;
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
-    let plans = lifetime::plans(&set, &stage, &solved, &placed);
+    let plans = lifetime::plans(Some(&set), &stage, &solved, &placed);
     let unit = Unit {
         image: &image,
         set: &set,

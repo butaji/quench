@@ -109,9 +109,10 @@ impl PlacementProof {
 }
 
 /// The placement proof of every site the solve names, indexed by site. `placed(site, atom)` is whether the storage gives
-/// the field `atom` of `site`'s records a place, the one representation a `Register` field needs.
+/// the field `atom` of `site`'s records a place, the one representation a `Register` field needs. `set` is the closed
+/// program set; an open solve passes `None` and proves no `Register` (its fields' uses outside the solve are unseen).
 pub fn plans(
-    set: &ProgramSet<'_>,
+    set: Option<&ProgramSet<'_>>,
     stage: &Abstract,
     solved: &[Option<Solved>],
     placed: &dyn Fn(Site, u32) -> bool,
@@ -160,7 +161,7 @@ impl SiteLifetimes {
 fn lifetime(
     stage: &Abstract,
     solved: &[Option<Solved>],
-    (set, placed): (&ProgramSet<'_>, &dyn Fn(Site, u32) -> bool),
+    (set, placed): (Option<&ProgramSet<'_>>, &dyn Fn(Site, u32) -> bool),
     region: &[bool],
     site: Site,
 ) -> Lifetime {
@@ -173,7 +174,7 @@ fn lifetime(
     } else if is_static(stage, (owner, pc)) {
         Lifetime::Static
     } else if region[site as usize] {
-        if is_object(allocation) && fields_only(set, stage, solved, site, placed) {
+        if is_object(allocation) && set.is_some_and(|set| fields_only(set, stage, solved, site, placed)) {
             Lifetime::Register
         } else {
             Lifetime::Region

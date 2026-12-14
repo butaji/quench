@@ -26,7 +26,7 @@ fn plans_of(
     let (program, stage, solved) = solve_program(source, None);
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
     let set = ProgramSet::single(&program, DecodeContext::of(&program));
-    (plans(&set, &stage, &solved, placed), stage, index)
+    (plans(Some(&set), &stage, &solved, placed), stage, index)
 }
 
 /// The lifetimes of the records `owner` makes in the solve of `source` from its script, with each record's kind. Site
