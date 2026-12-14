@@ -9,7 +9,10 @@ use super::string_layout::{
     STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES, StringBases,
 };
 use super::value::{is_direct_string, length_value};
-use crate::Value;
+#[cfg(not(stencil_build))]
+mod concrete;
+#[cfg(not(stencil_build))]
+pub(crate) use concrete::{concrete_length_of, concrete_string_length};
 
 /// The truth `flat_truth` reports where no count is available: the caller decides.
 const FLAT_TRUTH_UNDECIDED: u64 = 2;
@@ -164,31 +167,6 @@ pub(crate) fn length_of<S: Stage>(
         #[inline(always)]
         |stage| string_length(stage, strings, value, miss),
     )
-}
-
-/// The interpreter consumes the unboxed count for sequence borders, truth and
-/// length properties. Only strings without a stored count need their units.
-#[inline]
-pub(crate) fn concrete_string_length(heap: &crate::heap::Heap, value: Value) -> Option<usize> {
-    if let Some(bases) = heap.string_bases() {
-        let mut stage = super::Concrete::new(std::ptr::null());
-        if let Some(count) = record_length(&mut stage, bases.records, value.to_bits(), ()) {
-            return Some(count as usize);
-        }
-    }
-    heap.flat_text(value).map(|text| text.units().len())
-}
-
-/// The interpreter's `length_of` of `value`, among the array records at `arrays` and the string
-/// records in `strings`.
-#[inline(always)]
-pub(crate) fn concrete_length_of(
-    arrays: *const crate::heap::ArrayObject,
-    strings: StringBases<u64>,
-    value: Value,
-) -> Option<Value> {
-    let mut stage = super::Concrete::new(std::ptr::null());
-    length_of(&mut stage, (arrays as u64, strings), value.to_bits(), ()).map(Value::from_bits)
 }
 
 #[cfg(test)]

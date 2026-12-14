@@ -10,16 +10,17 @@ const AN_ALLOCATING_LOOP_RUNS_NATIVELY_WITH_FUSED_ARRAY_LITERALS_SOURCE: &str = 
         for (let i = 0; i < 40; i++) { const a = [i, seed, i]; total += a[0] + a[1] + a[2] + a.length; }
         return total;
       }
-      let result = 0;
-      for (let repeat = 0; repeat < 512; repeat++) result = run(repeat);
-      print(result);
+      // Repeat the workload to cross the measured compile threshold for this loop.
+      for (let pass = 0; pass < 2; pass++) {
+          let result = 0;
+          for (let repeat = 0; repeat < 512; repeat++) result = run(repeat);
+          print(result);
+      }
     "#;
 
 /// A call-free loop that allocates at every iteration runs in its loop region, which makes
 /// each array literal with its elements in one allocation as the interpreter does, under
 /// collections the allocations bring.
-/// The index of the function named `name` in `program`.
-
 #[test]
 fn an_allocating_loop_runs_natively_with_fused_array_literals() {
     let source = AN_ALLOCATING_LOOP_RUNS_NATIVELY_WITH_FUSED_ARRAY_LITERALS_SOURCE;
@@ -37,7 +38,10 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
     vm.programs.enable_js_lane_methods();
     vm.execute(&program).unwrap();
     let expected: u64 = (0..40u64).map(|i| 2 * i + 511 + 3).sum();
-    assert_eq!(output.borrow().as_slice(), [expected.to_string()]);
+    assert_eq!(
+        output.borrow().as_slice(),
+        [expected.to_string(), expected.to_string()]
+    );
     let views = vm
         .programs
         .views_in_lane(super::program_store::ProgramId::MAIN)
@@ -47,6 +51,11 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
         .and_then(super::program_store::derived_lane_view)
         .expect("loop lane view");
     let osr = view.osr_diagnostics(&vm.specializations().borrow());
+    let warmup = quench_runtime::vm::tier_policy::TierRows::PROCESS
+        .table()
+        .loops
+        .warmup_taken;
+    assert!(osr.sites[0].lane_backedge_count >= u64::from(warmup));
     assert!(
         osr.native_region_runs > 0,
         "the allocating loop runs natively: {:?}",
