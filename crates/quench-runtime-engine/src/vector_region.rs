@@ -205,7 +205,9 @@ impl staged::HostStepFrame<staged::Concrete> for RegionFrame<'_> {}
 
 impl staged::GlobalFrame<staged::Concrete> for RegionFrame<'_> {}
 
-impl staged::CallFrame<staged::Concrete> for RegionFrame<'_> {}
+impl staged::CallFrame<staged::Concrete> for RegionFrame<'_> {
+    const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
+}
 
 impl staged::PropertyFrame<staged::Concrete> for RegionFrame<'_> {
     type Plans = staged::NoPlans;

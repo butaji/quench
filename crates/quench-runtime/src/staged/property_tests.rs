@@ -34,6 +34,7 @@ struct Host<'p> {
     registers: Vec<u64>,
     records: u64,
     plans: &'p Plans,
+    plan_reads: std::cell::Cell<usize>,
     answers: bool,
     log: Vec<&'static str>,
     /// The shape this frame claims it proved of every owner, and the shapes its guards recorded.
@@ -47,6 +48,7 @@ impl<'p> Host<'p> {
             registers,
             records,
             plans,
+            plan_reads: std::cell::Cell::new(0),
             answers: true,
             log: Vec::new(),
             proven: None,
@@ -111,6 +113,7 @@ impl crate::staged::CallFrame<Concrete> for Host<'_> {}
 impl<'p> PropertyFrame<Concrete> for Host<'p> {
     type Plans = &'p Plans;
     fn plans(&self) -> &'p Plans {
+        self.plan_reads.set(self.plan_reads.get() + 1);
         self.plans
     }
 
