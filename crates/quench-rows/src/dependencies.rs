@@ -34,6 +34,17 @@ impl Dependencies {
             .filter(|frame| self.live(*frame))
     }
 
+    /// Whether any frame was enrolled on `dependency` since its last change: the one word a hot write path tests.
+    #[inline(always)]
+    pub fn rests(&self, dependency: Dep) -> bool {
+        self.resting.get(dependency.id() as usize).is_some_and(|frames| !frames.is_empty())
+    }
+
+    /// Every dependency some frame rests on.
+    pub fn rested(&self) -> impl Iterator<Item = Dep> + '_ {
+        (0..self.resting.len() as u32).map(Dep::new).filter(|dependency| self.rests(*dependency))
+    }
+
     fn grow(&mut self, dependency: Dep) -> usize {
         let index = dependency.id() as usize;
         if index >= self.generations.len() {

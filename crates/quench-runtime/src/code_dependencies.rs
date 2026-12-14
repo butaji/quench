@@ -1,14 +1,11 @@
-//! Weak native publications indexed by the shape or slot owner they depend on.
-//! These notifications do not turn observations into unchecked read permissions.
+//! Weak native publications, retired by the owner they depend on: the readers of each owner are entries of one
+//! `quench_rows::Dependencies` (`readers`). These notifications do not turn observations into unchecked read permissions.
 
 use crate::{
     folded_roots::{FoldedRoots, RootedCode},
     typed_ir::Type,
 };
-use std::{
-    num::NonZeroU32,
-    rc::{Rc, Weak},
-};
+use std::rc::{Rc, Weak};
 
 pub trait DependentCode {
     fn is_published(&self) -> bool;
@@ -225,134 +222,10 @@ impl InstanceofFact {
     }
 }
 
-type Link = Option<NonZeroU32>;
-struct Reader {
-    code: Option<Weak<dyn DependentCode>>,
-    next: Link,
-}
-
-#[derive(Default)]
-pub struct CodeReaders {
-    heads: Vec<Link>,
-    readers: Vec<Reader>,
-    free: Link,
-}
-
-impl CodeReaders {
-    pub(crate) fn memory_bytes(&self) -> usize {
-        self.heads.capacity() * size_of::<Link>() + self.readers.capacity() * size_of::<Reader>()
-    }
-
-    fn release(&mut self, link: NonZeroU32) -> Link {
-        let reader = &mut self.readers[(link.get() - 1) as usize];
-        let next = reader.next;
-        reader.code = None;
-        reader.next = self.free;
-        self.free = Some(link);
-        next
-    }
-
-    /// Publication is cold: prune expired readers and deduplicate the same code
-    /// here, rather than accumulating dead weak handles on an unchanged owner.
-    pub fn subscribe(&mut self, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
-        let owner = owner as usize;
-        self.heads.resize(self.heads.len().max(owner + 1), None);
-        let weak = Rc::downgrade(code);
-        let mut cursor = self.heads[owner];
-        let mut previous: Link = None;
-        while let Some(link) = cursor {
-            let reader = &self.readers[(link.get() - 1) as usize];
-            let held = reader.code.as_ref().expect("a linked reader is occupied");
-            if held.upgrade().is_some_and(|code| code.is_published()) {
-                if Weak::ptr_eq(held, &weak) {
-                    return true;
-                }
-                previous = cursor;
-                cursor = reader.next;
-            } else {
-                cursor = self.release(link);
-                match previous {
-                    Some(previous) => self.readers[(previous.get() - 1) as usize].next = cursor,
-                    None => self.heads[owner] = cursor,
-                }
-            }
-        }
-        let Some(link) = self.take_reader_slot() else {
-            return false;
-        };
-        self.readers[(link.get() - 1) as usize] = Reader {
-            code: Some(weak),
-            next: self.heads[owner],
-        };
-        self.heads[owner] = Some(link);
-        true
-    }
-
-    /// A widening visits only this owner's readers, before the incompatible effect. An owner
-    /// without readers, every owner of a run without native code, is the test alone; the
-    /// walk is out of line (`retire_readers`).
-    /// Whether the owner had readers.
-    #[inline(always)]
-    pub(crate) fn retire(&mut self, owner: u32) -> bool {
-        let readers = self.heads.get(owner as usize).is_some_and(Option::is_some);
-        if readers {
-            self.retire_readers(owner);
-        }
-        readers
-    }
-
-    #[inline(never)]
-    fn retire_readers(&mut self, owner: u32) {
-        self.take(owner).into_iter().for_each(|code| code.retire());
-    }
-
-    pub(crate) fn reset(&mut self) {
-        self.take_all().into_iter().for_each(|code| code.retire());
-    }
-
-    /// Unlinks `owner`'s readers and gives the code still alive among them, for a caller to
-    /// retire once it no longer holds the table these readers live in (`heap::Dependencies`).
-    pub(crate) fn take(&mut self, owner: u32) -> Vec<Rc<dyn DependentCode>> {
-        let Some(head) = self.heads.get_mut(owner as usize) else {
-            return Vec::new();
-        };
-        let mut cursor = head.take();
-        let mut taken = Vec::new();
-        while let Some(link) = cursor {
-            taken.extend(
-                self.readers[(link.get() - 1) as usize]
-                    .code
-                    .as_ref()
-                    .and_then(Weak::upgrade),
-            );
-            cursor = self.release(link);
-        }
-        taken
-    }
-
-    /// `take` of every owner: an event no owner names.
-    pub(crate) fn take_all(&mut self) -> Vec<Rc<dyn DependentCode>> {
-        let taken = self
-            .readers
-            .iter_mut()
-            .filter_map(|reader| reader.code.take().and_then(|code| code.upgrade()))
-            .collect();
-        self.heads.clear();
-        self.readers.clear();
-        self.free = None;
-        taken
-    }
-}
-
-impl Drop for CodeReaders {
-    fn drop(&mut self) {
-        self.reset();
-    }
-}
-
 #[path = "code_dependencies/fuses.rs"]
 mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 mod readers;
+pub use readers::CodeReaders;
 #[cfg(test)]
 mod tests;
