@@ -1,6 +1,6 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
-use super::property_writes::direct_referent;
+use super::property_writes::joined_referent;
 use super::*;
 use crate::typed_ir::Referent;
 
@@ -108,6 +108,7 @@ pub(super) fn outgrow_inline_storage(
 pub(super) fn join_object_slot_values(
     object: &Object,
     properties: &mut ValueArena,
+    extras: &ExtrasArena,
     records: &ObjectRecordSpace,
 ) {
     let shape = object.exact_shape();
@@ -117,7 +118,8 @@ pub(super) fn join_object_slot_values(
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
         let value = unsafe { read_exact_slot(object, properties, extras, slot) };
-        properties.note_shape_value(shape, slot, value, direct_referent(records, value));
+        let referent = joined_referent(records, properties, shape, slot, value);
+        properties.note_shape_value(shape, slot, value, referent);
     }
 }
 

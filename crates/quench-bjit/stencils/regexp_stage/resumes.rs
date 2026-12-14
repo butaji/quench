@@ -44,14 +44,11 @@ impl Stencil {
         }
     }
 
-    /// A lookahead's mark: its body found no match. A positive lookahead (`NEGATIVE` 0) fails; a
-    /// negative one goes on taken from `start`, where it began.
+    /// A lookahead's mark at `end`: its body found no match. A negative lookahead (`NEGATIVE` 1)
+    /// goes on at `end` from `start`, where it began; a positive one fails (`matcher::missed_look`).
     #[inline(always)]
-    pub(crate) fn look_failed<const NEGATIVE: u8>(mut self, start: usize) -> Way {
-        if NEGATIVE == 0 {
-            return Way::Fail(self.s);
-        }
-        self.s.p[0] = start;
-        Way::Taken(self.s)
+    pub(crate) fn look_failed<const NEGATIVE: u8>(self, end: u32, start: usize) -> Way {
+        let step = matcher::missed_look((NEGATIVE != 0, end), start);
+        self.finish(step, end, end)
     }
 }

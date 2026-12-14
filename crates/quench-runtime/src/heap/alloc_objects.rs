@@ -185,7 +185,7 @@ impl Heap {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_set(object, slot, value);
         };
-        let referent = self.stored_referent(value);
+        let referent = self.record_stored_referent(record_id, slot, value);
         let Self {
             object_records,
             properties,

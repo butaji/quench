@@ -29,7 +29,7 @@ impl Heap {
         len: usize,
     ) -> Value {
         debug_assert!(self.prototype_flagged(prototype));
-        let referents = self.stored_referents(&values[..len]);
+        let referents = self.stored_referents(header.shape(), &values[..len]);
         self.properties
             .note_plan_values(header.shape(), &values[..len], &referents);
         let object = if len <= INLINE_PROPERTY_COUNT {
@@ -83,7 +83,7 @@ impl Heap {
         len: usize,
     ) -> Value {
         debug_assert!(self.prototype_flagged(prototype) && len <= INLINE_PROPERTY_COUNT);
-        let referents = self.stored_referents(&inline[..len]);
+        let referents = self.stored_referents(header.shape(), &inline[..len]);
         self.properties
             .note_plan_values(header.shape(), &inline[..len], &referents);
         let Some(object) = Object::from_inline_header(header, inline) else {
@@ -92,17 +92,18 @@ impl Heap {
         self.insert_planned_object(object)
     }
 
-    /// The referents of the inline values `inline` (`stored_referent`), all `Unseen` where the
-    /// arena does not track: no object is read for an untracked arena.
+    /// The referents of the inline values `inline` in the slots of `shape` (`stored_referent_at`),
+    /// all `Unseen` where the arena does not track: no object is read for an untracked arena.
     #[inline(always)]
     fn inline_referents(
         &self,
+        shape: u32,
         inline: [Value; INLINE_PROPERTY_COUNT],
     ) -> [Referent; INLINE_PROPERTY_COUNT] {
         let tracked = self.properties.tracks();
         std::array::from_fn(|slot| {
             if tracked {
-                self.stored_referent(inline[slot])
+                self.stored_referent_at(shape, slot, inline[slot])
             } else {
                 Referent::Unseen
             }
@@ -119,7 +120,7 @@ impl Heap {
         inline: [Value; INLINE_PROPERTY_COUNT],
         len: usize,
     ) -> Option<Value> {
-        let referents = self.inline_referents(inline);
+        let referents = self.inline_referents(header.shape(), inline);
         if !self
             .properties
             .inline_plan_values_admitted(header.shape(), inline, referents, len)
@@ -240,7 +241,7 @@ impl Heap {
         value: Value,
         shape: u32,
     ) -> bool {
-        let referent = self.stored_referent(value);
+        let referent = self.stored_referent_at(shape, slot, value);
         self.append_unlogged(record_id, value, |data, properties, extras| {
             let admitted = data.admits_reserved_append(properties, slot);
             if admitted {
