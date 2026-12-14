@@ -347,6 +347,7 @@ pub(crate) mod wasm_simd_concrete;
 pub mod wasm_simd_lanes;
 pub mod wasm_simd_rules;
 pub mod wasm_step;
+pub mod wasm_table_bulk;
 pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]

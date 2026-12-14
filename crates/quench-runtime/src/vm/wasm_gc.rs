@@ -376,7 +376,12 @@ impl Vm {
             };
             values.len()
         };
-        let range = super::wasm_table::table_range(u64::from(input), u64::from(count), length)?;
+        let range = crate::wasm::memory::checked_range(
+            u64::from(input),
+            count as usize,
+            length,
+        )
+        .map_err(|_| JsError::wasm_trap_error(crate::WasmTrap::OutOfBoundsTable))?;
         Ok(ArraySegmentValues::Elements { source, range })
     }
 
