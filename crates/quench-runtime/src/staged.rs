@@ -35,6 +35,7 @@ pub mod wasm_table_rules;
 pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
+pub mod demand;
 #[cfg(not(stencil_build))]
 mod abstract_arith;
 #[cfg(not(stencil_build))]

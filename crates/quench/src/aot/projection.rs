@@ -21,8 +21,6 @@ mod objects;
 mod statics;
 #[path = "projection/tier.rs"]
 mod tier;
-#[path = "projection/wraps.rs"]
-mod wraps;
 
 use serde_json::{Value, json};
 use std::path::Path;

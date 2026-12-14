@@ -293,15 +293,20 @@ pub(super) struct Registers<'a> {
     pub(super) refused: Option<String>,
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
-    /// The register holding a wrapping int32 sum for this step, its one ToInt32 reader (`wraps`).
-    pub(super) wrapped: Option<Register>,
+    /// The registers this step reads as a wrapping int32 sum's int32 (`staged::demand::Wraps::low`).
+    pub(super) wrapped: &'a [bool],
 }
 
 impl Registers<'_> {
+    /// Whether this step reads `register` as a wrapping sum's int32.
+    fn wraps(&self, register: Register) -> bool {
+        self.wrapped.get(usize::from(register)).copied().unwrap_or(false)
+    }
+
     /// The home holding `register`'s value before the step: the one its slot's class names.
     fn home(&self, register: Register) -> Option<(Variable, Rep)> {
         let at = usize::from(register);
-        if self.wrapped == Some(register) {
+        if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
         let rep = self.reps.get(at)?.at(*self.before.slots.get(at)?)?;
@@ -374,8 +379,8 @@ impl Homes for Registers<'_> {
     }
 
     fn slot(&self, register: Register) -> Slot {
-        // A wrapped sum is the int32 of the exact sum's low 32 bits, which its ToInt32 reader alone reads.
-        if self.wrapped == Some(register) {
+        // A wrapped sum is the int32 of the exact sum's low 32 bits, which its readers alone read.
+        if self.wraps(register) {
             return Slot::of_ints(quench_runtime::typed_ir::IntRange::FULL);
         }
         let rep = self.fact(register);
