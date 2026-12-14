@@ -72,23 +72,3 @@ fn extras_take_an_arrays_backing_with_them() {
     array.release_owned(&mut extras, &mut arena);
     assert_eq!(elements.owner_count(&arena), 1);
 }
-
-#[test]
-fn array_records_round_trip_through_a_snapshot_with_and_without_extras() {
-    for extras_on in [false, true] {
-        let mut extras = ExtrasArena::default();
-        let mut arena = ElementArena::default();
-        let elements =
-            ArrayElements::from_slice(&mut arena, &[Value::integer(6), Value::NULL]);
-        let mut array = ArrayObject::fresh(Value::NULL, elements, &mut extras, &mut arena);
-        if extras_on {
-            array.mark_indexed_descriptors(&mut extras, &mut arena);
-        }
-        let mut writer = crate::snapshot::Writer::new();
-        array.write_snapshot(&mut writer, &extras).unwrap();
-        let bytes = writer.finish();
-        let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-        let restored = ArrayObject::read_snapshot(&mut reader).unwrap();
-        assert_eq!(restored.has_extras(), extras_on);
-    }
-}

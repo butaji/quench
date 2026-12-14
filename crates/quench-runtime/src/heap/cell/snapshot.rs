@@ -81,43 +81,6 @@ impl Native {
         Some(unsafe { std::mem::transmute::<u16, Native>(index) })
     }
 
-    pub(crate) fn write_snapshot(self, writer: &mut Writer) {
-        writer.u16(self as u16);
-    }
-
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let index = reader.u16()?;
-        Self::from_discriminant(index)
-            .ok_or_else(|| SnapshotError("invalid snapshot native".into()))
-    }
-}
-
-/// A function kind's tag in a snapshot.
-const USER_FUNCTION: u8 = 0;
-const NATIVE_FUNCTION: u8 = 1;
-
-impl FunctionKind {
-    pub(crate) fn write_snapshot(self, writer: &mut Writer) {
-        match self {
-            Self::User(program, function) => {
-                writer.u8(USER_FUNCTION);
-                writer.u32(program.raw());
-                writer.u32(function);
-            }
-            Self::Native(native) => {
-                writer.u8(NATIVE_FUNCTION);
-                native.write_snapshot(writer);
-            }
-        }
-    }
-
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(match reader.u8()? {
-            USER_FUNCTION => Self::User(ProgramId::from_raw(reader.u32()?), reader.u32()?),
-            NATIVE_FUNCTION => Self::Native(Native::read_snapshot(reader)?),
-            _ => return Err(SnapshotError("invalid snapshot function kind".into())),
-        })
-    }
 }
 
 /// The tag a Latin-1 string takes in a snapshot (ASCII takes 0 and wide units 1).

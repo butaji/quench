@@ -22,6 +22,10 @@ pub(crate) struct ArenaSection {
 
 snapshot_enum!(arena_kind: ArenaKind {
     StringRecords,
+    ObjectRecords,
+    ArrayRecords,
+    FunctionRecords,
+    CollectionRecords,
     Extras,
     Elements,
     Strings,

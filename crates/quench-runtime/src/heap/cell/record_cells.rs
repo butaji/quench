@@ -14,18 +14,26 @@ pub(crate) const SET_TAG: u8 = 1;
 /// collection arenas hold, as the record names them (`ArenaEntries`). The heap keeps it in the collection
 /// record family (`Heap::collection_records`).
 #[derive(Debug)]
+#[repr(C)]
 pub(crate) struct CollectionRecord {
     pub(crate) object: Object,
     pub(crate) tag: u8,
+    /// Zeroed padding up to the entries' alignment, so an image never carries uninitialised bytes.
+    pad: [u8; 3],
     pub(crate) entries: ArenaEntries,
 }
+
+// SAFETY: a collection record is its object, a tag (checked to be a Map's or a Set's by
+// `validate_restored_codes`), zeroed padding, and the entries' run ids and counts: no address, every
+// bit pattern valid, no drop glue. A walked collection is refused before the image is taken.
+unsafe impl crate::heap::side_arena::Relocatable for CollectionRecord {}
 
 impl CollectionRecord {
     /// A Map's record over `entries`, or a Set's when `map` is false.
     #[inline]
     pub(crate) fn new(object: Object, map: bool, entries: ArenaEntries) -> Self {
         let tag = if map { MAP_TAG } else { SET_TAG };
-        Self { object, tag, entries }
+        Self { object, tag, pad: [0; 3], entries }
     }
 
     /// Whether this record is a Map, not a Set.
@@ -111,6 +119,12 @@ impl IteratorRecord {
 /// `Cell::Function` slot. Its layout is `staged::record_heads::FunctionRecord`, instantiated with the
 /// runtime's `Object`, `KindWords` and `Value`. Its kind is read and written through `kind` and `set_kind`.
 pub type FunctionRecord = crate::staged::record_heads::FunctionRecord<Object, KindWords, Value>;
+
+// SAFETY: a function record is its `Object` (no address), its `KindWords` (a native's code or the user
+// code, with a program id and function index: integers that `validate_restored_codes` decodes), and a
+// `Value` word naming heap slots by index. `repr(C)` lays them at 0, 12 and 24 with no gaps; `KindWords`
+// zeroes its pad. No drop glue.
+unsafe impl crate::heap::side_arena::Relocatable for FunctionRecord {}
 
 /// The code of a user function's `KindWords` is `USER_FUNCTION_CODE`, which no native takes.
 const _: () = assert!((Native::COUNT as usize) < USER_FUNCTION_CODE as usize);

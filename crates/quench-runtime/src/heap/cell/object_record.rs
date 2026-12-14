@@ -100,6 +100,12 @@ pub struct Object {
     pub(super) head: ObjectHead,
 }
 
+// SAFETY: an `Object` is its `ObjectHead`, two integers with no address: the payload word (an inline
+// value word, a storage position, or `EXTRAS_TAG` and an extras arena id) and the layout id, whose row
+// the snapshot keeps (`layouts::snapshot_rows`). `packed(4)` leaves no padding, every bit pattern is a
+// valid head, and the record has no drop glue.
+unsafe impl crate::heap::side_arena::Relocatable for Object {}
+
 impl std::ops::Deref for Object {
     type Target = ObjectHead;
     #[inline]
@@ -232,6 +238,16 @@ impl Object {
 #[repr(C)]
 pub struct ArrayObject {
     pub(super) object: Object,
+}
+
+// SAFETY: an `ArrayObject` is its `Object` alone (`repr(C)`, no other field), which holds no address.
+unsafe impl crate::heap::side_arena::Relocatable for ArrayObject {}
+
+impl ArrayObject {
+    /// Whether the record carries the array flag a restore checks (`validate_restored_codes`).
+    pub(crate) fn has_array_flag(&self) -> bool {
+        self.object.is_array()
+    }
 }
 
 /// Native read-only layout facts for `ArrayObject`, kept beside its field declarations.
