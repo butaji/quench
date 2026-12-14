@@ -12,6 +12,8 @@ pub enum Table {
     /// The object layout table (`heap::layouts`): a record's header words at its layout id
     /// times eight. Entries never change once written.
     Layouts,
+    /// Stable base of the heap’s element runs, indexed in u64 words.
+    ElementWords,
 }
 
 /// The words an ahead image's loader resolves for a prototype method read, by its holder guard

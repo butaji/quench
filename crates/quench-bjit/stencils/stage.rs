@@ -5,7 +5,7 @@
 //! `UNSUPPORTED_*` symbol, which `build.rs` rejects, so a row cannot silently use one.
 
 use crate::layout::{
-    JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
+    JS_STEP_ELEMENT_WORDS, JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
     JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
     JS_STEP_STORE_WATCH, JS_STEP_STORES_SPECIALIZED, LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
 };
@@ -344,6 +344,11 @@ impl Stage for StencilStage {
                 )
             }
             // The extras arena's base, which the dispatch head holds beside the other heap bases.
+            Table::ElementWords => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.payload,
+                JS_STEP_ELEMENT_WORDS as i32,
+            ),
             Table::ExtrasRecords => self.load_u64(
                 Region::Dispatch.mutable(),
                 self.payload,

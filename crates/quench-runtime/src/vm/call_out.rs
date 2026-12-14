@@ -267,10 +267,7 @@ impl Vm {
     /// runs (`elements::append_in_room`): the array's capacity word proves a slot, so nothing grows.
     #[inline(always)]
     fn appends_in_room(&mut self, array: Value, value: Value, holes: usize) -> bool {
-        holes == 0
-            && self.heap.array_record_base().is_some_and(|records| {
-                crate::staged::elements::concrete_append_in_room(records, array, value)
-            })
+        holes == 0 && crate::staged::elements::concrete_append_in_room(&mut self.heap, array, value)
     }
 
     /// The owner a call-out of `operation` made by a lane's helper runs for: the running

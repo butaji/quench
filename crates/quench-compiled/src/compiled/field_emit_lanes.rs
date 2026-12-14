@@ -34,8 +34,14 @@ pub(super) fn emit_js_property_values(
     (values, length)
 }
 
-/// The extras arena's record base, which a staged read of an object's extras addresses (`JS_STEP_EXTRAS_RECORD_BASE`).
-pub(super) fn emit_js_extras_record_base(builder: &mut Builder<'_>, payload: ir::Value) -> ir::Value {
+/// Both arenas are fixed for the heap’s lifetime.
+pub(super) fn emit_js_arena_base(builder: &mut Builder<'_>, payload: ir::Value, table: quench_runtime::staged::Table) -> ir::Value {
+    use quench_runtime::staged::Table;
+    let offset = match table {
+        Table::ElementWords => std::mem::offset_of!(JsStepDispatch, head.element_words),
+        Table::ExtrasRecords => std::mem::offset_of!(JsStepDispatch, head.extras_record_base),
+        _ => unreachable!("only heap arena bases live in the dispatch head"),
+    };
     use quench_runtime::staged::{emitted_words, machine::Lane};
     let mut stage = object_slots::emit(builder);
     emitted_words::load(
@@ -43,7 +49,7 @@ pub(super) fn emit_js_extras_record_base(builder: &mut Builder<'_>, payload: ir:
         Lane::I64,
         invariant(),
         payload,
-        std::mem::offset_of!(JsStepDispatch, head.extras_record_base) as i32,
+        offset as i32,
     )
 }
 

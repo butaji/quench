@@ -301,8 +301,7 @@ pub fn array_record<S: Stage>(stage: &mut S, record_base: S::Word, base: S::Word
     stage.add(record_base, offset)
 }
 
-/// The backing of the array record `record`: its header is one load (`array_header`), its
-/// length word another, a narrow or double backing's flags (`ENCODED_LEN`) left in.
+/// Resolve the record’s run and preserve narrow and double length flags.
 #[inline(always)]
 pub fn record_backing<S: Stage>(
     stage: &mut S,
@@ -325,26 +324,39 @@ pub fn record_backing<S: Stage>(
     })
 }
 
-/// The backing's header of the array record at `record`: its object's payload word, where the word
-/// is plain. An array with extras (named properties, a prototype, sparse or arguments facts) keeps its
-/// element store in its extras record, as an ElementRun id that staged code cannot address yet
-/// (`element_run_unstaged`), so it leaves at `miss`.
+/// Resolve a plain run exactly once. Inline slots and extras have different encodings.
+/// Operations addressing values immediately after the header require an unbiased run.
 #[inline(always)]
 pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let word = stage.load_u64(
+    use super::super::Table;
+    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let inline = super::super::object::inline_storage(stage, object);
+    let backed = stage.not(inline);
+    stage.guard(backed, miss)?;
+    let run = stage.load_u64(
         Region::Payload.mutable(),
         record,
         (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
     );
-    let plain = super::super::object::plain_payload(stage, word);
+    let plain = super::super::object::plain_payload(stage, run);
     stage.guard(plain, miss)?;
-    Some(word)
+    let base = stage.table(Table::ElementWords);
+    let available = stage.ne_imm(base, 0u32);
+    stage.guard(available, miss)?;
+    let offset = stage.mul_imm(run, size_of::<u64>() as u64);
+    let header = stage.add(base, offset);
+    let front = stage.load_u32(
+        Region::Elements.mutable(),
+        header,
+        ARRAY.header_front_offset as i32,
+    );
+    let unbiased = stage.eq_imm(front, 0u32);
+    stage.guard(unbiased, miss)?;
+    Some(header)
 }
 
-/// Leaves at `miss`, always. An extras record names its element store by an ElementRun id, and the
-/// element arena's base is not a staged table yet (`Table` has no element runs), so no staged read
-/// may address the store; the residual takes it.
+/// Extras-backed indexed stores still leave to the residual.
 #[inline(always)]
 pub(crate) fn element_run_unstaged<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
     let never = stage.constant(0);
@@ -353,9 +365,7 @@ pub(crate) fn element_run_unstaged<S: Stage, T>(stage: &mut S, miss: S::Miss) ->
     None
 }
 
-/// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no
-/// extras) first, so it is the backing's header with no choice between the two words
-/// (`array_header`), and the plain test is made once. The length word keeps its form's flags.
+/// Resolve a plain backing once, preserving its length flags for the writable view.
 #[inline(always)]
 pub(super) fn writable_array_backing<S: Stage>(
     stage: &mut S,

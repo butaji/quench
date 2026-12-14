@@ -148,6 +148,9 @@ pub(crate) const JS_STEP_OBJECT_RECORD_BASE: usize =
 /// The extras arena's record base, which a staged read of an object's extras addresses.
 pub(crate) const JS_STEP_EXTRAS_RECORD_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, extras_record_base);
+/// Base of the heap’s element runs.
+pub(crate) const JS_STEP_ELEMENT_WORDS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, element_words);
 pub(crate) const JS_STEP_PROPERTY_BUFFER: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, property_buffer);
 /// What a store's barrier reads (`Stage::store_gate`): the object records' mark blocks and their

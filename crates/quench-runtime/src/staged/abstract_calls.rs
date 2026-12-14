@@ -42,6 +42,10 @@ pub(super) fn realize(
         Some(register) => stage.listed(frame.slot(register)),
         None => passed(stage, calls, program, (caller, frame), &site),
     };
+    if let Some((effect, record)) = call.view(stage, &site, array, &passed) {
+        frame.write(stage, site.result, record.value, record.ty);
+        return effect;
+    }
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
         frame.host_call(stage, program, call.callee, &site, &passed.listed)
@@ -56,23 +60,7 @@ pub(super) fn realize(
         (effect, invoke((stage, calls), program, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);
-    constructed_effect(stage, &site, array, effect, result)
-}
-
-fn constructed_effect(
-    stage: &Abstract,
-    site: &Invocation,
-    array: Option<Register>,
-    effect: Effect,
-    result: Slot,
-) -> Effect {
-    if site.receiver == super::Receiver::Allocated && !site.forwards && array.is_none()
-        && site.arguments.count() == 0 && stage.dates(result)
-        && matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Time))
-    {
-        return Effect::TimeRecord(result);
-    }
-    effect
+    site::constructed_effect(stage, &site, array, effect, result)
 }
 
 /// The call `call` on `passed`: a realm native's by its row's effect, else the closures its

@@ -36,9 +36,7 @@ impl<W: Copy> ArrayRecord<W> {
     pub fn record(self) -> W {
         self.0
     }
-    /// The backing's header of the proved array where its record holds no extras (the plain
-    /// payload word is the header, `elements::array_header`), else leave at `miss`: one load
-    /// gives the plain test and the header.
+    /// Resolve the record’s plain element run using the shared staged address rule.
     #[inline(always)]
     pub fn plain_header<S: Stage<Word = W>>(
         self,
@@ -46,18 +44,6 @@ impl<W: Copy> ArrayRecord<W> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<W> {
-        use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-        let object = stage.add_imm(self.0, ARRAY.object_offset as u64);
-        let inline = super::super::object::inline_storage(stage, object);
-        let backed = stage.not(inline);
-        stage.guard(backed, miss)?;
-        let header = stage.load_u64(
-            super::super::region::Region::Payload.mutable(),
-            self.0,
-            (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
-        );
-        let plain = super::super::object::plain_payload(stage, header);
-        stage.guard(plain, miss)?;
-        Some(header)
+        super::super::elements::array_header(stage, self.0, miss)
     }
 }

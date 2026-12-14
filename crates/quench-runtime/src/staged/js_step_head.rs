@@ -62,6 +62,8 @@ pub struct JsStepHead<V> {
     /// The extras arena's record base, whose records a staged read of an object's extras takes
     /// (`staged::object::extras_record`); zero where absent. Read again after a callout (`refresh_object_bases`).
     pub extras_record_base: usize,
+    /// Stable base of the element arena in this heap.
+    pub element_words: usize,
     /// The bases of the Latin-1 and wide string arenas, whose runs a string's units are read in
     /// (`string_layout::StringBases`); refreshed with `string_record_base`.
     pub string_latin1_base: usize,

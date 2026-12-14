@@ -15,7 +15,7 @@ use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 
 pub(in crate::staged) mod callbacks;
-mod numbers;
+pub(super) mod numbers;
 mod slices;
 
 /// A host object the solve models.

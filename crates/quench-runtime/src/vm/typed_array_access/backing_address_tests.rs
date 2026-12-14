@@ -11,15 +11,15 @@ fn observed_alignment_accounts_owned_bytes_once_and_preserves_original_store() {
     let offset = vm.embedding_array_buffer_aligned_offset(root, 64).unwrap();
     assert!(offset < 64);
     assert_eq!(vm.heap.stats().5, accounted);
-    let snapshot = vm.heap.get(buffer).unwrap().clone();
+    let Some(Cell::ArrayBuffer { bytes, .. }) = vm.heap.get(buffer) else {
+        panic!("ArrayBuffer snapshot");
+    };
+    let snapshot = bytes.clone();
     let Some(Cell::ArrayBuffer { bytes, .. }) = vm.heap.get_mut(buffer) else {
         panic!("ArrayBuffer");
     };
     bytes.make_mut()[offset] = 17;
-    let Cell::ArrayBuffer { bytes, .. } = snapshot else {
-        panic!("ArrayBuffer snapshot");
-    };
-    assert_eq!(bytes.read()[offset], 0);
+    assert_eq!(snapshot.read()[offset], 0);
     assert_eq!(
         vm.embedding_array_buffer_aligned_offset(root, 64).unwrap(),
         offset

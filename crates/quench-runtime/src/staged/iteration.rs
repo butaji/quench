@@ -253,16 +253,16 @@ fn for_in_own_read<S: Stage>(
 /// records at `arrays` and object records at `objects`, in collection epoch `epoch`; `None` leaves the
 /// step to the VM's full one, which also advances nothing the row did not.
 #[inline(always)]
+#[cfg(not(stencil_build))]
 pub(crate) fn concrete_for_in_next(
-    arrays: *const crate::heap::ArrayObject,
-    objects: *const crate::heap::Object,
+    heap: &crate::heap::Heap,
     state: crate::Value,
     epoch: u64,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::for_elements(heap.element_arena());
     for_in_next(
         &mut stage,
-        (arrays as u64, objects as u64),
+        (heap.array_record_base()? as u64, heap.object_record_base()? as u64),
         state.to_bits(),
         epoch,
         (),
@@ -274,7 +274,7 @@ pub(crate) fn concrete_for_in_next(
 mod tests {
     use super::*;
     use crate::Value;
-    use crate::heap::{ArrayElements, ArrayObject, Heap, Object};
+    use crate::heap::{Heap, Object};
 
     /// A heap with a plain object of two properties (shapes 1 and 2) and the snapshot array of its two
     /// keys; the object's exact shape is the first answer.
@@ -287,8 +287,7 @@ mod tests {
         heap.property_add(object, Value::integer(1), 1);
         heap.property_add(object, Value::integer(2), 2);
         let shape = heap.object(object).expect("an object").exact_shape();
-        let snapshot = ArrayElements::from_slice(&[Value::integer(10), Value::integer(20)]);
-        let keys = heap.alloc_array(ArrayObject::fresh(Value::NULL, snapshot));
+        let keys = heap.alloc_fresh_values(Value::NULL, &[Value::integer(10), Value::integer(20)]);
         (heap, object, keys, shape)
     }
 
@@ -301,23 +300,19 @@ mod tests {
             Value::from_bits(memo[1]),
             Value::UNDEFINED,
         ];
-        heap.alloc_array(ArrayObject::fresh(
-            Value::NULL,
-            ArrayElements::from_slice(&elements),
-        ))
+        heap.alloc_fresh_values(Value::NULL, &elements)
     }
 
     fn step(heap: &Heap, state: Value, epoch: u64) -> Option<Value> {
         concrete_for_in_next(
-            heap.array_record_base().expect("array records"),
-            heap.object_record_base().expect("object records"),
+            heap,
             state,
             epoch,
         )
     }
 
     fn cursor(heap: &Heap, state: Value) -> Value {
-        heap.array(state).expect("a state").elements()[FOR_IN_CURSOR]
+        heap.array_elements(state).expect("a state").get(heap.element_arena(), FOR_IN_CURSOR).unwrap()
     }
 
     /// A state whose memo is the object's shape and the current epoch yields its keys in order and moves

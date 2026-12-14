@@ -33,8 +33,9 @@ pub struct WasmGcHead {
     pub ty: u32,
 }
 
-/// A dense element backing's header (`heap::array_elements::Header`), the words before its values.
-#[repr(C)]
+/// Shared by the arena and every projection. Values follow the aligned header.
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Debug)]
 pub struct ArrayHeaderHead {
     /// Owners of this backing; zero where no owner counts it.
     pub(crate) owners: u32,
@@ -44,6 +45,8 @@ pub struct ArrayHeaderHead {
     pub(crate) capacity: u32,
     /// How many values below `len` are not int32s, holes included (`OTHERS_UNKNOWN` when uncounted).
     pub(crate) others: u32,
+    /// Number of discarded elements before the first live slot.
+    pub(crate) front: u32,
 }
 
 /// What native code reads of a typed array's view record (`heap::typed_view::NativeView`): the first

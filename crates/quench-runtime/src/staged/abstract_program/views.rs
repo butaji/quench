@@ -1,0 +1,144 @@
+//! A length construction is unobservable when every use just reads a
+//! proven dimension. Reject escaping sites independently, including uses
+//! through joins that no longer retain a unique receiver.
+use super::{Abstract, BitSet, Effect, ResidualProgram, Slot, Solved, Type};
+use crate::bytecode::{Op, WideInstruction};
+use crate::compile::liveness::{RegisterSet, transfer};
+use crate::staged::abstract_frame::{Access, Snapshot};
+use crate::staged::abstract_host::numbers::exact_number;
+use crate::staged::abstract_stage::Site;
+
+impl Abstract {
+    pub fn virtual_view(&self, slot: Slot) -> bool {
+        single(self, slot).is_some_and(|site| self.objects.virtual_views.contains(site as usize))
+    }
+}
+
+fn single(stage: &Abstract, slot: Slot) -> Option<Site> {
+    let &[site] = stage.sites(slot.value) else {
+        return None;
+    };
+    (slot.ty == Type::language(crate::ValueType::Object)).then_some(site)
+}
+
+#[cold]
+pub(super) fn scalarize(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    solved: &mut [Option<Solved>],
+) {
+    stage.objects.virtual_views.clear();
+    if stage.objects.views.is_empty() || stage.objects.exposed_view_prototype || stage.escaped() {
+        return;
+    }
+    let mut keep = candidates(stage);
+    let mut edits = Vec::new();
+    for (index, body) in solved.iter().enumerate() {
+        let Some(body) = body else { continue };
+        if !check_body(stage, program, body, &mut keep, |pc, site, effect| {
+            edits.push((index, pc, site, effect));
+        }) {
+            return;
+        }
+    }
+    for (index, pc, site, effect) in edits {
+        if keep.contains(site as usize) {
+            let body = solved[index].as_mut().unwrap();
+            body.before[pc].as_mut().unwrap().effect = Some(effect);
+        }
+    }
+    stage.objects.virtual_views = keep;
+}
+
+fn candidates(stage: &Abstract) -> BitSet {
+    let mut keep = BitSet::new(stage.sites.len());
+    for (&site, length) in &stage.objects.views {
+        if length.is_some() && !stage.objects.released.contains(site as usize) {
+            keep.insert(site as usize);
+        }
+    }
+    keep
+}
+
+fn reject(stage: &Abstract, keep: &mut BitSet, slot: Slot) {
+    for &site in stage.reachable_sites(slot.value) {
+        keep.remove(site as usize);
+    }
+}
+
+fn check_body(
+    stage: &Abstract,
+    program: &ResidualProgram,
+    body: &Solved,
+    keep: &mut BitSet,
+    mut edit: impl FnMut(usize, Site, Effect),
+) -> bool {
+    let function = program.function(body.source as usize);
+    if u32::from(function.registers) > RegisterSet::BITS {
+        return false;
+    }
+    reject(stage, keep, body.returned);
+    if let Some(thrown) = body.exits.abrupt {
+        reject(stage, keep, thrown);
+    }
+    for (pc, instruction) in function.instructions().enumerate() {
+        let Some(row) = &body.before[pc] else {
+            continue;
+        };
+        let allowed = candidate(stage, body, (pc, instruction), row).map(|(site, effect)| {
+            edit(pc, site, effect);
+            site
+        });
+        let (reads, _) = transfer(
+            instruction,
+            program,
+            &program.field_sites,
+            &program.superinstructions,
+        );
+        for index in reads.members() {
+            let Some(&slot) = row.slots.get(index) else {
+                continue;
+            };
+            if allowed.is_none() || single(stage, slot) != allowed {
+                reject(stage, keep, slot);
+            }
+        }
+    }
+    true
+}
+
+fn candidate(
+    stage: &Abstract,
+    body: &Solved,
+    (pc, instruction): (usize, WideInstruction),
+    row: &Snapshot,
+) -> Option<(Site, Effect)> {
+    if let Some(Effect::FreshView(site)) = row.effect {
+        return Some((site, Effect::Virtual));
+    }
+    if instruction.op() == Op::Move && row.returned.is_none() {
+        let slot = body.normal_result(pc, instruction, instruction.result_register())?;
+        let site = single(stage, slot)?;
+        return stage
+            .objects
+            .views
+            .contains_key(&site)
+            .then_some((site, Effect::Virtual));
+    }
+    let Some(Effect::Field {
+        base,
+        atom,
+        access: Access::Read(dst, _),
+    }) = row.effect
+    else {
+        return None;
+    };
+    let site = single(stage, base)?;
+    if !stage.objects.views.contains_key(&site) || instruction.op() != Op::GetField {
+        return None;
+    }
+    let name = stage.objects.names.get(atom as usize)?;
+    crate::vm::typed_array::accessors::geometry_getter(name)?;
+    let number = exact_number(body.normal_result(pc, instruction, dst)?)?;
+    Some((site, Effect::Constant(number)))
+}

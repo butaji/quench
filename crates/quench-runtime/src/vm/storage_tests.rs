@@ -41,7 +41,7 @@ fn strided_writes_stay_sparse_and_keep_their_elements() {
     assert!(
         vm.heap
             .array_elements(array)
-            .is_none_or(|dense| dense.len() < 140_000)
+            .is_none_or(|dense| dense.len(vm.heap.element_arena()) < 140_000)
     );
     let (_, count) = evaluate(
         "(function () { const a = []; for (let i = 0; i < 3000; i++) a[i * 1000] = i; return Object.keys(a).length + a[2999000]; })()",
@@ -64,7 +64,7 @@ fn fill_over_a_sparse_tail_builds_dense_storage_at_once() {
     );
     assert_eq!(vm.heap.sparse_length(array), None);
     assert_eq!(
-        vm.heap.array_elements(array).map(|dense| dense.len()),
+        vm.heap.array_elements(array).map(|dense| dense.len(vm.heap.element_arena())),
         Some(200_000)
     );
     let (_, sum) = evaluate(
