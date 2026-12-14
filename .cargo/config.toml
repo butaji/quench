@@ -33,6 +33,8 @@ rustflags = ["-D", "warnings", "-Z", "merge-functions=disabled", "-Z", "threads=
 qcheck = [
     "check", "--locked", "--target-dir", "target/qcheck",
     "--config", "env.QUENCH_NO_STENCILS='check'",
+    # Metadata has no executable layout. Leave trained orders to the linker.
+    "--config", "env.QUENCH_LINK_ORDER='off'",
     # Restoring the engine's large dependency graph costs more than checking its shared bodies.
     "--config", "profile.dev.package.quench-runtime-engine.incremental=false",
     "-p", "quench", "--bin", "quench", "-p", "quench-lua", "--bin", "quench-lua",
