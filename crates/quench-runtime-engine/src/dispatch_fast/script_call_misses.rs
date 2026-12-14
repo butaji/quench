@@ -72,13 +72,8 @@ script_handler! {
         // `this.task.run(p)`): the link now names this one, and the call activates in place, not
         // back through the row, which declined it.
         if entry.admission.0 & Admission::UNPROVEN == 0 {
-            match unproven_binding_in_lane::<ARGC>(cx, (r, ip), i, target) {
-                Some(Ok((passed, argc, this))) => {
-                    let entry = &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false };
-                    let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), entry, (argc, ()));
-                    next!(cx, registers, base, Carried::script(cx))
-                }
-                Some(Err(resumed)) => resume!(cx, resumed),
+            match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
+                Some(resumed) => resume!(cx, resumed),
                 None => sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view)),
             }
         }
@@ -192,8 +187,8 @@ script_handler! {
             }
             // SAFETY: the call's window of `r` holds its `argc` values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) =
-                step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false }, (argc.min(target.params), ()));
+            let (registers, base) = LanePlainEntry::<false, false>::new(cx, (r, ip), target, passed, (this, false))
+                .enter(argc.min(target.params));
             next!(cx, registers, base, Carried::script_in(cx, view))
         };
         if !returns {
@@ -371,19 +366,7 @@ pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
             ImmediateLayout::argument_count((*ip).imm()),
         )
     };
-    step_entry_of(
-        &mut Concrete::new(std::ptr::null()),
-        &mut LanePlainEntry::<GENERAL, SETTLES> {
-            cx,
-            r,
-            ip,
-            target,
-            passed,
-            this,
-            constructs,
-        },
-        (argc, ()),
-    )
+    LanePlainEntry::<GENERAL, SETTLES>::new(cx, (r, ip), target, passed, (this, constructs)).enter(argc)
 }
 
 /// The environment activation (`activate_environment_in_lane`) of settling `target`, called at

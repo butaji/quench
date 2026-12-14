@@ -37,13 +37,8 @@ script_handler! {
         // full form.
         if target.entry != CallEntry::leaf(LEAF) {
             if target.entry == CallEntry::Activates {
-                match unproven_binding_in_lane::<ARGC>(cx, (r, ip), i, target) {
-                    Some(Ok((passed, argc, this))) => {
-                        let entry = &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false };
-                        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), entry, (argc, ()));
-                        next!(cx, registers, base, Carried::script(cx))
-                    }
-                    Some(Err(resumed)) => resume!(cx, resumed),
+                match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
+                    Some(resumed) => resume!(cx, resumed),
                     None => sibling!(script_call_full_miss, r, ip, Carried::script(cx)),
                 }
             }

@@ -178,7 +178,8 @@ pub(super) fn forwarded_binding_in_lane<'a>(
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
         return Err(Resumed::Exit(exit(ip)));
     };
-    if let Some(resumed) = forwarded_cell_entry_in_lane(cx, r, ip, i, target, args, this) {
+    let form = ForwardedForm { args, this };
+    if let Some(resumed) = enter_resolved::<ForwardedForm<'_>>(cx, r, ip, i, target, form) {
         return Err(resumed);
     }
     Ok((target, this))
@@ -221,31 +222,6 @@ pub(super) fn forwarded_target_in_lane(
         unsafe { (*ip.cast_mut()).operand.call.memo = index as u32 };
     }
     Some(target)
-}
-
-/// `enter_cell_body_in_lane` of a forwarded call of a plain target of the running program, passed
-/// at most its parameters and not completing its caller, whose entry cell holds a body.
-#[inline(always)]
-pub(super) fn forwarded_cell_entry_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    target: &ScriptCallTarget,
-    args: &[Value],
-    this: Value,
-) -> Option<Resumed> {
-    let vm = unsafe { vm(cx) };
-    let argc = u16::try_from(args.len())
-        .ok()
-        .filter(|argc| *argc <= target.params)?;
-    (target.entry == CallEntry::Activates
-        && !crosses_in_lane::<true>(cx, target)
-        && !i.returns_from_frame()
-        && activation_room_in_lane(vm, target))
-    .then_some(())?;
-    let method = unsafe { (*target.view).entered_cell_body() }?;
-    enter_cell_body_in_lane(cx, r, ip, target, method, args.as_ptr(), argc, this)
 }
 
 /// The frameless target a forwarded or applied call of `callee` with `passed` values

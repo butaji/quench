@@ -55,7 +55,7 @@ script_handler! {
             requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
             // SAFETY: the record's window of `r` holds its values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ()));
+            let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false)).enter(argc);
             next!(cx, registers, base, Carried::script(cx))
         }
         let activated = if target.entry == CallEntry::Environment {
@@ -103,7 +103,7 @@ script_handler! {
         };
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
+        let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false)).enter(ARGC);
         next!(cx, registers, base, Carried::script(cx))
     }
 }

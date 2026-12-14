@@ -149,15 +149,7 @@ fn plain_linked_binding_in_lane<'a>(
         return None;
     }
     Some(LinkedCall::Plain(
-        LanePlainEntry::<true, false> {
-            cx,
-            r,
-            ip,
-            target,
-            passed,
-            this,
-            constructs: false,
-        },
+        LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false)),
         argc,
     ))
 }

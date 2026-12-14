@@ -42,12 +42,7 @@ pub(crate) fn leave(
     for index in chain.into_iter().rev() {
         let call = &frames[index];
         let (target, at, passed, this) = inlined_binding(cx, &frames, index, registers, records);
-        let mut entry = LanePlainEntry::<false, false>::new(cx, at, &target, passed, this);
-        (registers, _) = step_entry_of(
-            &mut Concrete::new(std::ptr::null()),
-            &mut entry,
-            (call.arguments, ()),
-        );
+        (registers, _) = LanePlainEntry::<false, false>::new(cx, at, &target, passed, this).enter(call.arguments);
         copy_inlined_values(registers, r, call);
         // SAFETY: the running lane's context, whose base the push made the callee's records.
         (records, view) = (unsafe { (*cx).base }, target.view);

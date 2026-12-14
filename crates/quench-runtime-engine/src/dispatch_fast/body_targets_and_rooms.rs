@@ -361,19 +361,8 @@ fn push_inlined_callee(
             .add(usize::from(call.window - parent))
             .cast_const()
     };
-    let (callee, _) = step_entry_of(
-        &mut Concrete::new(std::ptr::null()),
-        &mut LanePlainEntry::<false, false> {
-            cx,
-            r: registers,
-            ip: record,
-            target,
-            passed,
-            this,
-            constructs: false,
-        },
-        (call.arguments, ()),
-    );
+    let (callee, _) = LanePlainEntry::<false, false>::new(cx, (registers, record), target, passed, (this, false))
+        .enter(call.arguments);
     callee
 }
 
