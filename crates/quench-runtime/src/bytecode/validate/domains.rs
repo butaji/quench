@@ -50,6 +50,11 @@ fn register_field_in_bounds(
         FieldLayout::RegisterWindowBase => {
             Some(register_window_base_in_bounds(instruction, value, bounds))
         }
+        FieldLayout::LoopWindowBase => Some(register_window_in_bounds(
+            value,
+            u32::from(super::super::LOOP_WINDOW_LEN),
+            bounds.registers,
+        )),
         FieldLayout::WasmPayloadType => {
             Some(crate::staged::wasm_exception::PayloadType::of_code(value).is_some())
         }
@@ -100,6 +105,7 @@ fn operand_field_in_bounds(
         | FieldLayout::WriteRegister
         | FieldLayout::ReadWriteRegister
         | FieldLayout::RegisterWindowBase
+        | FieldLayout::LoopWindowBase
         | FieldLayout::WasmPayloadType
         | FieldLayout::OptionalRegister
         | FieldLayout::OptionalReadRegister

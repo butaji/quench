@@ -6,7 +6,7 @@ pub(crate) use quench_runtime::string_patterns::helpers::{
     LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, float_as_exact_i64, format_lua_float,
     lookup_meta_field, lua_type_name, raise_msg, to_lua_integer, with_lua_bytes,
 };
-pub(super) use quench_runtime::string_patterns::helpers::{ARG_2, ARG_3, I64_BOUND_F64, I64_MIN_F64};
+pub(super) use quench_runtime::string_patterns::helpers::{ARG_2, ARG_3};
 
 pub(crate) fn opt_lua_num(cx: &mut NativeContext<'_>, val: RootId) -> Result<Option<LuaNum>, RootedError> {
     quench_runtime::string_patterns::helpers::opt_lua_num(cx, val, &super::base::NUMBER_PARSER)

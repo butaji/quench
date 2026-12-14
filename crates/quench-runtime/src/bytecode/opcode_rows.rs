@@ -387,9 +387,10 @@ opcodes!($;
     // prepares the window `a..a+5` (ctrl, lim, step, rem, mode) and jumps past the loop where it runs no iteration;
     // `CountedLoopStep` (`a` the visible control register, `b` the window base, `imm` the loop head) advances the
     // counter at the end of the body and jumps back to the head where the loop continues. Both leave at the VM's
-    // exact path where a window operand is no Number or the step is zero.
-    CountedLoopPrep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(Register, Unused, Unused),
-    CountedLoopStep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(WriteRegister, Register, Unused),
+    // exact path where a window operand is no Number or the step is zero. `CountedLoopPrep`'s C flag marks a loop whose
+    // bounds the front end proved small integers (`static_range`): its prepare skips the operand check.
+    CountedLoopPrep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(LoopWindowBase, Unused, BooleanFlag),
+    CountedLoopStep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(WriteRegister, LoopWindowBase, Unused),
 );
 
 const _: () = {

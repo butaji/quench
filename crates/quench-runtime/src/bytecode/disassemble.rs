@@ -87,6 +87,7 @@ fn write_field(
     match layout {
         FieldLayout::Register
         | FieldLayout::RegisterWindowBase
+        | FieldLayout::LoopWindowBase
         | FieldLayout::RegisterCount
         | FieldLayout::ResultRegister
         | FieldLayout::WriteRegister

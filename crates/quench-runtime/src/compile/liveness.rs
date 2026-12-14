@@ -168,6 +168,7 @@ impl FixedTransfer {
             let layout = op.field_layout(InstructionField::ALL[index]);
             match layout {
                 FieldLayout::RegisterWindowBase
+                | FieldLayout::LoopWindowBase
                 | FieldLayout::Operand
                 | FieldLayout::NumericIndexOperand
                 | FieldLayout::FieldBase
@@ -307,6 +308,10 @@ fn field_uses(
 ) -> RegisterSet {
     let layout = instruction.op().field_layout(field);
     match layout {
+        FieldLayout::LoopWindowBase => range(
+            field_register(instruction, field),
+            crate::bytecode::LOOP_WINDOW_LEN,
+        ),
         FieldLayout::RegisterWindowBase => {
             let window = instruction.register_window();
             range(window.base, window.count)

@@ -4,17 +4,18 @@
 //! The window holds five Lua numbers from its base: the counter, the limit, the step, the remaining count and the
 //! mode. A loop of two integers counts its iterations (`MODE_REM`: the count excludes the first iteration); a loop
 //! of any other numbers compares its counter with the limit in the direction of the step (`MODE_ASC`, `MODE_DESC`).
-//! A NaN operand runs the body once (`MODE_REM` with a zero count), as Lua's preparation does. Each window operand is
-//! read as a Number (`NumericFrame::number_operand`), so a string or any other value leaves the row to the VM's
-//! exact path, which raises Lua's errors; so does a zero step, and so does a magnitude past `EXACT_LIMIT`, where the
-//! float arithmetic below is not the integer arithmetic Lua performs.
+//! Each window operand is read as a Number (`NumericFrame::number_operand`), so a string or any other value leaves
+//! the row to the VM's exact path (`vm::counted_loop`), which raises Lua's errors. So does a zero step, a NaN, and a
+//! magnitude at or past `I32_BOUND`: the VM's general path runs every loop Lua's integer arithmetic makes exact,
+//! with an unsigned count of any size, and the row's boxed words are exact only inside the `i32` range.
+//! A `static_range` prepare (the front end proved its bounds are small integers) skips that operand check.
 
 use super::math::FloatUnary;
 use super::value::is_int;
 use super::{Domain, NumericFrame, NumericStage, Step};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{InstructionField, Op, WideInstruction};
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
 /// Which half of the loop a row is.
@@ -35,9 +36,10 @@ pub const MODE_DESC: f64 = -1.0;
 /// The mode of a counted loop: the body runs while the remaining count is nonnegative.
 pub const MODE_REM: f64 = 2.0;
 
-/// The magnitude past which the window's operands leave the row: below it, the integers are exact in binary64
-/// and the floor of their quotient is the integer quotient, which is the count Lua computes (`2^52`).
-const EXACT_LIMIT: f64 = 4_503_599_627_370_496.0;
+/// The magnitude at or past which the window's operands leave the row. Below it every operand is an `i32` integer
+/// or a binary64 of the same range, so the counter, limit and count are exact in binary64, and a value the loop
+/// continues with is boxed as the integer Lua holds (`Value::number_inline`).
+const I32_BOUND: f64 = 2_147_483_648.0;
 
 /// The window of a counted loop: its base register, the counter at offset 0.
 #[derive(Clone, Copy)]
@@ -73,12 +75,14 @@ impl<W, P> super::Operation<W, P> {
                 register: instruction.a(),
                 window: instruction.a(),
                 target: instruction.imm(),
+                static_range: instruction.boolean_field(InstructionField::C).unwrap_or(false),
             },
             Op::CountedLoopStep => Self::CountedLoop {
                 phase: LoopPhase::Step,
                 register: instruction.a(),
                 window: instruction.b(),
                 target: instruction.imm(),
+                static_range: false,
             },
             _ => return None,
         })
@@ -94,10 +98,11 @@ pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
     phase: LoopPhase,
     register: Register,
     window: Register,
+    static_range: bool,
 ) -> Step<S::Word, F::Control> {
     let window = Window(window);
     match phase {
-        LoopPhase::Prep => prepare(stage, frame, window),
+        LoopPhase::Prep => prepare(stage, frame, window, static_range),
         LoopPhase::Step => advance(stage, frame, register, window),
     }
 }
@@ -137,7 +142,8 @@ fn boxed<S: NumericStage>(stage: &mut S, counted: S::Cond, word: S::Word) -> S::
     stage.select(counted, integer, float)
 }
 
-/// Leaves the row where the step is zero or an operand's magnitude passes `EXACT_LIMIT`: those are the VM's.
+/// Leaves the row where the step is zero or an operand's magnitude is not below `I32_BOUND` (a NaN included): those
+/// are the VM's.
 #[inline(always)]
 fn exact_operands<S: NumericStage>(
     stage: &mut S,
@@ -145,13 +151,14 @@ fn exact_operands<S: NumericStage>(
     operands: [S::Word; 3],
 ) -> Option<()> {
     let zero = stage.f64_constant(0.0);
-    let limit = stage.f64_constant(EXACT_LIMIT);
+    let limit = stage.f64_constant(I32_BOUND);
     let [counter, bound, step] = operands;
     let step_is_zero = stage.float_eq(step, zero);
     stage.guard_false(step_is_zero, miss)?;
     for word in [counter, bound, step] {
         let magnitude = stage.float_unary(FloatUnary::Abs, word);
-        let beyond = stage.relation(NumberRelation::GreaterThan, Domain::Float64, magnitude, limit);
+        let within = stage.relation(NumberRelation::LessThan, Domain::Float64, magnitude, limit);
+        let beyond = stage.not(within);
         stage.guard_false(beyond, miss)?;
     }
     Some(())
@@ -213,12 +220,13 @@ fn remaining_count<S: NumericStage>(
 }
 
 /// `CountedLoopPrep`: the window's counter, mode and count from its counter, limit and step. The edge goes to the
-/// skip target where the loop runs no iteration.
+/// skip target where the loop runs no iteration. A `static_range` prepare skips the operand check.
 #[inline(always)]
 fn prepare<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     window: Window,
+    static_range: bool,
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let (Some(counter), Some(bound), Some(step)) = (
@@ -229,7 +237,7 @@ fn prepare<S: NumericStage, F: NumericFrame<S>>(
         return Step::Unresolved;
     };
     let operands = [counter, bound, step];
-    if exact_operands(stage, miss, operands).is_none() {
+    if !static_range && exact_operands(stage, miss, operands).is_none() {
         return Step::Unresolved;
     }
     let counted = integer_loop(stage, frame, window);

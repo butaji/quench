@@ -19,6 +19,11 @@ pub(super) fn pin_field_registers(instruction: WideInstruction, pinned: &mut BTr
                 let registers = instruction.register_window();
                 pinned.extend((0..registers.count).map(|index| registers.base + index));
             }
+            FieldLayout::LoopWindowBase => {
+                pinned.extend(
+                    (0..quench_runtime::bytecode::LOOP_WINDOW_LEN).map(|index| raw.saturating_add(index)),
+                );
+            }
             _ => {}
         }
     }
