@@ -376,10 +376,10 @@ impl Homes for Registers<'_> {
     }
 }
 
-/// Whether the program's constant `operand` is an int32 (not `-0`).
+/// Whether the program's constant `operand` has int32 storage.
 pub(super) fn constant_is_int32(program: &ResidualProgram, operand: Operand) -> bool {
     operand.constant_index()
         .and_then(|index| quench_runtime::staged::Constant::from_pool(program, usize::from(index)))
-        .and_then(|constant| constant.immediate()?.number_int32())
+        .and_then(|constant| constant.immediate()?.as_int())
         .is_some()
 }
