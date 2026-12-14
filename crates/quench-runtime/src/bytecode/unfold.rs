@@ -475,19 +475,26 @@ fn reads(instruction: WideInstruction) -> Vec<Register> {
 /// The registers `instruction` reads: every register it names, windows whole, but its result (field A, named first);
 /// `Err` with those named so far where the renamer refuses it.
 pub fn read_registers(instruction: WideInstruction) -> Result<Vec<Register>, Vec<Register>> {
-    let named = std::cell::RefCell::new(Vec::new());
-    let record = |register: Register| {
-        named.borrow_mut().push(register);
-        register
-    };
-    let renames = renamed(instruction, &record, 0, &|target| Some(target)).is_some();
-    let mut registers = named.into_inner();
-    if instruction.defined_register().is_some() && !registers.is_empty() {
-        registers.remove(0);
-    }
-    if renames {
+    let mut registers = Vec::new();
+    if visit_reads(instruction, &mut |register| registers.push(register)) {
         Ok(registers)
     } else {
         Err(registers)
     }
+}
+
+/// Visit named reads without retaining a vector. A false result means the
+/// renamer stopped early and the visitor saw only a prefix.
+pub(crate) fn visit_reads(instruction: WideInstruction, visit: &mut dyn FnMut(Register)) -> bool {
+    let mut result = instruction.defined_register().is_some();
+    let read = std::cell::RefCell::new(|register| {
+        if !std::mem::take(&mut result) {
+            visit(register);
+        }
+    });
+    let record = |register| {
+        read.borrow_mut()(register);
+        register
+    };
+    renamed(instruction, &record, 0, &|target| Some(target)).is_some()
 }

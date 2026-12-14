@@ -9,7 +9,7 @@
 //! equals the exact computation's, and a value whose readers observe all of it never wraps.
 use super::NumberOperation;
 use crate::bitset::{BitRows, BitSet, slot_bit, words_contain, words_for};
-use crate::bytecode::unfold::read_registers;
+use crate::bytecode::unfold::visit_reads;
 use crate::bytecode::{
     ImmediateRole, Operand, Register, WideInstruction, instruction_successors, reachable_from,
 };
@@ -23,7 +23,7 @@ mod tests;
 #[derive(Clone, Debug, Default)]
 pub struct Wraps {
     /// Each pc's: whether its instruction is a wrapping int32 sum.
-    pub wrapping: Vec<bool>,
+    pub wrapping: BitSet,
     /// Each pc's registers it reads as a wrapping sum's int32 (every definition that reaches it wraps).
     low: BitRows,
     registers: usize,
@@ -49,21 +49,20 @@ pub fn wraps(
 ) -> Wraps {
     // Greatest fixpoint: start with every eligible sum, including mutually
     // supporting chains and loops. Only an actual counterexample removes one.
-    let mut wrapping = vec![false; code.len()];
-    let mut points = Vec::<Point>::new();
-    for (pc, &instruction) in code.iter().enumerate() {
+    let mut points = Vec::new();
+    let wrapping = BitSet::from_fn(code.len(), |pc| {
         let Some(operands) = sum(operation(pc)) else {
-            continue;
+            return false;
         };
-        if instruction.split_return().1 {
-            continue;
+        if code[pc].split_return().1 {
+            return false;
         }
         if points.is_empty() {
             points = Point::graph(code);
         }
-        wrapping[pc] = points[pc].candidate(operands, |operand| int32(pc, operand));
-    }
-    if !wrapping.iter().any(|&candidate| candidate) {
+        points[pc].candidate(operands, |operand| int32(pc, operand))
+    });
+    if wrapping.iter().next().is_none() {
         return Wraps {
             wrapping,
             ..Wraps::default()
@@ -99,7 +98,9 @@ fn sum(operation: Option<NumberOperation>) -> Option<[Operand; 2]> {
 /// A reader whose registers the renamer cannot name observes the entire frame.
 fn reads(instruction: WideInstruction) -> (Option<Reads>, bool) {
     if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {
-        return (read_registers(instruction).ok().map(Reads::from_vec), false);
+        let mut reads = Reads::new();
+        let complete = visit_reads(instruction, &mut |register| reads.push(register));
+        return (complete.then_some(reads), false);
     }
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let operation = super::numeric::binary_operation(
@@ -125,7 +126,7 @@ struct Flow {
     blocked: BitRows,
     whole: BitRows,
     reachable: BitSet,
-    wrapping: Vec<bool>,
+    wrapping: BitSet,
     scratch: Vec<u64>,
 }
 
@@ -203,7 +204,7 @@ impl Flow {
         self.scratch.copy_from_slice(self.blocked.row(pc));
         if let Some(register) = point.definition {
             let (word, bit) = slot_bit(usize::from(register));
-            if self.wrapping[pc] {
+            if self.wrapping.contains(pc) {
                 self.scratch[word] &= !bit;
             } else {
                 self.scratch[word] |= bit;
@@ -226,7 +227,7 @@ impl Flow {
         // result is needed whole was already rejected by this transfer.
         match &point.reads {
             None => self.scratch.fill(u64::MAX),
-            Some(reads) if !point.truncates && !self.wrapping[pc] => {
+            Some(reads) if !point.truncates && !self.wrapping.contains(pc) => {
                 for &register in reads {
                     let (word, bit) = slot_bit(usize::from(register));
                     self.scratch[word] |= bit;
@@ -246,15 +247,15 @@ impl Flow {
         self.blocked.row_mut(0).fill(u64::MAX);
         crate::dataflow::propagate(BitSet::from_fn(points.len(), |_| true), |pc, work| {
             let point = &points[pc];
-            if self.wrapping[pc] && self.rejects(pc, point) {
-                self.wrapping[pc] = false;
+            if self.wrapping.contains(pc) && self.rejects(pc, point) {
+                self.wrapping.remove(pc);
             }
             self.forward(pc, point, work);
             self.backward(pc, point, work);
         });
         for (pc, point) in points.iter().enumerate() {
             let row = self.blocked.row_mut(pc);
-            if self.reachable.contains(pc) && (point.truncates || self.wrapping[pc]) {
+            if self.reachable.contains(pc) && (point.truncates || self.wrapping.contains(pc)) {
                 row.iter_mut().for_each(|word| *word = !*word);
             } else {
                 row.fill(0);
