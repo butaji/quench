@@ -256,11 +256,10 @@ impl WasmActivation for LaneCall<'_> {
 
     #[inline(always)]
     fn shape(&mut self, function: u32) -> Option<(ActivationShape, Ip)> {
-        // SAFETY: the context's views outlive the lane run.
-        let views = unsafe { &*(*self.cx).views };
-        let lane_view = views
-            .get(function as usize)
-            .and_then(super::program_store::derived_lane_view)?;
+        // SAFETY: the running lane's context; a Wasm call names a function of its program.
+        let (program, vm) = unsafe { ((*self.cx).program, vm(self.cx)) };
+        // The callee's view is derived on first use, as every lane call's is (`view_any_in_lane`).
+        let lane_view = unsafe { &*vm.view_any_in_lane(program, function)? };
         Some((lane_view.activation?, lane_view.records()))
     }
 

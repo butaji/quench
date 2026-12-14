@@ -69,7 +69,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     /// instance environment, pushed as a Wasm call's activation is (`wasm_invoke::step_call_known_of`)
     /// beside the caller's activations, which stay activations. The lane grows in place for the
     /// window. The run goes on as a Wasm run (`LaneContext::inline_calls`) until the activation returns.
-    /// `None` where the callee has no lane view yet, a tier prologue takes the call, or the guest stack
+    /// `None` where the callee has no activation shape, a tier prologue takes the call, or the guest stack
     /// or the Wasm activation limit refuses it: the export's frame is pushed instead (`export_frame`).
     #[inline(always)]
     fn export_activation(&mut self, _: &LaneExport) -> Option<Resumed> {
@@ -190,17 +190,15 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     }
 }
 
-/// The derived lane view of `function` of `program`, where it has one.
+/// The lane view of `function` of `program`, derived on first use (`Vm::view_any_in_lane`).
 #[inline]
 fn export_view(
     vm: &Vm,
     program: ProgramId,
     function: u32,
 ) -> Option<&quench_runtime::vm::engine_types::LaneView> {
-    vm.programs
-        .views_in_lane(program)?
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+    // SAFETY: views live as long as their program entry.
+    vm.view_any_in_lane(program, function).map(|view| unsafe { &*view })
 }
 
 /// The activation shape of `function` of `program` in its lane view, with the record base the lane
