@@ -71,6 +71,40 @@ fn a_rope_flattened_and_freed_between_collections_leaves_the_payload_ledger_bala
 }
 
 #[test]
+fn reading_a_rope_keeps_its_intermediate_strings_lazy_and_independently_live() {
+    for suffix in ["x", "é", "🦀"] {
+        let mut heap = Heap::new();
+        let first = "a".repeat(1024);
+        let last = suffix.repeat(1024);
+        let mut joined = JsString::from_text(&first);
+        let other = JsString::from_text(&last);
+        joined.push_js_string(&other);
+        joined.push_js_string(&joined.clone());
+        let value = heap.alloc_string(joined);
+        let root = value.direct_string_index().unwrap();
+        let halves = |heap: &Heap, id| {
+            let mut result = None;
+            heap.string_records.for_each_live(|index, record| {
+                if index == id {
+                    result = Some(record.rope_halves());
+                }
+            });
+            result.unwrap()
+        };
+        let (left, right) = halves(&heap, root).unwrap();
+        let child = Value::direct_string(left);
+        let expected = format!("{first}{last}");
+        let full: Vec<_> = expected.repeat(2).encode_utf16().collect();
+        assert_eq!(heap.string(value).unwrap().units().to_vec(), full);
+        assert!(halves(&heap, root).is_none());
+        assert!(halves(&heap, left).is_some() && halves(&heap, right).is_some());
+        collect_minor(&mut heap, [child]);
+        let actual = heap.string(child).unwrap().units().to_vec();
+        assert_eq!(actual, expected.encode_utf16().collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn a_full_collection_sweeping_strings_on_a_worker_matches_the_serial_sweep() {
     assert_eq!(string_sweep_run(true), string_sweep_run(false));
 }
