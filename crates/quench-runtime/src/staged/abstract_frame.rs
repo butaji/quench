@@ -50,10 +50,22 @@ impl Slot {
             (false, true) => value.points = self.value.points,
             _ => {}
         }
+        // The Numbers a word may be are those of the sides that may hold one: `undefined` beside a Number adds no
+        // NaN to them (its bits read as a binary64 are one), so a row's Number path reads the Number side's alone.
+        match (left.holds_numbers(), right.holds_numbers()) {
+            (true, false) => value.reals = left.value.reals(),
+            (false, true) => value.reals = right.value.reals(),
+            _ => {}
+        }
         Self {
             value,
             ty: self.ty.join(other.ty),
         }
+    }
+
+    /// Whether the slot may hold a Number: its reals then describe it.
+    fn holds_numbers(self) -> bool {
+        self.ty != Type::NEVER && !self.ty.is_subtype(Type::NUMBER.complement_languages())
     }
 
     /// `self` as a join with `other` reads it: an int32's word is its low 32 bits, which mean
