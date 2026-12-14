@@ -57,6 +57,8 @@ pub enum Missing {
     NoWordField { name: String },
     /// A field's place the storage could not give, with the storage's reason.
     Place { name: String, why: String },
+    /// A field of a record kept in variables that its allocation declared no variable for.
+    NoRegisterField { name: String },
     /// Parameter `at` whose representation the solve cannot give.
     Parameter { at: usize, why: Box<Missing> },
     /// The return whose representation the solve cannot give.
@@ -100,6 +102,7 @@ impl fmt::Display for Missing {
             Self::NotRecord { name } => write!(f, "a field access of a value that may be no record (`{name}`)"),
             Self::NoWordField { name } => write!(f, "a field that keeps no word used as one (`{name}`)"),
             Self::Place { name, why } => write!(f, "{why} (`{name}`)"),
+            Self::NoRegisterField { name } => write!(f, "a field no variable of its record holds (`{name}`)"),
             Self::Parameter { at, why } => write!(f, "parameter {at}: {why}"),
             Self::Return(why) => write!(f, "its return: {why}"),
             Self::Instruction { op, why } => write!(f, "{op:?}: {why}"),

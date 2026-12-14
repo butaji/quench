@@ -34,7 +34,7 @@ mod plans;
 mod representation;
 pub use representation::{closure, convert, int32_slot, join, optional, parameter_homes, rep_of};
 mod storage;
-pub use storage::Storage;
+pub use storage::{Storage, initial_word};
 mod sealed;
 mod step;
 
@@ -304,7 +304,7 @@ fn byte_of(builder: &mut Builder<'_>, word: ir::Value, rep: Rep) -> ir::Value {
 }
 
 /// The representation a sealed word is held in.
-fn held_rep(held: staged::sealed::Held) -> Rep {
+pub fn held_rep(held: staged::sealed::Held) -> Rep {
     match held {
         staged::sealed::Held::Int32 => Rep::Int32,
         staged::sealed::Held::Float64 => Rep::Float64,

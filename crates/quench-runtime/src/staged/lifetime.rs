@@ -1,19 +1,28 @@
 //! The lifetime of each allocation the closed world makes, proven from the solve's facts alone. A record is `Static`
 //! where its site is made in the module body's prefix, so once per program run, and no code the solve does not see
 //! holds it. It is `Region` where it is made at most once per activation, its fields hold no reference, and no value
-//! it reaches outlives that activation. Every other record is `Heap`, the GC arena's. `AllocationPlan` is built only
-//! by `plans`, so a backend allocates each site through its proof.
+//! it reaches outlives that activation. It is `Register` where it is `Region` and, further, every use of it is a field
+//! access by a known atom or a copy between registers (`register::fields_only`): then no memory holds it at all, and
+//! each field is a variable. Every other record is `Heap`, the GC arena's. `AllocationPlan` is built only by `plans`,
+//! so a backend allocates each site through its proof.
+
+mod register;
 
 use super::Allocation;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;
 use super::abstract_stage::{Abstract, AbstractValue, Site};
+use crate::bytecode::ResidualProgram;
 use crate::typed_ir::Type;
+use register::{fields_only, is_object};
 use std::collections::HashMap;
 
 /// Where a record lives: in static data, in its activation's stack frame, or in the GC arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifetime {
+    /// A `Region` record every use of which is a field access by a known atom, or a copy between registers: its
+    /// fields are variables of the activation, and the record needs no memory.
+    Register,
     /// Made at most once per activation of its function, and no value it reaches outlives that activation.
     Region,
     /// Made exactly once per program run, in the module body before its first backward target.
@@ -33,6 +42,8 @@ pub enum Placement {
     StaticData,
     /// The activation's stack frame: freed when the function returns, with no collector work.
     ActivationFrame,
+    /// No memory: each field of the record is a variable of the activation (`Lifetime::Register`).
+    Register,
     /// The collector's arena.
     Collector,
 }
@@ -43,6 +54,7 @@ impl Lifetime {
         match self {
             Self::Static => Placement::StaticData,
             Self::Region => Placement::ActivationFrame,
+            Self::Register => Placement::Register,
             Self::Heap => Placement::Collector,
         }
     }
@@ -73,8 +85,14 @@ impl AllocationPlan {
     }
 }
 
-/// The plan of every site the solve names, indexed by site.
-pub fn plans(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<AllocationPlan> {
+/// The plan of every site the solve names, indexed by site. `placed(site, atom)` is whether the storage gives the
+/// field `atom` of `site`'s records a place, the one representation a `Register` field needs.
+pub fn plans(
+    program: &ResidualProgram,
+    stage: &Abstract,
+    solved: &[Option<Solved>],
+    placed: &dyn Fn(Site, u32) -> bool,
+) -> Vec<AllocationPlan> {
     (0..stage.sites.len())
         .map(|index| {
             let (position, _) = stage.sites[index];
@@ -82,7 +100,7 @@ pub fn plans(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<AllocationPlan>
                 Position::Allocation(owner, pc) => (Some(owner), Some(pc)),
                 _ => (None, None),
             };
-            let lifetime = lifetime(stage, solved, index as Site);
+            let lifetime = lifetime(stage, solved, (program, placed), index as Site);
             AllocationPlan { owner, pc, lifetime }
         })
         .collect()
@@ -111,8 +129,14 @@ impl SiteLifetimes {
     }
 }
 
-/// The first rule `site`'s records satisfy, in the order `Static`, `Region`, else `Heap`.
-fn lifetime(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> Lifetime {
+/// The first rule `site`'s records satisfy, in the order `Static`, `Register`, `Region`, else `Heap`. `Register`
+/// needs every `Region` condition, and the proof of `register::fields_only`.
+fn lifetime(
+    stage: &Abstract,
+    solved: &[Option<Solved>],
+    (program, placed): (&ResidualProgram, &dyn Fn(Site, u32) -> bool),
+    site: Site,
+) -> Lifetime {
     let (position, allocation) = stage.sites[site as usize];
     let Position::Allocation(owner, pc) = position else {
         return Lifetime::Heap;
@@ -122,7 +146,11 @@ fn lifetime(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> Lifetime
     } else if stage.entry_edge((owner, pc)).is_some() {
         Lifetime::Static
     } else if stage.allocated_per_activation(owner, pc) && fields_immediate(stage, site) && !escapes(stage, solved, site) {
-        Lifetime::Region
+        if is_object(allocation) && fields_only(program, stage, solved, site, placed) {
+            Lifetime::Register
+        } else {
+            Lifetime::Region
+        }
     } else {
         Lifetime::Heap
     }

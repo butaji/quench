@@ -13,11 +13,12 @@ mod host;
 mod numbers;
 
 use super::homes::{self, Registers, Reps, Vars};
+use std::collections::HashMap;
 use super::module::{Edge, Module};
 use super::refusal::{Missing, Refused};
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
-    Builder, FunctionBuilderContext,
+    Builder, FunctionBuilderContext, Variable,
 };
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
@@ -25,6 +26,7 @@ use quench_runtime::bytecode::{
     Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
 use quench_runtime::staged::abstract_flow::Solved;
+use quench_runtime::staged::abstract_stage::Site;
 use quench_runtime::staged::abstract_frame::{Snapshot, Effect};
 use quench_runtime::staged::demand::Wraps;
 
@@ -217,6 +219,8 @@ struct Definer<'m, 'b, 'f> {
     blocks: Vec<Option<ir::Block>>,
     /// The function's `this`, where it takes one (`Signature::this`).
     this: Option<ir::Value>,
+    /// The variable and representation of each field of each record kept in variables (`Placement::Register`).
+    fields: HashMap<(Site, u32), (Variable, Rep)>,
 }
 
 /// The function `index` as a Cranelift function, defined by its rows.
@@ -248,6 +252,7 @@ pub(super) fn define(
         locals: closed::Locals::new(module.program, body),
         blocks,
         this: None,
+        fields: HashMap::new(),
     };
     definer.enter();
     definer.body(&code)?;
@@ -342,6 +347,9 @@ impl<'f> Definer<'_, '_, 'f> {
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         if self.static_fold(pc, instruction, before)? {
+            return Ok(falls_into_next(pc, instruction));
+        }
+        if self.register_field(before)? {
             return Ok(falls_into_next(pc, instruction));
         }
         let plans = self.plans(pc, instruction, before)?;
