@@ -4,6 +4,7 @@
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::Region;
+use super::refusal::ProgramRefusal;
 use quench_rows::{Combinator, Projection, Tier};
 use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
@@ -72,24 +73,24 @@ impl Projection for Aot<'_> {
     type Program = ResidualProgram;
     /// The relocatable object of the closed program, which `image_link` links to an image.
     type Residual = Vec<u8>;
-    /// Why the projection refuses the program: the first row or fact it could not project.
-    type Refusal = String;
+    /// Why the projection refuses the program: a whole-program rule, or the functions whose rows refuse.
+    type Refusal = ProgramRefusal;
 
-    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
-        Err("a combinator alone is no closed program".into())
+    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, ProgramRefusal> {
+        Err(ProgramRefusal::Program("a combinator alone is no closed program".into()))
     }
 
-    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
-        Err("a region alone is no closed program".into())
+    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, ProgramRefusal> {
+        Err(ProgramRefusal::Program("a region alone is no closed program".into()))
     }
 
     fn project_program(
         &mut self,
         program: &Self::Program,
         facts: &impl quench_rows::projection::Facts,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, ProgramRefusal> {
         if !facts.holds(CLOSED_WORLD) {
-            return Err("an open world".into());
+            return Err(ProgramRefusal::Program("an open world".into()));
         }
         super::module::object(program, self.target, &self.path, (self.realm)(&self.path))
     }

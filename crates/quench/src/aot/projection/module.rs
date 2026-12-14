@@ -1,6 +1,7 @@
 //! The program's object: the one solve of the closed program, each function it reaches declared with the
 //! signature its facts name, then each defined by its rows (`function`), the support object's edges imported.
 use super::function::{self, Signature};
+use super::refusal::{FunctionRefusal, ProgramRefusal, Refused};
 use quench_layers::engine::closed::Storage;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
@@ -217,7 +218,7 @@ pub(super) fn object(
     target: &NativeTarget,
     entry_path: &str,
     mut stage: Abstract,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target)?;
     let constants = |index| staged::Constant::from_pool(program, index);
     let context = DecodeContext {
@@ -246,11 +247,12 @@ pub(super) fn object(
     let reached = declare(&mut module)?;
     let functions = define(&module, &reached)?;
     let data = module.data.into_inner().0;
-    emit_native_module_with_sites("quench_image", functions, data, isa, None)
+    emit_native_module_with_sites("quench_image", functions, data, isa, None).map_err(ProgramRefusal::from)
 }
 
-/// Fix storage layouts and the ABI of every reached function before emitting any body.
-fn declare(module: &mut Module<'_>) -> Result<Vec<u32>, String> {
+/// Fix storage layouts and the ABI of every reached function before emitting any body. A function whose signature
+/// refuses is recorded and the others are still declared.
+fn declare(module: &mut Module<'_>) -> Result<Vec<u32>, ProgramRefusal> {
     if let Some(bytes) = module.storage.cell_bytes() {
         let mut data = module.data.borrow_mut();
         module.cells = Some(data.0.len() as u32);
@@ -259,15 +261,21 @@ fn declare(module: &mut Module<'_>) -> Result<Vec<u32>, String> {
     let reached: Vec<u32> = (0..module.solved.len() as u32)
         .filter(|&index| module.solved[index as usize].is_some())
         .collect();
+    let mut refusals = Vec::new();
     for (order, &index) in reached.iter().enumerate() {
-        let signature = function::signature(module, index)
-            .map_err(|why| format!("{}: {why}", function_name(module, index)))?;
-        module.declared[index as usize] = Some(((Edge::ALL.len() + order) as u32, signature));
+        match function::signature(module, index) {
+            Ok(signature) => module.declared[index as usize] = Some(((Edge::ALL.len() + order) as u32, signature)),
+            Err(refused) => refusals.push(refuse(module, index, refused)),
+        }
     }
-    Ok(reached)
+    match refusals.is_empty() {
+        true => Ok(reached),
+        false => Err(ProgramRefusal::Functions(refusals)),
+    }
 }
 
-fn define(module: &Module<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, String> {
+/// Define each reached function by its rows; a function whose rows refuse is recorded and the others still defined.
+fn define(module: &Module<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, ProgramRefusal> {
     let mut functions: Vec<NativeFunction> = Edge::ALL
         .iter()
         .map(|&edge| NativeFunction::Import {
@@ -283,16 +291,16 @@ fn define(module: &Module<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, S
                 name: symbol(module, index),
                 function: defined,
             }),
-            Err(reason) => {
+            Err(refused) => {
                 builder_context = FunctionBuilderContext::new();
-                refusals.push(format!("{}: {reason}", function_name(module, index)));
+                refusals.push(refuse(module, index, refused));
             }
         }
     }
-    if !refusals.is_empty() {
-        return Err(refusals.join("; "));
+    match refusals.is_empty() {
+        true => Ok(functions),
+        false => Err(ProgramRefusal::Functions(refusals)),
     }
-    Ok(functions)
 }
 
 /// A reached function's symbol: `main` for the entry, else its index.
@@ -303,8 +311,17 @@ fn symbol(module: &Module<'_>, index: u32) -> String {
     }
 }
 
-/// A function's name as a refusal names it.
-fn function_name(module: &Module<'_>, index: u32) -> String {
+/// The refusal of reached function `index`, named by its source name or else its inferred one.
+fn refuse(module: &Module<'_>, index: u32, refused: Refused) -> FunctionRefusal {
+    FunctionRefusal {
+        function: index,
+        name: function_name(module, index),
+        pc: refused.pc,
+        reason: refused.reason,
+    }
+}
+
+fn function_name(module: &Module<'_>, index: u32) -> Option<String> {
     let program = module.program;
     let source = module.solved[index as usize].as_ref().expect("reached body").source;
     let function = program.function(source as usize);
@@ -312,8 +329,5 @@ fn function_name(module: &Module<'_>, index: u32) -> String {
         .name
         .or(function.inferred_name)
         .and_then(|atom| program.atoms.get(atom as usize))
-        .map_or_else(
-            || format!("function {index}"),
-            |name| format!("function {index} ({name})"),
-        )
+        .map(ToString::to_string)
 }

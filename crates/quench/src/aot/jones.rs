@@ -61,9 +61,9 @@ fn residual_verdict(
 ) -> Result<Verdict, String> {
     let object = match built {
         Ok(Ok(object)) => object,
-        Ok(Err(reason)) => {
-            report["residual"] = json!({"status": "refused", "reason": reason});
-            return Ok(Verdict::Refused(format!("residual declined: {reason}")));
+        Ok(Err(refusal)) => {
+            report["residual"] = json!({"status": "refused", "reason": refusal.to_string()});
+            return Ok(Verdict::Refused(format!("residual declined: {refusal}")));
         }
         Err(payload) => {
             return Ok(Verdict::Refused(format!(

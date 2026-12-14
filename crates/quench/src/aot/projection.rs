@@ -13,11 +13,14 @@ mod function;
 mod homes;
 #[path = "projection/module.rs"]
 mod module;
+#[path = "projection/refusal.rs"]
+mod refusal;
 #[path = "projection/tier.rs"]
 mod tier;
 
 use std::path::Path;
 use quench_runtime::staged::abstract_stage::Abstract;
+use refusal::ProgramRefusal;
 
 /// Select the embedding with the front end, before path canonicalization.
 /// Inspecting source for dynamic code never needs to instantiate a realm.
@@ -43,7 +46,7 @@ pub(super) const BARE: bool = cfg!(all(
 ));
 
 /// The projection's object of a program, or why it refuses it.
-pub(super) type Built = Result<Plan, String>;
+pub(super) type Built = Result<Plan, ProgramRefusal>;
 
 pub(super) use tier::Plan;
 
@@ -53,15 +56,17 @@ fn program_object(
     target: &quench_runtime::vm::native_code::NativeTarget,
 ) -> Built {
     if !BARE {
-        return Err("no bare support object on this target".into());
+        return Err(ProgramRefusal::Program("no bare support object on this target".into()));
     }
     let (program, realm) = specialized(entry)?;
     let contract = tier::contract(&program)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
     let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
     quench_rows::lifecycle::specialize(&program, &contract, &mut aot).map_err(|decline| match decline {
-        quench_rows::lifecycle::Decline::Refused(reason) => reason,
-        quench_rows::lifecycle::Decline::NothingToSpecialize => "no fact to specialize on".to_owned(),
+        quench_rows::lifecycle::Decline::Refused(refusal) => refusal,
+        quench_rows::lifecycle::Decline::NothingToSpecialize => {
+            ProgramRefusal::Program("no fact to specialize on".to_owned())
+        }
     })
 }
 
@@ -94,7 +99,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
         match built {
             Ok(object) => cached.link(&object).ok()?,
             Err(reason) => {
-                let _ = std::fs::write(&cached.refused, reason);
+                let _ = std::fs::write(&cached.refused, reason.to_string());
                 return None;
             }
         }

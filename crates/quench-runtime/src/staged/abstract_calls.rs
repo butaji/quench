@@ -359,17 +359,44 @@ fn passed(
     let mut registers = site.arguments.registers(&program.method_arguments);
     let mut rest = super::abstract_objects::undefined();
     if site.forwards && registers.next_back().is_some() {
-        let params = usize::from(program.function(calls.source(caller) as usize).params);
-        let entry = calls.entries[caller as usize].as_ref();
-        for slot in entry
-            .into_iter()
-            .flat_map(|entry| entry.slots.iter().take(params))
-        {
-            rest = rest.join(stage, *slot);
-        }
+        rest = forwarded(stage, calls, program, (caller, frame));
     }
     let listed = registers.map(|register| frame.slot(register)).collect();
     Passed { listed, rest }
+}
+
+/// The values a forwarding call of `caller` passes on past its listed values: what its entry
+/// holds for each positional parameter where `entered` placed it, and the extras its own calls
+/// passed past its parameters.
+#[cold]
+fn forwarded(
+    stage: &mut Abstract,
+    calls: &Calls,
+    program: &ResidualProgram,
+    (caller, frame): (u32, &AbstractFrame),
+) -> Slot {
+    let mut rest = super::abstract_objects::undefined().join(stage, calls.extras[caller as usize]);
+    let Some(entry) = calls.entries[caller as usize].as_ref() else {
+        return rest;
+    };
+    let function = program.function(calls.source(caller) as usize);
+    let homes = crate::bytecode::unfold::parameter_homes(function);
+    for parameter in (0..function.params).take(function.fixed_parameters()) {
+        let value = match parameter_home(&homes, parameter) {
+            Some(home) => entry.slots.get(usize::from(home)).copied().unwrap_or(Slot::ANY),
+            None => frame.local(stage, parameter),
+        };
+        rest = rest.join(stage, value);
+    }
+    rest
+}
+
+/// The register parameter `parameter` is held in, `None` where it is a local slot instead.
+fn parameter_home(homes: &[(u16, Register)], parameter: u16) -> Option<Register> {
+    homes
+        .iter()
+        .find(|(at, _)| *at == parameter)
+        .map(|&(_, home)| home)
 }
 
 /// The frame `callee` is entered with: each parameter the value `passed` at its position, in its
@@ -395,8 +422,8 @@ pub(super) fn entered(
         } else {
             stage.rest_array(callee, index, passed)
         };
-        match homes.iter().find(|(at, _)| *at == parameter) {
-            Some(&(_, home)) => {
+        match parameter_home(&homes, parameter) {
+            Some(home) => {
                 if let Some(slot) = entry.slots.get_mut(usize::from(home)) {
                     *slot = value;
                 }

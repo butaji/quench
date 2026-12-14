@@ -14,6 +14,7 @@ mod numbers;
 
 use super::homes::{self, Registers, Reps, Vars};
 use super::module::Module;
+use super::refusal::Refused;
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
     Builder, FunctionBuilderContext,
@@ -54,7 +55,7 @@ fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> 
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
+fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     let solved = solved(module, index)?;
     let function = module.program.function(solved.source as usize);
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
@@ -70,7 +71,7 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
         let at = usize::from(register);
         let op = instruction.op();
         reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
-            .map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
+            .map_err(|why| Refused::at_instruction(pc, op, why))?;
     }
     let wraps = match function.handlers.is_empty() {
         true => wrapped(module, (&code, &solved), &reps),
@@ -151,7 +152,7 @@ fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), r
 }
 
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
-pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, String> {
+pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, Refused> {
     let (reps, wraps) = reps(module, index)?;
     let mut signature = Signature {
         params: Vec::new(),
@@ -219,10 +220,10 @@ pub(super) fn define(
     module: &Module<'_>,
     context: &mut FunctionBuilderContext,
     index: u32,
-) -> Result<ir::Function, String> {
+) -> Result<ir::Function, Refused> {
     let (declared, signature) = module.declared[index as usize]
         .as_ref()
-        .ok_or("a function without its declaration")?;
+        .ok_or_else(|| "a function without its declaration".to_owned())?;
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, *declared);
     let mut function = ir::Function::with_name_signature(name, module.abi(signature));
     let mut builder = Builder::new(&mut function, context);
@@ -271,7 +272,7 @@ impl<'f> Definer<'_, '_, 'f> {
     }
 
     /// Every instruction of the function, in order, each block opened at its leader.
-    pub(super) fn body(&mut self, code: &[WideInstruction]) -> Result<(), String> {
+    pub(super) fn body(&mut self, code: &[WideInstruction]) -> Result<(), Refused> {
         let solved = solved(self.module, self.index)?;
         let mut open = false;
         for (pc, &instruction) in code.iter().enumerate() {
@@ -291,9 +292,9 @@ impl<'f> Definer<'_, '_, 'f> {
                 open = false;
                 continue;
             };
-            open = self.instruction(pc, instruction, before).map_err(|why| {
-                format!("pc {pc} {:?}: {why}", instruction.op())
-            })?;
+            open = self
+                .instruction(pc, instruction, before)
+                .map_err(|why| Refused::at_instruction(pc, instruction.op(), why))?;
         }
         if open {
             code::unreachable(self.builder);

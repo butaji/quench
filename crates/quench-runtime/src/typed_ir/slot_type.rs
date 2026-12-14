@@ -179,6 +179,32 @@ impl SlotType {
     }
 }
 
+/// The exact referent every value a slot holds names, joined beside its `SlotType`: the shape of a
+/// direct object, or the identity of a function. `Mixed` once two different referents join.
+///
+/// A reader that relies on `Shape(S)` must also hold a shape-departure dependency on `S`
+/// (`subscribe_shape`): an object in the slot changing shape is no store into the slot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Referent {
+    /// No store has joined a referent yet.
+    Unseen,
+    Shape(u32),
+    Function(Value),
+    Mixed,
+}
+
+impl Referent {
+    /// The least referent holding both: `Unseen` is its identity, and distinct referents mix.
+    #[inline]
+    pub(crate) fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unseen, other) | (other, Self::Unseen) => other,
+            (left, right) if left == right => left,
+            _ => Self::Mixed,
+        }
+    }
+}
+
 /// The label of each slot type, by discriminant (declaration order).
 const LABELS: [&str; 13] = [
     "no_live_object",
