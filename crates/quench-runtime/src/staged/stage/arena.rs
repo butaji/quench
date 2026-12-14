@@ -39,13 +39,6 @@ impl<W: Copy, F: Family> Id<W, F> {
         let base = stage.table(F::TABLE, Resolve(()));
         stage.add(base, offset)
     }
-
-    /// The id as the index a record stores (a write of the id into another record, or a compare
-    /// of two ids): an integer, never an address.
-    #[inline(always)]
-    pub(crate) fn index(self) -> W {
-        self.index
-    }
 }
 
 /// A record field that holds an id of family `F` as a `u32`: its offset, readable only by
