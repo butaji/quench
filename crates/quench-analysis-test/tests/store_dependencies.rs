@@ -343,3 +343,34 @@ fn a_late_creation_path_can_remove_a_high_captured_slot() {
     assert!(absent.is_subtype(ty));
     assert!(!ty.is_subtype(absent));
 }
+
+#[test]
+fn a_write_reaches_a_second_read_of_the_same_prototype() {
+    use quench_runtime::ValueType;
+    let method = Type::language(ValueType::Function);
+    for (setup, definite) in [
+        ("C.prototype.f = function(){};", true),
+        ("var p=C.prototype; p.f = function(){};", true),
+        ("C.prototype.f = function(){}; flag(C);", false),
+        ("C.prototype.f = function(){}; flag(C.prototype);", false),
+        ("if (flag) C.prototype.f = function(){};", false),
+        ("C.prototype.f = function(){}; C.prototype = {};", false),
+        ("C.prototype.f = function(){}; C.prototype.f=void 0;", false),
+    ] {
+        let source = format!("function entry(flag) {{function C(){{}} {setup} return C.prototype.f;}}");
+        let read = common::solved(&source, "entry").returned;
+        assert_eq!(read.ty == method, definite, "{setup} {read:?}");
+    }
+}
+
+#[test]
+fn two_closures_created_at_one_site_have_distinct_prototypes() {
+    let source = "function entry() {
+        function make() { return function C(){}; }
+        var first = make(), second = make();
+        first.prototype.f = function(){};
+        return second.prototype.f;
+    }";
+    let read = common::solved(source, "entry").returned;
+    assert!(Type::language(quench_runtime::ValueType::Undefined).is_subtype(read.ty), "{read:?}");
+}

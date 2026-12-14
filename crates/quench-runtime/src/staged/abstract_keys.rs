@@ -285,9 +285,21 @@ impl Abstract {
 
     /// An ordinary data property of one record. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn single_field(&self, site: Site, atom: u32) -> bool {
+    fn single_field(&mut self, site: Site, atom: u32) -> bool {
         use super::abstract_objects::Position;
-        let Position::Allocation(owner, pc) = self.sites[site as usize].0 else {
+        // The implicit prototype is created exactly once with its closure.
+        // Releasing the closure exposes this object even without a field store.
+        let origin = match self.sites[site as usize].0 {
+            Position::Prototype(closure) => {
+                self.watch(Location::Object(closure));
+                if self.objects.released.contains(closure as usize) {
+                    return false;
+                }
+                closure
+            }
+            _ => site,
+        };
+        let Position::Allocation(owner, pc) = self.sites[origin as usize].0 else {
             return false;
         };
         self.allocated_once(owner, pc)
