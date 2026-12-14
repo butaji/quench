@@ -29,7 +29,7 @@ pub(crate) use contexts::{
     ArrowContext, ClassMethodContext, ObjectMethodContext, PlainFunctionContext, ReplayCall,
 };
 pub(crate) use recompiled::Recompiled;
-#[cfg(any(feature = "jit", test))]
+#[cfg(any(feature = "lane", test))]
 pub(crate) use recompiled::recompile;
 pub(crate) use rewrites::{FunctionReplay, Rewrite, RewriteRanges, RewriteStart};
 use setup::{

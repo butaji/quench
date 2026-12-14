@@ -200,7 +200,7 @@ impl Abstract {
     /// What `site`'s cell of `atom` holds, joined with what a store of a key the solve does not
     /// know wrote there (`ANY_KEY`).
     pub(super) fn own(&mut self, site: Site, atom: u32) -> Slot {
-        self.watch(Location::Object(site));
+        self.watch_field(site, atom);
         let cell = |key| self.objects.cells.get(&(site, key)).copied();
         let own = cell(atom).unwrap_or(Slot::UNSET);
         match cell(super::abstract_keys::ANY_KEY) {
