@@ -122,6 +122,7 @@ pub enum AbstractControl {
 }
 
 mod effects;
+pub(super) use effects::NormalResults;
 pub use effects::{Access, Effect, LiteralChoice, TextPart};
 pub use super::abstract_arith::text_word;
 

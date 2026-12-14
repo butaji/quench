@@ -35,7 +35,10 @@ pub enum Effect {
     Alias(Register),
     /// A return window with at least two positions. The remaining
     /// results can disappear only once every observer is accounted for.
-    ReturnWindow { primary: Register, second: Register },
+    ReturnWindow {
+        primary: Register,
+        second: Register,
+    },
     /// An allocation or metadata update held entirely in the abstract store.
     Virtual,
     /// A transient argument array whose only use applies this window.
@@ -107,5 +110,31 @@ impl LiteralChoice {
     ) -> S::Word {
         let same = stage.eq(input, literal);
         stage.select(same, equal, other)
+    }
+}
+
+/// Only resolved, non-throwing rows enter this set. A line writer
+/// guarantees normal completion without claiming a specific result count.
+pub(in crate::staged) enum NormalResults {
+    One,
+    Window(Register),
+    Line,
+}
+
+impl Effect {
+    pub(in crate::staged) fn normal_results(self) -> Option<NormalResults> {
+        Some(match self {
+            Effect::Line => NormalResults::Line,
+            Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
+            Effect::Virtual
+            | Effect::Alias(_)
+            | Effect::Constant(_)
+            | Effect::Choice(_)
+            | Effect::Recognize { .. }
+            | Effect::Literal(_)
+            | Effect::Math { .. }
+            | Effect::FreshView(_) => NormalResults::One,
+            _ => return None,
+        })
     }
 }

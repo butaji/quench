@@ -4,6 +4,7 @@ use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
+use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
 
@@ -204,10 +205,10 @@ impl Flow<'_> {
     }
 
     /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
-    /// A call the solve does not resolve to one body (a native, a polymorphic or unknown callee, an open world's
-    /// callee) may throw any word; a proven line writes none.
+    /// A completely projected call has only its normal results. An
+    /// unresolved callee may throw any word.
     pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
-        if !call || matches!(self.effect_at(pc), Some(Effect::Line)) {
+        if !call || self.effect_at(pc).and_then(Effect::normal_results).is_some() {
             return;
         }
         let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
@@ -283,22 +284,15 @@ impl Flow<'_> {
         };
         match row.effect {
             Some(Effect::Direct(body)) => calls.counts[body as usize],
-            Some(Effect::ReturnWindow { second, .. }) => {
-                let slot = row.slots[usize::from(second)];
-                Count::Multiple(Extra::of(&self.stage.borrow(), slot))
-            }
-            // Each of these rewrites supplies exactly one result, even
-            // when its word is held entirely by the specialization.
-            Some(
-                Effect::Virtual
-                | Effect::Alias(_)
-                | Effect::Constant(_)
-                | Effect::Choice(_)
-                | Effect::Recognize { .. }
-                | Effect::Literal(_),
-            ) => Count::One,
             Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
-            _ => Count::Dynamic,
+            effect => match effect.and_then(Effect::normal_results) {
+                Some(NormalResults::One) => Count::One,
+                Some(NormalResults::Window(second)) => {
+                    let slot = row.slots[usize::from(second)];
+                    Count::Multiple(Extra::of(&self.stage.borrow(), slot))
+                }
+                _ => Count::Dynamic,
+            },
         }
     }
 
