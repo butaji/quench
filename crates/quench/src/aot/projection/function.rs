@@ -13,7 +13,7 @@ mod host;
 mod numbers;
 
 use super::homes::{self, Registers, Reps, Vars};
-use super::module::Module;
+use super::module::{Edge, Module};
 use super::refusal::{Missing, Refused};
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
@@ -262,6 +262,9 @@ impl<'f> Definer<'_, '_, 'f> {
         let entry = self.builder.create_block();
         self.builder.append_block_params_for_function_params(entry);
         self.builder.switch_to_block(entry);
+        if self.index == self.module.entry {
+            self.register_roots();
+        }
         let mut params = self.builder.block_params(entry).to_vec();
         if self.signature.this {
             self.this = Some(params.remove(0));
@@ -273,6 +276,14 @@ impl<'f> Definer<'_, '_, 'f> {
         if let Some(first) = self.blocks[0] {
             code::jump(self.builder, first, &[]);
         }
+    }
+
+    /// The entry registers the image's site table (none yet, so 0) and its root table before any code runs: the
+    /// collector's roots from its first allocation (`frames::quench_sites`).
+    fn register_roots(&mut self) {
+        let table = code::constant(self.builder, types::I64, 0);
+        let roots = super::module::data_address(self.builder, super::module::ROOTS);
+        self.edge(Edge::Sites, &[table, roots]);
     }
 
     /// Every instruction of the function, in order, each block opened at its leader.

@@ -9,6 +9,7 @@ use super::abstract_flow::Solved;
 use super::abstract_objects::Position;
 use super::abstract_stage::{Abstract, AbstractValue, Site};
 use crate::typed_ir::Type;
+use std::collections::HashMap;
 
 /// Where a record lives: in static data, in its activation's stack frame, or in the GC arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,11 +27,9 @@ pub enum Lifetime {
 pub enum Placement {
     /// The image's writable data, declared once per site and zeroed, scanned by the collector as image records.
     ///
-    /// Interpreter hook needed: the interpreter has no `StaticData` placement and no solved lifetime. Its record
-    /// allocation entries take no allocation site: `Heap::alloc_object` (crates/quench-runtime/src/heap/alloc_objects.rs:39)
-    /// and `Heap::alloc_object_from_header` (crates/quench-runtime/src/vm/iterators/array_steps.rs:400 calls it). The
-    /// hook is a per-site `Lifetime` table the solve writes into the residual program, read at each of those entries
-    /// by the site (function index and pc). Until then every interpreter record takes `Placement::Collector`.
+    /// Interpreter hook: the interpreter has no `StaticData` placement, and its allocation entries (`Heap::alloc_object`,
+    /// `Heap::alloc_object_from_header`) take no allocation site. The data half is `SiteLifetimes`, keyed by function
+    /// and pc. No runtime reads it yet, so every interpreter record takes `Placement::Collector`.
     StaticData,
     /// The activation's stack frame: freed when the function returns, with no collector work.
     ActivationFrame,
@@ -49,10 +48,12 @@ impl Lifetime {
     }
 }
 
-/// A site's proven lifetime, with the function that makes it. Its fields are private to this module.
+/// A site's proven lifetime, with the function and pc of the instruction that makes it. Its fields are private to this
+/// module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AllocationPlan {
     owner: Option<u32>,
+    pc: Option<u32>,
     lifetime: Lifetime,
 }
 
@@ -60,6 +61,11 @@ impl AllocationPlan {
     /// The function whose instruction makes the record; `None` for a construction's receiver or a host's object.
     pub fn owner(&self) -> Option<u32> {
         self.owner
+    }
+
+    /// The pc of the instruction that makes the record, in its `owner`; `None` where no instruction makes it.
+    pub fn pc(&self) -> Option<u32> {
+        self.pc
     }
 
     pub fn lifetime(&self) -> Lifetime {
@@ -72,14 +78,37 @@ pub fn plans(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<AllocationPlan>
     (0..stage.sites.len())
         .map(|index| {
             let (position, _) = stage.sites[index];
-            let owner = match position {
-                Position::Allocation(owner, _) => Some(owner),
-                _ => None,
+            let (owner, pc) = match position {
+                Position::Allocation(owner, pc) => (Some(owner), Some(pc)),
+                _ => (None, None),
             };
             let lifetime = lifetime(stage, solved, index as Site);
-            AllocationPlan { owner, lifetime }
+            AllocationPlan { owner, pc, lifetime }
         })
         .collect()
+}
+
+/// The proven lifetime of each site an instruction makes, keyed by the function and pc of that instruction: the
+/// per-site table an allocation entry reads by where it runs (`Placement::StaticData`). Built only from `plans`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SiteLifetimes {
+    lifetimes: HashMap<(u32, u32), Lifetime>,
+}
+
+impl SiteLifetimes {
+    /// The table of `plans`. A site no instruction makes (a construction's receiver, a host's object) has no key.
+    pub fn new(plans: &[AllocationPlan]) -> Self {
+        let lifetimes = plans
+            .iter()
+            .filter_map(|plan| Some(((plan.owner?, plan.pc?), plan.lifetime)))
+            .collect();
+        Self { lifetimes }
+    }
+
+    /// The lifetime of the record the instruction at `pc` of function `owner` makes; `None` where no site is made there.
+    pub fn lookup(&self, owner: u32, pc: u32) -> Option<Lifetime> {
+        self.lifetimes.get(&(owner, pc)).copied()
+    }
 }
 
 /// The first rule `site`'s records satisfy, in the order `Static`, `Region`, else `Heap`.

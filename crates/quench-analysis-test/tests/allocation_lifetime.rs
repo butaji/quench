@@ -4,18 +4,34 @@
 mod common;
 
 use common::{named, solve_program};
-use quench_runtime::staged::lifetime::{Lifetime, Placement, plans};
+use quench_runtime::staged::lifetime::{AllocationPlan, Lifetime, Placement, SiteLifetimes, plans};
 
-/// The lifetimes of the records `owner` makes in the solve of `source` from its script: `owner` is the script's body
-/// where none is named. Site order.
-fn lifetimes_in(source: &str, owner: Option<&str>) -> Vec<Lifetime> {
+/// The plans of the solve of `source`, and the index of `owner`: the script's body where none is named.
+fn plans_of(source: &str, owner: Option<&str>) -> (Vec<AllocationPlan>, u32) {
     let (program, stage, solved) = solve_program(source, None);
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
-    plans(&stage, &solved)
+    (plans(&stage, &solved), index)
+}
+
+/// The lifetimes of the records `owner` makes in the solve of `source` from its script. Site order.
+fn lifetimes_in(source: &str, owner: Option<&str>) -> Vec<Lifetime> {
+    let (plans, index) = plans_of(source, owner);
+    plans
         .into_iter()
         .filter(|plan| plan.owner() == Some(index))
         .map(|plan| plan.lifetime())
         .collect()
+}
+
+/// The site table of the solve of `source`, and the (function, pc) of each record `owner` makes, in site order.
+fn table_of(source: &str, owner: Option<&str>) -> (SiteLifetimes, Vec<(u32, u32)>) {
+    let (plans, index) = plans_of(source, owner);
+    let keys = plans
+        .iter()
+        .filter(|plan| plan.owner() == Some(index))
+        .filter_map(|plan| Some((plan.owner()?, plan.pc()?)))
+        .collect();
+    (SiteLifetimes::new(&plans), keys)
 }
 
 #[test]
@@ -34,6 +50,41 @@ fn a_record_a_function_returns_is_on_the_heap() {
 fn a_module_body_record_nothing_releases_is_static() {
     let source = "var o = { x: 3 }; function run() { return 1; } run();";
     assert_eq!(lifetimes_in(source, None), [Lifetime::Static]);
+}
+
+#[test]
+fn the_site_table_finds_a_region_record_at_its_instruction() {
+    let source = "function run() { const o = { x: 3 }; return o.x; } run();";
+    let (table, keys) = table_of(source, Some("run"));
+    assert_eq!(keys.len(), 1);
+    let (owner, pc) = keys[0];
+    assert_eq!(table.lookup(owner, pc), Some(Lifetime::Region));
+}
+
+#[test]
+fn the_site_table_finds_a_module_body_record_as_static() {
+    let source = "var o = { x: 3 }; function run() { return 1; } run();";
+    let (table, keys) = table_of(source, None);
+    assert_eq!(keys.len(), 1);
+    let (owner, pc) = keys[0];
+    assert_eq!(table.lookup(owner, pc), Some(Lifetime::Static));
+}
+
+#[test]
+fn the_site_table_finds_a_returned_record_on_the_heap() {
+    let source = "function make() { return { x: 3 }; } function run() { return make().x; } run();";
+    let (table, keys) = table_of(source, Some("make"));
+    assert_eq!(keys.len(), 1);
+    let (owner, pc) = keys[0];
+    assert_eq!(table.lookup(owner, pc), Some(Lifetime::Heap));
+}
+
+#[test]
+fn the_site_table_has_no_lifetime_where_no_record_is_made() {
+    let source = "function run() { const o = { x: 3 }; return o.x; } run();";
+    let (table, keys) = table_of(source, Some("run"));
+    let (owner, _) = keys[0];
+    assert_eq!(table.lookup(owner, u32::MAX), None);
 }
 
 #[test]

@@ -48,7 +48,7 @@ impl CodePublication {
         match self {
             #[cfg(feature = "jit")]
             Self::ExecutableMemory => &[("is_pic", "false")],
-            Self::RelocatableObject => &[("is_pic", "true")],
+            Self::RelocatableObject => &[("is_pic", "true"), ("preserve_frame_pointers", "true")],
             #[cfg(feature = "jit")]
             Self::Stencil => &[("is_pic", "false"), ("preserve_frame_pointers", "true")],
         }
