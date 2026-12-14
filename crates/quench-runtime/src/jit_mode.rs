@@ -5,6 +5,11 @@
 //! engine starts. No tier lowers bytecode by hand: there is no other Cranelift tier.
 use crate::ExecutionMode;
 
+/// The build controls whether a run-time compiler exists. On AArch64 a stitched
+/// region entered mid-loop still starts its induction at zero (TOD-1202).
+/// Ahead images may use their prebuilt bodies independently of this capability.
+pub(crate) const BASE_AVAILABLE: bool = cfg!(all(feature = "jit", not(target_arch = "aarch64")));
+
 /// Which tiers run: the interpreter alone, BaseJIT (stencils) alone, or the residual program over
 /// BaseJIT (`--u-jit` and the default).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,15 +86,9 @@ impl JitMode {
 
     /// Whether `tier` may run in this mode: the one table every tier question reads.
     pub fn allows(self, tier: Tier) -> bool {
-        match (self, tier) {
-            (_, Tier::Ahead) => true,
-            (Self::Interp, _) => false,
-            // AArch64's stitched region starts an induction at 0 when it is entered mid-loop
-            // (`Self::Full` leaves Base out for the same reason), so `--b-jit` runs no tier here:
-            // its rows stay for the AOT image's base bodies, and the interpreter gives the exact
-            // results the mode's gate compares. Debt (TOD-1202).
-            (_, Tier::Base) if cfg!(target_arch = "aarch64") => false,
-            (Self::BaseOnly | Self::UltraOnly | Self::Full, Tier::Base) => true,
+        match tier {
+            Tier::Ahead => true,
+            Tier::Base => BASE_AVAILABLE && self != Self::Interp,
         }
     }
 
@@ -172,7 +171,13 @@ fn process_mode() -> JitMode {
 /// (`tier_policy::tier_may_run` adds the memory policy).
 #[inline]
 pub fn tiers_allowed(tiers: &[Tier]) -> bool {
-    process_mode().allows_any(tiers)
+    // With no compiler the process setting cannot affect any tier.
+    let mode = if BASE_AVAILABLE {
+        process_mode()
+    } else {
+        JitMode::Interp
+    };
+    mode.allows_any(tiers)
 }
 
 #[cfg(test)]
@@ -183,13 +188,33 @@ mod tests {
     fn each_flag_selects_its_tiers() {
         let base = |flag| JitMode::from_flag(flag).map(|mode| mode.allows(Tier::Base));
         assert_eq!(base("--no-jit"), Some(false));
-        assert_eq!(base("--b-jit"), Some(true));
-        assert_eq!(base("--u-jit"), Some(true));
+        assert_eq!(base("--b-jit"), Some(BASE_AVAILABLE));
+        assert_eq!(base("--u-jit"), Some(BASE_AVAILABLE));
         assert_eq!(base("--q-jit"), None);
         assert_eq!(base("--jit"), None);
         let mut chosen = None;
         let error = JitMode::select(&mut chosen, "--zz-jit").unwrap_err();
         assert!(error.starts_with("unknown JIT flag --zz-jit") && chosen.is_none());
-        assert!(JitMode::default().allows(Tier::Base));
+        assert_eq!(JitMode::default().allows(Tier::Base), BASE_AVAILABLE);
+    }
+
+    #[test]
+    fn process_policy_cannot_create_a_missing_compiler() {
+        let available = cfg!(all(feature = "jit", not(target_arch = "aarch64")));
+        assert_eq!(ExecutionMode::Compiled.compiles(), available);
+        for mode in [
+            JitMode::Interp,
+            JitMode::BaseOnly,
+            JitMode::UltraOnly,
+            JitMode::Full,
+        ] {
+            with_mode(mode, || {
+                let compile = available && mode != JitMode::Interp;
+                assert_eq!(tiers_allowed(Tier::ANY), compile);
+                assert_eq!(mode.execution_mode() == ExecutionMode::Compiled, compile);
+                assert!(tiers_allowed(&[Tier::Ahead]));
+                assert!(!tiers_allowed(&[]));
+            });
+        }
     }
 }

@@ -6,7 +6,7 @@ impl ExecutionMode {
     /// Whether the tiers compile hot code while the program runs.
     #[inline]
     pub(crate) fn compiles(self) -> bool {
-        self == Self::Compiled
+        crate::jit_mode::BASE_AVAILABLE && self == Self::Compiled
     }
 
     /// Whether any native code runs, linked ahead or compiled on demand.
