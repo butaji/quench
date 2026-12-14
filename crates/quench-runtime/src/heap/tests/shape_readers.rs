@@ -293,6 +293,7 @@ fn an_unchanged_slot_cannot_republish_a_departed_referent_shape() {
         shape: 1,
         slot: 0,
         ty: Type::direct_object(2),
+        layout: heap.slot_layout(1, 0),
     };
     let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
     assert!(heap.subscribe_slot_observation(dependency, &reader));
@@ -303,8 +304,39 @@ fn an_unchanged_slot_cannot_republish_a_departed_referent_shape() {
     let later: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
     assert!(!heap.subscribe_slot_observation(dependency, &later));
     assert_eq!(heap.slot_type(1, 0), Type::DIRECT_OBJECT_FAMILY);
+    assert_eq!(heap.slot_layout(1, 0), None);
     assert_eq!(heap.unrepresented_slots(), 0);
     heap.track_slot_representations(&layouts);
     assert_eq!(heap.slot_type(1, 0), Type::direct_object(3));
     assert_eq!(heap.unrepresented_slots(), 0);
+}
+
+#[test]
+fn a_prototype_relink_revokes_only_the_referent_layout() {
+    let mut heap = Heap::new();
+    let layouts = [(0, None), (1, None), (0, None)];
+    heap.register_shape_layouts(&layouts);
+    let target = heap.alloc_object_with_properties(Value::NULL, 2, &[]);
+    heap.alloc_object_with_properties(Value::NULL, 1, &[target]);
+    let parent = heap.alloc_object(plain_object());
+    heap.mark_prototype(parent);
+    heap.track_slot_representations(&layouts);
+    let original = SlotDependency {
+        shape: 1,
+        slot: 0,
+        ty: Type::direct_object(2),
+        layout: heap.slot_layout(1, 0),
+    };
+    assert!(original.layout.is_some());
+    let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
+    assert!(heap.subscribe_slot_observation(original, &reader));
+    assert!(heap.subscribe_shape(2, &reader));
+    heap.object_mutation(target).unwrap().set_prototype(parent);
+    assert!(!reader.is_published());
+    assert_eq!(heap.slot_type(1, 0), original.ty);
+    assert_eq!(heap.slot_layout(1, 0), None);
+    let later: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
+    assert!(!heap.subscribe_slot_observation(original, &later));
+    let current = SlotDependency { layout: None, ..original };
+    assert!(heap.subscribe_slot_observation(current, &later));
 }
