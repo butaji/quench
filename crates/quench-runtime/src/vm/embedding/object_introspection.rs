@@ -231,19 +231,19 @@ impl Vm {
     ) -> Result<Option<crate::CollectionPreview<Value>>, JsError> {
         use crate::CollectionPreview;
         let value = self.embedding_value(root)?;
-        if let Some(record) = self.heap.collection(value) {
-            return Ok(Some(match &record.entries {
-                CollectionStorage::Map(entries) => CollectionPreview {
-                    entries: entries
-                        .iter()
-                        .flat_map(|(key, value)| [key, value])
-                        .collect(),
-                    is_key_value: true,
-                },
-                CollectionStorage::Set(entries) => CollectionPreview {
-                    entries: entries.to_vec(),
-                    is_key_value: false,
-                },
+        if let Some(entries) = self.heap.map_entries(value) {
+            return Ok(Some(CollectionPreview {
+                entries: entries
+                    .iter()
+                    .flat_map(|(key, value)| [key, value])
+                    .collect(),
+                is_key_value: true,
+            }));
+        }
+        if let Some(entries) = self.heap.set_entries(value) {
+            return Ok(Some(CollectionPreview {
+                entries: entries.to_vec(),
+                is_key_value: false,
             }));
         }
         let Some(preview) = self.weak_or_iterator_preview(value) else {

@@ -1,23 +1,25 @@
 //! A Map's or Set's entries held in side arenas (`side_arena::SideArena`) instead of an owned
-//! block. The record `ArenaEntries` names each run by its raw id and holds the counts, so it
-//! has no process address and a startup image keeps it verbatim. The runs are the keys, the Map
-//! values (a Set has none), the folded hashes, and the key index's tags and slots. The views
-//! read and write the runs with the methods `CollectionEntries` has; `layout` holds the growth
-//! and index upkeep that move entries into new runs.
+//! block. The record `ArenaEntries` names each run by its raw id and holds the counts, so it has
+//! no process address and a startup image keeps it verbatim. The runs are the keys, the Map
+//! values (a Set has none), the folded hashes, the key index's tags and slots, and the registered
+//! iterators. The views read and write the runs; `layout` holds the growth, index upkeep and
+//! compaction that move entries into new runs.
 
 mod layout;
+mod views;
 
-use super::{
-    CollectionEntry, Compaction, HOLE, MIN_COMPACTED_HOLES, folded_hash, index, slot_count,
-};
+pub(crate) use views::{EntriesView, EntriesViewMut};
+
+use super::{CollectionEntry, HOLE, index};
 use crate::heap::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
+use crate::heap::{ArenaImage, ArenaKind};
 use crate::value::Value;
 
 /// The side arenas holding every collection's entries, one per kind of run.
 pub(crate) struct CollectionArenas {
     /// Each slot's key; a hole holds `HOLE`.
     keys: SideArena<Value>,
-    /// Each slot's Map value; a Set holds none.
+    /// Each slot's Map value; a Set's entries hold none.
     values: SideArena<Value>,
     /// Each slot's folded key hash.
     hashes: SideArena<u32>,
@@ -25,10 +27,12 @@ pub(crate) struct CollectionArenas {
     tags: SideArena<u8>,
     /// The key index's bucket slots.
     slots: SideArena<u32>,
+    /// The iterators registered with each collection.
+    iterators: SideArena<Value>,
 }
 
 impl CollectionArenas {
-    /// Five arenas, or `None` where the system refuses one's reservation.
+    /// Six arenas, or `None` where the system refuses one's reservation.
     pub(crate) fn new() -> Option<Self> {
         Some(Self {
             keys: SideArena::new()?,
@@ -36,7 +40,34 @@ impl CollectionArenas {
             hashes: SideArena::new()?,
             tags: SideArena::new()?,
             slots: SideArena::new()?,
+            iterators: SideArena::new()?,
         })
+    }
+
+    /// Every arena with its kind, for the snapshot writer.
+    pub(crate) fn kinds(&self) -> [(ArenaKind, &dyn ArenaImage); 6] {
+        let arenas: [(ArenaKind, &dyn ArenaImage); 6] = [
+            (ArenaKind::CollectionKeys, &self.keys),
+            (ArenaKind::CollectionValues, &self.values),
+            (ArenaKind::CollectionHashes, &self.hashes),
+            (ArenaKind::CollectionIndexTags, &self.tags),
+            (ArenaKind::CollectionIndexSlots, &self.slots),
+            (ArenaKind::CollectionIterators, &self.iterators),
+        ];
+        arenas
+    }
+
+    /// Every arena with its kind, for a restore to map sections into.
+    pub(crate) fn kinds_mut(&mut self) -> [(ArenaKind, &mut dyn ArenaImage); 6] {
+        let arenas: [(ArenaKind, &mut dyn ArenaImage); 6] = [
+            (ArenaKind::CollectionKeys, &mut self.keys),
+            (ArenaKind::CollectionValues, &mut self.values),
+            (ArenaKind::CollectionHashes, &mut self.hashes),
+            (ArenaKind::CollectionIndexTags, &mut self.tags),
+            (ArenaKind::CollectionIndexSlots, &mut self.slots),
+            (ArenaKind::CollectionIterators, &mut self.iterators),
+        ];
+        arenas
     }
 
     fn key_run(&self, entries: &ArenaEntries) -> &[Value] {
@@ -58,6 +89,14 @@ impl CollectionArenas {
     fn slot_run(&self, entries: &ArenaEntries) -> &[u32] {
         run_of(&self.slots, entries.index_slots, entries.buckets)
     }
+
+    fn iterator_run(&self, entries: &ArenaEntries) -> &[Value] {
+        run_of(
+            &self.iterators,
+            entries.iterators,
+            entries.iterator_capacity,
+        )
+    }
 }
 
 impl Default for CollectionArenas {
@@ -70,12 +109,13 @@ impl Default for CollectionArenas {
 /// run is held: a Set holds no values, and empty entries hold no runs.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct ArenaEntries {
+pub struct ArenaEntries {
     keys: u32,
     values: u32,
     hashes: u32,
     index_tags: u32,
     index_slots: u32,
+    iterators: u32,
     /// Slots each slot run holds.
     capacity: u32,
     /// Slots in use, holes included.
@@ -88,12 +128,33 @@ pub(crate) struct ArenaEntries {
     walks: u32,
     /// Buckets of the key index, which its tag and slot runs hold; 0 where there is no index.
     buckets: u32,
+    /// Iterators registered, and the slots of the iterator run.
+    iterator_count: u32,
+    iterator_capacity: u32,
 }
 
-const _: () = assert!(size_of::<ArenaEntries>() == 11 * size_of::<u32>());
+/// The record's words, in declaration order: what a snapshot writes.
+pub(crate) const RECORD_WORDS: usize = 14;
+
+const _: () = assert!(size_of::<ArenaEntries>() == RECORD_WORDS * size_of::<u32>());
 
 // SAFETY: an `ArenaEntries` holds only run ids and counts, which are integers; no address.
 unsafe impl Relocatable for ArenaEntries {}
+
+/// Allocates a run of `len` elements in `arena`, returning its raw id.
+fn alloc_run<T: Relocatable>(arena: &mut SideArena<T>, len: u32) -> u32 {
+    arena
+        .alloc(len)
+        .expect("a collection's run fits its side arena")
+        .raw()
+}
+
+/// Returns the run `raw` names, `len` elements, to `arena` for reuse; nothing for `NO_PART`.
+fn release_run<T: Relocatable>(arena: &mut SideArena<T>, raw: u32, len: u32) {
+    if let Some(id) = ArenaId::from_raw(raw) {
+        arena.release(id, len);
+    }
+}
 
 /// The run `raw` names in `arena`, `len` elements; empty where no run is held.
 fn run_of<T: Relocatable>(arena: &SideArena<T>, raw: u32, len: u32) -> &[T] {
@@ -110,12 +171,110 @@ fn run_of_mut<T: Relocatable>(arena: &mut SideArena<T>, raw: u32, len: u32) -> &
     }
 }
 
-/// Writes a hole at `slot`: the deleted key, and an undefined value where the entries hold values.
-fn write_hole(arenas: &mut CollectionArenas, entries: &ArenaEntries, slot: usize) {
-    run_of_mut(&mut arenas.keys, entries.keys, entries.capacity)[slot] = HOLE;
-    let values = run_of_mut(&mut arenas.values, entries.values, entries.capacity);
-    if let Some(value) = values.get_mut(slot) {
-        *value = Value::UNDEFINED;
+impl ArenaEntries {
+    /// The number of live entries.
+    pub(crate) fn live_count(&self) -> usize {
+        self.live as usize
+    }
+
+    /// Whether a walk holds slot positions, which a snapshot refuses.
+    pub(crate) fn is_walked(&self) -> bool {
+        self.walks != 0
+    }
+
+    /// Starts a walk that holds slot positions; pair with `end_walk`.
+    pub(crate) fn begin_walk(&mut self) {
+        self.walks += 1;
+    }
+
+    pub(crate) fn end_walk(&mut self) {
+        self.walks = self
+            .walks
+            .checked_sub(1)
+            .expect("a walk ends after it began");
+    }
+
+    /// The arena bytes the entries own, which allocation and live weight charge
+    /// (`Cell::payload_bytes`).
+    pub(crate) fn payload_bytes(&self) -> usize {
+        let value_bytes = if self.values == NO_PART {
+            0
+        } else {
+            size_of::<Value>()
+        };
+        let slot_bytes = size_of::<Value>() + value_bytes + size_of::<u32>();
+        self.capacity as usize * slot_bytes + index::bytes_of(self.buckets as usize)
+    }
+
+    /// Returns every run this record holds to its arenas, for the record's sweep or for a copy
+    /// it is replaced by. The record is not used afterwards.
+    pub(crate) fn release(&self, arenas: &mut CollectionArenas) {
+        release_run(&mut arenas.keys, self.keys, self.capacity);
+        release_run(&mut arenas.values, self.values, self.capacity);
+        release_run(&mut arenas.hashes, self.hashes, self.capacity);
+        release_run(&mut arenas.tags, self.index_tags, self.buckets);
+        release_run(&mut arenas.slots, self.index_slots, self.buckets);
+        release_run(
+            &mut arenas.iterators,
+            self.iterators,
+            self.iterator_capacity,
+        );
+    }
+
+    /// The record's words, in declaration order.
+    pub(crate) fn words(&self) -> [u32; RECORD_WORDS] {
+        [
+            self.keys,
+            self.values,
+            self.hashes,
+            self.index_tags,
+            self.index_slots,
+            self.iterators,
+            self.capacity,
+            self.len,
+            self.live,
+            self.head,
+            self.walks,
+            self.buckets,
+            self.iterator_count,
+            self.iterator_capacity,
+        ]
+    }
+
+    /// The record `words` gave.
+    pub(crate) fn from_words(words: [u32; RECORD_WORDS]) -> Self {
+        let [
+            keys,
+            values,
+            hashes,
+            index_tags,
+            index_slots,
+            iterators,
+            capacity,
+            len,
+            live,
+            head,
+            walks,
+            buckets,
+            iterator_count,
+            iterator_capacity,
+        ] = words;
+        Self {
+            keys,
+            values,
+            hashes,
+            index_tags,
+            index_slots,
+            iterators,
+            capacity,
+            len,
+            live,
+            head,
+            walks,
+            buckets,
+            iterator_count,
+            iterator_capacity,
+        }
     }
 }
 
@@ -158,257 +317,11 @@ impl ArenaEntry for (Value, Value) {
     }
 }
 
-/// The reads of a Map's or Set's entries, shared by both views.
-pub(crate) trait ReadEntries {
-    fn arenas(&self) -> &CollectionArenas;
-    fn record(&self) -> &ArenaEntries;
-
-    /// The number of live entries.
-    fn len(&self) -> usize {
-        self.record().live as usize
-    }
-
-    /// The arena bytes the entries own (`CollectionEntries::payload_bytes`).
-    fn payload_bytes(&self) -> usize {
-        let entries = self.record();
-        let value_bytes = if entries.values == NO_PART {
-            0
-        } else {
-            size_of::<Value>()
-        };
-        let slot_bytes = size_of::<Value>() + value_bytes + size_of::<u32>();
-        entries.capacity as usize * slot_bytes + index::bytes_of(entries.buckets as usize)
-    }
-
-    /// The entry at `slot`, if it is live.
-    fn get<T: ArenaEntry>(&self, slot: usize) -> Option<T> {
-        let entries = self.record();
-        if slot >= entries.len as usize {
-            return None;
-        }
-        let entry = T::at(self.arenas(), entries, slot);
-        (entry.key() != HOLE).then_some(entry)
-    }
-
-    /// The live entries in insertion order.
-    fn iter<T: ArenaEntry>(&self) -> impl Iterator<Item = T> + '_ {
-        let (arenas, entries) = (self.arenas(), *self.record());
-        (entries.head as usize..entries.len as usize)
-            .map(move |slot| T::at(arenas, &entries, slot))
-            .filter(|entry| entry.key() != HOLE)
-    }
-
-    fn to_vec<T: ArenaEntry>(&self) -> Vec<T> {
-        self.iter::<T>().collect()
-    }
-
-    /// The first live entry at or after `slot`, with its slot.
-    fn next_live<T: ArenaEntry>(&self, slot: usize) -> Option<(usize, T)> {
-        let entries = *self.record();
-        let arenas = self.arenas();
-        let start = slot.max(entries.head as usize);
-        let offset = arenas
-            .key_run(&entries)
-            .get(start..entries.len as usize)?
-            .iter()
-            .position(|&key| key != HOLE)?;
-        let found = start + offset;
-        Some((found, T::at(arenas, &entries, found)))
-    }
-
-    /// The slot of the entry whose key is `key` or one `same` accepts. `key_hash` is `key`'s
-    /// hash, under which SameValueZero-equal keys agree (`CollectionEntries::position`).
-    fn position(&self, key: Value, key_hash: u64, same: impl Fn(Value) -> bool) -> Option<usize> {
-        let hash = folded_hash(key_hash);
-        let entries = *self.record();
-        let arenas = self.arenas();
-        let keys = arenas.key_run(&entries);
-        let matches = |slot: usize| {
-            let candidate = keys[slot];
-            candidate == key || (candidate != HOLE && same(candidate))
-        };
-        if entries.buckets == 0 {
-            let hashes = &arenas.hash_run(&entries)[..entries.len as usize];
-            hashes
-                .iter()
-                .enumerate()
-                .find(|&(slot, &slot_hash)| slot_hash == hash && matches(slot))
-                .map(|(slot, _)| slot)
-        } else {
-            index::lookup(
-                arenas.tag_run(&entries),
-                arenas.slot_run(&entries),
-                hash,
-                matches,
-            )
-        }
-    }
-
-    /// The value of the live Map entry at `slot`.
-    fn value_at(&self, slot: usize) -> Value {
-        self.arenas().value_run(self.record())[slot]
-    }
-}
-
-/// A Map's or Set's entries read in place: the arenas and the record naming their runs.
-pub(crate) struct EntriesView<'a> {
-    arenas: &'a CollectionArenas,
-    entries: ArenaEntries,
-}
-
-impl<'a> EntriesView<'a> {
-    pub(crate) fn new(arenas: &'a CollectionArenas, entries: ArenaEntries) -> Self {
-        Self { arenas, entries }
-    }
-}
-
-impl ReadEntries for EntriesView<'_> {
-    fn arenas(&self) -> &CollectionArenas {
-        self.arenas
-    }
-
-    fn record(&self) -> &ArenaEntries {
-        &self.entries
-    }
-}
-
-/// A Map's or Set's entries written in place. The record it holds is the entries' state after
-/// the writes: `into_entries` hands it back to the owner.
-pub(crate) struct EntriesViewMut<'a> {
-    arenas: &'a mut CollectionArenas,
-    entries: ArenaEntries,
-}
-
-impl ReadEntries for EntriesViewMut<'_> {
-    fn arenas(&self) -> &CollectionArenas {
-        &*self.arenas
-    }
-
-    fn record(&self) -> &ArenaEntries {
-        &self.entries
-    }
-}
-
-impl<'a> EntriesViewMut<'a> {
-    pub(crate) fn new(arenas: &'a mut CollectionArenas, entries: ArenaEntries) -> Self {
-        Self { arenas, entries }
-    }
-
-    /// The record after the writes.
-    pub(crate) fn into_entries(self) -> ArenaEntries {
-        self.entries
-    }
-
-    /// Entries with distinct keys, each with its key's hash (`CollectionEntries::from_hashed`).
-    pub(crate) fn from_hashed<T: ArenaEntry>(
-        arenas: &'a mut CollectionArenas,
-        entries: impl IntoIterator<Item = (T, u64)>,
-    ) -> ArenaEntries {
-        let mut view = Self::new(arenas, ArenaEntries::default());
-        for (entry, hash) in entries {
-            view.push(entry, hash);
-        }
-        view.into_entries()
-    }
-
-    /// Appends an entry whose key is absent; `key_hash` is its key's hash.
-    pub(crate) fn push<T: ArenaEntry>(&mut self, entry: T, key_hash: u64) {
-        if self.entries.len == self.entries.capacity {
-            self.grow::<T>();
-        }
-        let slot = self.entries.len as usize;
-        entry.store(&mut *self.arenas, &self.entries, slot);
-        let hashes = run_of_mut(
-            &mut self.arenas.hashes,
-            self.entries.hashes,
-            self.entries.capacity,
-        );
-        hashes[slot] = folded_hash(key_hash);
-        self.entries.len += 1;
-        self.entries.live += 1;
-        self.index_push();
-    }
-
-    /// Deletes the live entry at `slot`, leaving a hole the index skips. Returns the compaction
-    /// it triggered, as `CollectionEntries::remove` does.
-    pub(crate) fn remove(&mut self, slot: usize) -> Option<Compaction> {
-        write_hole(&mut *self.arenas, &self.entries, slot);
-        self.entries.live -= 1;
-        if slot == self.entries.head as usize {
-            let leading = self.leading_holes(slot);
-            self.entries.head += slot_count(leading);
-        }
-        let holes = (self.entries.len - self.entries.live) as usize;
-        let live = self.entries.live as usize;
-        let compacts = self.entries.walks == 0 && holes >= MIN_COMPACTED_HOLES && holes > live;
-        compacts.then(|| self.compact())
-    }
-
-    /// Empties the entries. During a walk the slots become holes instead, so entries added
-    /// later still follow the walk's position.
-    pub(crate) fn clear(&mut self) {
-        if self.entries.walks == 0 {
-            self.entries.len = 0;
-            self.rebuild_index();
-        } else {
-            for slot in 0..self.entries.len as usize {
-                write_hole(&mut *self.arenas, &self.entries, slot);
-            }
-        }
-        self.entries.live = 0;
-        self.entries.head = self.entries.len;
-    }
-
-    /// Replaces the value of the live Map entry at `slot`, keeping its key.
-    pub(crate) fn set_value(&mut self, slot: usize, value: Value) {
-        let values = run_of_mut(
-            &mut self.arenas.values,
-            self.entries.values,
-            self.entries.capacity,
-        );
-        values[slot] = value;
-    }
-
-    /// Starts a walk that holds slot positions; pair with `end_walk`.
-    pub(crate) fn begin_walk(&mut self) {
-        self.entries.walks += 1;
-    }
-
-    pub(crate) fn end_walk(&mut self) {
-        self.entries.walks = self
-            .entries
-            .walks
-            .checked_sub(1)
-            .expect("a walk ends after it began");
-    }
-
-    /// The live entries as a new record: slots and hashes copied as they are, no key hashed
-    /// again, and no walk carried over.
-    pub(crate) fn duplicate<T: ArenaEntry>(&mut self) -> ArenaEntries {
-        let source = self.entries;
-        let arenas: &CollectionArenas = &*self.arenas;
-        let live: Vec<(T, u32)> = (source.head as usize..source.len as usize)
-            .filter_map(|slot| {
-                let entry = T::at(arenas, &source, slot);
-                (entry.key() != HOLE).then_some((entry, arenas.hash_run(&source)[slot]))
-            })
-            .collect();
-        let mut copy = EntriesViewMut::new(&mut *self.arenas, ArenaEntries::default());
-        if !live.is_empty() {
-            copy.reallocate::<T>(slot_count(live.len()));
-        }
-        for (entry, hash) in live {
-            copy.push(entry, u64::from(hash));
-        }
-        copy.into_entries()
-    }
-
-    /// The holes from `slot` on, before the first live entry.
-    fn leading_holes(&self, slot: usize) -> usize {
-        let entries = self.entries;
-        self.arenas.key_run(&entries)[slot..entries.len as usize]
-            .iter()
-            .take_while(|&&key| key == HOLE)
-            .count()
+/// Writes a hole at `slot`: the deleted key, and an undefined value where the entries hold values.
+fn write_hole(arenas: &mut CollectionArenas, entries: &ArenaEntries, slot: usize) {
+    run_of_mut(&mut arenas.keys, entries.keys, entries.capacity)[slot] = HOLE;
+    let values = run_of_mut(&mut arenas.values, entries.values, entries.capacity);
+    if let Some(value) = values.get_mut(slot) {
+        *value = Value::UNDEFINED;
     }
 }

@@ -87,10 +87,11 @@ impl SetRecord {
 impl Vm {
     /// A new Set holding the `values` a set relation found, in order.
     fn alloc_relation_set(&mut self, values: Vec<Value>) -> Value {
-        let entries = values
+        let hashed: Vec<(Value, u64)> = values
             .into_iter()
-            .map(|value| (value, self.same_value_zero_hash(value)));
-        let entries = crate::heap::CollectionEntries::from_hashed(entries).into();
+            .map(|value| (value, self.same_value_zero_hash(value)))
+            .collect();
+        let entries = self.heap.set_entries_from_hashed(hashed);
         self.heap
             .alloc_set(Self::empty_object(self.proto.set), entries)
     }

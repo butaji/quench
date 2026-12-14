@@ -71,7 +71,7 @@ use crate::bytecode::{
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
 };
 use crate::heap::{
-    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
+    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, FunctionKind,
     FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
     IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
     WeakHandle,

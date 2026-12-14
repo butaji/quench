@@ -10,10 +10,8 @@ fn parallel_mark_matches_serial_verifier(heap: &mut Heap) {
     let children = (0..PARALLEL_MARK_MINIMUM_CELLS)
         .map(|_| heap.alloc(Cell::Error("parallel survivor".into())))
         .collect::<Vec<_>>();
-    let root = heap.alloc_set(
-        plain_object(),
-        CollectionEntries::from_hashed(children.iter().map(|&child| (child, 0))).into(),
-    );
+    let entries = heap.set_entries_from_hashed(children.iter().map(|&child| (child, 0)));
+    let root = heap.alloc_set(plain_object(), entries);
 
     heap.collect([root]);
     assert!(children.iter().all(|child| heap.get(*child).is_some()));
@@ -21,16 +19,14 @@ fn parallel_mark_matches_serial_verifier(heap: &mut Heap) {
     let young = (0..128)
         .map(|_| heap.alloc(Cell::Error("remembered young survivor".into())))
         .collect::<Vec<_>>();
-    if let Some(entries) = heap.set_entries_mut(root) {
-        // The set is only traced, never searched, so the key hash is immaterial.
+    // The set is only traced, never searched, so the key hash is immaterial.
+    heap.with_set_entries_mut(root, |entries| {
         young.iter().for_each(|child| entries.push(*child, 0));
-    }
+    });
     collect_minor(heap, [root]);
     assert!(young.iter().all(|child| heap.get(*child).is_some()));
 
-    if let Some(entries) = heap.set_entries_mut(root) {
-        entries.clear();
-    }
+    heap.with_set_entries_mut(root, |entries| entries.clear());
     heap.collect([root]);
     assert!(children.iter().all(|child| heap.get(*child).is_none()));
     assert!(young.iter().all(|child| heap.get(*child).is_none()));

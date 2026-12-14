@@ -1,24 +1,20 @@
 //! The run layout of a Map's or Set's entries: growth into new runs, the key index's build and
-//! upkeep, and compaction. Every change to which runs an entry holds goes through here.
+//! upkeep, compaction, and the registered iterators. Every change to which runs an entry holds
+//! goes through here.
 
-use super::super::table::TABLE_MINIMUM_CAPACITY;
 use super::super::{Compaction, HOLE, LINEAR_SCAN_ENTRIES, index, slot_count};
-use super::{ArenaEntry, EntriesViewMut, run_of, run_of_mut};
+use super::{
+    ArenaEntries, ArenaEntry, CollectionArenas, EntriesViewMut, alloc_run, release_run, run_of,
+    run_of_mut,
+};
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
-use crate::heap::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
+use crate::heap::side_arena::{NO_PART, Relocatable, SideArena};
+use crate::value::Value;
 
-fn alloc_run<T: Relocatable>(arena: &mut SideArena<T>, len: u32) -> u32 {
-    arena
-        .alloc(len)
-        .expect("a collection's run fits its side arena")
-        .raw()
-}
-
-fn release_run<T: Relocatable>(arena: &mut SideArena<T>, raw: u32, len: u32) {
-    if let Some(id) = ArenaId::from_raw(raw) {
-        arena.release(id, len);
-    }
-}
+/// The fewest slots a slot run allocates when it first grows.
+const SLOT_MINIMUM_CAPACITY: usize = 2;
+/// The fewest iterators an iterator run allocates when it first grows.
+const ITERATOR_MINIMUM_CAPACITY: usize = 2;
 
 /// Moves the first `len` elements of the run `old` (of `old_len`) to a new run of `capacity`,
 /// then releases `old`. Returns the new run's id.
@@ -36,21 +32,21 @@ fn regrow<T: Relocatable>(
     new
 }
 
-impl EntriesViewMut<'_> {
+impl<T: ArenaEntry> EntriesViewMut<'_, T> {
     /// Grows the slot runs past their capacity, by the doubling policy the table uses.
-    pub(super) fn grow<T: ArenaEntry>(&mut self) {
+    pub(super) fn grow(&mut self) {
         let grown = grown_capacity(
             self.entries.capacity as usize,
             self.entries.len as usize + 1,
             GrowthPolicy::Double {
-                minimum: TABLE_MINIMUM_CAPACITY,
+                minimum: SLOT_MINIMUM_CAPACITY,
             },
         );
-        self.reallocate::<T>(slot_count(grown));
+        self.reallocate(slot_count(grown));
     }
 
     /// Moves the entries into new runs of `capacity` slots, then releases the old runs.
-    pub(super) fn reallocate<T: ArenaEntry>(&mut self, capacity: u32) {
+    pub(super) fn reallocate(&mut self, capacity: u32) {
         let old = self.entries;
         let arenas = &mut *self.arenas;
         self.entries.keys = regrow(&mut arenas.keys, old.keys, old.capacity, capacity, old.len);
@@ -137,7 +133,7 @@ impl EntriesViewMut<'_> {
     }
 
     /// Moves the live entries down over the holes and rebuilds the index, returning the
-    /// renumbering the registered iterators need (`CollectionEntries::compact`).
+    /// renumbering the registered iterators need (`EntriesViewMut::compact`).
     pub(super) fn compact(&mut self) -> Compaction {
         let entries = self.entries;
         let len = entries.len as usize;
@@ -176,5 +172,57 @@ impl EntriesViewMut<'_> {
             kept += 1;
         }
         slot_count(kept)
+    }
+}
+
+impl CollectionArenas {
+    /// Registers `iterator` with the collection `entries` describes, growing its run as needed.
+    /// Returns how many are registered.
+    pub(crate) fn register_iterator(
+        &mut self,
+        entries: &mut ArenaEntries,
+        iterator: Value,
+    ) -> usize {
+        if entries.iterator_count == entries.iterator_capacity {
+            let grown = grown_capacity(
+                entries.iterator_capacity as usize,
+                entries.iterator_count as usize + 1,
+                GrowthPolicy::Double {
+                    minimum: ITERATOR_MINIMUM_CAPACITY,
+                },
+            );
+            let capacity = slot_count(grown);
+            entries.iterators = regrow(
+                &mut self.iterators,
+                entries.iterators,
+                entries.iterator_capacity,
+                capacity,
+                entries.iterator_count,
+            );
+            entries.iterator_capacity = capacity;
+        }
+        let slot = entries.iterator_count as usize;
+        run_of_mut(
+            &mut self.iterators,
+            entries.iterators,
+            entries.iterator_capacity,
+        )[slot] = iterator;
+        entries.iterator_count += 1;
+        entries.iterator_count as usize
+    }
+
+    /// The registered iterators, which the caller renumbers or resets and registers again. The
+    /// iterator run is released.
+    pub(crate) fn take_iterators(&mut self, entries: &mut ArenaEntries) -> Vec<Value> {
+        let taken = self.iterator_run(entries)[..entries.iterator_count as usize].to_vec();
+        release_run(
+            &mut self.iterators,
+            entries.iterators,
+            entries.iterator_capacity,
+        );
+        entries.iterators = NO_PART;
+        entries.iterator_count = 0;
+        entries.iterator_capacity = 0;
+        taken
     }
 }

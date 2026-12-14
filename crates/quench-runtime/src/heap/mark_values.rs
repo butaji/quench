@@ -200,7 +200,7 @@ impl Heap {
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        Self::collection_edges(&collection.entries, ctx.work);
+        Self::collection_edges(&self.collection_arenas, &collection.entries, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 

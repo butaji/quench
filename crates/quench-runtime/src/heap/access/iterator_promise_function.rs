@@ -10,10 +10,8 @@ impl Heap {
         collection: Value,
         move_slot: impl Fn(usize) -> usize,
     ) {
-        let mut registered = match self.collection_storage_mut(collection) {
-            Some(CollectionStorage::Map(entries)) => entries.take_iterators(),
-            Some(CollectionStorage::Set(entries)) => entries.take_iterators(),
-            None => return,
+        let Some(mut registered) = self.take_collection_iterators(collection) else {
+            return;
         };
         // A fresh iterator may reuse a collected one's record while the old registration
         // remains: its position moves once.
@@ -25,14 +23,8 @@ impl Heap {
                 running.push(iterator);
             }
         }
-        match self.collection_storage_mut(collection) {
-            Some(CollectionStorage::Map(entries)) => running.into_iter().for_each(|it| {
-                entries.register_iterator(it);
-            }),
-            Some(CollectionStorage::Set(entries)) => running.into_iter().for_each(|it| {
-                entries.register_iterator(it);
-            }),
-            None => {}
+        for iterator in running {
+            self.register_collection_iterator(collection, iterator);
         }
     }
 

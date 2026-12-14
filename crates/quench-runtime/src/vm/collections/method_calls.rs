@@ -166,20 +166,22 @@ impl Vm {
                 let Some(index) = self.map_entry_index(this, key) else {
                     return Ok(Value::FALSE);
                 };
-                let Some(entries) = self.heap.map_entries_mut(this) else {
+                let removed = self
+                    .heap
+                    .with_map_entries_mut(this, |entries| entries.remove(index));
+                let Some(removed) = removed else {
                     unreachable!("receiver validated above")
                 };
-                if let Some(compaction) = entries.remove(index) {
+                if let Some(compaction) = removed {
                     self.heap
                         .move_collection_iterators(this, |slot| compaction.new_slot(slot));
                 }
                 Ok(Value::TRUE)
             }
             Native::MapClear => {
-                let Some(entries) = self.heap.map_entries_mut(this) else {
-                    unreachable!("receiver validated above")
-                };
-                entries.clear();
+                self.heap
+                    .with_map_entries_mut(this, |entries| entries.clear())
+                    .expect("receiver validated above");
                 self.heap.move_collection_iterators(this, |_| 0);
                 Ok(Value::UNDEFINED)
             }
@@ -266,19 +268,15 @@ impl Vm {
         let Some(index) = self.map_entry_index_hashed(this, key, key_hash) else {
             return false;
         };
-        if let Some(entries) = self.heap.map_entries_mut(this) {
-            entries.set_value(index, value);
-        }
+        self.heap
+            .with_map_entries_mut(this, |entries| entries.set_value(index, value));
         true
     }
 
     /// Appends the entry `key` → `value` to the Map `this`, whose hash of `key` is `key_hash`.
     fn push_map_entry(&mut self, this: Value, key: Value, key_hash: u64, value: Value) {
-        self.heap.grow_collection_payload(this, |storage| {
-            if let CollectionStorage::Map(entries) = storage {
-                entries.push((key, value), key_hash);
-            }
-        });
+        self.heap
+            .with_map_entries_mut(this, |entries| entries.push((key, value), key_hash));
     }
 
     fn collection_computed_callback(
@@ -337,22 +335,10 @@ impl Vm {
         collection: Value,
         mut visit: impl FnMut(&mut Self, Value, Option<Value>) -> Result<bool, JsError>,
     ) -> Result<(), JsError> {
-        self.set_collection_walk(collection, true);
+        self.heap.set_collection_walk(collection, true);
         let mut slot = 0;
         let result = loop {
-            let next = match self
-                .heap
-                .collection(collection)
-                .map(|record| &record.entries)
-            {
-                Some(CollectionStorage::Map(entries)) => entries
-                    .next_live(slot)
-                    .map(|(found, (key, value))| (found, key, Some(value))),
-                Some(CollectionStorage::Set(entries)) => entries
-                    .next_live(slot)
-                    .map(|(found, value)| (found, value, None)),
-                None => None,
-            };
+            let next = self.next_collection_entry(collection, slot);
             let Some((found, key, value)) = next else {
                 break Ok(());
             };
@@ -362,17 +348,26 @@ impl Vm {
                 outcome => break outcome.map(drop),
             }
         };
-        self.set_collection_walk(collection, false);
+        self.heap.set_collection_walk(collection, false);
         result
     }
 
-    pub(super) fn set_collection_walk(&mut self, collection: Value, active: bool) {
-        match self.heap.collection_storage_mut(collection) {
-            Some(CollectionStorage::Map(entries)) if active => entries.begin_walk(),
-            Some(CollectionStorage::Map(entries)) => entries.end_walk(),
-            Some(CollectionStorage::Set(entries)) if active => entries.begin_walk(),
-            Some(CollectionStorage::Set(entries)) => entries.end_walk(),
-            None => {}
+    /// The next live entry of the Map or Set `collection` at or after `slot`: its slot, its key
+    /// and, for a Map, its value (a Set's value is the key).
+    fn next_collection_entry(
+        &self,
+        collection: Value,
+        slot: usize,
+    ) -> Option<(usize, Value, Option<Value>)> {
+        match self.heap.map_entries(collection) {
+            Some(entries) => entries
+                .next_live(slot)
+                .map(|(found, (key, value))| (found, key, Some(value))),
+            None => self
+                .heap
+                .set_entries(collection)?
+                .next_live(slot)
+                .map(|(found, value)| (found, value, None)),
         }
     }
 

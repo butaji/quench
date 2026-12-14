@@ -15,13 +15,16 @@ impl Vm {
         let Some(index) = self.set_entry_index(this, value) else {
             return Ok(Value::FALSE);
         };
-        let Some(entries) = self.heap.set_entries_mut(this) else {
+        let Some(removed) = self
+            .heap
+            .with_set_entries_mut(this, |entries| entries.remove(index))
+        else {
             return Err(self.type_error(
                 p,
                 "Set.prototype.delete called on incompatible receiver".into(),
             ));
         };
-        if let Some(compaction) = entries.remove(index) {
+        if let Some(compaction) = removed {
             self.heap
                 .move_collection_iterators(this, |slot| compaction.new_slot(slot));
         }
@@ -48,13 +51,15 @@ impl Vm {
             Native::SetDelete => self.collection_set_delete(p, this, args),
             Native::SetClear => {
                 self.require_brand(p, this, Brand::Set, "Set.prototype.clear")?;
-                let Some(entries) = self.heap.set_entries_mut(this) else {
+                let cleared = self
+                    .heap
+                    .with_set_entries_mut(this, |entries| entries.clear());
+                if cleared.is_none() {
                     return Err(self.type_error(
                         p,
                         "Set.prototype.clear called on incompatible receiver".into(),
                     ));
-                };
-                entries.clear();
+                }
                 self.heap.move_collection_iterators(this, |_| 0);
                 Ok(Value::UNDEFINED)
             }

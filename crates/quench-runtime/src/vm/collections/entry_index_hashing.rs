@@ -16,15 +16,15 @@ impl Vm {
             Native::MapGet => {
                 let entries = self.heap.map_entries(receiver)?;
                 return Some(
-                    self.collection_entry_index(entries, key, self.same_value_zero_hash(key))
+                    self.collection_entry_index(&entries, key, self.same_value_zero_hash(key))
                         .map_or(Value::UNDEFINED, |index| entries.value_at(index)),
                 );
             }
             Native::MapHas => {
-                return Some(self.has_key(self.heap.map_entries(receiver)?, key));
+                return Some(self.has_key(&self.heap.map_entries(receiver)?, key));
             }
             Native::SetHas => {
-                return Some(self.has_key(self.heap.set_entries(receiver)?, key));
+                return Some(self.has_key(&self.heap.set_entries(receiver)?, key));
             }
             _ => {}
         }
@@ -46,9 +46,9 @@ impl Vm {
     /// Whether `key` is an entry of the collection `entries` (`Map.prototype.has`,
     /// `Set.prototype.has`), by one hash and one probe.
     #[inline(always)]
-    pub(super) fn has_key<T: crate::heap::CollectionEntry>(
+    pub(super) fn has_key<T: crate::heap::ArenaEntry>(
         &self,
-        entries: &crate::heap::CollectionEntries<T>,
+        entries: &crate::heap::EntriesView<'_, T>,
         key: Value,
     ) -> Value {
         Value::boolean(
@@ -70,11 +70,8 @@ impl Vm {
             .set_entry_index_hashed(set, value, value_hash)
             .is_none()
         {
-            self.heap.grow_collection_payload(set, |storage| {
-                if let CollectionStorage::Set(entries) = storage {
-                    entries.push(value, value_hash);
-                }
-            });
+            self.heap
+                .with_set_entries_mut(set, |entries| entries.push(value, value_hash));
         }
         true
     }
@@ -90,18 +87,14 @@ impl Vm {
         let key = canonical_collection_key(args.first().copied().unwrap_or(Value::UNDEFINED));
         let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let key_hash = self.same_value_zero_hash(key);
-        if let Some(index) = self.collection_entry_index(entries, key, key_hash) {
+        if let Some(index) = self.collection_entry_index(&entries, key, key_hash) {
             // An existing entry takes the value: the payload does not grow.
-            if let Some(entries) = self.heap.map_entries_mut(map) {
-                entries.set_value(index, value);
-            }
+            self.heap
+                .with_map_entries_mut(map, |entries| entries.set_value(index, value));
             return true;
         }
-        self.heap.grow_collection_payload(map, |storage| {
-            if let CollectionStorage::Map(entries) = storage {
-                entries.push((key, value), key_hash);
-            }
-        });
+        self.heap
+            .with_map_entries_mut(map, |entries| entries.push((key, value), key_hash));
         true
     }
 
@@ -120,7 +113,7 @@ impl Vm {
         key_hash: u64,
     ) -> Option<usize> {
         let entries = self.heap.map_entries(map)?;
-        self.collection_entry_index(entries, key, key_hash)
+        self.collection_entry_index(&entries, key, key_hash)
     }
 
     pub(super) fn set_entry_index_hashed(
@@ -130,15 +123,15 @@ impl Vm {
         key_hash: u64,
     ) -> Option<usize> {
         let entries = self.heap.set_entries(set)?;
-        self.collection_entry_index(entries, value, key_hash)
+        self.collection_entry_index(&entries, value, key_hash)
     }
 
     /// The slot of the entry whose key is SameValueZero to `key`, whose hash is `key_hash`.
     /// Inlined into every lookup, so a Map or Set read is one probe with no call.
     #[inline(always)]
-    pub(super) fn collection_entry_index<T: crate::heap::CollectionEntry>(
+    pub(super) fn collection_entry_index<T: crate::heap::ArenaEntry>(
         &self,
-        entries: &crate::heap::CollectionEntries<T>,
+        entries: &crate::heap::EntriesView<'_, T>,
         key: Value,
         key_hash: u64,
     ) -> Option<usize> {

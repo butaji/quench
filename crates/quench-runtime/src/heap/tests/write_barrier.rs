@@ -23,10 +23,8 @@ fn promoted_cells_remember_their_young_children() {
         |heap| heap.alloc_set(plain_object(), Default::default()),
         |heap| heap.alloc(Cell::Error("young child".into())),
         |heap, owner, child| {
-            if let Some(entries) = heap.set_entries_mut(owner) {
-                // The set is only traced, never searched, so the key hash is immaterial.
-                entries.push(child, 0);
-            }
+            // The set is only traced, never searched, so the key hash is immaterial.
+            heap.with_set_entries_mut(owner, |entries| entries.push(child, 0));
         },
     );
 }

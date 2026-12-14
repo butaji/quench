@@ -5,12 +5,6 @@ use super::collections::{MAP_ENTRY_KEY_INDEX, MAP_ENTRY_VALUE_INDEX};
 use super::iterators::IterationSource;
 use super::*;
 
-/// A Map's or Set's table, copied for another collection of the same kind.
-enum TableCopy {
-    Set(crate::heap::Entries<Value>),
-    Map(crate::heap::Entries<(Value, Value)>),
-}
-
 impl Vm {
     /// AddEntriesFromIterable when no step can run guest code: the adder is the intrinsic
     /// `Set.prototype.add` or `Map.prototype.set` and the iterable iterates intact
@@ -33,7 +27,7 @@ impl Vm {
         };
         match (native, kind) {
             (Native::Set, IterationSource::Set) | (Native::Map, IterationSource::Map)
-                if self.copy_collection_table(collection, iterable) =>
+                if self.heap.copy_collection_entries(collection, iterable) =>
             {
                 true
             }
@@ -90,34 +84,6 @@ impl Vm {
         for pair in pairs {
             self.map_set(collection, &pair);
         }
-        true
-    }
-
-    /// The table of `source` copied whole into the empty `collection` of the same kind (a Map
-    /// into a Map, a Set into a Set): its keys are already distinct and canonical, so no entry
-    /// is looked up or hashed again. `false` leaves `collection` as it was.
-    fn copy_collection_table(&mut self, collection: Value, source: Value) -> bool {
-        let copy = if let (Some(entries), Some(target)) = (
-            self.heap.set_entries(source),
-            self.heap.set_entries(collection),
-        ) && target.len() == 0
-        {
-            TableCopy::Set(entries.duplicate().into())
-        } else if let (Some(entries), Some(target)) = (
-            self.heap.map_entries(source),
-            self.heap.map_entries(collection),
-        ) && target.len() == 0
-        {
-            TableCopy::Map(entries.duplicate().into())
-        } else {
-            return false;
-        };
-        self.heap
-            .grow_collection_payload(collection, |storage| match (storage, copy) {
-                (CollectionStorage::Set(entries), TableCopy::Set(copy)) => *entries = copy,
-                (CollectionStorage::Map(entries), TableCopy::Map(copy)) => *entries = copy,
-                _ => unreachable!("the copy is of the collection's kind"),
-            });
         true
     }
 }
