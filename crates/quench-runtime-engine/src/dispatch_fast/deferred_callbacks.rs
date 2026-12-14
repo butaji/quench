@@ -154,12 +154,7 @@ impl Vm {
             let frame_registers = Registers(self.frames[caller].registers.as_mut_ptr());
             (*cx).root = LaneRoot::Frame(caller);
             (*cx).registers = frame_registers;
-            let this = self.frame_lane_this(caller);
-            note_frame_this(cx, self, caller, this);
-            frame_registers.set_this(this);
-            frame_registers.set_env(Value::DELETED);
-            (*cx).registers.set_capture(std::ptr::null());
-            forget_environment_walks(&mut (*cx).walks);
+            self.put_head(cx, caller, frame_registers, self.frame_head(caller));
             (*cx).memory = MemoryView::script(cx);
         }
     }

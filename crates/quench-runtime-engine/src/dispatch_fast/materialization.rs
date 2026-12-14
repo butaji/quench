@@ -1,6 +1,7 @@
 //! Materialization: turning the lane's deferred activations back into frames.
 
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::FrameHead;
 
 #[quench_macros::ext(DispatchFastMaterialization)]
 impl Vm {
@@ -175,14 +176,39 @@ impl Vm {
         unsafe {
             (*cx).root = LaneRoot::Frame(caller);
             (*cx).registers = registers;
-            let this = self.frame_lane_this(caller);
-            note_frame_this(cx, self, caller, this);
-            registers.set_this(this);
-            registers.set_env(Value::DELETED);
+            self.put_head(cx, caller, registers, self.frame_head(caller));
             (*cx).instance = Value::DELETED;
-            (*cx).registers.set_capture(std::ptr::null());
-            forget_environment_walks(&mut (*cx).walks);
         }
+    }
+
+    /// The header a lane's leave into frame `caller` rebuilds: its receiver as the lane reads it, and its
+    /// environment reset to `Value::DELETED`.
+    fn frame_head(&self, caller: usize) -> FrameHead {
+        FrameHead {
+            this: self.frame_lane_this(caller),
+            env: Value::DELETED,
+        }
+    }
+
+    /// Writes `head` into the register file `registers` of frame `caller`: the receiver and environment
+    /// context words, the frame's captures reset, and its environment walks forgotten.
+    ///
+    /// # Safety
+    ///
+    /// `cx` must be the live lane context whose registers are `registers`.
+    pub(crate) unsafe fn put_head(
+        &self,
+        cx: *mut LaneContext,
+        caller: usize,
+        registers: Registers,
+        head: FrameHead,
+    ) {
+        note_frame_this(cx, self, caller, head.this);
+        registers.set_this(head.this);
+        registers.set_env(head.env);
+        registers.set_capture(std::ptr::null());
+        // SAFETY: as the caller guarantees.
+        unsafe { forget_environment_walks(&mut (*cx).walks) };
     }
 
     /// Makes the frame of `activation`, the `depth`th of the lane's activations from the bottom, and its

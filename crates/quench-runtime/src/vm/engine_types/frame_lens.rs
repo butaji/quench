@@ -22,6 +22,14 @@ pub struct FrameMap {
     pub live: Box<[(u16, Home)]>,
 }
 
+/// The frame header a leave rebuilds with its register file: the receiver and environment the
+/// frame's context words hold, which a leave resets to what its frame gives (`put_head`).
+#[derive(Clone, Copy)]
+pub struct FrameHead {
+    pub this: Value,
+    pub env: Value,
+}
+
 /// Writes each live register of `map` into `registers` from its home, as `read` gives it. A home
 /// that `read` does not give leaves its register as it is.
 pub fn put(map: &FrameMap, read: impl Fn(Home) -> Option<Value>, registers: &mut [Value]) {
