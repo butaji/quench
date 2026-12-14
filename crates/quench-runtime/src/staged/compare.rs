@@ -387,7 +387,9 @@ pub enum Held {
 /// where `absent_equal`, two absent-capable Numbers (`Absent`); two words or two bytes by identity.
 pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact> {
     let number = |held: Held| matches!(held, Held::Int32 | Held::Float64 | Held::Optional);
-    if absent_equal && number(left) && number(right) {
+    // Converting two optional integers to binary64 would make two
+    // missing values compare as NaNs. Equality must retain their kinds.
+    if (left, right) == (Held::Optional, Held::Optional) || (absent_equal && number(left) && number(right)) {
         return Some(PairFact::Absent);
     }
     match (left, right) {

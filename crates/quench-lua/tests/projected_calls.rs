@@ -457,3 +457,30 @@ fn only_a_presence_test_can_erase_a_dynamic_number() {
         assert_eq!(recognized, expected, "{source}");
     }
 }
+
+#[test]
+fn number_choices_preserve_zero_fraction_and_absence() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    for (left, right, expected) in [
+        ("1", "0", Some(NumberHeld::Int32)),
+        ("0", "bad", Some(NumberHeld::Optional)),
+        ("-0.0", "0", Some(NumberHeld::Float64)),
+        ("1", "2.25", Some(NumberHeld::Float64)),
+        ("-0.0", "bad", None),
+        ("1.25", "bad", None),
+        ("9007199254740993", "bad", None),
+    ] {
+        let bodies = project(&format!(
+            "local t = arg[1] and '{left}' or '{right}' return tonumber(t)"
+        ));
+        let entry = bodies[0].as_ref().unwrap();
+        let held = effects(entry).find_map(|effect| match effect {
+            Effect::Choice(choice) => Some(choice.held),
+            _ => None,
+        });
+        assert_eq!(held, expected, "{left} / {right}");
+        if let Some(held) = held {
+            assert_eq!(entry.returned.number_held(), Some(held));
+        }
+    }
+}

@@ -15,12 +15,17 @@ impl<H: Homes> ClosedFrame<'_, H> {
         Some(staged::abstract_frame::constant_word((self.context.constant_at?)(index)?).1)
     }
 
-    pub(super) fn pointer_pair(&self, operands: [Operand; 2]) -> bool {
-        let types = operands.map(|operand| self.word_type(operand));
-        types
-            .iter()
-            .any(|ty| ty.is_some_and(|ty| ty != Type::NEVER && ty.is_subtype(Type::NULLISH)))
-            || types.iter().all(|ty| ty.is_some_and(text_word))
+    pub(super) fn pointer_pair(&self, operands: [Operand; 2], reps: [Rep; 2]) -> bool {
+        let missing = |operand| self.word_type(operand).is_some_and(|ty| ty != Type::NEVER && ty.is_subtype(Type::NULLISH));
+        match reps {
+            [Rep::Optional, Rep::Word] => missing(operands[1]),
+            [Rep::Word, Rep::Optional] => missing(operands[0]),
+            [Rep::Word, Rep::Word] => {
+                operands.into_iter().any(missing)
+                    || operands.into_iter().all(|op| self.word_type(op).is_some_and(text_word))
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn compare_pointer(
@@ -30,7 +35,21 @@ impl<H: Homes> ClosedFrame<'_, H> {
         strict: bool,
     ) -> Option<ir::Value> {
         let [left, right] = operands;
-        let words = [self.operand(stage, left)?.0, self.operand(stage, right)?.0];
+        let pair = [self.operand(stage, left)?, self.operand(stage, right)?];
+        // The pointer-pair proof allows a numeric word only opposite a
+        // nullish operand. Its sentinel is encoded in the numeric domain.
+        if let [(optional, Rep::Optional), (missing, Rep::Word)]
+            | [(missing, Rep::Word), (optional, Rep::Optional)] = pair
+        {
+            return Some(if strict {
+                let expected = closed_code::optional_of_absent(stage.builder, missing);
+                stage.eq(optional, expected)
+            } else {
+                let present = closed_code::optional_present(stage.builder, optional);
+                stage.not(present)
+            });
+        }
+        let words = pair.map(|(word, _)| word);
         let mut equal = stage.eq(words[0], words[1]);
         if !strict {
             let [a, b] = words.map(|word| absent(stage, word));

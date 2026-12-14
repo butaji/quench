@@ -17,7 +17,7 @@ impl Definer<'_, '_, '_> {
         let (value, held) = homes
             .read(builder, operand)
             .ok_or("an operand no word holds")?;
-        super::homes::convert(builder, value, held, rep)
+        quench_layers::engine::closed::convert(builder, value, held, rep)
             .map_err(|_| format!("a {held:?} passed as a {rep:?}"))
     }
 }

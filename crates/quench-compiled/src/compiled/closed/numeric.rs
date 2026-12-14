@@ -61,7 +61,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         let words = [left, right];
         let (_, left) = self.operand(stage, left)?;
         let (_, right) = self.operand(stage, right)?;
-        if (left, right) == (Rep::Word, Rep::Word) && self.pointer_pair(words) {
+        if self.pointer_pair(words, [left, right]) {
             return Some(PairFact::Pointer);
         }
         let absent_equal = self.plans.absence == Absence::Equal;

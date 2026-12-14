@@ -220,12 +220,12 @@ impl<H: Homes> ClosedFrame<'_, H> {
             return None;
         };
         let literal = self.homes.string_address(stage.builder, choice.literal)?;
-        let (equal, rep) = immediate(stage.builder, choice.results[0])?;
-        let (other, alternative) = immediate(stage.builder, choice.results[1])?;
-        if rep != alternative {
-            return None;
-        }
-        let word = choice.select(stage, input, literal, [equal, other]);
+        let rep = Rep::from(choice.held);
+        let [equal, other] = choice.results.map(|value| {
+            let (word, from) = immediate(stage.builder, value)?;
+            convert(stage.builder, word, from, rep).ok()
+        });
+        let word = choice.select(stage, input, literal, [equal?, other?]);
         self.homes.write(stage.builder, result, word, rep);
         Some(word)
     }

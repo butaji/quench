@@ -85,6 +85,7 @@ pub struct LiteralChoice {
     pub source: Register,
     pub literal: u32,
     pub results: [crate::Value; 2],
+    pub held: crate::staged::closed_numbers::NumberHeld,
 }
 
 impl LiteralChoice {

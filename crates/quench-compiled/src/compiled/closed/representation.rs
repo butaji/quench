@@ -1,5 +1,6 @@
 //! Representation decisions shared by registers, fields and captured cells.
-use super::{Rep, text_word};
+use super::{Builder, Rep, closed_code as code, ir, text_word};
+use quench_runtime::staged::closed_numbers::NumberHeld;
 use quench_runtime::ValueType;
 use quench_runtime::staged::abstract_frame::Slot;
 use quench_runtime::staged::abstract_stage::Abstract;
@@ -17,9 +18,6 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     }
     if let Some(rep) = scalar(slot) {
         return Ok(Some(rep));
-    }
-    if slot.ty == optional() && slot.value.reals().int32().is_some() {
-        return Ok(Some(Rep::Optional));
     }
     let objects = Type::language(ValueType::Object).join(Type::NULLISH);
     if slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
@@ -46,11 +44,8 @@ pub fn optional() -> Type {
 }
 
 fn scalar(slot: Slot) -> Option<Rep> {
-    if int32_slot(slot) {
-        return Some(Rep::Int32);
-    }
-    if slot.ty.is_subtype(Type::NUMBER) {
-        return Some(Rep::Float64);
+    if let Some(held) = slot.number_held() {
+        return Some(held.into());
     }
     if slot.ty.is_subtype(Type::language(ValueType::Boolean)) {
         return Some(Rep::Byte);
@@ -81,8 +76,7 @@ pub fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
 
 /// Whether the solve proves the value it holds in `slot` an int32, the proof `rep_of` takes.
 pub fn int32_slot(slot: Slot) -> bool {
-    let number = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::NUMBER);
-    number && (slot.ty.int_range().is_some() || slot.value.reals().int32().is_some())
+    slot.number_held() == Some(NumberHeld::Int32)
 }
 
 /// Only residual parameters need a machine argument. An environment
@@ -116,4 +110,35 @@ pub fn parameter_homes(
         }
     }
     Ok(homes)
+}
+
+impl From<NumberHeld> for Rep {
+    fn from(held: NumberHeld) -> Self {
+        match held {
+            NumberHeld::Int32 => Self::Int32,
+            NumberHeld::Float64 => Self::Float64,
+            NumberHeld::Optional => Self::Optional,
+        }
+    }
+}
+
+/// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64
+/// narrowed, either as the int32-or-`undefined` word, that word as a Number, `undefined`'s or `null`'s word as its
+/// absent int32. A narrowed value is read only where the solve proves it an int32, so the truncation is exact.
+/// `Err` names a home a value of another class reaches.
+pub fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep) -> Result<ir::Value, Rep> {
+    Ok(match (rep, home) {
+        (rep, home) if rep == home => value,
+        (Rep::Int32, Rep::Float64) => code::widen(builder, value),
+        (Rep::Float64, Rep::Int32) => code::narrow(builder, value),
+        (Rep::Int32, Rep::Optional) => code::optional_of_int32(builder, value),
+        (Rep::Float64, Rep::Optional) => code::optional_of_number(builder, value),
+        (Rep::Optional, Rep::Float64) => code::optional_number(builder, value),
+        (Rep::Optional, Rep::Int32) => {
+            let number = code::optional_number(builder, value);
+            code::narrow(builder, number)
+        }
+        (Rep::Word, Rep::Optional) => code::optional_of_absent(builder, value),
+        (_, home) => return Err(home),
+    })
 }

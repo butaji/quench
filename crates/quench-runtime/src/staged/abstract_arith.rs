@@ -381,21 +381,17 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         [left, right]: [Operand; 2],
     ) -> Option<super::compare::PairFact> {
         let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
-        if left == right && left == Type::language(ValueType::Boolean) {
-            return Some(super::compare::PairFact::Boolean);
+        if number_and_absent(left, right) {
+            return Some(super::compare::PairFact::Absent);
         }
-        match (
-            left.is_int32() && right.is_int32(),
-            left.is_subtype(Type::NUMBER) && right.is_subtype(Type::NUMBER),
-        ) {
-            (true, _) => Some(super::compare::PairFact::Number(super::Domain::Int32)),
-            (_, true) => Some(super::compare::PairFact::Number(super::Domain::Float64)),
-            _ if number_and_absent(left, right) => Some(super::compare::PairFact::Absent),
-            _ => None,
-        }
+        // A plain number read requires a Number proof on both sides.
+        // An optional operand has that proof only on its present edge.
+        let domains = [left, right].map(comparison_domain);
+        let optional = domains.contains(&super::compare::Held::Optional);
+        super::compare::pair_fact(domains[0], domains[1], optional)
     }
-    /// A number is never `null` or `undefined`, strictly or loosely: the pair of a number and an
-    /// absent value is unequal by its types.
+    /// A number and a missing value differ. Two optional values can
+    /// agree on either outcome, so the solve must retain both edges.
     #[cfg(not(stencil_build))]
     fn absent_equal(
         &mut self,
@@ -404,7 +400,11 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         _strict: bool,
     ) -> Option<AbstractCond> {
         let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
-        number_and_absent(left, right).then_some(AbstractCond::False)
+        Some(if number_and_absent(left, right) {
+            AbstractCond::False
+        } else {
+            AbstractCond::Unknown
+        })
     }
 }
 
@@ -413,4 +413,20 @@ fn number_and_absent(left: Type, right: Type) -> bool {
     let number = |ty: Type| ty.is_int32() || ty.is_subtype(Type::NUMBER);
     let absent = |ty: Type| ty.is_subtype(Type::NULLISH);
     (number(left) && absent(right)) || (absent(left) && number(right))
+}
+
+/// Classify only domains the abstract frame can prove without a machine home.
+fn comparison_domain(ty: Type) -> super::compare::Held {
+    use super::compare::Held;
+    if ty.is_int32() {
+        Held::Int32
+    } else if ty.is_subtype(Type::NUMBER) {
+        Held::Float64
+    } else if ty == Type::NUMBER.join(Type::UNDEFINED) {
+        Held::Optional
+    } else if ty == Type::language(ValueType::Boolean) {
+        Held::Byte
+    } else {
+        Held::Other
+    }
 }
