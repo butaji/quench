@@ -32,7 +32,7 @@ const ROOT_DEPTH: usize = 2;
 pub struct Config {
     /// Parallel jobs for cargo and for the conformance runs.
     pub jobs: usize,
-    /// Only the lint, census and C-parity steps.
+    /// Only the lint and C-parity steps.
     pub quick: bool,
     /// Write ratchet entries that have no value yet (a recorded value is never changed).
     pub record: bool,

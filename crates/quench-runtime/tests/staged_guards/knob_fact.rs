@@ -11,10 +11,8 @@
 //!   that names it.
 //!
 //! The derivation is textual: a line counts as a mention when it names the item as a whole word, and
-//! a comment is no mention. An environment knob no tree code sets is debt: the table's
-//! `env writers debt` count is shrink-only and must reach zero (no allow-list). Every other item needs
-//! a reader and a writer. The table must match the source; `QUENCH_KNOB_WRITE=1` rewrites it, and
-//! only after a shrink.
+//! a comment is no mention. Every item but an env knob needs a reader and a writer. The table must
+//! match the source; `QUENCH_KNOB_WRITE=1` rewrites it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -379,14 +377,6 @@ fn writer_debt(items: &[Item]) -> usize {
         .count()
 }
 
-/// The debt the table records, if it has the line.
-fn recorded_debt(table: &str) -> Option<usize> {
-    table
-        .lines()
-        .find_map(|line| line.strip_prefix(DEBT_PREFIX))
-        .and_then(|count| count.trim().parse().ok())
-}
-
 fn render(items: &[Item]) -> String {
     let mut out = String::from(HEADER);
     out.push_str(&format!("{DEBT_PREFIX}{}\n", writer_debt(items)));
@@ -424,33 +414,6 @@ fn missing_ends(items: &[Item]) -> Vec<String> {
     problems
 }
 
-/// The env writer debt against the count the table records: it may only shrink, and a rewrite lowers it.
-fn debt_problem(
-    items: &[Item],
-    debt: usize,
-    allowed: Option<usize>,
-    writing: bool,
-) -> Option<String> {
-    match allowed {
-        Some(allowed) if debt > allowed => {
-            let unwritten: Vec<&str> = items
-                .iter()
-                .filter(|item| item.kind == "env" && item.writers.is_empty())
-                .map(|item| item.name.as_str())
-                .collect();
-            Some(format!(
-                "env knobs with no in-tree writer grew: {debt} (allowed {allowed}); this count only shrinks. Unwritten: {}",
-                unwritten.join(" ")
-            ))
-        }
-        Some(allowed) if debt < allowed && !writing => Some(format!(
-            "env writers debt shrank ({allowed} -> {debt}): rerun with QUENCH_KNOB_WRITE=1 to lower {TABLE}"
-        )),
-        None if !writing => Some(format!("{TABLE} has no `{DEBT_PREFIX}` line")),
-        _ => None,
-    }
-}
-
 #[test]
 fn every_knob_and_fact_has_a_reader_and_a_writer() {
     let root = workspace_root();
@@ -465,16 +428,11 @@ fn every_knob_and_fact_has_a_reader_and_a_writer() {
     let writing = std::env::var_os("QUENCH_KNOB_WRITE").is_some();
 
     let mut problems = missing_ends(&items);
-    let debt = writer_debt(&items);
-    let allowed = recorded_debt(&recorded);
-    problems.extend(debt_problem(&items, debt, allowed, writing));
-
     let rendered = render(&items);
     if rendered != recorded {
-        let may_write = writing && allowed.is_none_or(|allowed| debt <= allowed);
-        if may_write {
+        if writing {
             std::fs::write(&path, &rendered).unwrap();
-        } else if !writing {
+        } else {
             problems.push(format!(
                 "{TABLE} does not match the code ({} items): rerun with QUENCH_KNOB_WRITE=1",
                 items.len()

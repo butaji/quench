@@ -1,5 +1,5 @@
 # Programs a higher tier runs in more instructions than the tier under it (quench-gate step `tier-order`).
-# One `program higher>lower` per line. The list may only shrink; quench-lint --census counts it.
+# One `program higher>lower` per line. The list may only shrink.
 crc b-jit>no-jit
 deltablue b-jit>no-jit
 deltablue default>b-jit
