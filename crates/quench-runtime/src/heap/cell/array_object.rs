@@ -269,16 +269,6 @@ impl ArrayObject {
         self.object
             .replace_element_in_place_where(true, index, value)
     }
-
-    /// The first value of the backing this array alone owns, which an array storage proof
-    /// replaces elements through (`ArrayStorageProofs::replace`); `None` where it is shared.
-    #[inline(always)]
-    pub(crate) fn unique_values(&mut self) -> Option<std::ptr::NonNull<Value>> {
-        if self.is_inline_elements() {
-            return None;
-        }
-        self.elements_raw_mut().unique_values()
-    }
 }
 
 impl Clone for ArrayObject {

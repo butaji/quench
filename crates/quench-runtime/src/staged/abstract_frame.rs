@@ -191,18 +191,6 @@ impl AbstractFrame {
         }
     }
 
-    /// Mirror the reserved register initialized by VM activation. Seed it before
-    /// binding arguments, leaving every other incoming fact untouched.
-    pub(super) fn initialize_receiver(&mut self, function: &crate::bytecode::Function) {
-        if let Some(register) = function.undefined_register
-            && let Some(slot) = self.slots.get_mut(usize::from(register))
-        {
-            let constant = Constant::untyped(function.initial_register.value());
-            let (value, ty) = constant_word(constant);
-            *slot = Slot { value, ty };
-        }
-    }
-
     pub(super) fn slot(&self, register: Register) -> Slot {
         self.slots
             .get(usize::from(register))
@@ -240,6 +228,19 @@ impl AbstractFrame {
 
     /// The pointwise join with `other`: the registers and receiver either path reaches.
     pub fn join(&mut self, stage: &mut Abstract, other: &Self) -> bool {
+        self.merge(stage, other, false)
+    }
+
+    /// A call entry can be recursive. Only backedges can cycle within a body.
+    /// Count actual growth on every edge, including forward edges.
+    pub(super) fn join_round(&mut self, stage: &mut Abstract, incoming: &Self, cyclic: bool) -> bool {
+        let widen = cyclic && crate::dataflow::widens_at(self.rounds + 1);
+        let grew = self.merge(stage, incoming, widen);
+        self.rounds += u32::from(grew);
+        grew
+    }
+
+    fn merge(&mut self, stage: &mut Abstract, other: &Self, widen: bool) -> bool {
         let this = self.this.join(stage, other.this);
         let mut grew = this != self.this;
         self.this = this;
@@ -248,13 +249,8 @@ impl AbstractFrame {
         self.stored.retain(|binding| other.stored.contains(binding));
         grew |= self.stored.len() != before;
         grew |= self.copies.intersect(&other.copies);
-        grew |= self.slots.merge(&other.slots, |old, incoming| old.join(stage, incoming));
+        grew |= self.slots.join(stage, &other.slots, widen);
         grew
-    }
-
-    /// Widen only changed registers.
-    pub fn widen(&mut self, before: &Registers) {
-        self.slots.merge(before, Slot::widened);
     }
 
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
@@ -374,17 +370,23 @@ impl Frame<Abstract> for AbstractFrame {
             Some(_) => int_type(value),
             None => fact,
         };
-        let Some(slot) = self.slots.get_mut(usize::from(register)) else {
+        let at = usize::from(register);
+        let Some(&slot) = self.slots.get(at) else {
             return;
         };
         self.copies.forget(register);
-        *slot = match stage.undecided() {
+        let written = match stage.undecided() {
             false => Slot { value, ty },
             true => Slot {
                 value: stage.join(slot.value, value),
                 ty: slot.ty.join(ty),
             },
         };
+        // Even an equal write killed the copy relation, but changing no
+        // facts need not detach a page shared with the entry snapshot.
+        if written != slot {
+            self.slots[at] = written;
+        }
     }
     fn move_register(&mut self, stage: &mut Abstract, to: Register, from: Register) -> AbstractValue {
         let slot = self.slot(from);

@@ -34,6 +34,18 @@ pub enum Stored {
     Field(super::abstract_stage::Site, Atom),
 }
 
+impl Stored {
+    /// Only cells with the same identity in caller and callee can carry
+    /// definite initialization across a synchronous call in either direction.
+    /// Field reads recheck singleton ownership, escape and possible deletion.
+    pub(super) fn shared(cells: &[Self]) -> impl Iterator<Item = Self> + '_ {
+        cells.iter().copied().filter(|cell| match cell {
+            Self::Binding(_) | Self::Field(..) => true,
+            Self::Local(_) | Self::Captured(_) => false,
+        })
+    }
+}
+
 mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
