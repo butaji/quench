@@ -229,6 +229,9 @@ fn call_native_getter(
     getter: Value,
     base: Value,
 ) -> Result<(Registers, Ip), Ip> {
+    // A native getter can leave the lane and observe its caller, just as a
+    // script getter can. Promote the reading leaf before entering the native.
+    materialize_running_leaf_in_lane(cx);
     let Some(FunctionRecord {
         kind: FunctionKind::Native(native),
         ..
