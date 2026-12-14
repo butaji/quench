@@ -142,3 +142,37 @@ fn an_integer_line_preserves_the_hosts_output_contract() {
         assert_eq!(line, direct, "{arguments}");
     }
 }
+
+#[test]
+fn numeral_payloads_preserve_integer_limits_and_float_signs() {
+    use quench_runtime::Host;
+    use quench_runtime::staged::host_rows::{HostRow, ParsedNumber};
+    let host = LuaHost::new("numbers.lua", vec![]);
+    let id = quench_lua::stdlib::TONUMBER_ID;
+    let Some(HostRow::ParseNumber(parser)) = host.function_row(id.0 as usize) else {
+        panic!("missing conversion row");
+    };
+    for (text, value) in [
+        ("  +9223372036854775807 ", i64::MAX),
+        ("-9223372036854775808", i64::MIN),
+        ("-0", 0),
+        ("0xffffffffffffffff", -1),
+        ("-0X10000000000000001", -1),
+        ("-0x8000000000000000", i64::MIN),
+    ] {
+        assert!(matches!(parser.parse(text), Some(ParsedNumber::Int(n)) if n == value), "{text}");
+    }
+    for (text, value) in [
+        ("9223372036854775808", i64::MAX as f64),
+        ("-9223372036854775809", i64::MIN as f64),
+        ("-0.0", -0.0),
+        ("-0x0p0", -0.0),
+        ("0x1.ep+1", 3.75),
+    ] {
+        let Some(ParsedNumber::Float(n)) = parser.parse(text) else { panic!("{text}") };
+        assert_eq!(n.to_bits(), value.to_bits(), "{text}");
+    }
+    for text in ["-", "0x", "1.0e", "1 2", "7\0", "１２"] {
+        assert!(parser.parse(text).is_none(), "{text}");
+    }
+}
