@@ -153,6 +153,23 @@ pub(crate) fn start_called_generator(
     i: &LaneInstruction,
     callee: Value,
 ) -> Option<Resumed> {
+    // SAFETY: the call's window is registers of the running function, copied before the
+    // generator's frame takes them.
+    let arguments = unsafe { call_window_in_lane(r, i) };
+    start_passed_generator(cx, ip, i, (callee, r.get(i.c)), arguments)
+}
+
+/// `start_called_generator` over the `passed` values with receiver `this`, which a forwarded or
+/// applied call passes (`passed_frame_call_in_lane`). The values are copied before the generator's
+/// frame takes them.
+#[inline(never)]
+pub(crate) fn start_passed_generator(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    (callee, this): (Value, Value),
+    passed: &[Value],
+) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let returns = i.returns_from_frame();
     if !unsafe { hosts_script_calls_in_lane(cx) }
@@ -166,12 +183,8 @@ pub(crate) fn start_called_generator(
     if program != unsafe { (*cx).program } || !body.is_generator || body.parameter_end_pc != 0 {
         return None;
     }
-    // SAFETY: the call's window is registers of the running function, copied before the
-    // generator's frame takes them.
-    let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(unsafe {
-        call_window_in_lane(r, i)
-    });
-    let (this, context) = (r.get(i.c), CallContext::user_function(function, callee));
+    let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(passed);
+    let context = CallContext::user_function(function, callee);
     match unwound_in_place(cx, ip, |vm, code| {
         vm.call_generator(code, function, env, this, arguments.as_slice(), context)
     }) {

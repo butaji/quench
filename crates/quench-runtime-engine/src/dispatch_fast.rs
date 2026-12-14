@@ -431,9 +431,9 @@ pub(crate) use {
 };
 
 /// The activation of a `passed_target_in_lane` with receiver `this` and the `passed` values:
-/// an environment activation, a plain call's push where the callee keeps nothing past its
-/// parameters, or a keeping one, which keeps them; either may enter another program
-/// (`Completion::Cross`).
+/// an environment activation, a settling one (`begin_settling_in_lane`), a plain call's push where
+/// the callee keeps nothing past its parameters, or a keeping one, which keeps them; either may
+/// enter another program (`Completion::Cross`).
 #[inline(always)]
 pub(crate) fn activate_passed_in_lane(
     cx: *mut LaneContext,
@@ -443,6 +443,11 @@ pub(crate) fn activate_passed_in_lane(
     passed: &[Value],
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
+    if target.entry == CallEntry::Settles {
+        // The promise's allocation follows the read, so a listed call's `Listed::Held` values are copied.
+        let values = quench_runtime::vm::call_arguments::CallArguments::from_slice(passed);
+        return begin_settling_in_lane(cx, (r, ip), target, values.as_slice(), this);
+    }
     if target.entry == CallEntry::Environment {
         return quench_runtime::staged::call_activation::step_activation_of(
             &mut quench_runtime::staged::Concrete::new(std::ptr::null()),

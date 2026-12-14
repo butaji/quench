@@ -292,56 +292,95 @@ script_handler! {
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
-        let returns = i.returns_from_frame();
-        // A returning call of a body that may suspend takes the general path, as
-        // `Vm::try_settling_call` declines it: the general loop's `Await` makes the
-        // continuation only for a call whose caller keeps its result, and a caller that returns
-        // the promise would otherwise suspend with it ("await requires async continuation").
-        if ImmediateLayout::argument_count(i.imm()) > target.params
-            || (returns && (!returning_call_admitted(cx) || settling_body_suspends(cx, &target)))
-            || vm.scope.with_entered
-            || vm.host.observes_promise_lifecycle()
-        {
-            return exit(ip);
-        }
-        if !activation_room_in_lane(vm, &target) {
-            return script_call_frame_in_lane(ip, usize::from(target.room));
-        }
         let Some(this) = call_this_in_lane(vm, &target, r.get(i.c)) else {
             return exit(ip);
         };
-        // Without lifecycle hooks the promise's allocation runs no guest code and collects
-        // nothing (`note_allocation` makes a collection due at the next frame boundary).
-        let root = if ImmediateLayout::call_result_awaited_in_lane(i.imm()) {
-            None
-        } else {
-            let Ok(promise) = vm.promise_object() else {
-                return exit(ip);
-            };
-            note_allocation(vm);
-            Some(vm.hold_root(promise))
-        };
-        let (registers, base) = if target.settles_in_environment() {
-            // SAFETY: the call's window is registers of the running function.
-            let passed = unsafe { call_window_in_lane(r, i) };
-            match activate_settling_environment(cx, r, ip, &target, passed, this) {
-                Ok(entered) => entered,
-                Err(next) => {
-                    // A refused activation releases the promise's root before any effect.
-                    if let Some(root) = root {
-                        vm.drop_root(root);
-                    }
-                    return next;
-                }
-            }
-        } else {
-            let arguments = ImmediateLayout::call_window_base(i.imm());
-            push_activation_in_lane::<false, true>(cx, r, ip, &target, arguments, this, false)
-        };
-        // The promise rides in the activation's side record (one-frame-one-call.md F4 (3)).
-        vm.lane_stack.attach_payload(SidePayload::Settles(root));
-        next!(cx, registers, base, Carried::script_in(cx, view))
+        // SAFETY: the call's window is registers of the running function.
+        let passed = unsafe { call_window_in_lane(r, i) };
+        match begin_settling_in_lane(cx, (r, ip), &target, passed, this) {
+            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
+            Err(next) => next,
+        }
     }
+}
+
+/// Begins the settling call of `target` at the call record `ip` of registers `r`, passed the
+/// `passed` values with receiver `this`: the call makes its promise first, as `Vm::try_settling_call`
+/// does, then activates the body, whose return settles it (`Completion::SettlesPromise`,
+/// `SidePayload::Settles`). Shared by a call window (`script_call_settles_miss`) and a passed list
+/// (`activate_passed_in_lane`). `Err` is the record to continue at, before any effect, for a call
+/// passing values past the parameters, a `with` scope, a host observing promise lifecycles, a
+/// returning call whose body may suspend, or a lane without room (which grows first).
+pub(crate) fn begin_settling_in_lane(
+    cx: *mut LaneContext,
+    (r, ip): (Registers, Ip),
+    target: &ScriptCallTarget,
+    passed: &[Value],
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    let vm = unsafe { vm(cx) };
+    if !settling_admitted_in_lane(cx, ip, target, passed.len()) {
+        return Err(exit(ip));
+    }
+    if !activation_room_in_lane(vm, target) {
+        return Err(script_call_frame_in_lane(ip, usize::from(target.room)));
+    }
+    let root = settling_root_in_lane(vm, ip)?;
+    match settling_entry_in_lane(cx, (r, ip), target, passed, this) {
+        Ok(entered) => {
+            // The promise rides in the activation's side record (one-frame-one-call.md F4 (3)).
+            vm.lane_stack.attach_payload(SidePayload::Settles(root));
+            Ok(entered)
+        }
+        Err(next) => {
+            // A refused activation releases the promise's root before any effect.
+            if let Some(root) = root {
+                vm.drop_root(root);
+            }
+            Err(next)
+        }
+    }
+}
+
+/// Whether a settling call of `target` at the call record `ip` passing `argc` values may begin in the
+/// lane: it passes at most the target's parameters, a returning call's body does not suspend
+/// (`settling_body_suspends`), and no `with` scope or host lifecycle observer is active.
+fn settling_admitted_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    argc: usize,
+) -> bool {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: `ip` is a call record of the running view.
+    let returns = unsafe { (*ip).returns_from_frame() };
+    // A returning call of a body that may suspend takes the general path, as
+    // `Vm::try_settling_call` declines it: the general loop's `Await` makes the
+    // continuation only for a call whose caller keeps its result, and a caller that returns
+    // the promise would otherwise suspend with it ("await requires async continuation").
+    argc <= usize::from(target.params)
+        && (!returns || returning_call_admitted(cx) && !settling_body_suspends(cx, target))
+        && !vm.scope.with_entered
+        && !vm.host.observes_promise_lifecycle()
+}
+
+/// The activation of settling `target` at `ip` with `passed` and receiver `this`: its environment
+/// activation, or a plain push that keeps no values past the parameters.
+fn settling_entry_in_lane(
+    cx: *mut LaneContext,
+    (r, ip): (Registers, Ip),
+    target: &ScriptCallTarget,
+    passed: &[Value],
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    if target.settles_in_environment() {
+        return activate_settling_environment(cx, r, ip, target, passed, this);
+    }
+    let argc = u16::try_from(passed.len()).unwrap_or(u16::MAX);
+    Ok(
+        LanePlainEntry::<false, true>::new(cx, (r, ip), target, passed.as_ptr(), (this, false))
+            .enter(argc),
+    )
 }
 
 /// `activate_in_lane` past its checks: the call passes at most `target`'s parameters, the lane
@@ -351,7 +390,7 @@ script_handler! {
 /// callers (the fast call forms) have sent another program's target to the general form
 /// (`crosses_in_lane`).
 #[inline(always)]
-pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
+pub(super) fn push_activation_in_lane<const GENERAL: bool>(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
@@ -369,7 +408,7 @@ pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
     };
     step_entry_of(
         &mut Concrete::new(std::ptr::null()),
-        &mut LanePlainEntry::<GENERAL, SETTLES> {
+        &mut LanePlainEntry::<GENERAL, false> {
             cx,
             r,
             ip,
@@ -380,6 +419,25 @@ pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
         },
         (argc, ()),
     )
+}
+
+/// The promise a settling call at `ip` makes (`Vm::promise_object`) and roots, unless its result is
+/// awaited in the lane, which keeps none. Without lifecycle hooks the allocation runs no guest code
+/// and collects nothing (`note_allocation` makes a collection due at the next frame boundary). `Err`
+/// is the record to continue at when the promise cannot be made.
+fn settling_root_in_lane(
+    vm: &mut Vm,
+    ip: Ip,
+) -> Result<Option<quench_runtime::tier_surface::RootId>, Ip> {
+    // SAFETY: `ip` is a call record of the running view.
+    if ImmediateLayout::call_result_awaited_in_lane(unsafe { (*ip).imm() }) {
+        return Ok(None);
+    }
+    let Ok(promise) = vm.promise_object() else {
+        return Err(exit(ip));
+    };
+    note_allocation(vm);
+    Ok(Some(vm.hold_root(promise)))
 }
 
 /// The environment activation (`activate_environment_in_lane`) of settling `target`, called at

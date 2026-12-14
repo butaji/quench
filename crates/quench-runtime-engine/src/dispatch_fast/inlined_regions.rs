@@ -421,7 +421,7 @@ pub(super) fn inlined_activation_in_lane(
     let receiver = call_this_in_lane(unsafe { vm(cx) }, target, receiver)
         .expect("entry checked the receiver's effect-free binding");
     let (registers, _) =
-        push_activation_in_lane::<false, false>(cx, r, call, target, arguments, receiver, false);
+        push_activation_in_lane::<false>(cx, r, call, target, arguments, receiver, false);
     // The admitted target is the function the region compiled for this callee (`frame.function`,
     // fixed at analysis): the guard named the same callee, which holds one function.
     debug_assert_eq!(
