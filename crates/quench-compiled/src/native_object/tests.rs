@@ -47,6 +47,7 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
     NativeFunction::Definition {
         name: name.into(),
         function,
+        level: quench_emit::jit_backend::CompileLevel::Optimized,
     }
 }
 
@@ -96,6 +97,7 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
         vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
+            level: quench_emit::jit_backend::CompileLevel::Optimized,
         }],
     )
     .unwrap();
@@ -111,6 +113,7 @@ fn object_links_and_loads_relocated_program_data() {
         vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
+            level: quench_emit::jit_backend::CompileLevel::Optimized,
         }],
         vec![NativeData {
             name: "answer".into(),
@@ -208,6 +211,7 @@ fn data_called_as_a_function_is_a_diagnostic() {
         vec![NativeFunction::Definition {
             name: "main".into(),
             function: main,
+            level: quench_emit::jit_backend::CompileLevel::Optimized,
         }],
         vec![NativeData {
             name: "data".into(),
@@ -386,6 +390,7 @@ fn publishing_with_an_existing_isa_inlines_a_forward_leaf_call() {
         "forward-leaf",
         vec![function("main", Some(1)), function("answer", None)],
         Vec::new(),
+        isa.clone(),
         isa,
         None,
     )
@@ -403,6 +408,7 @@ fn folding_preserves_data_bindings_through_direct_calls() {
     let load = |name: &str, data| NativeFunction::Definition {
         name: name.into(),
         function: program_loading_function(&*isa, data),
+        level: quench_emit::jit_backend::CompileLevel::Optimized,
     };
     let mut bodies = [
         load("a", 0), load("b", 1), load("copy", 0),

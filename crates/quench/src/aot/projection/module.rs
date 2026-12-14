@@ -4,6 +4,8 @@
 //! (`function`).
 use super::function::{self, Signature};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
+use super::temperature::Temperature;
+use quench_emit::jit_backend::CompileLevel;
 use quench_layers::engine::closed::Storage;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
@@ -208,7 +210,7 @@ fn module_body(program: &ResidualProgram) -> u32 {
 }
 
 /// No assumptions about the receiver or arguments supplied from outside the program.
-fn solve(
+pub(super) fn solve(
     stage: &mut Abstract,
     program: &ResidualProgram,
     context: DecodeContext<'_>,
@@ -230,6 +232,7 @@ pub(super) fn object(
     stage: Abstract,
 ) -> Result<Vec<u8>, ProgramRefusal> {
     let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
+    let quick = quench_emit::jit_backend::relocatable_isa_level(target, CompileLevel::Quick).map_err(Rule::Isa)?;
     let constants = |index| staged::Constant::from_pool(program, index);
     let context = DecodeContext {
         constant_at: Some(&constants),
@@ -242,7 +245,7 @@ pub(super) fn object(
     };
     let functions = file_functions(&image, program, context, stage)?;
     let data = image.data.into_inner().finish();
-    emit_native_module_with_sites("quench_image", functions, data, isa, None)
+    emit_native_module_with_sites("quench_image", functions, data, isa, quick, None)
         .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
 
@@ -319,6 +322,7 @@ fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, P
             Ok(defined) => functions.push(NativeFunction::Definition {
                 name: function_symbol(unit, index),
                 function: defined,
+                level: Temperature::of(&unit.stage(), index).level(),
             }),
             Err(refused) => {
                 builder_context = FunctionBuilderContext::new();
