@@ -14,8 +14,8 @@ pub use trivial_params::remove_trivial_params;
 mod numbers;
 pub use numbers::{
     absent, absent_as_null, absent_equal, constant, narrow, null_as_zero, null_number, number, number_bits,
-    optional_as_number, optional_null_zero, optional_number, optional_of_number, optional_present,
-    present, scalar_machine, widen,
+    optional_as_number, optional_null_zero, optional_number, optional_of_absent, optional_of_int32, optional_of_number,
+    optional_present, present, scalar_machine, widen,
 };
 mod control;
 pub use control::{
