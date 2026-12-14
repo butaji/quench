@@ -41,11 +41,9 @@ fn element_or_absent(
     absent: Absent,
     load: impl FnOnce(&mut Emit<'_, '_>) -> ir::Value,
 ) -> ir::Value {
-    let (loaded, missing, join) = (
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-    );
+    let loaded = stage.builder.create_block();
+    let missing = closed_code::cold_block(stage.builder);
+    let join = stage.builder.create_block();
     let word = stage.builder.append_block_param(join, absent.ty());
     quench_runtime::staged::emitted_words::branch_if(stage.machine(), present, (loaded, &[]), (missing, &[]));
     stage.builder.switch_to_block(loaded);

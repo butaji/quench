@@ -59,7 +59,7 @@ impl Definer<'_, '_, '_> {
     fn print_maybe(&mut self, value: ir::Value, (number, text): (Edge, Edge)) {
         let present = code::maybe_present(self.builder, value);
         let holds = self.builder.create_block();
-        let absent = self.builder.create_block();
+        let absent = code::cold_block(self.builder);
         let join = self.builder.create_block();
         code::branch(self.builder, present, holds, absent);
         self.builder.switch_to_block(holds);

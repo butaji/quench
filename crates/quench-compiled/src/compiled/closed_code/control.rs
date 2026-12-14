@@ -82,6 +82,13 @@ pub fn unreachable(builder: &mut Builder<'_>) {
     emitted_words::unreachable(builder);
 }
 
+/// A new block for a rare path (a miss, a growth, a status exit), marked cold: its code is laid out after the hot code.
+pub fn cold_block(builder: &mut Builder<'_>) -> ir::Block {
+    let block = builder.create_block();
+    builder.set_cold_block(block);
+    block
+}
+
 /// Dispatches on the class word `word` of a sealed class set: to each case's block where the word is its
 /// class, else to `last` (the set is exact, so the last class needs no test).
 pub fn dispatch(
