@@ -282,7 +282,7 @@ impl Stage for Concrete {
         match table {
             Table::PropertyValues => self.tables[0],
             Table::ExtrasRecords => self.tables[1],
-            Table::ElementRuns | Table::ElementWords => self.tables[2],
+            Table::ElementRuns => self.tables[2],
             Table::EnvironmentRuns => self.tables[3],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,

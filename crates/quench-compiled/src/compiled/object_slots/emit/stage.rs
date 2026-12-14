@@ -399,7 +399,7 @@ impl Stage for Emit<'_, '_> {
                 }
                 (None, None) => panic!("an operation addressing the arena has its base"),
             },
-            Table::ExtrasRecords | Table::ElementWords => match self.payload {
+            Table::ExtrasRecords => match self.payload {
                 Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
                 None => panic!("an operation addressing a heap arena has its payload"),
             },
