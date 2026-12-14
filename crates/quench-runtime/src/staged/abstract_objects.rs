@@ -21,6 +21,7 @@ mod escape;
 mod host_calls;
 mod rest;
 mod store;
+mod views;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
@@ -30,6 +31,8 @@ mod store;
 pub enum Position {
     Allocation(u32, u32),
     Construction(u32, u32),
+    /// A length overload allocates its own backing at this construction site.
+    View(u32, u32, Native),
     /// Different divisions of one loader call can instantiate different bodies.
     Chunk(u32, u32, u32),
     Prototype(Site),
@@ -54,6 +57,9 @@ pub const TIME_VALUE: u32 = u32::MAX - 2;
 #[derive(Default)]
 pub struct Objects {
     key_rule: crate::bytecode::KeyRule,
+    pub(super) views: HashMap<Site, Option<usize>>,
+    pub(super) virtual_views: crate::bitset::BitSet,
+    pub(super) exposed_view_prototype: bool,
     rest: HashMap<Site, Vec<Slot>>,
     pub(super) cells: BTreeMap<(Site, u32), Slot>,
     rounds: crate::dataflow::Widening<(Site, u32)>,

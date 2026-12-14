@@ -28,6 +28,7 @@ pub(super) enum Parent {
 
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
     match (allocation, position) {
+        (_, Position::View(..)) => Parent::Opaque,
         (_, Position::Intrinsic(Holder::ObjectPrototype)) => Parent::End,
         (_, Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype)) => {
             Parent::Opaque
@@ -95,6 +96,9 @@ impl Abstract {
             .get(atom as usize)
             .cloned()
             .unwrap_or_default();
+        if let Position::View(_, _, native) = position {
+            return self.view_geometry(site, native, &name).map_or(Slot::ANY, constant_slot);
+        }
         if let Some(own) = self.realm_own(site, (position, allocation), (atom, &name)) {
             return own;
         }
@@ -147,6 +151,9 @@ impl Abstract {
     }
 
     fn intrinsic_own(&mut self, position: Position, prototype: bool, name: &str) -> Option<Slot> {
+        if prototype && self.view_kind(position).is_some() {
+            self.expose_view_prototype();
+        }
         // Uint8Array has additional native rows on its own holders.
         let kind = match position {
             Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype) => {

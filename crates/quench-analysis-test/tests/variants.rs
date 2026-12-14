@@ -239,3 +239,35 @@ fn equal_return_values_do_not_hide_a_new_path_without_a_write() {
     assert!(Type::language(ValueType::Undefined).is_subtype(result));
     assert!(Type::immediate(quench_runtime::Value::integer(42)).is_subtype(result));
 }
+
+#[test]
+fn fixed_view_only_observed_through_geometry_leaves_constants() {
+    let bodies = project("function f() { const a = new Float32Array(3.9); return a.byteLength + a.length + a.byteOffset; } f();");
+    let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+    let mut values = vec![];
+    for effect in body.before.iter().flatten().filter_map(|row| row.effect) {
+        match effect {
+            Effect::FreshView(_) => panic!("geometry kept an allocation"),
+            Effect::Constant(value) => values.push(value.as_number().unwrap()),
+            _ => {}
+        }
+    }
+    assert_eq!(values, [12.0, 3.0, 0.0]);
+}
+
+#[test]
+fn a_view_escape_cannot_authorize_elision() {
+    for observation in [
+        "return a;",
+        "return a.buffer;",
+        "a[0] = 5; return a.length;",
+        "return a[0];",
+        "return a.length + a[1];",
+        "const b = a; b.x = 4; return a.byteOffset;",
+    ] {
+        let bodies = project(&format!("function f() {{ const a = new Uint32Array(3); {observation} }} f();"));
+        assert!(bodies.iter().flatten().flat_map(|body| body.before.iter().flatten()).any(
+            |row| matches!(row.effect, Some(Effect::FreshView(_)))
+        ), "{observation}");
+    }
+}

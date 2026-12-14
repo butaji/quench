@@ -7,7 +7,7 @@ use crate::{ResidualProgram, Value};
 
 /// Rebox only an exact numeric word, using its proven representation.
 /// An int32 carries the low bits, while -0 must keep its binary64 sign.
-pub(super) fn exact_number(slot: Slot) -> Option<Value> {
+pub(in crate::staged) fn exact_number(slot: Slot) -> Option<Value> {
     let bits = slot.value.word.as_constant()?;
     if slot.ty.is_int32() {
         return Some(Value::number(f64::from(bits as i32)));

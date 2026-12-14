@@ -7,6 +7,7 @@
 
 mod readers;
 mod scalarize;
+mod views;
 pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
@@ -334,6 +335,7 @@ pub fn project(
 ) -> Vec<Option<Solved>> {
     let calls = Calls::new(program.functions.len(), true);
     let mut solved = propagate(stage, program, context, entry, calls);
+    views::scalarize(stage, program, &mut solved);
     scalarize::time_values(stage, program, &mut solved);
     stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
     if stage.scalar_calls {
@@ -350,14 +352,18 @@ pub fn project(
 fn scalar_calls(solved: &[Option<Solved>]) -> bool {
     solved.iter().flatten().flat_map(|body| body.before.iter().flatten())
         .filter_map(|row| row.effect)
-        .all(|effect| match effect {
-            Effect::Abrupt | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
-            Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
-            Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
-            | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
-            | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
-            | Effect::Environment { .. } | Effect::Field { .. } => true,
-        })
+        .all(scalar_effect)
+}
+
+fn scalar_effect(effect: Effect) -> bool {
+    match effect {
+        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
+        Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
+        Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
+        | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
+        | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
+        | Effect::Environment { .. } | Effect::Field { .. } => true,
+    }
 }
 
 #[cold]

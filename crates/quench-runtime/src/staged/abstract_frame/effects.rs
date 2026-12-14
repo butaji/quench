@@ -9,6 +9,8 @@ pub enum Effect {
     Abrupt,
     /// A fresh clock sample still held in a record until all uses are known.
     TimeRecord(Slot),
+    /// A fixed fresh view until all consumers have been checked.
+    FreshView(crate::staged::abstract_stage::Site),
     /// The row only transports a time value or uses its numeric conversion.
     TimeValue,
     /// The record has no remaining observers. Preserve the clock read.

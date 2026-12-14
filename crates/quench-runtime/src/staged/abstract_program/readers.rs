@@ -7,6 +7,7 @@ use std::collections::HashMap;
 /// object readers also observe growth of every individual field.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::staged) enum Location {
+    ViewPrototype,
     Activation(u32),
     Object(Site),
     Structure(Site),
