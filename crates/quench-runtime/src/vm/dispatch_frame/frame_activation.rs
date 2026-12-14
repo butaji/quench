@@ -139,7 +139,7 @@ impl Vm {
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active.program, parent, this, self.with_stack.len());
+        frame.place(id, self.active.program, parent, this, self.with_stack.len(), self.enter_region());
         self.bind_module_environment(id, &mut frame);
         self.push_inherited_with_scopes(parent, function, p.kind);
         if id == super::super::ROOT_FUNCTION_ID {
@@ -253,7 +253,7 @@ impl Vm {
         Self::recycle_frame(&mut frame);
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active.program, parent, this, self.with_stack.len());
+        frame.place(id, self.active.program, parent, this, self.with_stack.len(), self.enter_region());
         self.push_inherited_with_scopes(parent, function, p.kind);
         let observable = Self::bindings_observed(p, id, function);
         self.bind_activation_registers(
@@ -325,5 +325,6 @@ impl Vm {
     pub(in crate::vm) fn activate_frame(&mut self, frame: &mut Frame) {
         frame.with_base = self.with_stack.len();
         self.with_stack.append(&mut frame.with_objects);
+        frame.region_base = self.enter_region();
     }
 }

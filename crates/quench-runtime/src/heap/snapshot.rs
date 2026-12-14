@@ -34,6 +34,8 @@ impl Heap {
                 }
             }
         }
+        // The pinned object records (`static_records`) are not written: `pin_static` runs only for a placed allocation,
+        // which runs after the entry's placements are installed, and the startup snapshot is taken before that.
         self.write_object_records(writer)?;
         self.write_remaining_records(writer)?;
         self.properties.write_snapshot(writer);

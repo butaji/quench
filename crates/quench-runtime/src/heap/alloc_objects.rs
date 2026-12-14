@@ -257,6 +257,8 @@ impl Heap {
     /// `false` where `id` is not an occupied object record.
     pub(crate) fn release_object_record(&mut self, id: u32) -> bool {
         debug_assert!(!self.static_records.contains(id as usize));
+        // A carried owner is the object's own value: it names the record it frees, so it leaves the carried set.
+        self.carried_owners.retain(|owner| owner.direct_object_index() != Some(id));
         let Self {
             object_records,
             properties,

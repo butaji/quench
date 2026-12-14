@@ -1,4 +1,5 @@
 use super::*;
+use crate::staged::lifetime::Placement;
 
 /// The value `allocation` makes in the running frame `frame`, or `None` for an array literal, whose
 /// elements are defined after it (`DefineElement`), so `decode_literal` never makes it whole.
@@ -9,7 +10,8 @@ pub(super) fn make_allocation(
     frame: usize,
     allocation: Allocation,
 ) -> Option<Result<Value, JsError>> {
-    if let Some(value) = container_allocation(vm, program, frame, allocation) {
+    let pc = call_site.resume.saturating_sub(1);
+    if let Some(value) = container_allocation(vm, program, frame, pc, allocation) {
         return Some(Ok(value));
     }
     let program_id = vm.frames[frame].program;
@@ -32,25 +34,49 @@ pub(super) fn make_allocation(
     })
 }
 
+/// The placement of the allocation at `pc` of the running frame. A generator or async body is always on the collector:
+/// its activation outlives the call that made it.
+fn site_placement(vm: &Vm, program: &ResidualProgram, frame: usize, pc: usize) -> Placement {
+    let state = &vm.frames[frame];
+    let function = program.function(state.function as usize);
+    if function.is_async || function.is_generator {
+        return Placement::Collector;
+    }
+    vm.site_placement(state.program, state.function, u32::try_from(pc).unwrap_or(u32::MAX))
+}
+
 fn container_allocation(
     vm: &mut Vm,
     program: &ResidualProgram,
     frame: usize,
+    pc: usize,
     allocation: Allocation,
 ) -> Option<Value> {
+    // An array's storage is in the array record space, which a region release does not cover: arrays stay on the collector.
     Some(match allocation {
-        Allocation::Empty => vm.object(),
+        Allocation::Empty => {
+            let object = vm.object();
+            placed_object(vm, program, frame, pc, object)
+        }
         Allocation::Array { length, numbers, one_based } => {
             array_allocation(vm, length, numbers, one_based)
         }
         Allocation::ObjectPair { site, first, second } => {
-            object_pair_allocation(vm, program, frame, site, first, second)
+            let object = object_pair_allocation(vm, program, frame, site, first, second);
+            placed_object(vm, program, frame, pc, object)
         }
         Allocation::ObjectLiteral { site, window } => {
-            vm.object_literal(program, frame, site as usize, window)
+            let object = vm.object_literal(program, frame, site as usize, window);
+            placed_object(vm, program, frame, pc, object)
         }
         _ => return None,
     })
+}
+
+/// `object`, made by the allocation at `pc` of the running frame, under that site's placement.
+fn placed_object(vm: &mut Vm, program: &ResidualProgram, frame: usize, pc: usize, object: Value) -> Value {
+    let placement = site_placement(vm, program, frame, pc);
+    vm.place_allocated(placement, object)
 }
 
 /// The regexp literal `site` of the running frame: the first argument of a call whose callee is `callee`

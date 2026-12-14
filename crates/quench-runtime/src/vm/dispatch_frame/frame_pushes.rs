@@ -181,7 +181,7 @@ impl Vm {
         let mut frame = self.pooled_frame();
         bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallContext::Internal;
         frame.fixed_this = false;
         self.frames.push(frame);
@@ -212,7 +212,7 @@ impl Vm {
         frame.registers.clear();
         frame.registers.extend_from_slice(registers);
         frame.initialized_registers = frame.initialized_registers.max(registers.len());
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallContext::Internal;
         frame.fixed_this = false;
         self.frames.push(frame);
@@ -224,7 +224,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(in crate::vm) fn empty_frame(&self) -> Box<Frame> {
-        Box::new(Frame::empty(self.active.program, self.with_stack.len()))
+        Box::new(Frame::empty(self.active.program, self.with_stack.len(), self.enter_region()))
     }
 
     /// Starts an activation that the dispatch loop runs in place.
@@ -466,7 +466,7 @@ impl Vm {
         id: u32,
         (env, this): (Value, Value),
     ) {
-        frame.place(id, self.active.program, env, this, self.with_stack.len());
+        frame.place(id, self.active.program, env, this, self.with_stack.len(), self.enter_region());
         frame.fixed_this = this_is_fixed(false, this);
     }
 

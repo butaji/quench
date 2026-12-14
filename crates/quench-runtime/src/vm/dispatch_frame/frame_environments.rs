@@ -156,7 +156,10 @@ impl Vm {
                     frame.with_objects = self.with_stack.split_off(frame.with_base);
                 }
             }
-            _ => self.finish_frame_scopes(frame),
+            _ => {
+                self.leave_region(frame.region_base);
+                self.finish_frame_scopes(frame);
+            }
         }
     }
 
@@ -182,6 +185,7 @@ impl Vm {
                 )
             }
             None => {
+                self.leave_region(completed.region_base);
                 self.finish_frame_scopes(&completed);
                 self.pool_frame(completed);
                 (value, false)

@@ -219,7 +219,7 @@ impl Vm {
         with_objects: impl Iterator<Item = Value>,
     ) {
         frame.close_environment_window();
-        let mut frame = frame.into_frame(self.with_stack.len());
+        let mut frame = frame.into_frame(self.with_stack.len(), self.enter_region());
         frame.with_objects.extend(with_objects);
         frame.active_iterators.extend(iterators);
         self.activate_frame(&mut frame);

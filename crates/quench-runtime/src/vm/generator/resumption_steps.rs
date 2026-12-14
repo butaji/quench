@@ -271,7 +271,7 @@ impl Vm {
             .generator_record_mut(generator)
             .and_then(GeneratorRecord::take_suspended);
         if let Some(continuation) = continuation {
-            self.pool_frame(continuation.frame.into_frame(self.with_stack.len()));
+            self.pool_frame(continuation.frame.into_frame(self.with_stack.len(), self.enter_region()));
         }
         self.close_generator(generator)?;
         Err(error)

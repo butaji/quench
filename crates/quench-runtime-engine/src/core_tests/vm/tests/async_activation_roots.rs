@@ -64,6 +64,7 @@ fn suspended_await_state(vm: &mut Vm, live: Value) -> (Value, Value, Value, Valu
     let mut frame = Box::new(super::super::Frame::empty(
         super::super::program_store::ProgramId::MAIN,
         0,
+        0,
     ));
     frame.original_arguments = vec![original];
     frame.with_objects = vec![scope];
@@ -330,7 +331,7 @@ fn assert_resumed_owner_frame(
     atom: quench_runtime::bytecode::Atom,
     objects: &OwnerObjects,
 ) {
-    let resumed = resumed.frame.into_frame(0);
+    let resumed = resumed.frame.into_frame(0, 0);
     assert_eq!(resumed.locals, [objects.local]);
     assert_eq!(resumed.dynamic_bindings, [(atom, objects.binding)]);
     assert_eq!(
@@ -411,6 +412,7 @@ fn suspended_frame(
         with_base: 0,
         js_jit_interpreter_started: None,
         fixed_this: false,
+        region_base: 0,
     }
 }
 

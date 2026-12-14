@@ -121,7 +121,7 @@ impl Frame {
     /// Sets the fields every activation places: its function, program, entry PC, environment,
     /// receiver and `with` base. The caller sets its context and `fixed_this`.
     #[inline(always)]
-    fn place(&mut self, id: u32, program: ProgramId, env: Value, this: Value, with_base: usize) {
+    fn place(&mut self, id: u32, program: ProgramId, env: Value, this: Value, with_base: usize, region_base: usize) {
         self.function = id;
         self.program = program;
         self.pc = 0;
@@ -131,6 +131,7 @@ impl Frame {
         self.this = this;
         self.captured = false;
         self.with_base = with_base;
+        self.region_base = region_base;
     }
 }
 

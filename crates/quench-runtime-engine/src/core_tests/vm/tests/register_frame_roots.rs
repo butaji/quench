@@ -75,6 +75,7 @@ fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile,
         with_base: 0,
         js_jit_interpreter_started: None,
         fixed_this: false,
+        region_base: 0,
     }));
 }
 
@@ -172,6 +173,7 @@ fn pooled_test_frame() -> super::super::Frame {
         with_base: 0,
         js_jit_interpreter_started: None,
         fixed_this: false,
+        region_base: 0,
     }
 }
 
@@ -180,6 +182,7 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
     let mut vm = Vm::new(TestHost::default());
     let mut frame = Box::new(super::super::Frame::empty(
         super::super::program_store::ProgramId::MAIN,
+        0,
         0,
     ));
     frame.prepare_registers(u16::MAX, quench_runtime::bytecode::InitialRegister::I32Zero);

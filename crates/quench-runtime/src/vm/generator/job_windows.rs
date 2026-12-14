@@ -220,7 +220,7 @@ impl Vm {
     /// frame reuses its buffers instead of allocating them anew.
     pub(in crate::vm) fn pool_finished_frame(&mut self, frame: Box<FrameRecord>) {
         let with_base = self.with_stack.len();
-        self.pool_frame(frame.into_buffers(with_base));
+        self.pool_frame(frame.into_buffers(with_base, self.enter_region()));
     }
 
     /// `job`'s activation made a VM frame on the frame stack, where the lane's activations

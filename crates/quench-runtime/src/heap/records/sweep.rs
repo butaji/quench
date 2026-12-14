@@ -34,6 +34,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let mask = 1_u64 << (record_index % OCCUPANCY_WORD_BITS);
         block.marked[word] &= !mask;
         block.occupied[word] &= !mask;
+        // A freed record leaves the barrier's log too, so no later sweep visits the id once it is reused.
+        self.remembered.retain(|&logged| logged != id);
         // SAFETY: the occupied bit proved initialization, and clearing it transferred the record to this release.
         let record = unsafe { (*self.base.as_ptr().add(id as usize)).assume_init_read() };
         self.live -= 1;

@@ -89,6 +89,7 @@ impl Vm {
         let Some(program_id) = self.store_prepared_script(prepared)? else {
             return Err(self.type_error(&program, "dynamic program store is full".into()));
         };
+        self.bind_placements(program_id, &prepared.program.source_name);
         self.run_global_eval_program(&program, program_id)
     }
 
