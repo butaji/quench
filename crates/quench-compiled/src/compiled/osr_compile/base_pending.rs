@@ -227,6 +227,7 @@ fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> O
             instanceofs: std::mem::take(&mut body.instanceofs),
             layouts: std::mem::take(&mut body.layouts),
             slots: std::mem::take(&mut body.slot_types),
+            shapes: std::mem::take(&mut body.shapes),
             ..Default::default()
         },
         calls: LaneDependencies::of(std::iter::empty(), &calls.direct),

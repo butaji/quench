@@ -22,8 +22,10 @@ impl LaneDependencies {
             .collect();
         slots.sort_unstable_by_key(|dependency| (dependency.shape, dependency.slot));
         slots.dedup();
+        // A slot typed as one exact object shape (`Type::direct_object`) holds that shape only while the object in
+        // it keeps its shape, so the loaded object's shape departs with the code too.
         let mut departure_shapes: Vec<_> = loads
-            .filter_map(|load| load.holder)
+            .flat_map(|load| load.holder.into_iter().chain(load.ty.object_shape()))
             .chain(
                 direct
                     .iter()

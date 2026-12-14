@@ -5,6 +5,7 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
+use crate::typed_ir::Referent;
 
 impl Object {
     /// Releases a dead object's storage in `arena` (`ValueArena::release`), and answers
@@ -347,8 +348,9 @@ impl Object {
         slot: usize,
         value: Value,
         shape: u32,
+        referent: Referent,
     ) {
-        properties.note_shape_value(shape, slot, value);
+        properties.note_shape_value(shape, slot, value, referent);
         debug_assert!(self.admits_reserved_append(properties, slot));
         // SAFETY: `admits_reserved_append` found the reservation's room for the value.
         unsafe { properties.push_reserved(self.properties(), slot, value) };
@@ -364,8 +366,9 @@ impl Object {
         slot: usize,
         value: Value,
         shape: u32,
+        referent: Referent,
     ) {
-        properties.note_shape_value(shape, slot, value);
+        properties.note_shape_value(shape, slot, value, referent);
         debug_assert!(self.admits_plain_append(slot, value));
         match value
             .to_narrow()

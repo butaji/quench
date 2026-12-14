@@ -190,7 +190,7 @@ fn quench_engine_vm_execution_mode(this: &Vm) -> ExecutionMode {
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_execution_mode =
     quench_engine_vm_execution_mode;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) {
+fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> Result<(), String> {
     <Vm as CompiledAheadLanesVm>::load_ahead_images(this, images)
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_load_ahead_images =

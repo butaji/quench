@@ -136,6 +136,7 @@ fn base_stable(body: &mut Body) -> StableFacts {
         instanceofs: std::mem::take(&mut body.instanceofs),
         layouts: std::mem::take(&mut body.layouts),
         slots: std::mem::take(&mut body.slot_types),
+        shapes: std::mem::take(&mut body.shapes),
         ..Default::default()
     }
 }

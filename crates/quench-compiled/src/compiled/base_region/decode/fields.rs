@@ -295,13 +295,14 @@ fn own_flat_load(
 
 /// The dependency that proves the one own flat entry's slot holds one type a read may keep: a Number type
 /// (`NativeFieldLoad::ty` a subtype of Number), whose words are tagged so each is an int word or a double
-/// whatever the receiver's storage form, or exactly `DIRECT_OBJECT_FAMILY`, whose words are direct object
-/// words (`SlotDependency::ty` names which, so the consumer branches on it).
+/// whatever the receiver's storage form, or a direct object family or one exact shape
+/// (`Type::is_direct_object_family`), whose words are direct object words (`SlotDependency::ty` names which,
+/// so the consumer branches on it, and an exact shape names the shape the loaded object holds).
 fn typed_slot(
     load: crate::compiled::object_slots::NativeFieldLoad,
 ) -> Option<quench_runtime::code_dependencies::SlotDependency> {
     let kept = load.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER)
-        || load.ty == quench_runtime::typed_ir::Type::DIRECT_OBJECT_FAMILY;
+        || load.ty.is_direct_object_family();
     kept.then(|| load.slot_dependency()).flatten()
 }
 

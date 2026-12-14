@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The referent of `values[index]` where the caller passed `referents`: the heap names the
+/// referents of a slice only when some value is a direct object, and an empty slice means every
+/// referent is `Unseen`.
+pub(super) fn referent_at(referents: &[Referent], index: usize) -> Referent {
+    referents.get(index).copied().unwrap_or(Referent::Unseen)
+}
+
 impl ValueArena {
     #[inline(always)]
     pub(crate) fn note_prototype_shape_mutation(&mut self) {
@@ -109,22 +116,35 @@ impl ValueArena {
         }
     }
 
-    /// Observes a write of `value` to `slot` of an object of `shape`, where the
-    /// shape holds the slot (an ordinary shape's; a dictionary's holds none of its own).
+    /// Observes a write of `value`, whose referent is `referent`, to `slot` of an object of
+    /// `shape`, where the shape holds the slot (an ordinary shape's; a dictionary's holds none of
+    /// its own).
     #[inline(always)]
-    pub(crate) fn note_shape_value(&mut self, shape: u32, slot: usize, value: Value) {
+    pub(crate) fn note_shape_value(
+        &mut self,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        referent: Referent,
+    ) {
         if self.tracking && slot < self.shape_length(shape) && !value.is_deleted() {
-            self.note_slot_value(shape, slot, value, Referent::unread_class(SlotType::of(value)));
+            self.note_slot_value(shape, slot, value, referent);
         }
     }
 
-    /// Observes an object's initial values, slot by slot.
-    pub(crate) fn note_shape_values(&mut self, shape: u32, values: &[Value]) {
+    /// Observes an object's initial values, slot by slot, with the referents `referents` names
+    /// (`referent_at`).
+    pub(crate) fn note_shape_values(
+        &mut self,
+        shape: u32,
+        values: &[Value],
+        referents: &[Referent],
+    ) {
         if !self.tracking {
             return;
         }
         for (slot, value) in values.iter().copied().enumerate() {
-            self.note_shape_value(shape, slot, value);
+            self.note_shape_value(shape, slot, value, referent_at(referents, slot));
         }
     }
 

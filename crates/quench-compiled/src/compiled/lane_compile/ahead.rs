@@ -189,7 +189,8 @@ mod tests {
         let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(lines.clone()));
         if let Some(file) = images {
             vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-            vm.load_ahead_images(AheadImages::from_bytes(file).unwrap());
+            vm.load_ahead_images(AheadImages::from_bytes(file).unwrap())
+                .expect("ahead image links");
         }
         quench_runtime::test_support::execute(&mut vm, &program).unwrap();
 
@@ -231,7 +232,8 @@ mod tests {
             let file = AheadImages::compile(&program).unwrap().to_bytes();
             for (served, expected) in [(&program, true), (&other, false)] {
                 let mut vm = quench_runtime::test_support::vm(TestHost::default());
-                vm.load_ahead_images(AheadImages::from_bytes(&file).unwrap());
+                vm.load_ahead_images(AheadImages::from_bytes(&file).unwrap())
+                    .expect("ahead image links");
                 assert_eq!(
                     vm.programs
                         .ahead_images(quench_runtime::vm::program_store::ProgramId::MAIN, served)

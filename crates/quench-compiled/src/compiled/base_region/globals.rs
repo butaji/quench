@@ -295,3 +295,15 @@ pub fn held_slot_types(decoded: &[Decoded]) -> Box<[SlotDependency]> {
     types.dedup();
     types.into()
 }
+
+/// The exact shapes of the objects a row's typed object read (`Decoded::typed` of one exact shape) loads: the object in
+/// the slot leaves its shape with no store into the slot, so the code holds each shape (`StableFacts::shapes`).
+pub fn held_object_shapes(decoded: &[Decoded]) -> Box<[u32]> {
+    let mut shapes: Vec<u32> = decoded
+        .iter()
+        .filter_map(|row| row.typed?.ty.object_shape())
+        .collect();
+    shapes.sort_unstable();
+    shapes.dedup();
+    shapes.into()
+}

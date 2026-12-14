@@ -196,14 +196,13 @@ fn established(proved: &mut Proved, row: &Decoded) {
     }
 }
 
-/// The destination of a typed object read (`Decoded::typed` of the object family) is a direct object after it: the
-/// inline-cache row's hit delivers a word the slot's dependency holds to be one, and the site row's path tests it
-/// (`plan::ic_plan`). The rows after it then test no family for it, as for a receiver the access proved.
+/// The destination of a typed object read (`Decoded::typed` of the object family, or of one exact shape) is a direct
+/// object after it: the inline-cache row's hit delivers a word the slot's dependency holds to be one, and the site row's
+/// path tests it (`plan::ic_plan`). The rows after it then test no family for it, as for a receiver the access proved.
 fn typed_object(proved: &mut Proved, row: &Decoded) {
     let Some(dst) = row.dst.filter(|_| {
-        row.typed.is_some_and(|dependency| {
-            dependency.ty == quench_runtime::typed_ir::Type::DIRECT_OBJECT_FAMILY
-        })
+        row.typed
+            .is_some_and(|dependency| dependency.ty.is_direct_object_family())
     }) else {
         return;
     };

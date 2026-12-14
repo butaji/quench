@@ -154,8 +154,9 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Takes `images` (compiled ahead from this runtime's program) as its functions' first bodies.
-    pub fn load_ahead_images(&mut self, images: crate::AheadImages) {
-        self.vm.load_ahead_images(images);
+    /// An image that does not link is kept unlinked, and its link error is returned.
+    pub fn load_ahead_images(&mut self, images: crate::AheadImages) -> Result<(), String> {
+        self.vm.load_ahead_images(images)
     }
     /// Choose how JavaScript and Wasm functions execute; see [`ExecutionMode`].
     pub fn set_execution_mode(&mut self, mode: crate::ExecutionMode) {

@@ -324,14 +324,9 @@ impl LoopTier {
             }
             Ok(OsrCompile::Done(region)) => self.publish(vm, *region),
             Ok(OsrCompile::Stale) => {}
-            Ok(OsrCompile::Failed) => {
-                // A region that lowered no code (it is lowered off the loop's thread) or whose
-                // code failed retires the site, as one declined at the start does.
-                self.compilations = site.tiers.loops.max_compilations;
-                self.promoting = false;
-                if !self.is_published() {
-                    site.entering.set(false);
-                }
+            Ok(OsrCompile::Failed(why)) => {
+                crate::compiled::base_region::note_refusal(why);
+                self.retire_compiles(site);
             }
         }
         if site.diagnostics && self.is_published() {
@@ -350,24 +345,31 @@ impl LoopTier {
         vm: &mut Vm,
         site: &LoopSite,
     ) {
-        self.pending = started
-            .ok()
-            .filter(|pending| {
-                let (mut facts, programs) = vm.fact_watch();
-                pending.watch(&mut facts, programs)
-            })
-            .map(|pending| Box::new(pending) as Box<dyn std::any::Any>);
+        self.pending = None;
         self.wait = 0;
-        if self.pending.is_none() {
-            self.compilations = site.tiers.loops.max_compilations;
-            self.promoting = false;
-            // A declined or failed region retires the site now: later entries build no entry
-            // record. A promoted site keeps entering the stencil code it has.
-            if !self.is_published() {
-                site.entering.set(false);
+        match started {
+            Ok(pending) => {
+                let (mut facts, programs) = vm.fact_watch();
+                if pending.watch(&mut facts, programs) {
+                    self.pending = Some(Box::new(pending) as Box<dyn std::any::Any>);
+                }
             }
+            Err(why) => crate::compiled::base_region::note_refusal(why),
+        }
+        if self.pending.is_none() {
+            self.retire_compiles(site);
         }
         self.awaits_code(vm, site);
+    }
+
+    /// Ends the site's compiles, as a declined or failed region does: later entries build no entry
+    /// record. A promoted site keeps entering the stencil code it has.
+    fn retire_compiles(&mut self, site: &LoopSite) {
+        self.compilations = site.tiers.loops.max_compilations;
+        self.promoting = false;
+        if !self.is_published() {
+            site.entering.set(false);
+        }
     }
 
     /// Publishes `region` while the facts its code names hold (`ProgramStore::publish_region`).

@@ -223,7 +223,7 @@ crate::vm::layer_hooks::engine_hooks! {
         args: &[Value],
     ) -> Option<Result<Value, JsError>>;
     safe fn quench_engine_vm_execution_mode(this: &Vm) -> ExecutionMode;
-    safe fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> ();
+    safe fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> Result<(), String>;
     safe fn quench_engine_vm_set_execution_mode(this: &mut Vm, mode: ExecutionMode) -> ();
     safe fn quench_engine_vm_enable_lane_methods(this: &mut Vm) -> ();
     safe fn quench_engine_vm_compile_wasm_eagerly(this: &mut Vm) -> ();
