@@ -15,10 +15,11 @@ impl Objects {
             .map(|(&(_, atom), &value)| (atom, value))
     }
 
-    /// The objects of `program`, none stored yet.
+    /// The objects of the programs of `set`, none stored yet. The key rule and the object sites are the
+    /// entry file's.
     #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
-        let set = ProgramSet::single(program);
+    pub fn of(set: &ProgramSet<'_>) -> Self {
+        let program = set.entry();
         let mut names: Vec<std::rc::Rc<str>> = set.names().to_vec();
         // The realm's own atoms a solve reads by itself: past the program's where it names none.
         let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {

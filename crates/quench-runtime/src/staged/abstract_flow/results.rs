@@ -96,9 +96,9 @@ impl Flow<'_> {
         let original = frame.effect.take();
         let call = self.arguments(pc, frame, original);
         let effect = match (call, self.program.as_mut()) {
-            (Some(Effect::Call(site, array)), Some((program, caller, calls))) => Some(realize(
+            (Some(Effect::Call(site, array)), Some((set, caller, calls))) => Some(realize(
                 (self.stage.get_mut(), calls),
-                (program, self.context),
+                (set, self.context),
                 (*caller, frame),
                 (site, array),
             )),
@@ -152,14 +152,14 @@ impl Flow<'_> {
     /// A projected call names its body. A whole-function solve retains
     /// the callee value and can use the same summary for a unique closure.
     pub(super) fn resume(&self, pc: usize, frame: &mut AbstractFrame) -> bool {
-        let Some((program, _, calls)) = self.program.as_ref() else {
+        let Some((set, _, calls)) = self.program.as_ref() else {
             return true;
         };
         if matches!(self.effect_at(pc), Some(Effect::Abrupt)) {
             return false;
         }
         let Some(body) = self.callee_body(pc) else { return true };
-        let function = program.function(calls.source(body) as usize);
+        let function = set.record(calls.source(body));
         function.is_async || function.is_generator || calls.resume(body, frame)
     }
 
@@ -405,17 +405,18 @@ impl Flow<'_> {
     /// solve lazily and keep its answer for the remaining calls of this body.
     #[cold]
     fn dead_after(&mut self, source: u32, pc: usize, temp: Register) -> bool {
-        let Some((program, _, _)) = self.program.as_ref() else {
+        let Some((set, _, _)) = self.program.as_ref() else {
             return false;
         };
-        if let Some(masks) = program.register_root_masks(source) {
+        let (program, local) = set.function(source);
+        if let Some(masks) = program.register_root_masks(local) {
             return !masks.is_live(pc, temp);
         }
         self.masks
             .get_or_init(|| {
                 RegisterMasks::of(
-                    program.function(source as usize),
-                    *program,
+                    set.record(source),
+                    program,
                     &program.field_sites,
                     &program.superinstructions,
                 )

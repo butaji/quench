@@ -2,8 +2,8 @@
 //! only for functions in the lexical ancestry of a reached body.
 
 use super::Binding;
-use crate::ResidualProgram;
 use crate::bytecode::{Atom, RootSlotRule};
+use crate::staged::program_set::ProgramSet;
 
 /// What holds a binding before the program's first store to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,23 +38,23 @@ pub struct Scopes {
 }
 
 impl Scopes {
-    /// The scopes of `program`: each function's parent, the root slots' projections, and how each
-    /// name the script declares starts.
+    /// The scopes of `set`: each function's parent, the root slots' projections, and how each
+    /// name the script declares starts. The root is the set's function 0.
     #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
-        let parents = program
-            .functions
-            .iter()
-            .map(|slot| slot.header().parent)
-            .collect();
-        let prepared = vec![None; program.functions.len()];
-        let Some(root) = program.functions.first().map(|_| program.function(0)) else {
+    pub fn of(set: &ProgramSet<'_>) -> Self {
+        let count = set.function_count();
+        if count == 0 {
             return Self::default();
-        };
-        let root_rules = (0..root.local_atoms.len())
-            .map(|slot| program.root_slot_rule(slot))
+        }
+        let parents = (0..count as u32)
+            .map(|global| set.header(global).parent.map(|parent| set.sibling(global, parent)))
             .collect();
-        let mut initial = vec![Initial::Host; program.atoms.len()];
+        let prepared = vec![None; count];
+        let root = set.record(0);
+        let root_rules = (0..root.local_atoms.len())
+            .map(|slot| set.entry().root_slot_rule(slot))
+            .collect();
+        let mut initial = vec![Initial::Host; set.names().len()];
         let declared = [
             (root.global_var_atoms(), Initial::Undefined),
             (root.global_lexical_atoms(), Initial::Nothing),
@@ -62,14 +62,14 @@ impl Scopes {
         ];
         for (atoms, start) in declared {
             for &atom in atoms {
-                initial[atom as usize] = start;
+                initial[set.atom(0, atom) as usize] = start;
             }
         }
         Self {
             parents,
             prepared,
             root_rules,
-            lexical: root.global_lexical_atoms().to_vec(),
+            lexical: root.global_lexical_atoms().iter().map(|&atom| set.atom(0, atom)).collect(),
             initial,
         }
     }
@@ -77,9 +77,9 @@ impl Scopes {
     /// A prepared scope implies its entire parent chain is ready. An entry
     /// can begin inside a nested function without running its parents.
     #[cold]
-    pub(super) fn prepare(&mut self, program: &ResidualProgram, mut index: usize, external: bool) {
+    pub(super) fn prepare(&mut self, set: &ProgramSet<'_>, mut index: usize, external: bool) {
         while self.prepared[index].is_none() {
-            let function = program.function(index);
+            let function = set.record(index as u32);
             let mapped = function.arguments_slot.is_some() && function.arguments_alias_parameters();
             self.prepared[index] = Some(Scope {
                 dead_zones: function.dead_zone_slots(),

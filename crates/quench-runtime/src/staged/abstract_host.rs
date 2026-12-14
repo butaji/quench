@@ -11,6 +11,7 @@ use super::abstract_objects::{ELEMENTS, Position};
 use super::abstract_stage::Abstract;
 use super::abstract_word::AbstractWord;
 use super::host_rows::HostRow;
+use super::program_set::ProgramSet;
 use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 
@@ -147,22 +148,24 @@ impl Abstract {
     /// Match only declared bindings. A literal chunk has no parent and
     /// can never impersonate an installed closure with the same name.
     #[cold]
-    pub(super) fn bind_globals(&mut self, program: &crate::ResidualProgram) {
+    pub(super) fn bind_globals(&mut self, set: &ProgramSet<'_>) {
         let Some(bare) = &mut self.bare else { return };
         bare.installed.clear();
+        let count = set.function_count() as u32;
         for body in bare.bodies {
-            let found = program.functions.iter().rposition(|slot| {
-                let header = slot.header();
+            let found = (0..count).rev().find(|&global| {
+                let header = set.header(global);
+                let (file, _) = set.function(global);
                 header.parent == Some(0)
-                    && header.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(body.name)
+                    && header.name.and_then(|atom| file.atoms.get(atom as usize)) == Some(body.name)
             });
             if let Some(index) = found {
-                bare.installed.insert(body.name, index as u32);
+                bare.installed.insert(body.name, index);
             }
         }
         bare.literals.clear();
         for &(name, text) in bare.strings {
-            let found = program.constants.iter().position(|entry| {
+            let found = set.entry().constants.iter().position(|entry| {
                 matches!(entry, crate::bytecode::Constant::String(s) if &**s == text)
             });
             if let Some(index) = found {

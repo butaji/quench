@@ -10,8 +10,9 @@ use super::abstract_frame::{AbstractFrame, Effect, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::{Constant, GlobalName, HostStepFrame, LocalStep};
 use crate::bytecode::{Atom, Register};
+use crate::staged::program_set::ProgramSet;
 use crate::typed_ir::Type;
-use crate::{ResidualProgram, Value};
+use crate::Value;
 use std::collections::HashMap;
 
 /// One binding: a function's environment slot, or a script's global name.
@@ -79,12 +80,12 @@ pub struct Bindings {
 }
 
 impl Bindings {
-    /// The bindings of `program`, none stored yet.
+    /// The bindings of `set`, none stored yet.
     #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
+    pub fn of(set: &ProgramSet<'_>) -> Self {
         Self {
-            scopes: Scopes::of(program),
-            bodies: (0..program.functions.len()).map(|_| activations::Body::default()).collect(),
+            scopes: Scopes::of(set),
+            bodies: (0..set.function_count()).map(|_| activations::Body::default()).collect(),
             ..Self::default()
         }
     }
@@ -92,9 +93,9 @@ impl Bindings {
 
 impl Abstract {
     /// Capture reads can refer to ancestors outside the entry's call graph.
-    pub(super) fn prepare_scope(&mut self, program: &ResidualProgram, index: usize) {
+    pub(super) fn prepare_scope(&mut self, set: &ProgramSet<'_>, index: usize) {
         let external = self.bindings().once == Some(index as u32);
-        self.bindings_mut().scopes.prepare(program, index, external);
+        self.bindings_mut().scopes.prepare(set, index, external);
     }
 
     /// Final contents of an environment parameter across all activations
