@@ -1,8 +1,9 @@
 //! A finite grammar for a pure text conversion. Each input range selects
 //! a column of four-bit successors. Both the concrete scanner and Emit
 //! read the same transitions. No table addresses survive specialization.
-use crate::staged::{Concrete, Stage, value_encoding::ValueLayout, region::Region, sealed};
+use crate::staged::{Concrete, Stage, region::Region, sealed, value_encoding::ValueLayout};
 
+const BYTE_VALUES: usize = 1 << u8::BITS;
 const BITS: u64 = 4;
 const MASK: u64 = (1 << BITS) - 1;
 const REJECT: u64 = MASK;
@@ -12,12 +13,35 @@ const TRAILING: u64 = REJECT - 1;
 /// Unspecified transitions reject. Later columns refine earlier ranges.
 #[derive(Debug)]
 pub struct Grammar {
-    pub columns: &'static [(u8, u8, u64)],
-    pub accepting: u64,
+    columns: &'static [(u8, u8, u64)],
+    accepting: u64,
+    lookup: [u8; BYTE_VALUES],
 }
 
 impl Grammar {
     pub const END: u64 = TRAILING;
+
+    /// Compile the ordered range overrides once for known bytes. Dynamic
+    /// bytes use the same declarations as immediate operands in the row.
+    pub const fn new(accepting: u64, columns: &'static [(u8, u8, u64)]) -> Self {
+        assert!(columns.len() <= u8::MAX as usize);
+        let mut lookup = [u8::MAX; BYTE_VALUES];
+        let mut i = 0;
+        while i < columns.len() {
+            let (low, high, _) = columns[i];
+            let mut byte = low as usize;
+            while byte <= high as usize {
+                lookup[byte] = i as u8;
+                byte += 1;
+            }
+            i += 1;
+        }
+        Self {
+            columns,
+            accepting,
+            lookup,
+        }
+    }
 
     pub const fn column(edges: &[(u64, u64)]) -> u64 {
         let mut word = u64::MAX;
@@ -46,6 +70,11 @@ impl Grammar {
             let transitions = s.constant(edges);
             column = s.select(matches, transitions, column);
         }
+        Self::advance(s, state, column)
+    }
+
+    #[inline]
+    fn advance<S: Stage>(s: &mut S, state: S::Word, column: S::Word) -> S::Word {
         let shift = s.mul_imm(state, BITS);
         let next = s.shr(column, shift);
         s.and_imm(next, MASK)
@@ -54,10 +83,26 @@ impl Grammar {
     /// The significant bytes of a conversion, or the first source token
     /// when its caller has already found a numeral start.
     pub fn scan<'a>(&self, bytes: &'a [u8], delimiter: Option<&[u8]>) -> Option<&'a [u8]> {
+        self.scan_with(bytes, delimiter, |_, _| {})
+    }
+
+    /// Observe each significant byte with its destination state. Rejecting
+    /// a token also discards any partial payload built by the caller.
+    pub fn scan_with<'a>(
+        &self,
+        bytes: &'a [u8],
+        delimiter: Option<&[u8]>,
+        mut accepted: impl FnMut(u64, u8),
+    ) -> Option<&'a [u8]> {
         let mut stage = Concrete::new(std::ptr::null());
         let (mut state, mut start, mut end) = (0, 0, 0);
         for (i, &byte) in bytes.iter().enumerate() {
-            let next = self.step(&mut stage, state, u64::from(byte));
+            let index = self.lookup[usize::from(byte)];
+            let column = self
+                .columns
+                .get(usize::from(index))
+                .map_or(u64::MAX, |c| c.2);
+            let next = Self::advance(&mut stage, state, column);
             if delimiter.is_some_and(|stop| next >= TRAILING || bytes[i..].starts_with(stop)) {
                 break;
             }
@@ -68,6 +113,7 @@ impl Grammar {
             if state == 0 {
                 start = i + 1;
             } else if state != TRAILING {
+                accepted(state, byte);
                 end = i + 1;
             }
         }

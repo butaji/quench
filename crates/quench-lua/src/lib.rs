@@ -9,7 +9,7 @@ mod numeric_for;
 pub mod parser;
 pub mod stdlib;
 
-use quench_runtime::{EntryRuntime, ExecutionMode, JitMode, Runtime, Teardown};
+use quench_runtime::{EntryRuntime, ExecutionMode, JitMode, MemoryPolicy, Runtime, Teardown};
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -27,13 +27,15 @@ pub fn file_chunk_name(path: &str) -> String {
 
 const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
 
-/// A Lua run's heap pacing: memory-first, which collects young objects every sixty-fourth of a
-/// live set. Against throughput pacing (AWFY harness, --no-jit, x86_64 4 vCPU, 2026-12-12, max
-/// RSS MB / wall s): Storage 13.2 / 0.15 -> 7.4 / 0.13, CD 13.4 / 0.87 -> 8.0 / 0.91, List 7.9 /
-/// 1.37 -> 5.5 / 1.36, Bounce 9.6 / 0.65 -> 6.0 / 0.65, Json 10.5 / 0.33 -> 8.6 / 0.36, Havlak
-/// 42.3 / 8.4 -> 28.7 / 9.9, Richards 6.2 / 2.5 unchanged. A Lua run keeps the system allocator
-/// and its trim threshold, the allocator side of the same policy (`quench::allocator_policy`).
-const LUA_MEMORY_POLICY: quench_runtime::MemoryPolicy = quench_runtime::MemoryPolicy::MemoryFirst;
+/// Memory-first disables both function and loop compilation in the shared
+/// runtime. Keep its tighter heap pacing for interpreter-only execution.
+fn memory_policy(mode: ExecutionMode) -> MemoryPolicy {
+    if mode == ExecutionMode::Compiled {
+        MemoryPolicy::Throughput
+    } else {
+        MemoryPolicy::MemoryFirst
+    }
+}
 
 /// Compiles and executes a Lua chunk in a bare `quench-runtime` VM realm.
 pub fn execute_bytes(
@@ -60,7 +62,7 @@ fn execute_chunk(
 ) -> Result<(), String> {
     let program = compiler::compile_chunk(input, source_name)?;
     let host = stdlib::LuaHost::new(source_name, script_args);
-    let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, LUA_MEMORY_POLICY, teardown);
+    let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, memory_policy(mode), teardown);
     runtime
         .execute_bare(&program)
         .map_err(|err| format!("{err}"))

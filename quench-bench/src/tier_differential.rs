@@ -29,7 +29,7 @@ pub(crate) const FLAG: &str = "--tier-differential";
 
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_COUNT: u64 = 20;
-const STDERR_TAIL_BYTES: usize = 400;
+const STDERR_EXCERPT_BYTES: usize = 400;
 const REFERENCE: &str = "no-jit";
 const AOT_LABEL: &str = "aot";
 const STRESS_LABEL: &str = "stress";
@@ -75,6 +75,7 @@ struct Outcome {
     code: Option<i32>,
     stdout: String,
     stderr: String,
+    declared_refusal: bool,
     /// Whether the JIT engaged, from the trace line; `None` when the line is absent.
     engaged: Option<bool>,
 }
@@ -87,7 +88,7 @@ impl Outcome {
 
     fn describe(&self) -> String {
         format!(
-            "exit {:?}\nengaged {:?}\nstdout: {}\nstderr tail: {}",
+            "exit {:?}\nengaged {:?}\nstdout: {}\nstderr excerpt: {}",
             self.code,
             self.engaged,
             self.stdout.trim_end(),
@@ -218,14 +219,24 @@ fn run_command(mut command: Command, timeout: Duration) -> Outcome {
         receiver.recv().expect("reaper thread")
     });
     let output = output.unwrap_or_else(|error| fail(&format!("wait failed: {error}")));
-    // The engagement line may sit anywhere in the full stderr, so it is parsed before truncation.
-    let engaged = parse_engaged(&String::from_utf8_lossy(&output.stderr));
-    let tail_start = output.stderr.len().saturating_sub(STDERR_TAIL_BYTES);
+    captured(output.status.code(), &output.stdout, &output.stderr)
+}
+
+/// Classify complete lines before bounding the human-readable diagnostic. Keep the
+/// first refusal reason when present, otherwise the tail of the process log.
+fn captured(code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Outcome {
+    let log = String::from_utf8_lossy(stderr);
+    let refusal = log.lines().find(|line| line.starts_with("refused: "));
+    let excerpt = match refusal {
+        Some(line) => &line[..line.floor_char_boundary(STDERR_EXCERPT_BYTES)],
+        None => &log[log.ceil_char_boundary(log.len().saturating_sub(STDERR_EXCERPT_BYTES))..],
+    };
     Outcome {
-        code: output.status.code(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr[tail_start..]).into_owned(),
-        engaged,
+        code,
+        stdout: String::from_utf8_lossy(stdout).into_owned(),
+        stderr: excerpt.into(),
+        declared_refusal: refusal.is_some(),
+        engaged: parse_engaged(&log),
     }
 }
 

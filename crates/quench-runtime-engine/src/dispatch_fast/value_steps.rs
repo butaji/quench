@@ -35,6 +35,68 @@ fn operand_values(
     }
 }
 
+/// An operation the interpreter can complete without allocating, raising or calling
+/// guest code. Only commit the result once the operator has answered. Any refusal
+/// leaves the registers untouched for the full step.
+///
+/// # Safety
+/// `cx` is the running lane's context and `call_pc` names the step in its active body.
+pub(super) unsafe fn decided_step(cx: *mut LaneContext, call_pc: u64) -> Option<u64> {
+    // A frameless leaf still has its caller on top. The full step materializes it
+    // before looking up the instruction in the leaf's own body.
+    if !unsafe { (*cx).leaf.call }.is_null() {
+        return None;
+    }
+    let body = running_body_in_lane(cx);
+    let instruction = body.widened(*body.code.get(call_pc as usize)?);
+    let step = instruction.op().value_step()?;
+    if instruction.result_flags() != 0 || matches!(step, ValueStep::Unary) {
+        return None;
+    }
+    // SAFETY: a native callee can own a different window than the lane context.
+    let r = unsafe { operand_registers(cx, instruction) }?;
+    let [left, right] = operand_values(cx, r, step, instruction)?;
+    let vm = unsafe { vm(cx) };
+    match step {
+        ValueStep::Binary => {
+            let destination = instruction.defined_register()?;
+            let value = vm.number_binary(instruction.binary_operator(), left, right)?;
+            r.set(destination, value);
+            Some(LANE_CALL_COMPLETED)
+        }
+        ValueStep::CompareJump => {
+            let holds = vm.relation_without_guest(instruction.binary_operator_field(), left, right)?;
+            Some(if holds { LANE_CALL_COMPLETED } else { LANE_CALL_BRANCHED })
+        }
+        ValueStep::Unary => None,
+    }
+}
+
+/// The registers a binary operation reads its operands from: the running native callee's frame when one is
+/// on top of the lane (`None` where a local operand is among them, which the context's environment would
+/// answer), else the context's registers.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn operand_registers(
+    cx: *mut LaneContext,
+    instruction: WideInstruction,
+) -> Option<Registers> {
+    let stack = &unsafe { vm(cx) }.lane_stack;
+    if stack.top_is_native() || stack.top_native().is_some() {
+        let local = |encoded: u16| {
+            quench_runtime::bytecode::Operand(encoded).kind()
+                == Some(quench_runtime::bytecode::OperandKind::Local)
+        };
+        if local(instruction.operand_b().0) || local(instruction.operand_c().0) {
+            return None;
+        }
+        Some(Registers(stack.top_frame()?.window_ptr()))
+    } else {
+        Some(unsafe { (*cx).registers })
+    }
+}
+
 /// The step `instruction` of its operand values `[left, right]`.
 fn make(
     vm: &mut Vm,
@@ -67,13 +129,19 @@ fn make(
 ///
 /// # Safety
 /// As `body_general_step`; `record` is the record at `call_pc`.
-#[unsafe(export_name = "quench_lane_activation_value_step")]
-pub(crate) unsafe fn activation_value_step(
+pub(super) unsafe fn activation_value_step(
     cx: *mut LaneContext,
     call_pc: u64,
     record: WideInstruction,
 ) -> Option<u64> {
     let instruction = record.without_return();
+    // The opcode catalog already identifies arithmetic and comparison steps.
+    // They cannot be field, element or literal operations. A flagged step still
+    // needs the general path to complete its result.
+    if let Some(step) = instruction.op().value_step() {
+        return (instruction.result_flags() == 0)
+            .then(|| unsafe { value_step_in_lane(cx, call_pc, instruction, step) });
+    }
     if let Some(status) = unsafe { activation_field_read(cx, call_pc, instruction) } {
         return Some(status);
     }
@@ -83,16 +151,8 @@ pub(crate) unsafe fn activation_value_step(
     if let Some(status) = unsafe { activation_element_step(cx, call_pc, instruction) } {
         return Some(status);
     }
-    if let Some(status) = unsafe { activation_literal_step(cx, call_pc, instruction) } {
-        return Some(status);
-    }
-    let step = instruction
-        .op()
-        .value_step()
-        .filter(|_| instruction.result_flags() == 0)?;
-    Some(unsafe { value_step_in_lane(cx, call_pc, instruction, step) })
+    unsafe { activation_literal_step(cx, call_pc, instruction) }
 }
-const _: [unsafe fn(*mut LaneContext, u64, WideInstruction) -> Option<u64>; 2] = [activation_value_step, crate::compiled::lane_interface::activation_value_step];
 
 /// The value step `instruction` of `step` at `call_pc` of the innermost activation makes over the registers and the
 /// program's constants, as `activation_value_step` answers it.

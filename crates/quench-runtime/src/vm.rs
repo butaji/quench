@@ -376,11 +376,9 @@ pub(crate) use module_state::ModuleState;
 mod reuse_slots;
 pub(crate) use reuse_slots::ReuseSlots;
 
-/// The `QUENCH_TRACE=js-jit` report reads the memo of loop regions, which the VM owns beside its programs, so
-/// it prints here as the VM drops, before its fields do.
 impl Drop for Vm {
     fn drop(&mut self) {
-        self.programs.report_js_jit(&self.specializations.borrow());
+        self.report_js_jit();
     }
 }
 

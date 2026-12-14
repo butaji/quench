@@ -15,6 +15,12 @@ pub enum Effect {
     Clock,
     /// A pure call's entire outcome is this immediate.
     Constant(crate::Value),
+    /// Pure numeric operation with a known identity and residual operands.
+    Math {
+        call: crate::staged::call_native::MathCall,
+        first: Register,
+        second: Option<Register>,
+    },
     /// The input belongs to a closed set of literals with two possible results.
     Choice(LiteralChoice),
     /// A grammar decides success. Flow keeps this only if no payload is read.

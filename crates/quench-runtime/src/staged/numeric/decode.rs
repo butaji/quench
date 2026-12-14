@@ -42,7 +42,7 @@ fn arithmetic_operation(
 /// operands' representations, so it names the widest domain (`Float64`; a bitwise is int32 by its
 /// operator). `None` for any other operator (equality, `in`, `instanceof`): the VM's. The operator
 /// tables are the operations' own (`NumberArithmetic::from_operator` and its siblings).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn binary_operation(
     operator: u32,
     destination: Register,
@@ -233,7 +233,7 @@ impl IncDecOperation {
 }
 
 /// A lane whose input and result words are all int32 uses the same specialization.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn int32_binary_operation(
     operator: u32,
     destination: Register,

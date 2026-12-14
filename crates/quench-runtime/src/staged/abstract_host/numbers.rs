@@ -1,11 +1,55 @@
 //! Apply a pure conversion to known inputs. A dynamic input can retain
 //! only the grammar when the consumer observes conversion success.
 use super::{Abstract, Effect, Slot, Type, ValueType};
-use crate::staged::abstract_frame::{LiteralChoice, constant_word};
-use crate::staged::{Constant, Invocation};
+use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
+use crate::staged::{Constant, Invocation, call_native};
 use crate::{ResidualProgram, Value};
 
+/// Rebox only an exact numeric word, using its proven representation.
+/// An int32 carries the low bits, while -0 must keep its binary64 sign.
+fn exact_number(slot: Slot) -> Option<Value> {
+    let bits = slot.value.word.as_constant()?;
+    if slot.ty.is_int32() {
+        return Some(Value::number(f64::from(bits as i32)));
+    }
+    (slot.ty == Type::NUMBER).then(|| Value::number(f64::from_bits(bits)))
+}
+
+fn folded_math(call: call_native::MathCall, args: &[Slot]) -> Option<(Effect, Slot)> {
+    let apply = |values: &[Value]| call_native::concrete_math_call(call, values).map(constant);
+    match *args {
+        [] => apply(&[]),
+        [a] => apply(&[exact_number(a)?]),
+        [a, b] => apply(&[exact_number(a)?, exact_number(b)?]),
+        _ => None,
+    }
+}
+
 impl Abstract {
+    /// Once lookup proves a single Math function, its concrete and residual
+    /// projections take the same row. Coercion may invoke user code.
+    pub(in crate::staged) fn math_result(
+        &mut self,
+        frame: &mut AbstractFrame,
+        callee: Slot,
+        site: &Invocation,
+        args: &[Slot],
+        program: &ResidualProgram,
+    ) -> Option<(Effect, Slot)> {
+        if callee.ty != Type::language(ValueType::Function)
+            || !matches!(site.callee, crate::staged::Callee::Register(_))
+        {
+            return None;
+        }
+        let &[id] = self.sites(callee.value) else { return None };
+        let super::Position::Native(native) = self.sites[id as usize].0 else { return None };
+        let call = crate::vm::number::math_call(native)?;
+        if let Some(folded) = folded_math(call, args) {
+            return Some(folded);
+        }
+        residual_math(self, frame, call, args, site, program)
+    }
+
     #[cold]
     pub(in crate::staged) fn parsed_number(
         &mut self,
@@ -128,4 +172,27 @@ fn fold_literals(
         _ => (first, [a, b]),
     };
     Some(Fold::Choice(literal, results))
+}
+
+/// Coercion is unobservable only for numeric arguments. The shared
+/// operation decides which of these calls it can perform directly.
+fn residual_math(
+    stage: &mut Abstract,
+    frame: &mut AbstractFrame,
+    call: call_native::MathCall,
+    args: &[Slot],
+    site: &Invocation,
+    program: &ResidualProgram,
+) -> Option<(Effect, Slot)> {
+    let numeric = |arg: &Slot| arg.ty != Type::NEVER && arg.ty.is_subtype(Type::NUMBER);
+    match args {
+        [a] if numeric(a) => {}
+        [a, b] if numeric(a) && numeric(b) => {}
+        _ => return None,
+    }
+    let mut registers = site.arguments.registers(&program.method_arguments);
+    let first = registers.next()?;
+    let second = registers.next();
+    let (value, ty) = call_native::math_from_frame(stage, frame, call, first, second)?;
+    Some((Effect::Math { call, first, second }, Slot { value, ty }))
 }

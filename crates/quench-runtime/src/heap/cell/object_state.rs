@@ -4,6 +4,12 @@ use super::*;
 use crate::bitset::BitSet;
 use crate::heap::mutation::Integrity;
 
+thread_local! {
+    /// Shapes for which a stored layout may be stale. A reset of one heap cannot
+    /// restore layout evidence for another heap sharing this thread.
+    static LAYOUT_UNSTABLE: std::cell::RefCell<BitSet> = std::cell::RefCell::default();
+}
+
 impl Object {
     /// Presence of [[ErrorData]] is the unforgeable Error brand.
     pub(crate) fn error(proto: Value, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
@@ -234,6 +240,25 @@ impl Object {
             & !(crate::value_vec::DICTIONARY_STORAGE
                 | crate::value_vec::STORAGE_FORM
                 | crate::value_vec::CONSTANT_FORM)
+    }
+
+    /// An in-place layout change (prototype, integrity, storage, mark or extras).
+    #[inline(always)]
+    pub(in crate::heap) fn note_shape_layout_change(&self) {
+        Self::retire_shape_layout(self.shape());
+    }
+
+    /// Both shape departures and in-place changes invalidate a stored layout.
+    /// Withdraw the fact before notifying readers, including any active frames.
+    pub(crate) fn retire_shape_layout(shape: u32) {
+        LAYOUT_UNSTABLE.with(|set| {
+            set.borrow_mut().insert_growing(shape as usize);
+        });
+        crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, shape);
+    }
+
+    pub(crate) fn layout_unstable(shape: u32) -> bool {
+        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape as usize))
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).

@@ -264,7 +264,7 @@ fn compiled_loop_diagnostics(
                 .get(function_id)
                 .and_then(quench_runtime::vm::program_store::derived_lane_view)
                 .expect("the function's lane view")
-                .osr_diagnostics(&vm.specializations().borrow()),
+                .osr_diagnostics(&compiled.specializations().borrow()),
         ));
     }
     diagnostics

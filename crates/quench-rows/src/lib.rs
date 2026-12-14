@@ -53,7 +53,7 @@ mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
 pub use binding::{Dep, Dyn, Edge, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
-pub use combinator::{Combinator, compose};
+pub use combinator::{Combinator, GuardedLeaf, compose};
 pub use cost::Cost;
 pub use dependencies::Dependencies;
 pub use effects::Effects;

@@ -5,7 +5,7 @@
 
 use quench_rows::specialization::Specialization;
 use quench_runtime::Value;
-use quench_runtime::bytecode::{Function, ResidualProgram, WideInstruction};
+use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::tier_surface::{Native, TypedArrayKind};
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::ProgramId;
@@ -22,6 +22,8 @@ pub type PackedStepCallOut = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) 
 unsafe extern "C" {
     #[link_name = "quench_lane_body_general_step"]
     pub fn body_general_step(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_body_value_step"]
+    pub fn body_value_step(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
     #[link_name = "quench_lane_vm_operation_step"]
     pub fn vm_operation_step(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
     #[link_name = "quench_lane_allocate_step_in_lane"]
@@ -56,12 +58,8 @@ unsafe extern "Rust" {
         ip: Ip,
         operation: &mut dyn FnMut(&mut Vm, &quench_runtime::bytecode::ResidualProgram) -> Result<Value, quench_runtime::vm::error::JsError>,
     ) -> Option<Value>;
-    #[link_name = "quench_lane_decided_compare_jump"]
-    pub fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) -> Option<u64>;
     #[link_name = "quench_lane_raised_step_status"]
     pub safe fn raised_step_status(cx: *mut LaneContext, before: Registers, ip: Ip) -> u64;
-    #[link_name = "quench_lane_activation_value_step"]
-    pub fn activation_value_step(cx: *mut LaneContext, call_pc: u64, record: WideInstruction) -> Option<u64>;
     #[link_name = "quench_lane_body_locals"]
     pub fn body_locals(cx: *mut (), registers: *mut Value, caller: crate::compiled::lane_types::LocalsOf) -> crate::compiled::lane_types::BodyLocals;
     #[link_name = "quench_lane_context_captures"]

@@ -1,5 +1,5 @@
 //! Verify native publication before comparing the image with the reference.
-use super::{Config, Outcome, fail, run_command};
+use super::{fail, run_command, Config, Outcome};
 use std::{fs, path::Path, process::Command};
 
 /// Only a standalone residual image can supply the AOT observation.
@@ -18,14 +18,7 @@ pub(super) enum Failure {
 
 fn publication(built: &Outcome, image: &Path, report: &Path) -> Result<(), Failure> {
     match built.code {
-        Some(1)
-            if built
-                .stderr
-                .lines()
-                .any(|line| line.starts_with("refused: ")) =>
-        {
-            Err(Failure::Refused)
-        }
+        Some(1) if built.declared_refusal => Err(Failure::Refused),
         Some(0) if image.is_file() && fs::read(report).is_ok_and(|bytes| standalone(&bytes)) => {
             Ok(())
         }
@@ -69,17 +62,32 @@ mod tests {
     #[test]
     fn only_declared_refusals_are_coverage_gaps() {
         let missing = Path::new("");
-        let mut built = Outcome {
-            code: Some(1),
-            stdout: String::new(),
-            stderr: "refused: unknown input".into(),
-            engaged: None,
+        let classify = |code, text: &str| {
+            let built = super::super::captured(code, b"", text.as_bytes());
+            publication(&built, missing, missing)
         };
-        assert_eq!(publication(&built, missing, missing), Err(Failure::Refused));
-        built.stderr = "compiler failed".into();
+        let reason = format!(
+            "trace\nrefused: {}",
+            "界".repeat(super::super::STDERR_EXCERPT_BYTES)
+        );
+        assert_eq!(classify(Some(1), &reason), Err(Failure::Refused));
         for code in [Some(1), None, Some(0)] {
-            built.code = code;
-            assert_eq!(publication(&built, missing, missing), Err(Failure::Failed));
+            assert_eq!(classify(code, "compiler failed"), Err(Failure::Failed));
         }
+        for code in [None, Some(0), Some(2)] {
+            assert_eq!(classify(code, &reason), Err(Failure::Failed));
+        }
+    }
+
+    #[test]
+    fn a_truncated_line_cannot_create_a_refusal() {
+        use super::super::{captured, STDERR_EXCERPT_BYTES};
+        let message = format!(
+            "compiler failed: {:width$}",
+            "refused: ",
+            width = STDERR_EXCERPT_BYTES
+        );
+        let built = captured(Some(1), b"", message.as_bytes());
+        assert!(!built.declared_refusal);
     }
 }

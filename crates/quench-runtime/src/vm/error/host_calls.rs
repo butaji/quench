@@ -169,15 +169,15 @@ impl Vm {
         parameters: &str,
         source: &str,
     ) -> Result<super::super::program_store::ProgramId, JsError> {
-        #[cfg(not(feature = "jit"))]
+        #[cfg(not(feature = "lane"))]
         {
             let _ = (kind, parameters, source);
             return Err(self.type_error(
                 program,
-                "dynamic source compilation requires the jit feature".into(),
+                "dynamic source compilation requires the interpreter".into(),
             ));
         }
-        #[cfg(feature = "jit")]
+        #[cfg(feature = "lane")]
         {
             self.require_source_compilation(program)?;
             let dynamic = crate::compile::DynamicFunctionSource::new(parameters, source, kind);
@@ -186,7 +186,7 @@ impl Vm {
     }
 
     /// Stores the program of a dynamic function source, compiled from its text.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn store_dynamic_function_program(
         &mut self,
         program: &ResidualProgram,

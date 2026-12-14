@@ -14,7 +14,7 @@ pub unsafe fn bind_loop(
     entry: &mut LoopEntry,
     lane_context: usize,
 ) {
-    dispatch.lane_context = lane_context;
+    dispatch.bind_lane_context(lane_context);
     // The counter is the `words` field's first word, not the struct's offset 0:
     // `LoopEntry` is not `repr(C)`.
     dispatch.loop_entry = entry.words_mut() as usize;

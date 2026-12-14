@@ -4,6 +4,7 @@ use super::helpers::{
     ARG_2, LuaNum, alloc_lua_bytes, bad_arg, check_arg, float_as_exact_i64, opt_float_arg,
     opt_lua_num,
 };
+use quench_runtime::staged::host_rows::Extremum;
 use quench_runtime::staged::math::{
     exact_remainder_truncated, float_remainder_truncated, float_split,
 };
@@ -177,26 +178,17 @@ pub(crate) fn host_math_modf(cx: &mut NativeContext<'_>, _this: RootId, args: &[
 }
 
 pub(crate) fn host_math_min(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    extremum(cx, args, "min", true)
+    extremum(cx, args, "min", Extremum::Min)
 }
 
 pub(crate) fn host_math_max(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    extremum(cx, args, "max", false)
+    extremum(cx, args, "max", Extremum::Max)
 }
 
-fn extremum(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, pick_min: bool) -> Result<RootId, RootedError> {
-    let mut best = check_arg(args, cx, name, 1)?;
-    for &cand in &args[1..] {
-        let take = if pick_min {
-            cx.greater_than_rooted(best, cand)?
-        } else {
-            cx.greater_than_rooted(cand, best)?
-        };
-        if take {
-            best = cand;
-        }
-    }
-    Ok(best)
+fn extremum(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, order: Extremum) -> Result<RootId, RootedError> {
+    check_arg(args, cx, name, 1)?;
+    let best = order.winner(args.len(), |a, b| cx.greater_than_rooted(args[a], args[b]))?;
+    Ok(args[best])
 }
 
 pub(crate) fn host_math_tointeger(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {

@@ -1,5 +1,5 @@
 //! The abstract object store. Reads, escape and representation proofs
-//! follow the same cells. A growing cell wakes the site's readers.
+//! follow the same cells. A growing cell wakes its readers.
 use super::*;
 
 impl Objects {
@@ -118,6 +118,6 @@ impl Abstract {
             new = new.widened(old);
         }
         self.objects.cells.insert(key, new);
-        self.changed(Location::Object(key.0));
+        self.changed_field(key.0, key.1);
     }
 }

@@ -196,7 +196,8 @@ impl ValueArena {
     pub(crate) fn slot_observation(&self, shape: u32, slot: usize) -> SlotObservation {
         let owner = self.slot_owner(shape, slot) as usize;
         let referent = match self.owner_referents[owner] {
-            Referent::Shape(id) if self.departed_shapes.contains(id as usize) => Referent::Mixed,
+            Referent::Layout { shape: id, .. } | Referent::Shape(id)
+                if self.departed_shapes.contains(id as usize) => Referent::Mixed,
             held => held,
         };
         SlotObservation::new(self.owner_types[owner], referent)
@@ -209,6 +210,21 @@ impl ValueArena {
     pub(crate) fn owner_mixed(&self, shape: u32, slot: usize) -> bool {
         slot < self.shape_length(shape)
             && self.owner_referents[self.slot_owner(shape, slot) as usize] == Referent::Mixed
+    }
+
+    /// What can be published now. A layout change can leave the shape intact.
+    /// Read this at both planning and subscription so neither can revive an old layout.
+    pub(crate) fn tracked_slot(&self, shape: u32, slot: usize) -> Option<SlotObservation> {
+        if !self.tracking || slot >= self.shape_length(shape) {
+            return None;
+        }
+        let observed = self.slot_observation(shape, slot);
+        Some(match observed.referent() {
+            Referent::Layout { shape, .. } if crate::heap::Object::layout_unstable(shape) => {
+                SlotObservation::new(observed.class(), Referent::Shape(shape))
+            }
+            _ => observed,
+        })
     }
 
     /// Observe the next departure from this shape, not the contents of its slots.
@@ -232,9 +248,7 @@ impl ValueArena {
             if self.tracking && (previous as usize) < self.shape_lengths.len() {
                 self.departed_shapes.insert_growing(previous as usize);
             }
-            deps::retire(space::SHAPE, previous);
-            // Objects leave `previous`, so a referent naming it no longer names their layout.
-            crate::heap::Object::note_layout_unstable(previous);
+            crate::heap::Object::retire_shape_layout(previous);
         }
     }
 

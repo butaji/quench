@@ -233,3 +233,63 @@ fn returning_from_a_store_cannot_initialize_another_instance() {
     ).returned;
     assert!(Type::language(ValueType::Undefined).is_subtype(result.ty));
 }
+
+#[test]
+fn captured_constant_overwrites_the_marker_before_the_first_observer() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let source = "function step() {
+        let x = 7;
+        class C { static read() { return x; } }
+        return C.read();
+    }";
+    let solve = common::solved(source, "step");
+    let open = solve.before[0].as_ref().unwrap();
+    assert!(matches!(open.effect, Some(Effect::Virtual)), "{:?}", open.effect);
+    assert!(solve.before.iter().flatten().any(|row| {
+        matches!(row.effect, Some(Effect::Environment { write: true, .. }))
+    }));
+    common::returns_number(solve, "step", 7);
+}
+
+#[test]
+fn an_early_capture_read_keeps_the_marker_even_on_one_branch() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    for init in ["read()", "flag ? read() : 7", "flag ? 7 : read()"] {
+        let source = format!(
+            "function step(flag) {{ let x = {init}; function read() {{return x}} return read(); }}"
+        );
+        let solve = common::solved(&source, "step");
+        assert!(matches!(solve.before[0].as_ref().unwrap().effect, Some(Effect::Open(_))), "{init}");
+    }
+}
+
+#[test]
+fn stored_facts_intersect_by_identity_across_different_initialization_orders() {
+    use quench_runtime::staged::abstract_bindings::{Binding, Stored};
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    let cells = [
+        Stored::Local(1),
+        Stored::Binding(Binding::Name(1)),
+        Stored::Field(1, 1),
+        Stored::Captured(Binding::Name(1)),
+    ];
+    let mut stage = Abstract::default();
+    for mask in 0..(1 << cells.len()) {
+        let mut other = AbstractFrame::new(1, Slot::ANY);
+        other.stored = cells.iter().enumerate()
+            .filter_map(|(i, &cell)| (mask & (1 << i) != 0).then_some(cell))
+            .collect();
+        for _ in 0..cells.len() {
+            let mut frame = AbstractFrame::new(1, Slot::ANY);
+            frame.stored = cells.to_vec();
+            let mut expected = cells.to_vec();
+            expected.retain(|cell| other.stored.contains(cell));
+            frame.join(&mut stage, &other);
+            assert_eq!(frame.stored, expected);
+            if !other.stored.is_empty() {
+                other.stored.rotate_left(1);
+            }
+        }
+    }
+}

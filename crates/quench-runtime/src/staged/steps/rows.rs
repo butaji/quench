@@ -133,7 +133,7 @@ fn step_value_rest_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// `step_flow_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_flow<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -153,7 +153,7 @@ pub(crate) fn step_local_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 }
 
 /// `step_local_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_local<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -180,7 +180,7 @@ pub fn step_number_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `step_number_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_number<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -190,7 +190,7 @@ pub fn step_number<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `step_value_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_value<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -210,7 +210,7 @@ pub(crate) fn step_names_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 }
 
 /// `step_names_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_names<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -230,7 +230,7 @@ pub(crate) fn step_property_of<const KIND: u16, S: NumericStage, F: NumericFrame
 }
 
 /// `step_property_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_property<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -250,7 +250,7 @@ pub(crate) fn step_keyed_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 }
 
 /// `step_keyed_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_keyed<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -281,7 +281,7 @@ pub(crate) fn step_generic_of<const KIND: u16, S: NumericStage, F: NumericFrame<
 }
 
 /// `step_generic_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_generic<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -319,7 +319,7 @@ pub(crate) fn step_wasm_jump_of<const KIND: u16, S: NumericStage, F: NumericFram
 
 /// `step_wasm_jump_of` for any operation.
 #[cfg(not(stencil_build))]
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_wasm_jump<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,

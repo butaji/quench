@@ -51,13 +51,15 @@ impl CodeReaders {
     }
 
     /// Subscribes `code` to `owner` of `space`, once: a code already a reader of the owner is not subscribed again. A
-    /// reader whose code is gone is released here, so its slot is reused.
+    /// reader whose code is gone is reclaimed at the next sweep or invalidation.
     pub fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
         let dependency = Dep::owner(space, owner);
-        self.release_dead(dependency);
         let reader = (self.id_of(code), dependency);
         if self.readers.contains(&reader) {
             return true;
+        }
+        if self.registry.sweep_due(dependency) {
+            self.release_dead(dependency);
         }
         let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
         match lifecycle::publish(Rc::downgrade(code), &[stamp], &mut self.registry) {

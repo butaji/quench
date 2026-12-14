@@ -256,28 +256,20 @@ impl Vm {
         Ok((kind, next))
     }
 
+    #[cfg(not(feature = "lane"))]
     fn compile_first_chunk_anew(
         &mut self,
-        p: &ResidualProgram,
-        (program, function): (ProgramId, u32),
-        run: Option<&crate::compile::statement_stream::StreamRun>,
+        _p: &ResidualProgram,
+        _target: (ProgramId, u32),
+        _run: Option<&crate::compile::statement_stream::StreamRun>,
     ) -> Result<FunctionKind, JsError> {
-        #[cfg(feature = "jit")]
-        {
-            self.compile_first_chunk_anew_compiled(p, (program, function), run)
-        }
-        #[cfg(not(feature = "jit"))]
-        {
-            let _ = (p, program, function, run);
-            Err(JsError::validation(
-                "dynamic source compilation requires the jit feature".into(),
-            ))
-        }
+        Err(JsError::validation(
+            "dynamic source compilation requires the interpreter".into(),
+        ))
     }
 
-    /// An execution-only build (no `jit`) compiles no source at run time.
-    #[cfg(feature = "jit")]
-    fn compile_first_chunk_anew_compiled(
+    #[cfg(feature = "lane")]
+    fn compile_first_chunk_anew(
         &mut self,
         p: &ResidualProgram,
         (program, function): (ProgramId, u32),
@@ -299,7 +291,7 @@ impl Vm {
 
     /// The residual program of the chunk of stub `function`, whose source is `span`, compiled
     /// in the run `run` when it is one.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn compiled_chunk_residual(
         &mut self,
         p: &ResidualProgram,
@@ -325,7 +317,7 @@ impl Vm {
 
     /// Stores the chunk `residual` of stub program `program` as the program of the chunk's
     /// function `target`, which inherits the stub's scope and origin.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn store_first_chunk(
         &mut self,
         p: &ResidualProgram,
@@ -353,7 +345,7 @@ impl Vm {
 
 /// The index of the function of `residual` that stands for the stub's source at `span`: the
 /// root's child that starts there.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn first_chunk_function(
     residual: &ResidualProgram,
     span: crate::bytecode::SourceSpan,

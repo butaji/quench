@@ -44,14 +44,20 @@ impl<'a> ScanCursor<'a> {
         (register < self.params).then_some(register)
     }
 
+    /// Only a plain load of the requested kind can introduce a receiver or home temporary.
+    fn temporary_load(self, load: &WideInstruction, kind: Traits) -> Option<Register> {
+        if !load.op().traits().has(kind) || load.result_flags() != 0 {
+            return None;
+        }
+        let register = load.result_register();
+        (register >= self.params).then_some(register)
+    }
+
     /// A receiver temporary, its private brand check and the matching field write.
     fn private_assignment(self) -> Option<(Register, &'a WideInstruction)> {
         let [load, check, set] = self.window::<PRIVATE_STORE_RECORDS>()?;
-        let register = load.result_register();
-        if !load.op().traits().has(Traits::THIS_LEAF)
-            || load.result_flags() != 0
-            || register < self.params
-            || !check.op().checks_private_brand()
+        let register = self.temporary_load(load, Traits::THIS_LEAF)?;
+        if !check.op().checks_private_brand()
             || check.register_in(InstructionField::A) != Some(register)
             || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
             || set.register_b() != register
@@ -140,11 +146,8 @@ impl InitializerScan {
     /// register holds no temporary's value, so any other read of it ends the scan.
     pub(super) fn home_load(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [load] = cursor.window::<1>()?;
-        let register = load.result_register();
-        let loads = load.op().traits().has(Traits::CAPTURE_LOAD)
-            && load.result_flags() == 0
-            && register >= cursor.params
-            && self.home.is_none()
+        let register = cursor.temporary_load(load, Traits::CAPTURE_LOAD)?;
+        let loads = self.home.is_none()
             && self.receiver_register().is_some_and(|receiver| receiver != register);
         loads.then(|| {
             self.temporaries.forget(register);
@@ -217,13 +220,9 @@ impl InitializerScan {
     /// defines then name (`field_define`).
     pub(super) fn receiver_load(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [load] = cursor.window::<1>()?;
-        let loads = load.op().traits().has(Traits::THIS_LEAF)
-            && load.result_flags() == 0
-            && load.result_register() >= cursor.params
-            && self.receiver.is_none()
-            && self.stores.is_empty();
-        loads.then(|| {
-            self.receiver = Some(load.result_register());
+        let register = cursor.temporary_load(load, Traits::THIS_LEAF)?;
+        (self.receiver.is_none() && self.stores.is_empty()).then(|| {
+            self.receiver = Some(register);
             1
         })
     }
