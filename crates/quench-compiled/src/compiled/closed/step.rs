@@ -54,7 +54,14 @@ fn complete_plans(
     homes: &mut impl Homes,
     instruction: WideInstruction,
 ) -> Result<(), Residue> {
-    if let Some(staged::abstract_frame::Effect::Literal(index)) = homes.snapshot().and_then(|s| s.effect) {
+    use staged::abstract_frame::Effect;
+    let effect = homes.snapshot().and_then(|s| s.effect);
+    if let Some(Effect::Constant(value)) = effect
+        && matches!(instruction.op().staged(), Some(Decoder::Property | Decoder::Element))
+    {
+        plans.host = Some(immediate(builder, value).ok_or(Residue)?);
+    }
+    if let Some(Effect::Literal(index)) = effect {
         let address = homes.string_address(builder, index).ok_or(Residue)?;
         plans.host = Some((address, Rep::Word));
     }
