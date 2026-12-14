@@ -62,11 +62,14 @@ impl LaneView {
     ) -> *const () {
         // A body whose entry would not pay for itself serves native callers only
         // (`body_call_helper`, direct calls); the lane's own entries keep the records, and it
-        // has no trial to run.
-        if method
-            .lease()
-            .expect("a body just published is live")
-            .amortizes_entry()
+        // has no trial to run. A body native code calls (`called_by_bodies`) keeps the prologue:
+        // a native caller that enters through the view's cell would otherwise run the records and
+        // materialize its frames at each call.
+        if self.called_by_bodies()
+            || method
+                .lease()
+                .expect("a body just published is live")
+                .amortizes_entry()
         {
             // SAFETY: as `claim_for_tier`; no handler reads the prologue now.
             unsafe {

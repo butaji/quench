@@ -247,6 +247,40 @@ fn solve(
     quench_runtime::dataflow::solve(&mut RowFlow { edges, seeds, step })
 }
 
+/// The rows before which no call may have run since the code's entry, on every path (`Decoded::makes_calls`, the
+/// only rows that can change a Stable fact the code took, so the only reason it reads the invalidation word): a row
+/// holding such a fact needs no check of that word there (`Heap::Live`). A row's own check renews the state for the
+/// rows after it. Only the span's header starts fresh: a resumed entry (`entries`) starts unknown.
+pub fn facts_fresh(
+    span: &Span,
+    decoded: &[Decoded],
+    ending: Ending,
+    entries: &[(u32, u32)],
+) -> BitSet {
+    let fresh = || {
+        let mut held = Held::new(1);
+        held.insert(0);
+        held
+    };
+    let header = span.header as usize;
+    let state = solve(
+        span,
+        decoded,
+        ending,
+        entries,
+        |row| if row == header { fresh() } else { Held::new(1) },
+        |k, held| {
+            let row = &decoded[k];
+            if !row.makes_calls() && (held.contains(0) || row.holds_stable()) {
+                fresh()
+            } else {
+                Held::new(1)
+            }
+        },
+    );
+    BitSet::from_fn(decoded.len(), |k| state[k].as_ref().is_some_and(|held| held.contains(0)))
+}
+
 /// The int32 state an entry at `row` holds: the slots of its live webs whose home is an int32 (a MemInt slot or an
 /// int32 pin), which the entry holds as an int32 word.
 fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, row: usize) -> Held {

@@ -80,7 +80,8 @@ pub fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Planned>,
     let (place, slot) = operand(&layout.homes, row.a);
     let body = layout.ending == Ending::Body;
     let mut before = Vec::new();
-    if let Some(address) = layout.invalidation.filter(|_| row.holds_stable()) {
+    let stale = !layout.facts_fresh.contains(pc as usize);
+    if let Some(address) = layout.invalidation.filter(|_| row.holds_stable() && stale) {
         before.push(live_guard(pc, address)?);
     }
     if number_guard_needed(layout, row, pc, place, body) {
