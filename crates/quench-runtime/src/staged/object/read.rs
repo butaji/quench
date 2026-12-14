@@ -1,6 +1,7 @@
 //! Slot reads of an object layout: the value of a slot, its narrow decoding, and the interpreter's
 //! read of an exact-shape object's own slot.
 
+#[cfg(not(stencil_build))]
 use super::super::Concrete;
 use super::*;
 use crate::typed_ir::Representation;
@@ -293,6 +294,7 @@ pub fn decode_narrow_through<S: Stage>(
     )
 }
 
+#[cfg(not(stencil_build))]
 /// The value at `slot` of the live object `object`, whose exact shape (no dictionary) holds
 /// it, through the owning heap’s property tables: the interpreter's reading
 /// of `own_layout` and `read_slot`.
