@@ -6,8 +6,9 @@ use quench_runtime::vm::operations::binary_operator;
 
 pub(super) const SAFE_FOR_LIMIT: i64 = 1_i64 << 29;
 const MAX_FAST_CONST_STEP: u64 = 1_u64 << 28;
+const _: () = assert!(SAFE_FOR_LIMIT as u64 + MAX_FAST_CONST_STEP <= i32::MAX as u64);
 
-fn signed_int_literal(expr: &Expr) -> Option<i64> {
+pub(super) fn signed_int_literal(expr: &Expr) -> Option<i64> {
     match peel_parens(expr) {
         Expr::Int(v, _) => Some(*v),
         Expr::Unary {
@@ -27,8 +28,8 @@ pub(super) fn safe_const_step(expr: &Expr) -> Option<i64> {
     (val != 0 && val.unsigned_abs() <= MAX_FAST_CONST_STEP).then_some(val)
 }
 
-pub(super) fn is_safe_int_literal(expr: &Expr) -> bool {
-    signed_int_literal(expr).is_some_and(|v| v.unsigned_abs() <= SAFE_FOR_LIMIT as u64)
+pub(super) fn safe_bound(expr: &Expr) -> Option<i64> {
+    signed_int_literal(expr).filter(|v| v.unsigned_abs() <= SAFE_FOR_LIMIT as u64)
 }
 
 pub(super) fn step_cmp_op(asc: bool) -> u32 {

@@ -7,6 +7,23 @@ use super::{Constant, Slot};
 use crate::typed_ir::{IntRange, Reals, Type};
 
 impl Slot {
+    /// The common machine representation of all numeric paths. An
+    /// optional integer requires a proof about the present side alone.
+    pub fn number_held(self) -> Option<crate::staged::closed_numbers::NumberHeld> {
+        use crate::staged::closed_numbers::NumberHeld;
+        if self.ty == Type::NEVER {
+            return None;
+        }
+        if self.ty.is_subtype(Type::NUMBER) {
+            if self.ty.int_range().is_some() || self.value.reals().int32().is_some() {
+                return Some(NumberHeld::Int32);
+            }
+            return Some(NumberHeld::Float64);
+        }
+        (self.ty == Type::NUMBER.join(Type::UNDEFINED) && self.value.reals().int32().is_some())
+            .then_some(NumberHeld::Optional)
+    }
+
     /// An int32 register in `range`: its word is the int32's bits.
     pub fn of_ints(range: IntRange) -> Self {
         Self {

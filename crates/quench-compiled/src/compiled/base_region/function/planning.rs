@@ -149,7 +149,7 @@ pub fn generic_records(layout: &Layout, decoded: &[Decoded], reached: &Bits) -> 
 /// step a lane helper makes from the instruction's PC (re-decoding it and dispatching on its form,
 /// hundreds of instructions where the interpreter's quickened handler spends tens). The design is a
 /// ladder, b-jit at most the interpreter's instructions on every operation (b-jit is the interpreter
-/// with dispatch and decode folded), so a loop region holding one on its loop is not built and the
+/// with dispatch and decode folded), so a live compile holding one on a loop is declined and the
 /// interpreter runs the loop. A helper step with a packed row (`Decoded::packed`: a family runs the
 /// instruction without the PC re-decode, `family_helpers`) is built; the others, and a call-out, are
 /// not. A call keeps its call row in every build: a loop that calls is built,
@@ -163,6 +163,30 @@ pub fn interprets(row: &Decoded) -> bool {
         Some(Step::CallOut) => true,
         _ => false,
     }
+}
+
+/// A loop cannot repay dispatch savings by repeatedly decoding an instruction in a helper.
+/// A region is itself a loop. For a whole body only charge rows spanned by a reachable
+/// backedge. The last interpreted row suffices even for nested or overlapping spans.
+pub fn interpreted_loop(
+    ending: Ending,
+    rows: impl Iterator<Item = (usize, bool, Option<u32>)>,
+) -> Option<usize> {
+    let mut last = None;
+    for (k, interpreted, target) in rows {
+        if interpreted {
+            if ending == Ending::Region {
+                return Some(k);
+            }
+            last = Some(k);
+        }
+        if let (Some(start), Some(at)) = (target, last)
+            && start as usize <= at
+        {
+            return Some(at);
+        }
+    }
+    None
 }
 
 /// The plan of row `pc`: nothing where control never reaches it, a leave row, or the row with the

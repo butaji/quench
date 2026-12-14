@@ -24,8 +24,6 @@ impl ValueArena {
             shape_chains: _,
             chain_owners: _,
             owner_types: _,
-            slot_readers: _,
-            shape_readers: _,
             tracking: _,
             dictionaries: _,
             free_dictionaries: _,
@@ -125,15 +123,14 @@ impl ValueArena {
         let lists = Self::read_free_lists(&mut values, &free)?;
         let shape_lengths = reader.u32s()?;
         let (dictionaries, free_dictionaries) = Self::read_dictionaries(reader)?;
-        Ok(Self {
-            values,
-            free: lists,
-            released_values,
-            shape_lengths,
-            dictionaries,
-            free_dictionaries,
-            ..Self::default()
-        })
+        let mut arena = Self::default();
+        arena.values = values;
+        arena.free = lists;
+        arena.released_values = released_values;
+        arena.shape_lengths = shape_lengths;
+        arena.dictionaries = dictionaries;
+        arena.free_dictionaries = free_dictionaries;
+        Ok(arena)
     }
 
     /// The free lists of a snapshot's released runs, each run's first word linking to the one

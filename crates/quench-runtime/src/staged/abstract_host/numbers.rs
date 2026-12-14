@@ -35,23 +35,32 @@ impl Abstract {
             && let Some(indices) = self.string_indices(&arg.value)
         {
             let parse = |index| parse_literal(program, parser, index);
-            if let Some(effect) = fold_literals(indices, source, parse) {
-                return self.literal_result(effect);
+            if let Some(fold) = fold_literals(indices, parse)
+                && let Some(result) = self.literal_result(source, fold)
+            {
+                return Some(result);
             }
         }
         Some(dynamic(callee, source, parser))
     }
 
-    fn literal_result(&mut self, effect: Effect) -> Option<(Effect, Slot)> {
-        match effect {
-            Effect::Choice(choice) => {
-                let [a, b] = choice.results.map(immediate);
-                Some((effect, a.join(self, b)))
+    fn literal_result(&mut self, source: crate::bytecode::Register, fold: Fold) -> Option<(Effect, Slot)> {
+        match fold {
+            Fold::Choice(literal, results) => {
+                let [a, b] = results.map(immediate);
+                let slot = a.join(self, b);
+                let held = slot.number_held()?;
+                let choice = LiteralChoice { source, literal, results, held };
+                Some((Effect::Choice(choice), slot))
             }
-            Effect::Constant(n) => Some(constant(n)),
-            _ => None,
+            Fold::Constant(n) => Some(constant(n)),
         }
     }
+}
+
+enum Fold {
+    Constant(Value),
+    Choice(u32, [Value; 2]),
 }
 
 fn dynamic(
@@ -92,9 +101,8 @@ fn immediate(value: Value) -> Slot {
 #[cold]
 fn fold_literals(
     indices: &[u32],
-    source: crate::bytecode::Register,
     parse: impl Fn(u32) -> Option<Value>,
-) -> Option<Effect> {
+) -> Option<Fold> {
     let (&first, rest) = indices.split_first()?;
     let a = parse(first)?;
     let mut other = None;
@@ -112,31 +120,12 @@ fn fold_literals(
         }
     }
     let Some((second, b, many)) = other else {
-        return Some(Effect::Constant(a));
+        return Some(Fold::Constant(a));
     };
     let (literal, results) = match (repeated, many) {
         (true, true) => return None,
         (true, false) => (second, [b, a]),
         _ => (first, [a, b]),
     };
-    numeric_choice(source, literal, results)
-}
-
-/// Both arms must materialize in the same machine lane.
-fn numeric_choice(
-    source: crate::bytecode::Register,
-    literal: u32,
-    results: [Value; 2],
-) -> Option<Effect> {
-    let [a, b] = results;
-    a.as_number()?;
-    b.as_number()?;
-    if a.number_int32().is_some() != b.number_int32().is_some() {
-        return None;
-    }
-    Some(Effect::Choice(LiteralChoice {
-        source,
-        literal,
-        results,
-    }))
+    Some(Fold::Choice(literal, results))
 }

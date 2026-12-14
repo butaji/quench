@@ -117,8 +117,8 @@ fn region_facts(
 }
 
 /// The registers holding strings where a region's compile begins: its entry registers, the bases of
-/// its unfielded arrays, and the bases of its field reads. A string there takes the string row
-/// (`Lowering::string_or_row`), so it is sampled here too.
+/// its unfielded arrays, and the bases of its field reads. These observations do not
+/// establish an indexed backing. Entry proves those separately in `loop_arrays_in_lane`.
 fn string_registers(
     machine: &Vm,
     r: Registers,

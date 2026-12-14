@@ -92,7 +92,7 @@ fn prepare<'a, 'b: 'a>(
     let (rows, reached) = reached_rows(&mut stitched.rows, &span, sites.ending, helpers)?;
     let (prototypes, shapes) = (sites.known.classes.to_vec(), sites.known.shapes.to_vec());
     let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
-    let proof = analyse(&proofs, rows, (&prototypes, &shapes))?;
+    let proof = analyse(&proofs, rows, (&prototypes, &shapes), helpers)?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
     let rows = Rows {
         frames: std::mem::take(&mut stitched.frames),

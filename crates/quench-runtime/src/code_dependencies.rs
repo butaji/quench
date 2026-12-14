@@ -1,5 +1,6 @@
-//! Weak native publications, retired by the owner they depend on: the readers of each owner are entries of one
-//! `quench_rows::Dependencies` (`readers`). These notifications do not turn observations into unchecked read permissions.
+//! Weak native publications, retired by the owner they depend on: the readers of every owner space are entries of one
+//! `quench_rows::Dependencies`, the thread's (`readers`), each owner a `Dep` of its space (`space`). These notifications
+//! do not turn observations into unchecked read permissions.
 
 use crate::{
     folded_roots::{FoldedRoots, RootedCode},
@@ -226,6 +227,33 @@ impl InstanceofFact {
 mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 mod readers;
-pub use readers::CodeReaders;
+pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
+
+/// The owner spaces of the thread's readers. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of
+/// a shape use, so a shape is one dependency whoever holds it; the others follow quench-rows' fixed spaces, from 3.
+pub(crate) mod space {
+    use quench_rows::Space;
+    /// A shape's departure (`ValueArena::subscribe_shape`), the space quench-rows' shape stamps use.
+    pub(crate) const SHAPE: Space = Space::SHAPE;
+    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
+    pub(crate) const SLOT: Space = Space(3);
+    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
+    pub(crate) const LAYOUT: Space = Space(4);
+    /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
+    pub(crate) const ROOT_CONSTANT: Space = Space(5);
+    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
+    pub(crate) const GLOBAL_SLOT: Space = Space(6);
+    pub(crate) const GLOBAL_BINDING: Space = Space(7);
+    /// A global table's object layout, by table.
+    pub(crate) const GLOBAL_LAYOUT: Space = Space(8);
+    /// The lane's trusted `this` (`heap::this_holders`): one owner.
+    pub(crate) const THIS_HOLDER: Space = Space(9);
+    /// The typed views held (`heap::view_holders`): one owner.
+    pub(crate) const VIEW_HOLDER: Space = Space(10);
+    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
+    pub(crate) const PROTOTYPE_VALUE: Space = Space(11);
+    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
+    pub(crate) const PROTOTYPE_LAYOUT: Space = Space(12);
+}
 #[cfg(test)]
 mod tests;

@@ -1,17 +1,15 @@
 //! The code that holds the typed views it proved (`staged::HeldViews`, `StableFacts::views`), and
 //! the one event that retires it: a live view changed (`live_view_changed`).
 
+use crate::code_dependencies::{self as deps, space};
 use std::rc::Rc;
 
 thread_local! {
-    /// The code that holds the typed views it proved (`staged::HeldViews`, `StableFacts::views`).
-    static VIEW_HOLDERS: std::cell::RefCell<crate::code_dependencies::CodeReaders> =
-        std::cell::RefCell::new(crate::code_dependencies::CodeReaders::default());
     /// How many times a change of a live view retired holding code (`typed_views_stable`).
     static VIEW_RETIREMENTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// The one owner of `VIEW_HOLDERS`: every live view is one subject.
+/// The one owner of `space::VIEW_HOLDER`: every live view is one subject.
 const ANY_VIEW: u32 = 0;
 
 /// How many retirements of view-holding code the VM takes before it holds views no more: a
@@ -22,7 +20,7 @@ const VIEW_RETIREMENT_LIMIT: u32 = 8;
 /// length changed, its buffer detached or shared (`live_view_changed`); `false` where the
 /// reader table is full.
 pub fn subscribe_typed_views(code: &Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
-    VIEW_HOLDERS.with(|holders| holders.borrow_mut().subscribe(ANY_VIEW, code))
+    deps::subscribe(space::VIEW_HOLDER, ANY_VIEW, code)
 }
 
 /// Whether code may hold its typed views under `subscribe_typed_views`: until changes of live
@@ -36,7 +34,7 @@ pub fn typed_views_stable() -> bool {
 /// retires, so none reads through a held one again.
 pub(crate) fn live_view_changed() {
     super::buffer_bytes::note_relocation();
-    let holders = VIEW_HOLDERS.with(|holders| holders.borrow_mut().take(ANY_VIEW));
+    let holders = deps::readers(|table| table.take(space::VIEW_HOLDER, ANY_VIEW));
     if holders.is_empty() {
         return;
     }

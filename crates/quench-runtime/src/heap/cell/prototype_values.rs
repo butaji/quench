@@ -1,5 +1,6 @@
 //! The code that holds a prototype's value as a constant, retired when that value changes.
 
+use crate::code_dependencies::{self as deps, space};
 use std::rc::Rc;
 
 // The code that took a value a prototype offers its inheritors as a constant, by the
@@ -20,15 +21,6 @@ use std::rc::Rc;
 // as well (`heap::ChainCell`), so a layout change of another prototype leaves it standing. No
 // epoch is compared per use.
 thread_local! {
-    /// By holder shape, every reader of a prototype's values: compiled code and the watches
-    /// interpreter caches share alike, retired by a write to a value or a change of the holder's
-    /// own layout.
-    static PROTOTYPE_VALUE_READERS: std::cell::RefCell<crate::code_dependencies::CodeReaders> =
-        std::cell::RefCell::new(crate::code_dependencies::CodeReaders::default());
-    /// The code whose chain could not be named (`subscribe_prototype_layouts`), retired by a
-    /// layout change of any prototype; one owner.
-    static PROTOTYPE_LAYOUT_READERS: std::cell::RefCell<crate::code_dependencies::CodeReaders> =
-        std::cell::RefCell::new(crate::code_dependencies::CodeReaders::default());
     /// Per holder shape, the watch interpreter caches share (`watch_prototype_values`).
     static PROTOTYPE_VALUE_WATCHES: std::cell::RefCell<Vec<Option<PrototypeValueWatch>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -41,17 +33,17 @@ pub fn subscribe_prototype_values(
     holder: u32,
     code: &Rc<dyn crate::code_dependencies::DependentCode>,
 ) -> bool {
-    PROTOTYPE_VALUE_READERS.with(|readers| readers.borrow_mut().subscribe(holder, code))
+    deps::subscribe(space::PROTOTYPE_VALUE, holder, code)
 }
 
-/// The one owner of `PROTOTYPE_LAYOUT_READERS`.
+/// The one owner of `space::PROTOTYPE_LAYOUT`.
 const ANY_PROTOTYPE: u32 = 0;
 
 /// Makes `code` retire when any prototype changes its layout: the fallback for a fact read
 /// through a chain with a link no dependency table watches, so no subject names it
 /// (`Heap::subscribe_prototype_chain`). `false` where the reader table is full.
 pub fn subscribe_prototype_layouts(code: &Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
-    PROTOTYPE_LAYOUT_READERS.with(|readers| readers.borrow_mut().subscribe(ANY_PROTOTYPE, code))
+    deps::subscribe(space::PROTOTYPE_LAYOUT, ANY_PROTOTYPE, code)
 }
 
 /// The dependency an interpreter cache holds on the values of prototypes of exact shape
@@ -80,7 +72,7 @@ pub type PrototypeValueWatch = Rc<crate::code_dependencies::PublishedCode<()>>;
 /// A write to a value of a prototype of exact shape `holder`: its readers and watches retire.
 pub(super) fn retire(holder: u32) {
     // Retiring drops code, which never writes a prototype, so the table is not reentered.
-    PROTOTYPE_VALUE_READERS.with(|readers| readers.borrow_mut().retire(holder));
+    deps::retire(space::PROTOTYPE_VALUE, holder);
 }
 
 /// A layout change of a prototype of exact shape `holder`, before it takes effect: the
@@ -89,14 +81,14 @@ pub(super) fn retire(holder: u32) {
 /// retires through its subject (`Heap::subscribe_prototype_chain`).
 pub(super) fn note_layout_change(holder: u32) {
     // Retiring drops code, which never changes a prototype, so no table is reentered.
-    PROTOTYPE_VALUE_READERS.with(|readers| readers.borrow_mut().retire(holder));
-    PROTOTYPE_LAYOUT_READERS.with(|readers| readers.borrow_mut().retire(ANY_PROTOTYPE));
+    deps::retire(space::PROTOTYPE_VALUE, holder);
+    deps::retire(space::PROTOTYPE_LAYOUT, ANY_PROTOTYPE);
 }
 
 /// Retires all of it: an event every prototype shares (`advance_prototype_layout_epoch`).
 pub(super) fn reset() {
-    PROTOTYPE_VALUE_READERS.with(|readers| readers.borrow_mut().reset());
-    PROTOTYPE_LAYOUT_READERS.with(|readers| readers.borrow_mut().reset());
+    deps::reset(space::PROTOTYPE_VALUE);
+    deps::reset(space::PROTOTYPE_LAYOUT);
 }
 
 #[cfg(test)]

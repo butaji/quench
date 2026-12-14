@@ -2,7 +2,7 @@
 //! is pure when its residual lowers every instruction by a staged row or a static fold (a residual
 //! image). Every other program is refused, and the reason names what the compiler could not lower.
 #[path = "projection/residual_report.rs"]
-mod residual_report;
+pub(super) mod residual_report;
 use super::{DependencyGraph, GraphRequirement, projection as residual};
 use quench_runtime::NativeTarget;
 use serde_json::{Value, json};

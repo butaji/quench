@@ -2,7 +2,7 @@
 //! value class its slot held when the code was compiled.
 
 use super::ValueArena;
-use crate::code_dependencies::{DependentCode, SlotDependency};
+use crate::code_dependencies::{DependentCode, SlotDependency, self as deps, space};
 use std::rc::Rc;
 
 impl ValueArena {
@@ -16,7 +16,7 @@ impl ValueArena {
         let Some(owner) = self.admits_slot_dependency(dependency) else {
             return false;
         };
-        self.subscribe_shape(dependency.shape, code) && self.slot_readers.subscribe(owner, code)
+        self.subscribe_shape(dependency.shape, code) && deps::subscribe(space::SLOT, owner, code)
     }
 
     /// Retire `code` at the next write that widens `dependency`'s slot type, before that write
@@ -31,7 +31,7 @@ impl ValueArena {
         let Some(owner) = self.admits_slot_dependency(dependency) else {
             return false;
         };
-        self.slot_readers.subscribe(owner, code)
+        deps::subscribe(space::SLOT, owner, code)
     }
 
     /// The slot owner `dependency` now describes, or `None` where its observation changed.

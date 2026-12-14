@@ -194,9 +194,8 @@ fn fixture_osr_counts(flag: &str, fixture: &str, keys: [&str; 3]) -> [u64; 3] {
     counts
 }
 
-/// A hot loop entered by each tier, passed from one tier to the next while it runs, and left
-/// at guards prints what the interpreter prints: output identity across every JIT mode, and
-/// the transitions happened (a region ran, and a loop body published and ran after it).
+/// A hot loop that enters and leaves native regions must preserve the
+/// interpreter's state. The closed projection runs before the engine starts.
 #[test]
 fn osr_transitions_between_tiers_keep_the_output() {
     let expected = run_fixture("--no-jit", "osr_transitions.js");
@@ -213,24 +212,58 @@ fn osr_transitions_between_tiers_keep_the_output() {
             "osr_transitions.js under {flag}"
         );
     }
-    let keys = ["native_region_runs", "tier_ups", "body_runs"];
-    let [regions, published, ran] = fixture_osr_counts("--", "osr_transitions.js", keys);
-    // The default mode runs the loop in its body: a region is entered only where a trial
-    // beats the lane's loop rate (`LoopTier`), so the loop's native tier here is the body.
-    assert!(
-        regions + ran > 0,
-        "the default mode: the hot loop runs a native tier"
-    );
-    assert!(
-        published > 0 && ran > 0,
-        "the default mode: a loop body publishes ({published}) and runs ({ran})"
-    );
-    // The stencil strip emits x86-64's frame shapes; another host's `--b-jit` runs the lanes.
     if cfg!(target_arch = "x86_64") {
-        let [regions, published, _] = fixture_osr_counts("--b-jit", "osr_transitions.js", keys);
-        assert!(
-            regions > 0 && published == 0,
-            "--b-jit: stencil regions only ({regions} runs, {published} bodies)"
+        let keys = ["native_region_runs", "exits", "tier_ups"];
+        for flag in ["--", "--u-jit", "--b-jit"] {
+            let [runs, exits, published] = fixture_osr_counts(flag, "osr_transitions.js", keys);
+            assert!(
+                runs > exits && exits > 0,
+                "{flag}: {runs} runs, {exits} exits"
+            );
+            assert_eq!(
+                published, 0,
+                "{flag}: only stencil regions run at backedges"
+            );
+        }
+    }
+}
+
+#[test]
+fn indexed_inputs_require_a_matching_view_on_every_entry() {
+    for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
+        let (ok, stdout) = run_fixture(flag, "indexed_inputs.js");
+        assert!(ok, "indexed_inputs.js under {flag}");
+        assert_eq!(
+            stdout.lines().collect::<Vec<_>>(),
+            ["61440", "104448", "61440", "104448", "61440"],
+            "{flag}"
         );
+    }
+}
+
+#[test]
+fn no_jit_never_enters_a_compiled_loop() {
+    assert_eq!(function_attempts_and_region_runs("--no-jit"), (0, 0));
+}
+
+#[test]
+fn shared_conditional_exits_preserve_javascript_truth_and_order() {
+    for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
+        let (ok, stdout) = run_fixture(flag, "conditional_exits.js");
+        assert!(ok, "conditional_exits.js under {flag}");
+        assert_eq!(
+            stdout.lines().collect::<Vec<_>>(),
+            ["left a", "left a", "right ab", "right abc", "left abc", "5000"],
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn host_functions_and_resolvers_keep_independent_descriptors() {
+    for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
+        let (ok, stdout) = run_fixture(flag, "native_info.cjs");
+        assert!(ok, "native_info.cjs under {flag}");
+        assert_eq!(stdout.lines().collect::<Vec<_>>(), ["replaced false 4", "42"], "{flag}");
     }
 }

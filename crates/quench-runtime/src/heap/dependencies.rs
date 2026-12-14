@@ -20,6 +20,7 @@
 //! global `prototype_layout_epoch`. A dependency object, or compiled code that took a fact read
 //! through a chain, may hold the same subjects (`Dependencies::hold_layouts`).
 
+use crate::code_dependencies::{self as deps, space};
 use crate::value::Value;
 use std::cell::UnsafeCell;
 use std::ptr::NonNull;
@@ -116,10 +117,6 @@ struct Table {
     free: Vec<u32>,
     /// The intrinsic-builtin fuses, which watched prototypes hold.
     fuses: crate::code_dependencies::Fuses,
-    /// Per subject, the dependencies held on its layout (`Dependencies::hold_layouts`): data
-    /// dependencies and compiled code. A retirement takes them out (`Retired`) and retires
-    /// them once it holds the table no longer, so code dropped then never finds it borrowed.
-    layout_readers: crate::code_dependencies::CodeReaders,
     /// The cell last made for each chain, by its first subject and length: every proof about
     /// one chain shares it while it holds. A chain is its first prototype's links, so while no
     /// subject of the cell changed, the chain of that length from its first subject is the one
@@ -134,7 +131,8 @@ impl Drop for Table {
     }
 }
 
-/// The dependencies a retirement took out of the table (`Table::layout_readers`), to retire once
+/// The dependencies a retirement took out of the table (the layout readers, `Dependencies::hold_layouts`: data
+/// dependencies and compiled code), to retire once
 /// the table is no longer borrowed.
 #[must_use]
 struct Retired(Vec<std::rc::Rc<dyn crate::code_dependencies::DependentCode>>);
@@ -150,7 +148,7 @@ impl Retired {
 impl Table {
     /// Retires what read `subject`; what held its layout is given back to retire (`Retired`).
     fn retire(&mut self, subject: u32) -> Retired {
-        let held = Retired(self.layout_readers.take(subject));
+        let held = Retired(deps::readers(|table| table.take(space::LAYOUT, subject)));
         self.fuses.note_layout_change(subject);
         self.drain(subject);
         held
@@ -165,7 +163,7 @@ impl Table {
                 .iter_mut()
                 .flat_map(|record| std::mem::take(&mut record.cells)),
         );
-        Retired(self.layout_readers.take_all())
+        Retired(deps::readers(|table| table.take_all(space::LAYOUT)))
     }
 
     /// Clears every proof of `kind`; the subjects that recorded a reader of it keep the
@@ -319,11 +317,9 @@ impl Dependencies {
         subjects: &[u32],
         dependency: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
     ) -> bool {
-        // SAFETY: as `table`: no reference to the table is live across this call.
-        let table = unsafe { &mut *self.0.get() };
         subjects
             .iter()
-            .all(|subject| table.layout_readers.subscribe(*subject, dependency))
+            .all(|subject| deps::subscribe(space::LAYOUT, *subject, dependency))
     }
 
     /// A cell of its own that holds while none of `subjects`, prototypes of any relation,

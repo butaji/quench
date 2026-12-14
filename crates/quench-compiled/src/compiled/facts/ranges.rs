@@ -27,15 +27,6 @@ pub fn lookup<'a>(
     }
 }
 
-/// Whether a product of operands in these ranges may be negative zero, which no integer type
-/// holds: zero is a product of an operand that may be zero, and negative where the other may be.
-#[quench_macros::test_visible]
-fn negative_zero(operation: NumberArithmetic, left: IntRange, right: IntRange) -> bool {
-    let zero = IntRange::singleton(0);
-    operation == NumberArithmetic::Multiply
-        && ((left.contains(zero) && right.min < 0) || (right.contains(zero) && left.min < 0))
-}
-
 /// The arithmetic operator `instruction` is and its operands' ranges, where both are known.
 fn operation(
     lookup: Lookup<'_>,
@@ -112,7 +103,7 @@ fn word_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> O
 /// `word_range` where the result is no negative zero: an integer Number, which no integer type holds a `-0` of.
 #[quench_macros::test_visible]
 fn number_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
-    word_range(operation, left, right).filter(|_| !negative_zero(operation, left, right))
+    word_range(operation, left, right).filter(|_| !IntRange::may_make_negative_zero(operation, left, right))
 }
 
 /// The type of an arithmetic operator's result: its range (`number_range`), else a Number.

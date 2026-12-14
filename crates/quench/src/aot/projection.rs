@@ -99,6 +99,11 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
             }
         }
     }
+    if quench_runtime::trace::Channel::Jones.on() {
+        if let Ok(census) = std::fs::read_to_string(&cached.census) {
+            eprint!("{census}");
+        }
+    }
     if quench_runtime::trace::Channel::JsJit.on() {
         // The differential's engagement line: this run is the image's, not an engine's.
         eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
@@ -114,6 +119,8 @@ struct Cached {
     directory: std::path::PathBuf,
     image: std::path::PathBuf,
     refused: std::path::PathBuf,
+    /// The image's Jones residual census (`residual_report::census`), read back each run under the `jones` trace.
+    census: std::path::PathBuf,
 }
 
 impl Cached {
@@ -133,6 +140,7 @@ impl Cached {
         Some(Self {
             image: directory.join(&key),
             refused: directory.join(format!("{key}.refused")),
+            census: directory.join(format!("{key}.census")),
             directory,
         })
     }
@@ -145,7 +153,9 @@ impl Cached {
         let linked = super::image_link::link_object(object, &staged, &work)
             .and_then(|()| std::fs::rename(&staged, &self.image).map_err(|error| error.to_string()));
         let _ = std::fs::remove_dir_all(&work);
-        linked
+        linked.and_then(|()| {
+            std::fs::write(&self.census, super::jones::residual_report::census(object.residual())).map_err(|error| error.to_string())
+        })
     }
 }
 

@@ -11,7 +11,7 @@ const AT: Instr = Instr {
     pc: 17,
 };
 const LAYOUT: Dep = Dep::shape(2);
-const CALLEE: Dep = Dep::owner(5);
+const CALLEE: Dep = Dep::owner(Space(9), 5);
 
 use crate::region::Instr;
 
@@ -191,5 +191,5 @@ fn a_dependency_list_keeps_at_most_twice_its_live_frames() {
         registry.release(frame);
     }
     assert_eq!(registry.capacity(), 1);
-    assert!(registry.resting[LAYOUT.kind() as usize][LAYOUT.index() as usize].len() <= 16);
+    assert!(registry.mentions(LAYOUT) <= 16);
 }

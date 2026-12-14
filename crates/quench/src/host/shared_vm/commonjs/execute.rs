@@ -229,11 +229,11 @@ fn compile_wrapper(
 /// large one remaps its pages, where a second copy of typescript.js (9 MB) was briefly resident
 /// beside it. The text's byte-order mark and `#!` line are what the prefix replaces. Also gives
 /// the UTF-16 offset of the body within the file.
-fn owned_wrapper_source(file_text: std::borrow::Cow<'static, str>) -> (String, u32) {
+fn owned_wrapper_source(file_text: String) -> (String, u32) {
     let (prefix, suffix) = (WRAPPER_PREFIX, WRAPPER_SUFFIX);
     let body_start = file_text.len() - script_body(&file_text).len();
     let disk_offset_utf16 = file_text[..body_start].encode_utf16().count() as u32;
-    let mut wrapper_source = file_text.into_owned();
+    let mut wrapper_source = file_text;
     wrapper_source.reserve_exact(prefix.len() + suffix.len());
     wrapper_source.replace_range(..body_start, prefix);
     wrapper_source.push_str(suffix);
@@ -248,7 +248,7 @@ fn compile_owned_wrapper(
     file_text: std::borrow::Cow<'static, str>,
 ) -> Result<Option<RootId>, RootedError> {
     let (prefix, suffix) = (WRAPPER_PREFIX, WRAPPER_SUFFIX);
-    let (wrapper_source, disk_offset_utf16) = owned_wrapper_source(file_text);
+    let (wrapper_source, disk_offset_utf16) = owned_wrapper_source(file_text.into_owned());
     let filename = source.filename;
     let typescript = TypeScriptFile::of(filename).is_some_and(TypeScriptFile::loads_as_commonjs);
     if typescript {

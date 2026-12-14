@@ -232,9 +232,9 @@ impl ValueArena {
             + self.dependency_bytes()
     }
 
-    /// The bytes of the shape and slot readers: the facts this arena's values hold.
+    /// The bytes of the thread's readers, which hold the facts this arena's values hold: one figure for all of them.
     pub(crate) fn dependency_bytes(&self) -> usize {
-        self.slot_readers.memory_bytes() + self.shape_readers.memory_bytes()
+        deps::memory_bytes()
     }
 
     pub(crate) fn memory_breakdown(&self) -> (usize, usize) {

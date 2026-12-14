@@ -239,3 +239,18 @@ fn exact_int64_runtime_binary_ops_end_to_end() {
     rt.execute_bare(&program)
         .expect("exact_int runtime suite failed");
 }
+
+#[test]
+fn builder_shares_liveness_for_entry_and_nested_functions() {
+    let program = build_exact_int_program();
+    for function in 0..=OP_COUNT as u32 {
+        let masks = program.shared_register_root_masks(function).unwrap();
+        let again = program.shared_register_root_masks(function).unwrap();
+        assert!(std::rc::Rc::ptr_eq(masks, again));
+        if function != 0 {
+            assert!(masks.is_live(2, 0) && masks.is_live(2, 1));
+            assert!(!masks.is_live(2, 2));
+            assert!(masks.is_live(3, 2));
+        }
+    }
+}

@@ -22,12 +22,12 @@ impl Vm {
         program: &ResidualProgram,
         function: u32,
         body: &quench_runtime::bytecode::Function,
+        code: Vec<WideInstruction>,
         parameters: &[Value],
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
     ) -> Option<FoldedInputs> {
         let masks: Option<&std::rc::Rc<RegisterMasks>> =
             program.shared_register_root_masks(function);
-        let code: Vec<_> = body.instructions().collect();
         // The region keeps the function's whole code (a function's span is all of it), which the rest reads back.
         let region =
             LoopRegion::of_function(code, self.programs.constants(self.active.program), masks)?;
