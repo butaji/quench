@@ -6,12 +6,13 @@ use crate::bytecode::ResidualProgram;
 use crate::vm::tier_policy::Depth;
 
 impl Vm {
-    /// Lowers function `id` of `code` where its unlowered runs are done, no frame of it is
+    /// Lowers function `id` of `code`, run by `program`, where its runs are done, no frame of it is
     /// live and no lane view derived from its unlowered code (`ResidualProgram::pin_tier0`).
     /// Programs may share `code` (`ProgramStore::insert_shared`): a frame of any of them counts.
     #[inline(always)]
-    pub(super) fn promote_tier0_if_due(&self, code: &ResidualProgram, id: u32) {
-        if code.tier0_due(id as usize, Depth::Interpreter, Depth::Interpreter) {
+    pub(super) fn promote_tier0_if_due(&self, program: ProgramId, code: &ResidualProgram, id: u32) {
+        let runs = self.runs(program, id);
+        if code.tier0_due(id as usize, runs, Depth::Interpreter, Depth::Interpreter, self.programs.tiers()) {
             self.promote_tier0_unless_running(code, id);
         }
     }
@@ -51,10 +52,11 @@ impl Vm {
             if now {
                 self.promote_tier0_now(code, function);
             } else {
-                self.promote_tier0_if_due(code, function);
+                self.promote_tier0_if_due(program, code, function);
             }
+            let runs = self.runs(program, function);
             code.runs_tier0(function as usize)
-                && code.tier0_blocked(function as usize, Depth::Lane, Depth::Lane)
+                && code.tier0_blocked(function as usize, runs, Depth::Lane, Depth::Lane, self.programs.tiers())
         });
         self.programs
             .call_may_derive_in_lane(program, function, blocked, now)

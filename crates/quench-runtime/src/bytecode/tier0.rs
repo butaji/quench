@@ -9,14 +9,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::{Function, FunctionSlot, ProgramKind, RecordUse, RegisterRoots, ResidualProgram};
-use crate::vm::tier_policy::{Depth, promotion_due};
+use crate::vm::tier_policy::{Depth, Tiers, Unit, promotion_due};
 
-/// A function's unlowered record, the runs it made, and whether a lane view derived from it,
-/// in any program sharing the record (`ResidualProgram::pin_tier0`).
+/// A function's unlowered record, and whether a lane view derived from it, in any program sharing
+/// the record (`ResidualProgram::pin_tier0`). Its runs are the program's `runs(u)`.
 #[derive(Clone, Debug)]
 pub(crate) struct Tier0 {
     record: Rc<Function>,
-    runs: Cell<u8>,
     pinned: Cell<bool>,
 }
 
@@ -136,7 +135,6 @@ impl ResidualProgram {
         let tier0 = slot.tier0.get_or_init(|| {
             Box::new(Tier0 {
                 record: Rc::new(function),
-                runs: Cell::new(1),
                 pinned: Cell::new(false),
             })
         });
@@ -152,18 +150,11 @@ impl ResidualProgram {
         slot.tier0.get().filter(|tier0| !tier0.pinned.get())
     }
 
-    /// Whether function `index` runs unlowered, unpinned, and is due to move from `from` to `to`
-    /// (`promotion_due`), counting the run asked for.
-    pub(crate) fn tier0_due(&self, index: usize, from: Depth, to: Depth) -> bool {
-        let Some(tier0) = self.unpinned_tier0(index) else {
-            return false;
-        };
-        let made = tier0.runs.get();
-        if promotion_due(u32::from(made), index as u32, from, to) {
-            return true;
-        }
-        tier0.runs.set(made + 1);
-        false
+    /// Whether function `index` runs unlowered, unpinned, and with `runs` runs is due to move from
+    /// `from` to `to` (`promotion_due`).
+    pub(crate) fn tier0_due(&self, index: usize, runs: u32, from: Depth, to: Depth, tiers: &Tiers) -> bool {
+        self.unpinned_tier0(index).is_some()
+            && promotion_due(runs, Unit::Function, from, to, tiers)
     }
 
     /// Whether function `index` runs unlowered and unpinned: due at once, with no runs to wait for.
@@ -172,23 +163,11 @@ impl ResidualProgram {
     }
 
     /// Whether function `index` still runs unlowered after its lowering, due, was blocked by a live
-    /// frame of it until it is due to move from `from` to `to` (counting the run asked for): a
-    /// recursion that never unwinds to a call free of it, as a renderer's tree walk. Its lane view
-    /// then derives from the unlowered record, which pins it, instead of every call leaving the lane.
-    pub(crate) fn tier0_blocked(&self, index: usize, from: Depth, to: Depth) -> bool {
-        let Some(tier0) = self.functions[index]
-            .tier0
-            .get()
-            .filter(|_| self.runs_tier0(index))
-        else {
-            return false;
-        };
-        let made = tier0.runs.get();
-        if promotion_due(u32::from(made), index as u32, from, to) {
-            return true;
-        }
-        tier0.runs.set(made + 1);
-        false
+    /// frame of it, and with `runs` runs is due to move from `from` to `to`: a recursion that never
+    /// unwinds to a call free of it, as a renderer's tree walk. Its lane view then derives from the
+    /// unlowered record, which pins it, instead of every call leaving the lane.
+    pub(crate) fn tier0_blocked(&self, index: usize, runs: u32, from: Depth, to: Depth, tiers: &Tiers) -> bool {
+        self.runs_tier0(index) && promotion_due(runs, Unit::Function, from, to, tiers)
     }
 
     /// Whether function `index` still runs its unlowered record, from which no lane view

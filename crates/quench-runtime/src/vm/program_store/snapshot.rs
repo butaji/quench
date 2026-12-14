@@ -207,6 +207,8 @@ impl ProgramEntry {
     /// The entry a snapshot restores: its decoded record, with the views it derives on first use
     /// left empty.
     fn restored(entry: RestoredEntry) -> Self {
+        let heads = super::loop_heads(&entry.residual);
+        let loop_runs = super::unit_run_counts(heads.len());
         Self {
             regexp_literals: vec![None; entry.regexp_literal_sites],
             regexp_receivers: Vec::new(),
@@ -215,6 +217,8 @@ impl ProgramEntry {
             raw_masks: Default::default(),
             js_entry_facts: super::JsEntryFactsTable::default(),
             unit_runs: super::unit_run_counts(entry.functions),
+            loop_heads: heads,
+            loop_runs,
             loop_flags: super::zeroed_counts(entry.functions),
             residual: entry.residual,
             wasm_signatures: None,

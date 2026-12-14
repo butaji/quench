@@ -48,7 +48,8 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<usize, JsError> {
-        self.promote_tier0_if_due(p, id);
+        self.promote_tier0_if_due(self.active.program, p, id);
+        self.count_activation(p, id);
         let function = &p.function(id as usize);
         if id != super::super::ROOT_FUNCTION_ID && function.plain_activation(p) {
             self.activate_plain_frame(p, id, function, parent, this, args, context)

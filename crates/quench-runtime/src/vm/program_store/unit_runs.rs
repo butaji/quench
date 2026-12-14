@@ -1,27 +1,43 @@
 //! ProgramStore: `runs(u)`, the one edge fact the tiers decide from.
 //!
-//! Each program keeps one column of run counts, indexed by unit (a function's index). Counting
-//! happens at the edges that make a run: a unit's entry and its loop's back edges. The tiers read
-//! the column through `Vm::runs` and `promotion_due`; no tier keeps a count of its own.
+//! Each program keeps one column of run counts, indexed by unit (a function's index), and a
+//! second one of loop back edges, indexed by the loop's dense index in `loop_heads`. Counting
+//! happens at the edges that make a run: a function's activation and a loop's back edge. The tiers
+//! read the columns through `Vm::runs` and `promotion_due`; no tier keeps a count of its own.
 
 use super::*;
-use crate::vm::tier_policy::{Depth, promotion_due};
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 use std::cell::Cell;
 
-/// Counts one run of `unit` toward the move from `from` to `to`, held at the decision's threshold;
-/// true once the unit's runs are due. A run that finds the count due is not counted.
-pub(super) fn deferred_run_completes(runs: &Cell<u32>, unit: u32, from: Depth, to: Depth) -> bool {
-    let held = runs.get();
-    if promotion_due(held, unit, from, to) {
-        return true;
-    }
-    runs.set(held + 1);
-    false
+/// Counts one run of a unit, returning the count it now holds (saturating).
+fn bump(runs: &Cell<u32>) -> u32 {
+    let next = runs.get().saturating_add(1);
+    runs.set(next);
+    next
 }
 
 /// A fresh run-count column of `len` units, all zero.
 pub(super) fn unit_run_counts(len: usize) -> Vec<Cell<u32>> {
     vec![Cell::new(0); len]
+}
+
+/// The loops of `residual` as sorted (function, header pc) keys: a loop's dense index is its
+/// position here, and `loop_runs` is parallel to it.
+pub(super) fn loop_heads(residual: &Residual) -> Box<[(u32, u32)]> {
+    let mut heads: Vec<(u32, u32)> = (0u32..)
+        .map_while(|function| {
+            residual
+                .function_get(function as usize)
+                .map(|code| (function, code))
+        })
+        .flat_map(|(function, code)| {
+            code.back_edges()
+                .map(move |(_, header)| (function, header as u32))
+        })
+        .collect();
+    heads.sort_unstable();
+    heads.dedup();
+    heads.into_boxed_slice()
 }
 
 impl ProgramStore {
@@ -32,11 +48,44 @@ impl ProgramStore {
             .and_then(|entry| entry.unit_runs.get(unit as usize))
             .map_or(0, Cell::get)
     }
+
+    /// Counts one run of `unit` of program `id`, returning the count it now holds.
+    pub(crate) fn count_run(&self, id: ProgramId, unit: u32) -> u32 {
+        self.entry(id)
+            .and_then(|entry| entry.unit_runs.get(unit as usize))
+            .map_or(0, bump)
+    }
+
+    /// Counts one back edge of the loop headed at `header` in `function` of program `id`, and
+    /// whether the loop's back edges are now due to derive its function's lane view. A loop the
+    /// program does not hold is never due.
+    pub(crate) fn loop_back_edge_due(&self, id: ProgramId, function: u32, header: u32) -> bool {
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
+        let Ok(index) = entry.loop_heads.binary_search(&(function, header)) else {
+            return false;
+        };
+        let Some(runs) = entry.loop_runs.get(index) else {
+            return false;
+        };
+        let runs = bump(runs);
+        promotion_due(runs, Unit::Loop, Depth::Interpreter, Depth::Lane, self.tiers())
+    }
 }
 
 impl crate::vm::Vm {
     /// The runs `unit` of `program` has made (`ProgramStore::runs`): the one query the tiers read.
     pub fn runs(&self, program: ProgramId, unit: u32) -> u32 {
         self.programs.runs(program, unit)
+    }
+
+    /// Counts the entry of function `id` of the active program, whose code is `p`, as a frame
+    /// activation makes it. The root's runs are counted at its closure (`note_root_run`), and a
+    /// Wasm function's by its tier (`note_wasm_root_entry`).
+    pub(in crate::vm) fn count_activation(&self, p: &ResidualProgram, id: u32) {
+        if id != crate::vm::ROOT_FUNCTION_ID && p.kind != crate::bytecode::ProgramKind::Wasm {
+            self.programs.count_run(self.active.program, id);
+        }
     }
 }

@@ -16,7 +16,7 @@ pub use limits::*;
 mod speculation;
 pub use speculation::{SPECULATION, Speculation};
 mod promotion;
-pub(crate) use promotion::{Depth, promotion_due};
+pub(crate) use promotion::{Depth, Unit, promotion_due};
 use tables::*;
 
 /// The stitch threshold divides the native runs a regexp has run: a thirty-second.

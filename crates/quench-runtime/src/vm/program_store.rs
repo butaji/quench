@@ -49,7 +49,7 @@ mod js_jit_counters;
 mod lane_view_cells;
 mod tier_managers;
 mod unit_runs;
-use unit_runs::{deferred_run_completes, unit_run_counts};
+use unit_runs::{loop_heads, unit_run_counts};
 
 use code_budget::*;
 use entry_facts::*;
@@ -172,6 +172,10 @@ struct ProgramEntry {
     /// (`unit_runs`). Lane views defer their derivation until a function's runs are due, and
     /// Wasm functions promote by theirs.
     unit_runs: Vec<std::cell::Cell<u32>>,
+    /// The program's loops, sorted by (function, header pc): a loop's dense index is its position.
+    loop_heads: Box<[(u32, u32)]>,
+    /// Back edges taken per loop, parallel to `loop_heads` (`ProgramStore::loop_back_edge_due`).
+    loop_runs: Vec<std::cell::Cell<u32>>,
     /// Per function: whether it loops, scanned once (`ProgramStore::function_loops`).
     loop_flags: Vec<std::cell::Cell<u8>>,
     /// The program's compiled functions, once the compiled mode first calls

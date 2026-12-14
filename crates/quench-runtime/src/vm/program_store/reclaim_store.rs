@@ -255,8 +255,11 @@ impl ProgramStore {
         let unit_runs = unit_run_counts(program.functions.capacity());
         let loop_flags = zeroed_counts(program.functions.capacity());
         let origin = Self::shared_origin(&program);
+        let residual = Residual::decoded(program);
+        let heads = loop_heads(&residual);
+        let loop_runs = unit_run_counts(heads.len());
         Box::new(ProgramEntry {
-            residual: Residual::decoded(program),
+            residual,
             wasm_signatures: None,
             constants: Vec::new().into(),
             const_arrays: FxHashMap::default(),
@@ -275,6 +278,8 @@ impl ProgramStore {
             raw_masks: Default::default(),
             js_entry_facts: JsEntryFactsTable::default(),
             unit_runs,
+            loop_heads: heads,
+            loop_runs,
             loop_flags,
             compiled: None,
             jit_tiers: JitTierManager::default(),

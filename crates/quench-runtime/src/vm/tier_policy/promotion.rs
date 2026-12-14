@@ -6,7 +6,7 @@
 //! pair's prior constant. The JIT thread replaces the body with the ski-rental formula
 //! (`R* = ((1+p)c_k + λm_k)/(e_d − e_k)`, its costs from the `CostTable`) and keeps the signature.
 
-use super::{TIER0_BLOCKED_RUNS, WARMUP_RUNS};
+use super::{HOT_LOOP_BACK_EDGES, TIER0_BLOCKED_RUNS, Tiers, WARMUP_RUNS};
 
 /// Where a unit runs: the interpreter or the lane (depth 0), or the stencils (depth 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,16 +19,33 @@ pub(crate) enum Depth {
     Stencil,
 }
 
-/// Whether `unit` has made enough `runs` to move from depth `from` to depth `to`. One match over
-/// the pairs the tiers decide; every other pair keeps the warm-up.
+/// What a count is of: a function's runs, or a loop region's back edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unit {
+    /// A function: its entries.
+    Function,
+    /// A loop region: its back edges (`ProgramStore::loop_back_edge_due`).
+    Loop,
+}
+
+/// Whether a unit of kind `unit` has made enough `runs` to move from depth `from` to depth `to`.
+/// One match over the pairs the tiers decide; every other pair keeps the warm-up.
 ///
-/// - `Interpreter -> Lane`: a lane view of a function, once its runs are due (`entry_lane_view`).
-/// - `Interpreter -> Interpreter`: an unlowered function lowers (`ResidualProgram::tier0_due`).
-/// - `Lane -> Lane`: a lane view derives from an unlowered record that a live frame blocked
-///   from lowering (`ResidualProgram::tier0_blocked`).
-pub(crate) fn promotion_due(runs: u32, _unit: u32, from: Depth, to: Depth) -> bool {
-    let threshold = match (from, to) {
-        (Depth::Lane, Depth::Lane) => u32::from(TIER0_BLOCKED_RUNS),
+/// - `Function`, `Interpreter -> Lane`: a lane view of a function, once its runs are due
+///   (`entry_lane_view`).
+/// - `Loop`, `Interpreter -> Lane`: a loop's view-less back edges, which derive its function's
+///   view (`Vm::note_back_edge`); the work it spans is the separate budget `LANE_VIEW_LOOP_PAYBACK`.
+/// - `Function`, `Interpreter -> Interpreter`: an unlowered function lowers
+///   (`ResidualProgram::tier0_due`).
+/// - `Function`, `Lane -> Lane`: a lane view derives from an unlowered record that a live frame
+///   blocked from lowering (`ResidualProgram::tier0_blocked`).
+/// - `Function`, `Interpreter -> Stencil`: a Wasm function's root compile, at the module's
+///   `wasm.promotion_entries`.
+pub(crate) fn promotion_due(runs: u32, unit: Unit, from: Depth, to: Depth, tiers: &Tiers) -> bool {
+    let threshold = match (unit, from, to) {
+        (Unit::Loop, Depth::Interpreter, Depth::Lane) => u32::from(HOT_LOOP_BACK_EDGES),
+        (_, Depth::Lane, Depth::Lane) => u32::from(TIER0_BLOCKED_RUNS),
+        (_, Depth::Interpreter, Depth::Stencil) => u32::from(tiers.wasm.promotion_entries),
         _ => u32::from(WARMUP_RUNS),
     };
     runs >= threshold

@@ -1,6 +1,7 @@
 //! ProgramStore: per-program JavaScript and Wasm tier state.
 
 use super::*;
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 
 #[derive(Clone)] // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
 pub enum JsTierState {
@@ -81,6 +82,11 @@ impl Default for WasmModuleTier {
     }
 }
 
+/// Whether a Wasm function with `runs` entries is due its root compile (`Interpreter -> Stencil`).
+fn wasm_root_due(tiers: &Tiers, runs: u32) -> bool {
+    promotion_due(runs, Unit::Function, Depth::Interpreter, Depth::Stencil, tiers)
+}
+
 impl JitTierManager {
     /// Advance the Wasm call-hotness state. Both the lane handoff and the
     /// ordinary dispatcher call this transition owner, so the threshold and
@@ -102,13 +108,12 @@ impl JitTierManager {
             return false;
         }
         let count = runs.get().saturating_add(1);
-        let promotion = u32::from(tiers.wasm.promotion_entries);
-        if lane_handoff && count >= promotion {
-            return true;
-        }
-        if count < promotion {
-            runs.set(count);
+        runs.set(count);
+        if !wasm_root_due(tiers, count) {
             return false;
+        }
+        if lane_handoff {
+            return true;
         }
         *state = WasmTierState::Attempted;
         true
@@ -128,9 +133,10 @@ impl JitTierManager {
         let Some(runs) = unit_runs.get(function as usize) else {
             return;
         };
-        if matches!(state, WasmTierState::Counting) {
-            let held = u32::from(tiers.wasm.promotion_entries) - 1;
-            runs.set(runs.get().saturating_add(1).min(held));
+        // Credit one observation, held below the threshold: the entry that reaches it claims it.
+        let next = runs.get().saturating_add(1);
+        if matches!(state, WasmTierState::Counting) && !wasm_root_due(tiers, next) {
+            runs.set(next);
         }
     }
 
