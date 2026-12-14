@@ -12,7 +12,7 @@ impl UniqueElements {
 
     /// The number of values the unique run holds.
     #[inline(always)]
-    pub(crate) fn len(&self, arena: &ElementArena) -> usize {
+    pub fn len(&self, arena: &ElementArena) -> usize {
         self.0.len(arena)
     }
 

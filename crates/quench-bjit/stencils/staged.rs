@@ -55,6 +55,7 @@ pub(crate) mod builtins;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/call_native.rs"]
 pub(crate) mod call_native;
+pub(crate) use crate::layout::string_layout;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/strings.rs"]
 pub(crate) mod strings;

@@ -279,6 +279,49 @@ impl Vm {
         self.heap.record_array_store_mut_unlogged(value, stored)
     }
 
+    /// The elements of the record array `value` for an unlogged in-place store of `stored`, with
+    /// the element arena they live in (`Heap::unlogged_array_elements_mut`).
+    #[inline(always)]
+    pub fn unlogged_array_elements_mut(
+        &mut self,
+        value: Value,
+        stored: Value,
+    ) -> Option<(&mut crate::heap::ArrayElements, &mut crate::heap::ElementArena)> {
+        self.heap.unlogged_array_elements_mut(value, stored)
+    }
+
+    /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).
+    #[inline(always)]
+    pub fn arenas_mut(
+        &mut self,
+    ) -> (
+        &mut crate::heap::extras_arena::ExtrasArena,
+        &mut crate::heap::ElementArena,
+    ) {
+        self.heap.arenas_mut()
+    }
+
+    /// The constants of the array literal `start..start + count` of program `id`, as a new handle
+    /// on the element arena (`ProgramStore::const_array`).
+    pub fn program_const_array(
+        &mut self,
+        id: crate::vm::program_store::ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<crate::heap::ArrayElements> {
+        self.programs.const_array(id, start, count, self.heap.element_arena_mut())
+    }
+
+    /// A new array of record `prototype` holding `elements` (`Heap::alloc_fresh_array`).
+    #[inline(always)]
+    pub fn allocate_fresh_array(
+        &mut self,
+        prototype: Value,
+        elements: crate::heap::ArrayElements,
+    ) -> Value {
+        self.heap.alloc_fresh_array(prototype, elements)
+    }
+
     /// Slot `slot` of `environment`, for a store (`Heap::environment_slot_mut`).
     #[inline(always)]
     pub fn environment_slot_mut(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {

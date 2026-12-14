@@ -167,7 +167,7 @@ impl HeaderView {
 }
 
 /// The element backings of a heap's arrays: one run each, in one side arena of `u64` words.
-pub(crate) struct ElementArena {
+pub struct ElementArena {
     pub(super) words: SideArena<u64>,
 }
 

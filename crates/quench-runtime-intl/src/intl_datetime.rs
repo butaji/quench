@@ -300,10 +300,10 @@ impl Vm {
 
     fn date_time_locale(&self, object: Value) -> Option<String> {
         self.date_time_slot(object, DATE_TIME_FORMAT_OPTIONS_SLOT)
-            .and_then(|value| self.heap_reads().string(value).map(ToString::to_string))
+            .and_then(|value| self.heap_reads().string(value).map(|string| string.to_string()))
     }
 
     fn string_value(&self, value: Value) -> Option<String> {
-        self.heap_reads().string(value).map(ToString::to_string)
+        self.heap_reads().string(value).map(|string| string.to_string())
     }
 }

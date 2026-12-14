@@ -118,7 +118,7 @@ fn listed_arguments(
     vm.heap_reads()
         .array_elements(list)
         .map_or_else(smallvec::SmallVec::new, |elements| {
-            elements.range(0..length).collect()
+            elements.range(vm.heap_reads().element_arena(), 0..length).collect()
         })
 }
 
@@ -197,7 +197,10 @@ fn resolved_list_binding_in_lane<'a>(
         return Some(Err(Err(exit(ip))));
     };
     let values = match listed {
-        Some(length) => Listed::Held(vm.heap_reads().array_elements(list)?.values_cow(), length),
+        Some(length) => Listed::Held(
+            vm.heap_reads().array_elements(list)?.values_cow(vm.heap_reads().element_arena()),
+            length,
+        ),
         None => Listed::Held(std::borrow::Cow::Borrowed(&[][..]), 0),
     };
     Some(Ok(ListedActivation {
@@ -229,7 +232,7 @@ pub(crate) fn spread_native_call_in_lane(
     let args = vm
         .heap_reads()
         .array_elements(list)?
-        .iter()
+        .iter(vm.heap_reads().element_arena())
         .collect::<smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>>();
     let value = native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
     Some(native_complete_in_lane(cx, ip, i, value))

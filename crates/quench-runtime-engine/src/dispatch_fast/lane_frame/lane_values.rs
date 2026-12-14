@@ -179,7 +179,10 @@ pub(super) unsafe fn delete_value_in_lane(
         && vm.heap_reads().string(key).is_some()
         && vm
             .object_data(base)
-            .is_some_and(|data| !data.is_module_namespace() && !data.is_arguments_object());
+            .is_some_and(|data| {
+                !data.is_module_namespace(vm.heap_reads().extras_arena())
+                    && !data.is_arguments_object(vm.heap_reads().extras_arena())
+            });
     (plain
         && vm
             .object_delete_property(code, &[base, key])

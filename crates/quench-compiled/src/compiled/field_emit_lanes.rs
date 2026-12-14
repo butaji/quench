@@ -37,7 +37,7 @@ pub(super) fn emit_js_property_values(
 /// The extras arena's record base, which a staged read of an object's extras addresses (`JS_STEP_EXTRAS_RECORD_BASE`).
 pub(super) fn emit_js_extras_record_base(builder: &mut Builder<'_>, payload: ir::Value) -> ir::Value {
     use quench_runtime::staged::{emitted_words, machine::Lane};
-    let stage = object_slots::emit(builder);
+    let mut stage = object_slots::emit(builder);
     emitted_words::load(
         stage.machine(),
         Lane::I64,

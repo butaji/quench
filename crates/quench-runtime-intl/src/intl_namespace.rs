@@ -363,10 +363,7 @@ impl Vm {
             .into_iter()
             .map(|value| self.allocate_string(value.into()))
             .collect::<Vec<_>>();
-        self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-            elements,
-        ))
+        self.allocate_new_array(Self::empty_object(self.array_prototype_for_realm(self.realm.globals)), elements)
     }
 
     fn intl_supported_values_of(

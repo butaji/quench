@@ -128,8 +128,8 @@ macro_rules! reset_record_spaces {
 
 mod access;
 mod array_elements;
-mod element_arena;
-pub(crate) use element_arena::ElementArena;
+pub mod element_arena;
+pub use element_arena::ElementArena;
 mod collect_finish;
 mod collect_mark;
 mod collect_sweep;
@@ -201,7 +201,7 @@ mod budget;
 pub(crate) use budget::page_bytes;
 mod image_pages;
 pub(crate) use image_pages::ImagePages;
-pub(crate) mod extras_arena;
+pub mod extras_arena;
 use extras_arena::ExtrasArena;
 #[allow(dead_code)]
 mod side_arena;

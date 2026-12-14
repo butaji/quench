@@ -120,6 +120,9 @@ heap_reads! {
     fn record_array(value: Value) -> Option<&'a ArrayObject>;
     /// An array's elements (`Heap::array_elements`).
     fn array_elements(value: Value) -> Option<&'a ArrayElements>;
+    fn array_values(value: Value) -> Option<Vec<Value>>;
+    fn element_arena() -> &'a crate::heap::ElementArena;
+    fn extras_arena() -> &'a crate::heap::extras_arena::ExtrasArena;
     /// The memory policy (`Heap::memory_policy`).
     fn memory_policy() -> MemoryPolicy;
     /// The collection epoch (`Heap::collection_epoch`).

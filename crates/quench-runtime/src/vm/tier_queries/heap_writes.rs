@@ -52,6 +52,11 @@ impl Vm {
     pub fn allocate_array(&mut self, object: ArrayObject) -> Value {
         self.heap.alloc_array(object)
     }
+    /// A new array of record `object` holding `values` (`Heap::alloc_new_array`).
+    #[inline(always)]
+    pub fn allocate_new_array(&mut self, object: crate::heap::Object, values: impl AsRef<[Value]>) -> Value {
+        self.heap.alloc_new_array(object, values)
+    }
     /// A new environment and its slots' storage (`Heap::alloc_environment`).
     #[inline(always)]
     pub fn allocate_environment(

@@ -22,17 +22,18 @@ pub(crate) use quench_runtime::vm::engine_types::ConstructPlanKind;
 impl ConstructPlan {
     /// This plan, with its receiver header derived from its prototype and shape; it holds
     /// under the dependency `watch_construct_plan` then gives it.
-    pub(crate) fn finish(self) -> Self {
-        self.derive_header()
+    pub(crate) fn finish(self, vm: &mut Vm) -> Self {
+        self.derive_header(vm)
     }
 
     /// This plan with the header its receiver starts with, of its prototype and shape: inline
     /// storage when its fields fit the inline slots, else an arena run.
-    pub(crate) fn derive_header(self) -> Self {
+    pub(crate) fn derive_header(self, vm: &mut Vm) -> Self {
         let header = if usize::from(self.fields) <= INLINE_PROPERTY_COUNT {
             InlineObjectHeader::of(self.prototype, self.shape)
         } else {
-            InlineObjectHeader::of_run(self.prototype, self.shape)
+            let (extras, elements) = vm.arenas_mut();
+            InlineObjectHeader::of_run(self.prototype, self.shape, extras, elements)
         };
         let mut classes = [FieldClass::Passed; CONSTRUCT_PLAN_FIELDS];
         for (field, class) in classes.iter_mut().enumerate() {
@@ -187,7 +188,6 @@ impl ConstructPlan {
             forwarded: Some(forwarded),
             ..*self
         }
-        .derive_header()
     }
 
     /// This plan extended by the field `store` adds, `None` once it names all it can.
@@ -420,7 +420,8 @@ fn publish_construct_plan(
     if plan.nested.is_some() {
         plan.kind = ConstructPlanKind::Defaulted;
     }
-    vm.lane_stack.construct_plans.install(index, plan.finish());
+    let finished = plan.finish(vm);
+    vm.lane_stack.construct_plans.install(index, finished);
     watch_construct_plan(vm, index, &[callee, plan.prototype]);
     if let Some(nested) = plan.nested {
         watch_construct_plan(vm, index, nested.held());

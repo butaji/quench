@@ -12,7 +12,7 @@ use crate::value_vec::INLINE_PROPERTY_COUNT;
 /// An object's extras head as a side arena record: the fields of `ObjectExtrasHead` in the same
 /// order, with the element backing as an id and the rare extras as an index into `RareTable`.
 #[repr(C)]
-pub(crate) struct ExtrasRecord {
+pub struct ExtrasRecord {
     /// The object's inline property values, undefined until the object moves its own in.
     pub(crate) inline_properties: [Value; INLINE_PROPERTY_COUNT],
     /// An array's storage position.
@@ -100,7 +100,7 @@ impl RareTable {
 }
 
 /// Object extras records (`records`, the arena a snapshot maps) and their rare extras (`rare`).
-pub(crate) struct ExtrasArena {
+pub struct ExtrasArena {
     pub(super) records: SideArena<ExtrasRecord>,
     rare: RareTable,
 }

@@ -99,10 +99,7 @@ impl Vm {
                         parts.extend(vm.number_format_tag_parts(p, second, "endRange")?);
                     }
                     Ok(
-                        vm.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                            Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)),
-                            parts,
-                        )),
+                        vm.allocate_new_array(Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)), parts),
                     )
                 })
             })

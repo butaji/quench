@@ -286,12 +286,9 @@ impl Vm {
         let prototype_atom = self.prototype_atom();
         let prototype = self.get_property(p, constructor, prototype_atom)?;
         let value = self.allocate_cell(Cell::TemporalDuration {
-            object: Box::new(Self::empty_object(self.proto.object)),
+            object: Box::new(Self::empty_object(prototype)),
             fields: Box::new(fields),
         });
-        if let Some(Cell::TemporalDuration { object, .. }) = self.library_cell_mut(value) {
-            object.mutation().set_prototype(prototype);
-        }
         Ok(value)
     }
 

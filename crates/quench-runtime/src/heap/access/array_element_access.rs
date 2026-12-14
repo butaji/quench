@@ -106,6 +106,12 @@ impl Heap {
             .and_then(|array| array.elements_if_backed(&self.extras_arena))
     }
 
+    /// The values of the array `value`, copied out of its elements.
+    pub fn array_values(&self, value: Value) -> Option<Vec<Value>> {
+        let elements = self.array_elements(value)?;
+        Some(elements.to_vec(&self.element_arena))
+    }
+
     /// The dense indexed store of any object (`Object::elements`), an array record's tested
     /// first. Returns `None` for inline-element arrays (`payload` is inline values, not a pointer).
     #[inline(always)]
