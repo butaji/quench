@@ -213,16 +213,11 @@ fn index_write(
     true
 }
 
-script_handler! {
+miss_projection! {
     /// `SetIndex` past the element row's dense arm (`protocol_misses::element::SET_INDEX`): the site's
     /// host store (`index_write`), which runs no guest code. A store it refuses takes the general step;
     /// the row keeps no host call so its dense store makes none.
-    pub(crate) fn set_index_miss<>(cx, r, ip, i, view) {
-        if !index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a)) {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+    pub(crate) fn set_index_miss<>(cx, r, ip, i, view) => index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a))
 }
 
 /// Whether the running program keys its tables by value (`KeyRule::TypedValue`, as Lua does).

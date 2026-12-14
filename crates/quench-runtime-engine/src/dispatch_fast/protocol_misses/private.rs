@@ -30,28 +30,11 @@ pub(crate) const fn private_miss_of(parameters: u8) -> LaneRow {
     }
 }
 
-/// A private-name miss projected from its declaration: the record's test (`$test`, over the
-/// record's operands) either continues past the record or takes the general step, which raises.
-/// The identifiers are the handler's own, so the test's operands and the handler's bindings share one scope.
-macro_rules! private_miss {
-    ($(#[$meta:meta])* $name:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident, $test:expr) => {
-        script_handler! {
-            $(#[$meta])*
-            #[inline(never)]
-            pub(super) fn $name<>($cx, $r, $ip, $i, $view) {
-                if $test {
-                    next!($cx, $r, following($ip), Carried::script_in($cx, $view))
-                }
-                resume!($cx, general_step($cx, $r, $ip, Carried::script_in($cx, $view)))
-            }
-        }
-    };
-}
-
-private_miss! {
+miss_projection! {
     /// `CheckPrivate` of the object in `a`: the brand of its name at this record (`private_brand_in_lane`), which the
     /// object carries, passes in the lane; a missing brand or scope takes the general step, which raises.
-    check_private_miss, cx, r, ip, i, view, {
+    #[inline(never)]
+    pub(super) fn check_private_miss<>(cx, r, ip, i, view) => {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
         private_brand_in_lane(cx, ip, code, i.imm())
@@ -59,17 +42,17 @@ private_miss! {
     }
 }
 
-private_miss! {
+miss_projection! {
     /// `MarkPrivateName` of the object in `b` under the home in `c` (`Vm::marked_private_name`), which brands it or
     /// writes nothing; a refused brand takes the general step, which raises.
-    mark_private_name_miss, cx, r, ip, i, view,
-    unsafe { vm(cx) }.marked_private_name(r.get(i.b), r.get(i.c), i.imm())
+    #[inline(never)]
+    pub(super) fn mark_private_name_miss<>(cx, r, ip, i, view) => unsafe { vm(cx) }.marked_private_name(r.get(i.b), r.get(i.c), i.imm())
 }
 
-private_miss! {
+miss_projection! {
     /// `DefinePrivateField` of the value in `a` on the object in `b` under the home in `c`
     /// (`Vm::defined_private_field`), which defines it or writes nothing; a refused definition takes the general
     /// step, which raises.
-    define_private_field_miss, cx, r, ip, i, view,
-    unsafe { vm(cx) }.defined_private_field(r.get(i.b), r.get(i.c), i.imm(), r.get(i.a))
+    #[inline(never)]
+    pub(super) fn define_private_field_miss<>(cx, r, ip, i, view) => unsafe { vm(cx) }.defined_private_field(r.get(i.b), r.get(i.c), i.imm(), r.get(i.a))
 }

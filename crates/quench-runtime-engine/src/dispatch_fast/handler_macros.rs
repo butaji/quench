@@ -124,6 +124,24 @@ macro_rules! lane_handler {
     };
 }
 
+/// A miss projected from its declaration: the record's test (`$test`, over the record's operands,
+/// with the handler's own identifiers) either continues past the record or takes the general step.
+/// Every miss of this shape is one declaration, so the miss tables name the handler and the test
+/// alone.
+macro_rules! miss_projection {
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) => $test:expr) => {
+        script_handler! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                if $test {
+                    next!($cx, $r, following($ip), Carried::script_in($cx, $view))
+                }
+                resume!($cx, general_step($cx, $r, $ip, Carried::script_in($cx, $view)))
+            }
+        }
+    };
+}
+
 /// `lane_handler!` for a handler only JavaScript views dispatch: the run's context comes
 /// from the carried view (`MemoryView::script`) rather than the thread-local load.
 macro_rules! script_handler {
