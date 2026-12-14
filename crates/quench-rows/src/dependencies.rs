@@ -37,6 +37,8 @@ pub struct Dependencies {
 }
 
 impl Dependencies {
+    const MIN_CAPACITY: usize = 8;
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -64,6 +66,14 @@ impl Dependencies {
     #[inline(always)]
     pub fn rests(&self, dependency: Dep) -> bool {
         self.list(dependency).is_some_and(|frames| !frames.is_empty())
+    }
+
+    /// Before enrolling a new reader, reclaim dropped consumers eagerly on small lists
+    /// and at compaction boundaries on large lists. Changes always retire immediately.
+    pub fn sweep_due(&self, dependency: Dep) -> bool {
+        self.list(dependency).is_some_and(|list| {
+            !list.is_empty() && (list.capacity() < Self::MIN_CAPACITY || list.len() == list.capacity())
+        })
     }
 
     /// Every dependency some frame rests on.
@@ -129,10 +139,9 @@ impl Dependencies {
     /// Compact only full buffers. Leave room for at least half a buffer of insertions before the next
     /// scan, even when just one reader churns among many stable readers.
     fn mention(&mut self, (space, index): (usize, usize), mention: Mention) {
-        const MIN_CAPACITY: usize = 8;
         let list = &mut self.spaces[space].resting[index];
         let capacity = list.capacity();
-        if capacity >= MIN_CAPACITY && list.len() == capacity {
+        if capacity >= Self::MIN_CAPACITY && list.len() == capacity {
             list.retain(|old| Self::current(&self.slots, *old));
             if list.len() > capacity / 2 {
                 list.reserve(list.len());

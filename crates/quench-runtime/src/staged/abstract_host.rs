@@ -325,6 +325,11 @@ impl Abstract {
         {
             return Effect::Input(Input::Count);
         }
+        // Consume the joined read, including releases and stores. The receiver
+        // must be a single realm record before the lookup can disappear.
+        if let Some(number) = numbers::exact_number(read) && self.realm_held(base) {
+            return Effect::Constant(number);
+        }
         Effect::Field {
             base,
             atom,

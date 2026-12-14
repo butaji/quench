@@ -207,8 +207,10 @@ fn replacing_one_reader_does_not_rescan_the_stable_readers_each_time() {
     for _ in 0..READERS {
         let before = registry.mentions(LAYOUT);
         registry.release(live.pop().unwrap());
+        let sweep = registry.sweep_due(LAYOUT);
         live.push(registry.enroll(&stamp));
-        if registry.mentions(LAYOUT) <= before {
+        assert_eq!(sweep, registry.mentions(LAYOUT) <= before);
+        if sweep {
             cleanups += 1;
         }
     }

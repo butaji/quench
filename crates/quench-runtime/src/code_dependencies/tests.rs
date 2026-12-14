@@ -69,6 +69,25 @@ impl DependentCode for Code {
 }
 
 #[test]
+fn reader_sweeps_keep_live_subscribers_until_the_owner_changes() {
+    let mut readers = CodeReaders::default();
+    let make_code = || -> Rc<dyn DependentCode> { Rc::new(Code(Cell::new(true), Cell::default())) };
+    let stable: Vec<_> = (0..64).map(|_| make_code()).collect();
+    for reader in &stable {
+        assert!(readers.subscribe(space::SLOT, 1, reader));
+    }
+    for _ in 0..512 {
+        assert!(readers.subscribe(space::SLOT, 1, &make_code()));
+        assert!(readers.subscribe(space::SLOT, 1, &stable[0]));
+    }
+    assert!(stable.iter().all(|code| code.is_published()));
+    let retired = readers.take(space::SLOT, 1);
+    assert_eq!(retired.len(), stable.len());
+    retire_codes(retired);
+    assert!(stable.iter().all(|code| !code.is_published()));
+}
+
+#[test]
 fn readers_are_weak_selective_deduplicated_and_recycled() {
     let mut readers = CodeReaders::default();
     let first: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
