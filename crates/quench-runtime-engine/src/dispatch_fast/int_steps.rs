@@ -45,7 +45,7 @@ pub(super) fn prove_compare_jumps(
         if speculative(left) || speculative(right) {
             speculating.push((pc as u32, proven_handler, formed));
         }
-        rewrite::draft(record, proven_handler);
+        rewrite::draft(record, proven_handler, rewrite::Rule::Quicken);
     }
 }
 

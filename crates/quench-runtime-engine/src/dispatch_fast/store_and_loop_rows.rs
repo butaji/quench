@@ -104,7 +104,7 @@ script_handler! {
             None
         };
         if let Some(handler) = handler {
-            requicken(cx, ip, handler);
+            requicken(cx, ip, handler, rewrite::Rule::Quicken);
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }

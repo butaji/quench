@@ -120,7 +120,7 @@ pub(crate) fn fuse_rows(
         else {
             continue;
         };
-        rewrite::draft(&mut records[pc], row);
+        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
         records[pc].mode = word;
         fused_records.push((pc, pc + 1));
     }

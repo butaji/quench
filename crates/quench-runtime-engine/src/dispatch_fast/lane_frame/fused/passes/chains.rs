@@ -147,7 +147,7 @@ pub(crate) fn fuse_chains(
             pc,
             chain,
         );
-        rewrite::draft(&mut records[pc], row);
+        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
         records[pc].mode = mode;
         fused_records.push((pc, pc + length - 1));
     }

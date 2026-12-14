@@ -57,7 +57,7 @@ script_handler! {
                 let code = unsafe { &*(*cx).code };
                 if code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
                     let scoped = name_row::<FLAG_SCOPE>(load);
-                    requicken(cx, ip, scoped);
+                    requicken(cx, ip, scoped, rewrite::Rule::Quicken);
                     resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
                 }
                 // Any other name's scope is a runtime fact, which the general path's read settles
@@ -65,14 +65,14 @@ script_handler! {
                 if !unsafe { vm(cx) }.atom_class(i.imm()).contains(AtomClass::INTERNAL) {
                     // The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which settles the record after.
                     let probing = name_row::<{ lane_frame::FLAG_PROBE }>(load);
-                    requicken(cx, ip, probing);
+                    requicken(cx, ip, probing, rewrite::Rule::Widen);
                     resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
                 }
-                requicken(cx, ip, lane_row!(exit_lane));
+                requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
                 return exit(ip);
             }
         };
-        requicken(cx, ip, bound);
+        requicken(cx, ip, bound, rewrite::Rule::Quicken);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -102,10 +102,10 @@ script_handler! {
         }
         if code.function_get(function as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
             let scoped = lane_frame::scoped_store_row();
-            requicken(cx, ip, scoped);
+            requicken(cx, ip, scoped, rewrite::Rule::Quicken);
             resume!(cx, general_step(cx, r, ip, Carried::script(cx)))
         }
-        requicken(cx, ip, lane_row!(exit_lane));
+        requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -122,7 +122,7 @@ script_handler! {
         // A lexical declaration of the name is never withdrawn, so its stores always take the
         // general path.
         if !vm.global_name_hintable(atom) {
-            requicken(cx, ip, lane_row!(exit_lane));
+            requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         let Some(hint) = vm
@@ -153,7 +153,7 @@ script_handler! {
         // A read the general path found past a scope that could declare the name holds only
         // until some scope does (`Vm::note_dynamic_scope_name`).
         if SCOPED && vm.scope.names.declared(atom) {
-            requicken(cx, ip, lane_row!(exit_lane));
+            requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Retire);
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         match vm.global_name_read(code, atom, i.c) {
@@ -173,7 +173,7 @@ script_handler! {
                         LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,
                         _ => quench_runtime::staged::NameLoad::Read,
                     };
-                    requicken(cx, ip, name_row::<FLAG_NAME_LEXICAL>(load));
+                    requicken(cx, ip, name_row::<FLAG_NAME_LEXICAL>(load), rewrite::Rule::Quicken);
                 }
             }
             quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => {}

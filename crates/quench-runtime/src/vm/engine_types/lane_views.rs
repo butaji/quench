@@ -89,7 +89,7 @@ impl LaneView {
     /// As `claim_for_tier`: no lane body or handler of this entry runs.
     pub unsafe fn restore_prologue(&self, tier_prologue: *const ()) {
         // SAFETY: the function's contract.
-        unsafe { (*self.prologue.get()).set_detached_handler(tier_prologue) };
+        unsafe { crate::vm::rewrite::detached(&mut *self.prologue.get(), tier_prologue, crate::vm::rewrite::Rule::Retire) };
     }
 
     /// Admits every record as a lane entry: a body compiled ahead (`AheadImages`) leaves at any record it does not
@@ -151,14 +151,15 @@ impl LaneView {
     /// (`int_kinds`): an update overflowed such a register, so it may hold a double from now on.
     /// A record whose handler changed since (`operator_row` widened it) already runs a checked one;
     /// a loop header's handler is held by its site.
-    pub fn retire_int_speculation(&self) {
+    pub(in crate::vm) fn retire_int_speculation(&self) {
+        use crate::vm::rewrite::{self, Rule};
         for &(pc, proven, checked) in &self.int_speculating {
             if self.records.kind(pc as usize) == proven.kind() {
-                self.records.set_row(pc as usize, checked);
+                rewrite::region(&self.records, pc as usize, checked, Rule::Retire);
             }
             for site in &self.loops {
                 if site.header == pc && site.header_row.get().kind() == proven.kind() {
-                    site.header_row.set(checked);
+                    rewrite::loop_header(site, checked, Rule::Retire);
                 }
             }
         }
@@ -166,15 +167,20 @@ impl LaneView {
 
     /// Gives every record whose row `map` names another that one, the loop headers' held
     /// rows too: a retired speculation's rows take their checked forms.
-    pub fn rewrite_rows(&self, map: &impl Fn(RowKind) -> Option<LaneRow>) {
+    pub(in crate::vm) fn rewrite_rows(
+        &self,
+        map: &impl Fn(RowKind) -> Option<LaneRow>,
+        rule: crate::vm::rewrite::Rule,
+    ) {
+        use crate::vm::rewrite;
         for pc in 0..self.records.len() {
             if let Some(checked) = map(self.records.kind(pc)) {
-                self.records.set_row(pc, checked);
+                rewrite::region(&self.records, pc, checked, rule);
             }
         }
         for site in &self.loops {
             if let Some(checked) = map(site.header_row.get().kind()) {
-                site.header_row.set(checked);
+                rewrite::loop_header(site, checked, rule);
             }
         }
     }

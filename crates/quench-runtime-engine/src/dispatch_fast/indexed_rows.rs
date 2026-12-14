@@ -185,7 +185,7 @@ pub(super) fn requicken_typed(
     // loop site or call target, so its immediate is free for the kind.
     unsafe { (*ip.cast_mut()).operand.imm = index };
     let handler = element_typed_row(field_site_at(cx, ip), read, index);
-    requicken(cx, ip, handler);
+    requicken(cx, ip, handler, rewrite::Rule::Quicken);
 }
 
 /// The element row's host store (`set_index_miss`) of `value` at `object[key]` for

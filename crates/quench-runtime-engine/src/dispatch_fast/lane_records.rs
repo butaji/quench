@@ -213,7 +213,7 @@ impl LaneView {
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
                 if let Some((_, leaf)) = forms.iter().find(|(plain, _)| plain.kind() == kind) {
-                    rewrite::region(&self.records, pc, *leaf);
+                    rewrite::region(&self.records, pc, *leaf, rewrite::Rule::Install);
                 }
             }
         }

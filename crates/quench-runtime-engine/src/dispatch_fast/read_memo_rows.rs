@@ -30,7 +30,7 @@ script_handler! {
             step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, identity, site, ())
         });
         let Some(value) = value.map(Value::from_bits) else {
-            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         if !returns {
@@ -150,7 +150,7 @@ script_handler! {
     pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view) {
         // SAFETY: the context's program outlives the lane run.
         let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
-        requicken(cx, ip, handler);
+        requicken(cx, ip, handler, rewrite::Rule::Quicken);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
@@ -197,7 +197,7 @@ script_handler! {
             FieldSiteTier::Own => None,
         };
         if let Some(handler) = handler {
-            requicken(cx, ip, handler);
+            requicken(cx, ip, handler, rewrite::Rule::Quicken);
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
@@ -208,7 +208,7 @@ script_handler! {
     /// or listed call) leaves the lane, its record resolving anew.
     pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) {
         let _ = (cx, r, view);
-        requicken(cx, ip, script_call_handler(i.imm()));
+        requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
         exit(ip)
     }
 }

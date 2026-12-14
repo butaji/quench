@@ -169,7 +169,7 @@ pub(super) unsafe fn requicken_nested(
     // and the cache: the hops' guards are the check, so a stale word only misses.
     // SAFETY: as `requicken`; an unfused field record's `mode` is zero and no fusion names it.
     unsafe { (*ip.cast_mut()).mode = nested_mode(second_layout, slot, site.base) };
-    requicken(cx, ip, handler);
+    requicken(cx, ip, handler, rewrite::Rule::Quicken);
 }
 
 /// The second hop's layout and the slot of the field cache entry `cache`, where the record `i` hints a

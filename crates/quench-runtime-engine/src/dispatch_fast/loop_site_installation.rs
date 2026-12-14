@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::{LoopRefusal, LoopSiteCounters};
+use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal, LoopSiteCounters};
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
 const MOVE_PAIR_SPAN: usize = 2;
@@ -252,7 +252,7 @@ fn new_loop_site(
         header,
         backedge: pc as u32,
         jump: ctx.records[pc].jump(),
-        header_row: std::cell::Cell::new(LaneRow::NONE),
+        header_row: HeaderRow::new(LaneRow::NONE),
         hookable: holds_no_call_link(decoded[header as usize].op()),
         taken: std::cell::Cell::new(0),
         needed: std::cell::Cell::new(tiers.loops.warmup_taken),
@@ -325,7 +325,7 @@ fn set_enclosing(sites: &[LoopSite]) {
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
 fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
-    rewrite::draft(jump, loop_jump_row());
+    rewrite::draft(jump, loop_jump_row(), rewrite::Rule::Install);
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     hook_header(header, site);

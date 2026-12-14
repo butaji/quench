@@ -276,7 +276,7 @@ impl LaneView {
             late_calls: 0,
             ..history
         });
-        unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue) };
+        unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Rule::Retire) };
         let next = LaneBody::Unspecialized {
             entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
             recompiles: *recompiles,

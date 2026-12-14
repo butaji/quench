@@ -2,6 +2,31 @@
 
 use super::*;
 
+/// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
+/// `rewrite::loop_header_take`; read through `get`.
+pub struct HeaderRow(std::cell::Cell<LaneRow>);
+
+impl HeaderRow {
+    pub fn new(row: LaneRow) -> Self {
+        Self(std::cell::Cell::new(row))
+    }
+
+    #[inline(always)]
+    pub fn get(&self) -> LaneRow {
+        self.0.get()
+    }
+
+    #[inline(always)]
+    pub(in crate::vm) fn set(&self, row: LaneRow) {
+        self.0.set(row);
+    }
+
+    #[inline(always)]
+    pub(in crate::vm) fn replace(&self, row: LaneRow) -> LaneRow {
+        self.0.replace(row)
+    }
+}
+
 /// A loop the shared compiler may run natively: the region its backward jump
 /// closes, the jump's distance to the header record, and the tier's state for it.
 pub struct LoopSite {
@@ -28,7 +53,7 @@ pub struct LoopSite {
     /// The header record's own handler while the site holds that record
     /// (`loop_header_miss`), which enters the loop's native code wherever control arrives at
     /// the header; `LaneRow::NONE` otherwise.
-    pub header_row: std::cell::Cell<LaneRow>,
+    pub header_row: HeaderRow,
     /// Whether the site may hold its header record (`loop_hold_header_in_lane`): one that is
     /// no call record, whose `call_link` names a call target, and the header of no other
     /// site. The record's `call_link` then names the site.

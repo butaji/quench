@@ -95,13 +95,14 @@ impl ProgramStore {
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
-    pub(crate) fn rewrite_lane_rows(
+    pub(in crate::vm) fn rewrite_lane_rows(
         &self,
         map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
+        rule: crate::vm::rewrite::Rule,
     ) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.rewrite_rows(map);
+                view.rewrite_rows(map, rule);
             }
         }
     }
