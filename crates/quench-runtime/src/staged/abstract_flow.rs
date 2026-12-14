@@ -48,6 +48,8 @@ pub struct Solved {
     /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
     /// solve derived through them holds until the interpreter retires the speculation.
     pub speculated: Vec<u32>,
+    /// What the readers of each register observe of its value after each instruction (`demand`).
+    pub demand: super::demand::Demands,
 }
 
 /// Function data independent of the incoming frame and shared store.
@@ -86,6 +88,9 @@ impl<'code> Body<'code> {
             at: (index, 0),
             ..entry
         };
+        let registers = entry.slots.len();
+        let handled = self.blocks.kinds.iter().flatten().any(|kind| *kind == ControlEdge::Handler);
+        let demand = super::demand::demands(&self.code, registers, context, handled);
         let mut flow = Flow::new(self, context, stage, entry);
         if program.is_some() {
             flow.before = vec![None; self.code.len()];
@@ -105,6 +110,7 @@ impl<'code> Body<'code> {
             exits: Exits::of(flow.returned, flow.thrown),
             count: flow.count,
             speculated,
+            demand,
         }
     }
 }
