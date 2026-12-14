@@ -7,6 +7,7 @@
 use super::super::Table;
 use super::super::abstract_word::AbstractWord;
 use crate::typed_ir::{IntRange, Reals};
+use std::sync::Arc;
 
 /// An interned set of sites; 0 is the empty set.
 pub type SiteSet = u32;
@@ -138,16 +139,16 @@ impl Points {
 
 /// The site sets, interned: set 0 is empty, and each other set is its sorted members.
 pub(super) struct Interner {
-    sets: Vec<Vec<Site>>,
-    index: std::collections::HashMap<Vec<Site>, SiteSet>,
+    sets: Vec<Arc<[Site]>>,
+    index: std::collections::HashMap<Arc<[Site]>, SiteSet>,
 }
 
 impl Default for Interner {
     #[cold]
     fn default() -> Self {
         Self {
-            sets: vec![vec![]],
-            index: std::collections::HashMap::from([(vec![], 0)]),
+            sets: vec![Arc::default()],
+            index: std::collections::HashMap::from([(Arc::default(), 0)]),
         }
     }
 }
@@ -155,11 +156,12 @@ impl Default for Interner {
 impl Interner {
     /// The analysis interns site sets once per compilation, off the per-operation path.
     #[cold]
-    fn intern(&mut self, members: Vec<Site>) -> SiteSet {
-        if let Some(&set) = self.index.get(&members) {
+    fn intern(&mut self, members: &[Site]) -> SiteSet {
+        if let Some(&set) = self.index.get(members) {
             return set;
         }
         let set = self.sets.len() as SiteSet;
+        let members: Arc<[Site]> = Arc::from(members);
         self.sets.push(members.clone());
         self.index.insert(members, set);
         set
@@ -167,7 +169,7 @@ impl Interner {
 
     #[cold]
     pub(super) fn one(&mut self, site: Site) -> SiteSet {
-        self.intern(vec![site])
+        self.intern(&[site])
     }
 
     pub(super) fn members(&self, set: SiteSet) -> &[Site] {
@@ -205,7 +207,7 @@ impl Interner {
         }
         let mut common = self.members(a).to_vec();
         common.retain(|key| self.members(b).binary_search(key).is_ok());
-        self.intern(common)
+        self.intern(&common)
     }
 
     /// Keep reachability across every join. Only compatible forms can also
@@ -219,7 +221,7 @@ impl Interner {
             let indices = Self::union(left, right);
             return Points {
                 set: 0,
-                form: Form::Strings(self.intern(indices)),
+                form: Form::Strings(self.intern(&indices)),
             };
         }
         let form = match (a.form, b.form) {
@@ -233,7 +235,7 @@ impl Interner {
         let set = match (a.set, b.set) {
             (0, set) | (set, 0) => set,
             (x, y) if x == y => x,
-            (x, y) => self.intern(Self::union(self.members(x), self.members(y))),
+            (x, y) => self.intern(&Self::union(self.members(x), self.members(y))),
         };
         Points { set, form }
     }
@@ -282,7 +284,7 @@ impl super::Abstract {
         if let Form::Record(Some(0), fields) = &mut value.points.form {
             let keys = self.sets.members(*fields);
             if keys.binary_search(&atom).is_err() {
-                *fields = self.sets.intern(Interner::union(keys, &[atom]));
+                *fields = self.sets.intern(&Interner::union(keys, &[atom]));
             }
         }
     }

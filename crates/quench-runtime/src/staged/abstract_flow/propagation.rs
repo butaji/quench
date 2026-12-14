@@ -8,8 +8,8 @@ impl Dataflow for Flow<'_> {
     fn blocks(&self) -> usize {
         self.blocks.ranges.len()
     }
-    fn edges(&self, block: usize) -> &[usize] {
-        &self.edges[block]
+    fn edges(&self, _block: usize) -> &[usize] {
+        &self.edges
     }
     fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
         (block == 0).then(|| self.entry.clone())
@@ -30,7 +30,7 @@ impl Dataflow for Flow<'_> {
         into: &mut AbstractFrame,
     ) -> bool {
         let back = self.edges(from)[index] <= from;
-        into.join_round(&mut self.stage.borrow_mut(), &self.sent[from][index], back)
+        into.join_round(&mut self.stage.borrow_mut(), &self.sent[index], back)
     }
     fn transfer(&mut self, block: usize, state: &AbstractFrame) -> AbstractFrame {
         let mut frame = state.clone();
@@ -38,7 +38,7 @@ impl Dataflow for Flow<'_> {
         self.send(block, state, &frame, control);
         frame
     }
-    fn transfer_edge_at(&self, block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
-        self.sent[block][index].clone()
+    fn transfer_edge_at(&self, _block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
+        self.sent[index].clone()
     }
 }

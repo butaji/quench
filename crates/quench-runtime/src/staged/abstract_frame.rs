@@ -370,17 +370,23 @@ impl Frame<Abstract> for AbstractFrame {
             Some(_) => int_type(value),
             None => fact,
         };
-        let Some(slot) = self.slots.get_mut(usize::from(register)) else {
+        let at = usize::from(register);
+        let Some(&slot) = self.slots.get(at) else {
             return;
         };
         self.copies.forget(register);
-        *slot = match stage.undecided() {
+        let written = match stage.undecided() {
             false => Slot { value, ty },
             true => Slot {
                 value: stage.join(slot.value, value),
                 ty: slot.ty.join(ty),
             },
         };
+        // Even an equal write killed the copy relation, but changing no
+        // facts need not detach a page shared with the entry snapshot.
+        if written != slot {
+            self.slots[at] = written;
+        }
     }
     fn move_register(&mut self, stage: &mut Abstract, to: Register, from: Register) -> AbstractValue {
         let slot = self.slot(from);
