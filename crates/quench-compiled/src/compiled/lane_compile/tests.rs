@@ -269,7 +269,7 @@ fn middle_link_retires_only_its_code(heap: &mut Heap, middle: Value, other: Valu
         code.is_published(),
         "another prototype's layout change leaves the code"
     );
-    heap.object_mut(middle).unwrap().set_proto(Value::NULL);
+    heap.set_object_proto(middle, Value::NULL).unwrap();
     assert!(
         !code.is_published(),
         "a link's new prototype retires the code"

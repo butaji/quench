@@ -9,6 +9,7 @@
 //! attributes, so the snapshot costs one value per property, and a holder still in that shape
 //! with those values compares without lookups.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 use crate::api::DescriptorFields;
 
@@ -375,7 +376,7 @@ impl Vm {
         if !extensible {
             self.object_data_mut(holder)
                 .expect("sealed intrinsic holder")
-                .set_extensible(true);
+                .mutation().set_integrity(Integrity::Extensible(true));
         }
         let key = self.property_key_value(key);
         let record =
@@ -386,7 +387,7 @@ impl Vm {
         if !extensible {
             self.object_data_mut(holder)
                 .expect("sealed intrinsic holder")
-                .set_extensible(false);
+                .mutation().set_integrity(Integrity::Extensible(false));
         }
         result
     }

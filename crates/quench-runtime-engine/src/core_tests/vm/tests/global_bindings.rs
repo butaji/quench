@@ -295,9 +295,9 @@ fn global_declarations_survive_abrupt_script_evaluation() {
         .unwrap_err();
     assert_eq!(error.thrown_value(), Some(Value::number(1.0)));
     let atom = vm.lookup_atom("laterBinding").unwrap();
-    assert!(vm.realm.global_lexical_declarations.contains(&atom));
+    assert!(vm.realm.declares(atom));
     assert_eq!(
-        vm.realm.global_lexical_bindings.get(&atom),
+        vm.realm.binding(atom),
         Some(&Value::DELETED)
     );
     // A later Script's store, since `resolve_name` resolves from a running activation.

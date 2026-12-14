@@ -22,7 +22,7 @@ impl Vm {
         let object = self.json_object();
         self.with_call_roots([object], |vm| {
             if let Some(data) = vm.object_data_mut(object) {
-                data.set_proto(Value::NULL);
+                data.mutation().set_prototype(Value::NULL);
                 data.set_raw_json();
             }
             let raw_atom = vm.intern_atom("rawJSON");

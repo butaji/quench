@@ -69,7 +69,7 @@ impl Heap {
     }
 
     #[inline(always)]
-    pub fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
+    pub(crate) fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let object = unsafe { self.object_records.get_live_mut(record_id) };
@@ -119,7 +119,7 @@ impl Heap {
     /// `object_mut` for a store of `stored`: the write barrier applies only when `stored`
     /// is a heap reference.
     #[inline(always)]
-    pub fn object_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
+    pub(crate) fn object_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             // A narrow run stays: the stores that borrow this way (`property_set`) take a
@@ -194,7 +194,7 @@ impl Heap {
 
     /// `object_mut` with the property arena, borrowed apart so a caller can grow an owner's
     /// storage in one lookup. A legacy owner passes the generational write barrier first.
-    pub(crate) fn object_and_arena_mut(
+    pub(in crate::heap) fn object_and_arena_mut(
         &mut self,
         value: Value,
     ) -> Option<(&mut Object, &mut ValueArena)> {
@@ -254,6 +254,54 @@ impl Heap {
     /// A detached object may be a clone of a published one; notify conservatively.
     pub(crate) fn set_detached_object_shape(&mut self, object: &mut Object, shape: u32) {
         object.set_shape(shape, &mut self.properties);
+    }
+
+    /// Logs `owner` for the reference-capable field store it admits (`Vm::log_self_store`):
+    /// the write barrier of a store into `owner` itself, with no slot written.
+    #[inline]
+    pub(crate) fn log_self_store(&mut self, owner: Value) -> Option<()> {
+        self.object_store_mut(owner, owner).map(drop)
+    }
+
+    /// Records the depth of the window that an `arguments` object's element writes find their
+    /// parameter at (`Object::set_window_depth`).
+    pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
+        if let Some(object) = self.object_mut(arguments) {
+            object.set_window_depth(depth);
+        }
+    }
+
+    /// Sets the internal prototype of `value`, notifying what depends on its layout.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_object_proto(&mut self, value: Value, proto: Value) -> Option<()> {
+        self.object_mut(value)?.mutation().set_prototype(proto);
+        Some(())
+    }
+
+    /// Sets whether the object `value` is extensible (`Mutation::set_integrity`).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_object_extensible(&mut self, value: Value, extensible: bool) -> Option<()> {
+        self.object_mut(value)?
+            .mutation()
+            .set_integrity(crate::heap::mutation::Integrity::Extensible(extensible));
+        Some(())
+    }
+
+    /// Makes the object `value` a module namespace with `bindings`, with no prototype and
+    /// non-extensible (the namespace shape a module namespace test builds).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn make_module_namespace(
+        &mut self,
+        value: Value,
+        bindings: Vec<(Atom, crate::vm::program_store::ProgramId, u16)>,
+    ) -> Option<()> {
+        let object = self.object_mut(value)?;
+        object.mutation().set_prototype(Value::NULL);
+        object.set_module_namespace();
+        object.set_module_bindings(bindings);
+        object.mutation()
+            .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
+        Some(())
     }
 
     /// The Map and Set record reservation's base (`NATIVE_COLLECTION_LAYOUT`), where reserved.

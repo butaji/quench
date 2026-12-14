@@ -24,7 +24,7 @@ impl Vm {
         if let Some(deleted) = self.delete_environment_binding(p, owner, atom) {
             return Ok(if deleted { Value::TRUE } else { Value::FALSE });
         }
-        if self.realm.global_lexical_bindings.contains_key(&atom) {
+        if self.realm.has_binding(atom) {
             return Ok(Value::FALSE);
         }
         self.object_delete_property(p, &[self.realm.globals, key])

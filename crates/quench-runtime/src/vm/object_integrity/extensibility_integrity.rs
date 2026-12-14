@@ -1,5 +1,6 @@
 //! object integrity builtins: extensibility integrity.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 use crate::api::DescriptorFields;
 
@@ -28,7 +29,7 @@ impl Vm {
         }
         self.object_data_mut(source)
             .expect("PreventExtensions target is an object")
-            .set_extensible(false);
+            .mutation().set_integrity(Integrity::Extensible(false));
         Ok(true)
     }
 

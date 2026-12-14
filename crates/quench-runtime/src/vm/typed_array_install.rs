@@ -43,7 +43,7 @@ impl Vm {
         let constructor = self.native_with_realm(native, Value::NULL, global);
         self.object_data_mut(constructor)
             .expect("typed array constructor")
-            .set_proto(typed_array);
+            .mutation().set_prototype(typed_array);
         self.set_builtin_function_name(constructor, name)?;
         let prototype = self
             .heap
@@ -97,7 +97,7 @@ impl Vm {
         let typed_array = self.native_value(Native::TypedArray);
         self.object_data_mut(constructor)
             .expect("typed array constructor")
-            .set_proto(typed_array);
+            .mutation().set_prototype(typed_array);
         let proto = self
             .heap
             .alloc_object(Self::empty_object(self.proto.typed_array));

@@ -161,7 +161,7 @@ script_handler! {
                 if let Some(hint) = hint {
                     set_field_hint(ip, hint);
                 } else if !SCOPED
-                    && let Some(index) = vm.realm.global_lexical_bindings.get_index_of(&atom)
+                    && let Some(index) = vm.realm.binding_index(atom)
                     && let Ok(index) = u16::try_from(index)
                     && index != NO_CALL_LINK
                 {

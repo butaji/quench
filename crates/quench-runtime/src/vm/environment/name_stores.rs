@@ -406,7 +406,7 @@ impl Vm {
             self.store_name_binding(p, owner, binding, value, strict)?;
             return Ok(true);
         }
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.realm.declares(atom) {
             self.store_global_lexical_assignment(p, atom, value)?;
             return Ok(true);
         }

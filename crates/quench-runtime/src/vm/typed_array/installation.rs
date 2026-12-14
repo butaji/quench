@@ -84,10 +84,10 @@ impl Vm {
         let (typed_array_proto, function_proto) = (self.proto.typed_array, self.proto.function);
         self.object_data_mut(self.proto.typed_arrays[TypedArrayKind::Uint8 as usize])
             .expect("Uint8Array prototype")
-            .set_proto(typed_array_proto);
+            .mutation().set_prototype(typed_array_proto);
         self.object_data_mut(typed_array)
             .expect("TypedArray constructor")
-            .set_proto(function_proto);
+            .mutation().set_prototype(function_proto);
         self.set_named(program, typed_array, "prototype", self.proto.typed_array)?;
         self.set_builtin_value_named(self.proto.typed_array, "constructor", typed_array)?;
         let typed_name = self.heap.alloc_string("TypedArray".into());
@@ -123,7 +123,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.object_data_mut(uint8_array)
             .expect("Uint8Array constructor")
-            .set_proto(typed_array);
+            .mutation().set_prototype(typed_array);
         self.set_named(
             program,
             uint8_array,

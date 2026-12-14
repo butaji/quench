@@ -1,5 +1,6 @@
 //! Tests of array storage proofs: copy-on-write, retirement and lane scopes.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 use crate::heap::{ArrayObject, Object};
 
@@ -77,7 +78,7 @@ fn proved_storage_retires_before_mutation_collection_and_nested_lanes() {
     let _scope = LaneProofScope::enter();
     let mutations: [fn(&mut ArrayObject); 5] = [
         |array| array.elements_mut().make_mut().truncate(0),
-        |array| array.set_frozen(true),
+        |array| array.mutation().set_integrity(Integrity::Frozen(true)),
         |array| array.mark_indexed_descriptors(),
         |array| array.set_arguments_map(1),
         |array| array.mark_as_prototype(),

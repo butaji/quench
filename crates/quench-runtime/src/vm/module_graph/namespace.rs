@@ -1,5 +1,6 @@
 //! Module namespace objects: built from a module, from the static graph, or pending a self import.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 
 impl Vm {
@@ -135,7 +136,7 @@ impl Vm {
         if self.heap.copy_property_storage(&source, target)
             && let Some(target) = self.object_data_mut(target)
         {
-            target.set_proto(source.proto());
+            target.mutation().set_prototype(source.proto());
             if source.is_module_namespace() {
                 target.set_module_namespace();
             }
@@ -316,7 +317,7 @@ impl Vm {
             );
         }
         if let Some(object) = self.object_data_mut(namespace) {
-            object.set_extensible(false);
+            object.mutation().set_integrity(Integrity::Extensible(false));
         }
         Ok(namespace)
     }

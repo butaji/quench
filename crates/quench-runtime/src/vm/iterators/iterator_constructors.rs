@@ -190,7 +190,7 @@ impl Vm {
             let function = self.native_value(Native::Function);
             self.object_data_mut(constructor)
                 .expect("function constructor")
-                .set_proto(function);
+                .mutation().set_prototype(function);
             self.set_builtin_value_named(constructor, "prototype", prototype)?;
             let prototype_atom = self.prototype_atom();
             self.set_builtin_fixed_attributes(constructor, PropertyKey::string(prototype_atom));
