@@ -8,6 +8,8 @@ use quench_layers::engine::closed::{FieldAt, Homes, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::staged::abstract_stage::Site;
+use quench_runtime::staged::lifetime::Lifetime;
 
 impl Definer<'_, '_, '_> {
     /// Supply the shared property row with a sealed place or a value held by the solve.
@@ -123,11 +125,21 @@ impl Definer<'_, '_, '_> {
         Ok(self.record(site))
     }
 
-    /// The same storage backs a literal and a constructor's receiver.
-    pub(super) fn record(&mut self, site: quench_runtime::staged::abstract_stage::Site) -> ir::Value {
+    /// The same storage backs a literal and a constructor's receiver. The site's proven lifetime picks where its words
+    /// live: static data, the activation's stack frame, or the arena.
+    pub(super) fn record(&mut self, site: Site) -> ir::Value {
         let bytes = self.module.storage.bytes(site);
-        let bytes = code::constant(self.builder, types::I64, bytes as i64);
-        let address = self.edge(Edge::Allocate, &[bytes])[0];
+        let address = match self.module.plans[site as usize].lifetime() {
+            Lifetime::Static => {
+                let data = self.module.static_record(site, bytes);
+                super::super::module::data_address(self.builder, data)
+            }
+            Lifetime::Region => code::record_slot(self.builder, types::I64, bytes as u32),
+            Lifetime::Heap => {
+                let bytes = code::constant(self.builder, types::I64, bytes as i64);
+                self.edge(Edge::Allocate, &[bytes])[0]
+            }
+        };
         self.module.storage.initialize(self.builder, site, address);
         address
     }
