@@ -60,6 +60,9 @@ pub enum Global {
     OperandFeedback = 3,
     /// An AOT image's closed world: fixed for every run.
     ClosedWorld = 4,
+    /// The metamethods some attached metatable has held: a set that only grows, at an attachment or a hook's
+    /// write onto a metatable. A specialization that a hook's absence decided rests on it.
+    MetaHooks = 5,
 }
 
 impl Dep {
