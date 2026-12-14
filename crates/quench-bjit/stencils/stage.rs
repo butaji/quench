@@ -134,8 +134,11 @@ pub(crate) fn stage_site(stage: &mut StencilStage) -> u64 {
 
 crate::projection!(StencilStage => StencilStage);
 
-impl Stage for StencilStage {
+impl crate::staged::machine::Machine for StencilStage {
     type Word = u64;
+}
+
+impl Stage for StencilStage {
     type Proof = ();
     type Cond = bool;
     type Miss = ();

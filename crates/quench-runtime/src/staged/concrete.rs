@@ -72,8 +72,11 @@ impl Concrete {
 
 crate::projection!(Concrete => Concrete);
 
-impl Stage for Concrete {
+impl crate::staged::machine::Machine for Concrete {
     type Word = u64;
+}
+
+impl Stage for Concrete {
     type Proof = ();
     type Cond = bool;
     type Miss = ();

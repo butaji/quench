@@ -2,9 +2,12 @@
 
 use super::*;
 
+impl quench_runtime::staged::machine::Machine for Emit<'_, '_> {
+    type Word = ir::Value;
+}
+
 impl Stage for Emit<'_, '_> {
     type Proof = super::super::super::EmitProof;
-    type Word = ir::Value;
     /// Any integer: nonzero holds.
     type Cond = ir::Value;
     type Miss = ir::Block;

@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
+use quench_runtime::staged::body_entry::room_fits;
 use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::vm::engine_types::{FrameMap, Home, frame_lens};
 
@@ -180,19 +181,12 @@ pub(super) fn room_admits_in_lane(
     room: LaneRecoverySpace,
     pending: usize,
 ) -> bool {
-    let vm = unsafe { vm(cx) };
     // The values past the stack's top hold the frame slots the rows write past a lane activation's
     // registers (`LaneRecoverySpace::reaching`), whether or not the code inlines an activation.
-    (room.activations == 0
-        && (!vm.lane_stack.has_frames() || vm.lane_stack.values.room() >= room.values))
-        || (vm
-            .lane_stack
-            .activation_limit
-            .get()
-            .saturating_sub(vm.lane_stack.activation_count() + pending)
-            >= room.activations
-            && vm.lane_stack.values.room() >= room.values
-            && unsafe { (*cx).script_calls })
+    room_fits(
+        &mut Concrete::new(std::ptr::null()),
+        lane_room_in_lane(cx, room, pending),
+    )
 }
 
 /// A compiled region's recovery demand may exceed the calls the lane has observed.

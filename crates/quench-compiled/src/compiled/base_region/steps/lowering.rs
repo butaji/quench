@@ -71,7 +71,6 @@ fn lowered_right(instruction: WideInstruction, known: Known) -> Option<Source> {
 /// The heap row that is the fast arm of `instruction`, where its meaning has one that a register's
 /// word (`staged::iteration`, `staged::value`) or the backing's own layout words
 /// (`elements::append_in_room`) decide.
-// The fast arm of a staged row kind (an appended literal element is one a capacity word decides).
 fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     use quench_runtime::staged::meaning_facts::{FastArm, fast_arm_kind};
     match fast_arm_kind(crate::compiled::decoded(instruction).as_ref()) {
@@ -256,13 +255,6 @@ fn allocates_object(instruction: WideInstruction) -> bool {
         )
 }
 
-/// The lowering of `instruction`, where helpers are `helpers` and `known` holds the sites' facts: where
-/// the helper table has the step helper's address, a `throw` is the raising step, and the other steps
-/// made in place are helper steps (behind their fast arm, where they have one); an add (`adds`) is a
-/// fast arm of its own, whose miss is the helper step where the instruction has one and the leave where
-/// it has none (`Step::Guard`); a name store or `typeof` is a call-out where the table has the VM step
-/// helper's address; a fixed-shape object is the allocation step (`allocates_object`); every other instruction, and
-/// every one without the address, leaves (`Step::Leave`), an image body's as a JIT body's.
 /// The step of an instruction no fast arm takes and no step helper runs in place: the interpreter's call-out where its VM step
 /// is addressed and the instruction calls out, else a leave.
 fn out_of_line(instruction: WideInstruction, vm_step: bool) -> Step {
@@ -273,6 +265,13 @@ fn out_of_line(instruction: WideInstruction, vm_step: bool) -> Step {
     }
 }
 
+/// The lowering of `instruction`, where helpers are `helpers` and `known` holds the sites' facts: where
+/// the helper table has the step helper's address, a `throw` is the raising step, and the other steps
+/// made in place are helper steps (behind their fast arm, where they have one); an add (`adds`) is a
+/// fast arm of its own, whose miss is the helper step where the instruction has one and the leave where
+/// it has none (`Step::Guard`); a name store or `typeof` is a call-out where the table has the VM step
+/// helper's address; a fixed-shape object is the allocation step (`allocates_object`); every other instruction, and
+/// every one without the address, leaves (`Step::Leave`), an image body's as a JIT body's.
 pub fn lowering(instruction: WideInstruction, known: Known, helpers: LaneHelpers) -> Step {
     let addressed = |helper| call_plan::helper_address(helpers, helper).is_some();
     if addressed(LaneHelper::AllocateStep) && allocates_object(instruction) {
@@ -330,6 +329,11 @@ fn lowering_step(
     }
 }
 
+/// Whether `step` is the fast arm `heap` of an add or name: a fast row or a guard over that heap row.
+fn own_arm(step: Step, heap: Heap) -> bool {
+    matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == heap)
+}
+
 /// The row of an instruction that is no `Nop`: its lowering step, and the operands, result and words the step
 /// takes.
 fn lowered_row(
@@ -351,10 +355,8 @@ fn lowered_row(
         Step::Fast(fast) => fast_right(instruction, fast, known),
         _ => None,
     };
-    let add = adds::of(known, instruction)
-        .filter(|add| matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == add.heap()));
-    let name = names::of(known, instruction)
-        .filter(|name| matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == name.heap()));
+    let add = adds::of(known, instruction).filter(|add| own_arm(step, add.heap()));
+    let name = names::of(known, instruction).filter(|name| own_arm(step, name.heap()));
     let result = written.next();
     let packed = packed_words(step, instruction, helpers);
     Decoded {

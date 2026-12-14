@@ -10,6 +10,7 @@ mod window;
 pub use table::{ImageWord, Table};
 pub use window::{Passed, fill_by_rows};
 
+use super::machine::Machine;
 use super::region::Access;
 
 /// Bytes in one word of memory a stage addresses (a register of a window is one).
@@ -39,8 +40,7 @@ pub enum StagedRecordSpace {
 
 /// A binding-time domain: the 64-bit words an operation computes on, its conditions, and where
 /// a failed guard goes. A 32-bit load zero-extends. Sealed: see `crate::projection`.
-pub trait Stage: crate::projection::Sealed {
-    type Word: Copy;
+pub trait Stage: Machine + crate::projection::Sealed {
     /// The layout proof a field operation carries (a projection for Emit, `()` for Concrete).
     type Proof: Copy;
     type Cond: Copy;

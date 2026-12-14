@@ -235,8 +235,11 @@ fn width_of<T>() -> AbstractWord {
     AbstractWord::width(u8::BITS * size_of::<T>() as u32)
 }
 
-impl Stage for Abstract {
+impl crate::staged::machine::Machine for Abstract {
     type Word = AbstractValue;
+}
+
+impl Stage for Abstract {
     type Proof = ();
     type Cond = AbstractCond;
     type Miss = ();

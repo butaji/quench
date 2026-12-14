@@ -47,8 +47,11 @@ impl Trace {
 
 crate::projection!(Trace => Concrete);
 
-impl Stage for Trace {
+impl crate::staged::machine::Machine for Trace {
     type Word = u32;
+}
+
+impl Stage for Trace {
     type Proof = ();
     type Cond = u32;
     type Miss = ();

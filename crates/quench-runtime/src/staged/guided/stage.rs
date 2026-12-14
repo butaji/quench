@@ -8,8 +8,11 @@ use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
 use crate::staged::{Float64, ImageWord, NumberFact, Passed, Stage, StagedRecordSpace, Table};
 
-impl<S: Stage> Stage for Guided<S> {
+impl<S: Stage> crate::staged::machine::Machine for Guided<S> {
     type Word = GuidedWord<S>;
+}
+
+impl<S: Stage> Stage for Guided<S> {
     type Proof = S::Proof;
     type Cond = GuidedCond<S>;
     type Miss = S::Miss;
