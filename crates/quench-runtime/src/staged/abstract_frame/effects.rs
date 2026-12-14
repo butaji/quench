@@ -70,6 +70,8 @@ pub enum Effect {
 pub enum TextPart {
     Text(Operand),
     Number(Operand),
+    /// A Number-or-undefined: its Number's text, or `undefined`'s where it holds `undefined`.
+    MaybeNumber(Operand),
 }
 
 #[derive(Clone, Copy, Debug)]

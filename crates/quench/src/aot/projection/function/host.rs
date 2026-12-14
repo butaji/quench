@@ -9,6 +9,7 @@ use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::{Effect, Snapshot, TextPart};
 use quench_runtime::staged::abstract_host::Input;
+use quench_runtime::staged::closed_numbers::Absent;
 
 impl Definer<'_, '_, '_> {
     /// Bind the edge the row proved, with operands in their proven representations.
@@ -25,16 +26,50 @@ impl Definer<'_, '_, '_> {
             Some(Effect::Concatenate(parts)) => {
                 self.edge(Edge::TextBegin, &[]);
                 for part in parts {
-                    let (edge, value) = match part {
-                        TextPart::Text(op) => (Edge::TextString, self.operand(op, Rep::Word, before)?),
-                        TextPart::Number(op) => (Edge::TextNumber, self.operand(op, Rep::Float64, before)?),
-                    };
-                    self.edge(edge, &[value]);
+                    self.text_part(part, before)?;
                 }
                 Ok(Some((self.edge(Edge::TextValue, &[])[0], Rep::Word)))
             }
             _ => Ok(None),
         }
+    }
+
+    /// Appends one part of a concatenation to the text being built.
+    fn text_part(&mut self, part: TextPart, before: &Snapshot) -> Result<(), String> {
+        match part {
+            TextPart::Text(op) => {
+                let value = self.operand(op, Rep::Word, before)?;
+                self.edge(Edge::TextString, &[value]);
+            }
+            TextPart::Number(op) => {
+                let value = self.operand(op, Rep::Float64, before)?;
+                self.edge(Edge::TextNumber, &[value]);
+            }
+            TextPart::MaybeNumber(op) => {
+                let value = self.operand(op, Rep::MaybeNumber, before)?;
+                self.print_maybe(value, (Edge::TextNumber, Edge::TextString));
+            }
+        }
+        Ok(())
+    }
+
+    /// Emits the edge of a Number-or-undefined binary64 `value`: `number` with its Number where it holds one, else
+    /// `text` with `undefined`'s string word. Both edges take the shape of their argument (a binary64, a string word).
+    fn print_maybe(&mut self, value: ir::Value, (number, text): (Edge, Edge)) {
+        let present = code::maybe_present(self.builder, value);
+        let holds = self.builder.create_block();
+        let absent = self.builder.create_block();
+        let join = self.builder.create_block();
+        code::branch(self.builder, present, holds, absent);
+        self.builder.switch_to_block(holds);
+        let as_number = code::maybe_number(self.builder, value);
+        self.edge(number, &[as_number]);
+        code::jump(self.builder, join, &[]);
+        self.builder.switch_to_block(absent);
+        let undefined = code::absent(self.builder, Absent::Undefined);
+        self.edge(text, &[undefined]);
+        code::jump(self.builder, join, &[]);
+        self.builder.switch_to_block(join);
     }
 
     fn input(
@@ -70,6 +105,10 @@ impl Definer<'_, '_, '_> {
                 Some(Rep::Float64) => {
                     let value = self.operand(Operand::register(argument), Rep::Float64, before)?;
                     self.edge(Edge::LineNumber, &[value]);
+                }
+                Some(Rep::MaybeNumber) => {
+                    let value = self.operand(Operand::register(argument), Rep::MaybeNumber, before)?;
+                    self.print_maybe(value, (Edge::LineNumber, Edge::LineString));
                 }
                 Some(Rep::Word) if homes::text_word(before.slots[usize::from(argument)].ty) => {
                     let value = self.operand(Operand::register(argument), Rep::Word, before)?;

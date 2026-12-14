@@ -70,6 +70,8 @@ fn concatenate(binary: GeneralBinary, [left, right]: [Type; 2]) -> Option<Effect
             Some(TextPart::Text(operand))
         } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER) {
             Some(TextPart::Number(operand))
+        } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER.join(Type::UNDEFINED)) {
+            Some(TextPart::MaybeNumber(operand))
         } else {
             None
         }
