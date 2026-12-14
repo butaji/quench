@@ -87,6 +87,24 @@ fn a_record_a_function_returns_is_on_the_heap() {
     assert_eq!(lifetimes_in(source, Some("make")), [Lifetime::Heap]);
 }
 
+/// A record held in a field of another local record: the inner one is contained by the outer one.
+const CONTAINED: &str = "function f() { var a = {x: 1}; var b = {p: a}; return b.p.x; } f();";
+
+/// The same two records, the outer one returned: it outlives the activation, so does the inner one it holds.
+const RETURNED_WITH_FIELD: &str = "function g() { var a = {x: 1}; return {p: a}; } g();";
+
+#[test]
+fn a_record_held_in_a_field_of_a_local_record_is_a_region() {
+    let lifetimes = lifetimes_in(CONTAINED, Some("f"));
+    assert_eq!(lifetimes.len(), 2);
+    assert!(lifetimes.iter().all(|lifetime| matches!(lifetime, Lifetime::Region | Lifetime::Register)));
+}
+
+#[test]
+fn a_record_held_in_a_field_of_a_returned_record_is_on_the_heap() {
+    assert_eq!(lifetimes_in(RETURNED_WITH_FIELD, Some("g")), [Lifetime::Heap, Lifetime::Heap]);
+}
+
 #[test]
 fn a_module_body_record_nothing_releases_is_static() {
     let source = "var o = { x: 3 }; function run() { return 1; } run();";

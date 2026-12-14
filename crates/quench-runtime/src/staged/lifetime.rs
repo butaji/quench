@@ -10,12 +10,13 @@
 //! word from its own frame up to the residual entry's), so a word in a region's stack slot marks the object it names
 //! (`quench/src/aot/replay_support/collector.rs`, `Heap::mark_stack`), as it marks a value spilled to a register.
 
+mod containment;
 mod register;
 
 use super::Allocation;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;
-use super::abstract_stage::{Abstract, AbstractValue, Site};
+use super::abstract_stage::{Abstract, Site};
 use crate::bytecode::ResidualProgram;
 use register::{fields_only, is_object};
 use std::collections::HashMap;
@@ -96,6 +97,8 @@ pub fn plans(
     solved: &[Option<Solved>],
     placed: &dyn Fn(Site, u32) -> bool,
 ) -> Vec<AllocationPlan> {
+    let candidates = (0..stage.sites.len()).map(|index| candidate(stage, index as Site)).collect();
+    let region = containment::region_sites(stage, solved, candidates);
     (0..stage.sites.len())
         .map(|index| {
             let (position, _) = stage.sites[index];
@@ -103,7 +106,7 @@ pub fn plans(
                 Position::Allocation(owner, pc) => (Some(owner), Some(pc)),
                 _ => (None, None),
             };
-            let lifetime = lifetime(stage, solved, (program, placed), index as Site);
+            let lifetime = lifetime(stage, solved, (program, placed), &region, index as Site);
             AllocationPlan { owner, pc, lifetime }
         })
         .collect()
@@ -132,12 +135,14 @@ impl SiteLifetimes {
     }
 }
 
-/// The first rule `site`'s records satisfy, in the order `Static`, `Register`, `Region`, else `Heap`. `Register`
-/// needs every `Region` condition, and the proof of `register::fields_only`.
+/// The first rule `site`'s records satisfy, in the order `Static`, `Register`, `Region`, else `Heap`. `region` is the
+/// containment fixpoint's verdict (`containment::region_sites`). `Register` needs `Region`, and the proof of
+/// `register::fields_only`.
 fn lifetime(
     stage: &Abstract,
     solved: &[Option<Solved>],
     (program, placed): (&ResidualProgram, &dyn Fn(Site, u32) -> bool),
+    region: &[bool],
     site: Site,
 ) -> Lifetime {
     let (position, allocation) = stage.sites[site as usize];
@@ -148,10 +153,7 @@ fn lifetime(
         Lifetime::Heap
     } else if stage.entry_edge((owner, pc)).is_some() {
         Lifetime::Static
-    } else if stage.allocated_per_activation(owner, pc)
-        && !tracked_words(stage, site)
-        && !escapes(stage, solved, site)
-    {
+    } else if region[site as usize] {
         if is_object(allocation) && fields_only(program, stage, solved, site, placed) {
             Lifetime::Register
         } else {
@@ -159,6 +161,22 @@ fn lifetime(
         }
     } else {
         Lifetime::Heap
+    }
+}
+
+/// Whether `site` starts as a region: a record its owner's activation makes at most once (in the allocation prefix),
+/// that no code the solve does not see holds, and that no module-body entry makes (`Static` outlives every
+/// activation). `containment::region_sites` then demotes the ones a longer-lived word holds.
+fn candidate(stage: &Abstract, site: Site) -> bool {
+    let (position, allocation) = stage.sites[site as usize];
+    match position {
+        Position::Allocation(owner, pc) => {
+            makes_record(allocation)
+                && !stage.objects.released.contains(site as usize)
+                && stage.entry_edge((owner, pc)).is_none()
+                && stage.allocated_per_activation(owner, pc)
+        }
+        _ => false,
     }
 }
 
@@ -172,21 +190,4 @@ fn makes_record(allocation: Allocation) -> bool {
             | Allocation::ObjectPair { .. }
             | Allocation::ObjectLiteral { .. }
     )
-}
-
-/// Whether the solve keeps a prototype link or an abstract store cell for `site`'s records. Such a record keeps words
-/// in the solve's own tables that the lifetime rules do not model, so it stays `Heap`.
-fn tracked_words(stage: &Abstract, site: Site) -> bool {
-    stage.objects.links.contains_key(&site) || stage.stores_to(site)
-}
-
-/// Whether a value `site`'s records may be reached through once their activation returns: a returned value, a cell
-/// or link of the program, a binding (a captured or environment slot), or an abstract store cell.
-fn escapes(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> bool {
-    let names = |value: AbstractValue| stage.reachable_sites(value).contains(&site);
-    solved.iter().flatten().any(|body| names(body.returned.value))
-        || stage.objects.cells.values().any(|slot| names(slot.value))
-        || stage.objects.links.values().any(|slot| names(slot.value))
-        || stage.bindings().bound_slots().any(|slot| names(slot.value))
-        || stage.stored_values().any(names)
 }
