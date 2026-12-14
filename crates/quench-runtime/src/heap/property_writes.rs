@@ -20,13 +20,6 @@ impl Heap {
         }
     }
 
-    /// The referent a store of `value` joins (`direct_referent`); a store's slot reads it through
-    /// `stored_referent_at`, which skips the read where the join cannot change.
-    #[inline]
-    pub(super) fn stored_referent(&self, value: Value) -> Referent {
-        direct_referent(&self.object_records, value)
-    }
-
     /// The referent a store of `value` at `slot` of `shape` joins (`joined_referent`).
     #[inline(always)]
     pub(super) fn stored_referent_at(&self, shape: u32, slot: usize, value: Value) -> Referent {

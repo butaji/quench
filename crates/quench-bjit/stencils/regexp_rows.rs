@@ -241,7 +241,7 @@ pub(crate) unsafe fn resume<const A: u8, const B: u8>(s: S) -> Way {
             let step = m::resume(&mut stage, entry);
             stage.finish(step, NO_PC, pc)
         }
-        None => stage.look_failed::<B>(first),
+        None => stage.look_failed::<B>(pc, first),
     }
 }
 
