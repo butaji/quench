@@ -188,19 +188,19 @@ impl Vm {
         Ok(call_guard)
     }
 
-    /// Activate a Wasm function whose registers already hold `registers`:
+    /// Activate a Wasm function whose registers and locals already hold `registers` and `locals`:
     /// a lane activation becoming a frame. Its environment is the caller's.
     pub fn push_wasm_frame_with_registers(
         &mut self,
         p: &ResidualProgram,
         env: Value,
         id: u32,
-        registers: &[Value],
+        (registers, locals): (&[Value], &[Value]),
     ) -> crate::stack::GuestCallGuard {
         let function = p.function(id as usize);
-        debug_assert_eq!(function.locals, 0);
-        let frame_storage_bytes =
-            usize::from(function.registers).saturating_mul(std::mem::size_of::<Value>());
+        debug_assert_eq!(usize::from(function.locals), locals.len());
+        let frame_storage_bytes = (usize::from(function.registers) + locals.len())
+            .saturating_mul(std::mem::size_of::<Value>());
         // Lane admission reserves these bytes before it stores the activation. Materializing
         // the lane transfers that reservation to the frame's weighted guest-call guard.
         let call_guard = crate::stack::GuestCallGuard::enter_with_storage(frame_storage_bytes)
@@ -211,6 +211,7 @@ impl Vm {
         frame.locals.clear();
         frame.registers.clear();
         frame.registers.extend_from_slice(registers);
+        frame.locals.extend_from_slice(locals);
         frame.initialized_registers = frame.initialized_registers.max(registers.len());
         frame.place(id, program, env, Value::UNDEFINED, with_base);
         frame.context = CallContext::Internal;

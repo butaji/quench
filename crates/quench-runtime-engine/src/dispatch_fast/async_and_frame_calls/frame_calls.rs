@@ -200,7 +200,7 @@ fn enter_promoted_call_in_lane(call: &FrameCall, vm: &mut Vm) -> Option<Resumed>
 
 /// The values a promoted callee is entered with directly: the call window's values past its first
 /// `skip` (a forwarded call's own arguments), or the applied list.
-fn direct_call_arguments<'a>(
+pub(in crate::dispatch_fast) fn direct_call_arguments<'a>(
     r: Registers,
     i: &LaneInstruction,
     passed: FrameCallArguments<'a>,

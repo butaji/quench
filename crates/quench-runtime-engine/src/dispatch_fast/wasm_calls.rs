@@ -86,8 +86,7 @@ impl LaneCall<'_> {
     /// on the lane stack; the caller's registers and record are kept for its return.
     #[inline]
     fn push_wasm_record(&self, vm: &mut Vm, function: u32, shape: ActivationShape, window: usize) {
-        let frame_storage_bytes =
-            usize::from(shape.registers).saturating_mul(std::mem::size_of::<Value>());
+        let frame_storage_bytes = shape.window_words().saturating_mul(std::mem::size_of::<Value>());
         // A call of this program's own functions (`lane_call_known`, `lane_call_wasm_reference`).
         let function_program = unsafe { (*self.cx).program };
         // SAFETY: capacity holds the activation; the window's start has not moved.
@@ -265,7 +264,7 @@ impl WasmActivation for LaneCall<'_> {
 
     #[inline(always)]
     fn shape_registers(shape: Self::Shape) -> usize {
-        usize::from(shape.0.registers)
+        shape.0.window_words()
     }
 
     #[inline(always)]

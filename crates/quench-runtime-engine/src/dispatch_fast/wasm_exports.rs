@@ -77,7 +77,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         let &(program, function, instance, ref encoded, result) = self.call.as_ref()?;
         let vm = unsafe { vm(cx) };
         let (shape, base) = export_shape(vm, program, function)?;
-        let count = usize::from(shape.registers);
+        let count = shape.window_words();
         let frame_storage_bytes = count.saturating_mul(std::mem::size_of::<Value>());
         if !export_storage_admitted(vm, frame_storage_bytes) {
             return None;
@@ -243,13 +243,18 @@ fn export_registers(
     window: usize,
 ) -> Registers {
     let stack: &mut LaneStack = &mut vm.lane_stack;
-    let count = usize::from(shape.registers);
+    let count = shape.window_words();
     let passed = encoded.len().min(usize::from(shape.params));
     // SAFETY: capacity holds the window; each slot is written before the length covers it,
     // and no activation's window moves.
     unsafe {
         let registers = stack.values.as_mut_ptr().add(window);
         fill_window(registers, usize::from(shape.fill), shape.initial);
+        fill_window(
+            registers.add(usize::from(shape.registers)),
+            usize::from(shape.locals),
+            Value::UNDEFINED,
+        );
         for (offset, &value) in encoded[..passed].iter().enumerate() {
             registers
                 .add(usize::from(shape.parameters) + offset)
