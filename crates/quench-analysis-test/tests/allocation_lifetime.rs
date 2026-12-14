@@ -4,7 +4,7 @@
 mod common;
 
 use common::{named, solve_program};
-use quench_runtime::staged::lifetime::{Lifetime, plans};
+use quench_runtime::staged::lifetime::{Lifetime, Placement, plans};
 
 /// The lifetimes of the records `owner` makes in the solve of `source` from its script: `owner` is the script's body
 /// where none is named. Site order.
@@ -34,4 +34,11 @@ fn a_record_a_function_returns_is_on_the_heap() {
 fn a_module_body_record_nothing_releases_is_static() {
     let source = "var o = { x: 3 }; function run() { return 1; } run();";
     assert_eq!(lifetimes_in(source, None), [Lifetime::Static]);
+}
+
+#[test]
+fn each_lifetime_takes_one_placement() {
+    assert_eq!(Lifetime::Static.placement(), Placement::StaticData);
+    assert_eq!(Lifetime::Region.placement(), Placement::ActivationFrame);
+    assert_eq!(Lifetime::Heap.placement(), Placement::Collector);
 }

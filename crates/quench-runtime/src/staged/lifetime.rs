@@ -21,6 +21,34 @@ pub enum Lifetime {
     Heap,
 }
 
+/// Where a record's words are placed. A backend dispatches on this, never on `Lifetime` itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// The image's writable data, declared once per site and zeroed, scanned by the collector as image records.
+    ///
+    /// Interpreter hook needed: the interpreter has no `StaticData` placement and no solved lifetime. Its record
+    /// allocation entries take no allocation site: `Heap::alloc_object` (crates/quench-runtime/src/heap/alloc_objects.rs:39)
+    /// and `Heap::alloc_object_from_header` (crates/quench-runtime/src/vm/iterators/array_steps.rs:400 calls it). The
+    /// hook is a per-site `Lifetime` table the solve writes into the residual program, read at each of those entries
+    /// by the site (function index and pc). Until then every interpreter record takes `Placement::Collector`.
+    StaticData,
+    /// The activation's stack frame: freed when the function returns, with no collector work.
+    ActivationFrame,
+    /// The collector's arena.
+    Collector,
+}
+
+impl Lifetime {
+    /// The placement a record of this lifetime takes. The sole mapping: every backend's allocation of a site reads it.
+    pub const fn placement(self) -> Placement {
+        match self {
+            Self::Static => Placement::StaticData,
+            Self::Region => Placement::ActivationFrame,
+            Self::Heap => Placement::Collector,
+        }
+    }
+}
+
 /// A site's proven lifetime, with the function that makes it. Its fields are private to this module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AllocationPlan {
