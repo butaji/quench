@@ -8,8 +8,13 @@ use quench_rows::admission::{Admission, CodeBudget};
 use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::snapshot::Snapshot;
-use quench_rows::specialization::{Observed, SiteFact, observe};
+use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use quench_rows::{Combinator, Cost, Dep, Dependencies, Edge, FunctionId, Instr, Specialization};
+
+/// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
+pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
+    Some(Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? })
+}
 
 /// A quickened form adds no code (its row is one of the staged rows) and costs one record write to install; it
 /// saves its generic row's dispatch on the fact at least once.
@@ -34,15 +39,15 @@ pub struct Specializations {
 }
 
 impl Specializations {
-    /// The specialization of the site at `pc` of `function` to `fact`, where what it saw (`seen`) has it, resting on
-    /// `dependency`: the one place a site's fact is checked and stamped (`quench_rows::specialization::observe`).
+    /// The specialization of `site` (an instruction, or an inline-cache site) to `fact`, where what it saw (`seen`)
+    /// has it, resting on `dependency`: the one place a site's fact is checked and stamped
+    /// (`quench_rows::specialization::observe`).
     pub fn observe(
         &self,
-        (function, pc): (u32, usize),
+        site: impl Into<Site>,
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
     ) -> Option<Specialization> {
-        let site = Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? };
         Edge::scope(|edge| observe(edge, &self.registry, site, dependency, fact, &seen))
     }
 

@@ -49,7 +49,7 @@ fn chain_read(
         return None;
     }
     let folded = Folded {
-        shape: load.shape,
+        shape: load.shape()?,
         link: *link,
         holder,
         depth: chain.depth,

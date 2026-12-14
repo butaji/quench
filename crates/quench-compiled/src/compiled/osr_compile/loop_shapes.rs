@@ -75,8 +75,8 @@ fn read_shape(
     }
     let shape = loads
         .first()
-        .map(|load| load.shape)
-        .filter(|shape| loads.iter().all(|load| load.shape == *shape))?;
+        .and_then(|load| load.shape())
+        .filter(|shape| loads.iter().all(|load| load.shape() == Some(*shape)))?;
     let flat = loads.iter().all(|load| {
         quench_runtime::staged::object::Form::of(load.storage, load.storage_len)
             == quench_runtime::staged::object::Form::Arena

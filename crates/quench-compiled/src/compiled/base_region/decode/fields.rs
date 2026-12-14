@@ -24,7 +24,7 @@ fn folded_read(known: Known, site: u16) -> Option<(Folded, u64)> {
     };
     (!load.function_shape).then_some((
         Folded {
-            shape: load.shape,
+            shape: load.shape()?,
             link: *link,
             holder: load.holder?,
             depth: chain.depth,
@@ -136,7 +136,7 @@ fn loaded_read(
             .is_none()
             .then(|| own_slot_type(known, first))
             .flatten(),
-        ic: load.map(ic_hole),
+        ic: load.and_then(ic_hole),
         typed: load.and_then(typed_slot),
         ..row
     }
@@ -256,7 +256,7 @@ pub fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Dec
         .then(|| {
             own_flat_load(known, site)
                 .filter(|load| stores_number(load.ty))
-                .map(ic_hole)
+                .and_then(ic_hole)
         })
         .flatten();
     let slot = own_slot_load(known, site);
@@ -307,11 +307,13 @@ fn typed_slot(
 
 /// An inline-cache row's entry operands in one word: the exact shape below 32 bits, the slot's byte
 /// offset in the flat run above (`base_region::plan::site_holes` splits them).
-fn ic_hole(load: crate::compiled::object_slots::NativeFieldLoad) -> u64 {
-    u64::from(load.shape)
-        | (u64::from(load.slot)
-            * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64)
-            << u32::BITS
+fn ic_hole(load: crate::compiled::object_slots::NativeFieldLoad) -> Option<u64> {
+    Some(
+        u64::from(load.shape()?)
+            | (u64::from(load.slot)
+                * quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64)
+                << u32::BITS,
+    )
 }
 
 /// The receivers of a polymorphic read at cache `site` that every load answers from the receiver's prototype
@@ -326,7 +328,7 @@ fn holder_arms(known: Known, site: u16) -> Option<HolderArms> {
         .map(|load| {
             let holder = load.holder.filter(|_| !load.function_shape && !load.absent)?;
             Some(HolderArm {
-                shape: load.shape,
+                shape: load.shape()?,
                 holder,
                 offset: u64::from(load.slot) * size,
             })

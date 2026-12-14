@@ -51,7 +51,8 @@ impl<'s> SiteEdge<'s> {
 
     /// The specialization of the site at `pc` to `fact`, where what it saw (`seen`) has it, resting on `dependency`.
     pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
-        self.specializations.borrow().observe((self.function, pc), dependency, (fact, seen))
+        let site = quench_runtime::vm::specializations::instr_site(self.function, pc)?;
+        self.specializations.borrow().observe(site, dependency, (fact, seen))
     }
 
     /// The form of `forms` that `specialization` quickens opcode `op` to: the memo's entry for
