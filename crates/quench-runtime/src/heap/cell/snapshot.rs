@@ -5,6 +5,7 @@ mod cell_read;
 mod cell_write;
 mod environment;
 mod extras;
+pub(in crate::heap) use extras::{read_rare_table, write_rare_table};
 mod iterator;
 mod objects;
 mod promise;
@@ -14,7 +15,6 @@ use super::*;
 use crate::snapshot::{
     Reader, Snap, SnapshotError, SnapshotResult, Writer, read_list, snap_struct, snapshot_enum,
 };
-use extras::{read_extras, write_extras};
 
 snapshot_enum!(proxy_kind: ProxyKind { Object, Callable, Constructor });
 macro_rules! typed_array_kind_snapshot {
@@ -161,7 +161,7 @@ impl JsString {
 fn write_object(writer: &mut Writer, object: &Object) -> SnapshotResult<()> {
     writer.u32(object.meta());
     writer.u32(object.aux());
-    match object.extras() {
+    match object.extras_id() {
         // The payload word: narrow inline values or the storage position.
         None => {
             writer.u8(0);
@@ -172,10 +172,10 @@ fn write_object(writer: &mut Writer, object: &Object) -> SnapshotResult<()> {
                 object.payload
             });
         }
-        // The payload word is the extras pointer; the extras are written field by field.
-        Some(extras) => {
+        // The payload word names the extras record, which the arena section holds: its id alone.
+        Some(record) => {
             writer.u8(1);
-            write_extras(writer, extras)?;
+            writer.u32(record.raw());
         }
     }
     writer.values(&object.elements().values_cow());
@@ -190,7 +190,10 @@ fn read_object_and_elements(
     let auxiliary = reader.u32()?;
     let payload = match reader.u8()? {
         0 => reader.u64()?,
-        1 => Object::tag_extras(Box::new(read_extras(reader)?)),
+        1 => Object::tag_extras(
+            crate::heap::side_arena::ArenaId::from_raw(reader.u32()?)
+                .ok_or_else(|| SnapshotError("invalid snapshot object extras".into()))?,
+        ),
         _ => return Err(SnapshotError("invalid snapshot object".into())),
     };
     let elements = crate::heap::ArrayElements::from(reader.values()?);

@@ -63,7 +63,7 @@ fn check_shape_departure(change: Change, inline: bool) {
     // No departure: a repeated shape and storage descriptor preserve the
     // shape assumption (physical storage needs its own proof).
     heap.set_object_shape(object, 1);
-    let (data, arena) = heap.object_and_arena_mut(object).unwrap();
+    let (data, arena, extras) = heap.object_and_arena_mut(object).unwrap();
     data.set_properties(data.properties(), arena);
     assert!(reader.is_published());
     apply_departure(&mut heap, object, change);

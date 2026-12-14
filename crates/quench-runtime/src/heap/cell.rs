@@ -99,7 +99,8 @@ pub use iterator_cells::IteratorHelper;
 pub use iterator_cells::IteratorKind;
 pub(crate) use iterator_cells::IteratorZipMode;
 pub(crate) use object_extras::DescriptorHooks;
-use object_extras::ObjectExtras;
+use crate::heap::extras_arena::{ExtrasArena, ExtrasRecord};
+use crate::heap::side_arena::ArenaId;
 use object_extras::PrototypeLookupState;
 pub(crate) use object_extras::RareExtras;
 pub(crate) use object_extras::StructuredSerialization;
@@ -228,13 +229,13 @@ const _: () =
     assert!(NATIVE_OBJECT_PAYLOAD_OFFSET + std::mem::size_of::<u64>() <= NATIVE_OBJECT_RECORD_SIZE);
 const _: () = assert!(
     NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET + std::mem::size_of::<u32>()
-        <= std::mem::size_of::<ObjectExtras>()
+        <= std::mem::size_of::<ExtrasRecord>()
 );
 
 const _: () = assert!(
     NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET
         + INLINE_PROPERTY_COUNT * std::mem::size_of::<Value>()
-        <= std::mem::size_of::<ObjectExtras>()
+        <= std::mem::size_of::<ExtrasRecord>()
 );
 
 const _: () = assert!(
@@ -248,10 +249,8 @@ const _: () = assert!(
 );
 const _: () = assert!(
     NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET + std::mem::size_of::<super::ArrayElements>()
-        <= std::mem::size_of::<ObjectExtras>()
+        <= std::mem::size_of::<ExtrasRecord>()
 );
-
-use crate::staged::object_extras::ObjectExtrasHead;
 
 /// An object is its header word and one payload word.
 const _: () = assert!(std::mem::size_of::<Object>() == 12);

@@ -43,6 +43,8 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) collection_arenas: &'a mut CollectionArenas,
     pub(super) array_records: &'a mut ArrayRecordSpace,
     pub(super) properties: &'a mut ValueArena,
+    /// The object extras records and rare extras a dead object releases (`release_storage`).
+    pub(super) extras: &'a mut ExtrasArena,
     pub(super) payload_bytes: &'a mut usize,
     pub(super) live_payload_bytes: &'a mut usize,
     pub(super) abandoned_contexts: &'a mut AbandonedHostContexts,
@@ -77,7 +79,7 @@ impl StoppedRecordSweep<'_> {
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
         let dispose =
-            |_record_id: RecordId, object: &Object| object.release_storage(self.properties);
+            |_record_id: RecordId, object: &Object| object.release_storage(self.properties, self.extras);
         self.object_records.sweep_disposing(
             flags.full,
             flags.age,
@@ -85,15 +87,15 @@ impl StoppedRecordSweep<'_> {
             dispose,
             |record| match record {
                 RecordSweep::Keep(record_id, object) => {
-                    if flags.compacts && object.properties().has_compact_range() {
+                    if flags.compacts && object.properties(self.extras).has_compact_range() {
                         self.lists.direct_property_owners.push((
-                            object.properties().start_offset(),
+                            object.properties(self.extras).start_offset(),
                             Value::direct_object(record_id),
                         ));
-                    } else if flags.young_runs.hold(object.properties()) {
+                    } else if flags.young_runs.hold(object.properties(self.extras)) {
                         note_young_owner(
                             &mut self.lists.young_owners,
-                            object.properties().start_offset(),
+                            object.properties(self.extras).start_offset(),
                             YoungOwner::Object(record_id),
                         );
                     }
@@ -114,21 +116,21 @@ impl StoppedRecordSweep<'_> {
             flags.full || flags.compacts || flags.young_function_runs,
             |record| match record {
                 RecordSweep::Keep(record_id, function) => {
-                    if flags.compacts && function.object.properties().has_compact_range() {
+                    if flags.compacts && function.object.properties(self.extras).has_compact_range() {
                         self.lists.direct_property_owners.push((
-                            function.object.properties().start_offset(),
+                            function.object.properties(self.extras).start_offset(),
                             Value::direct_function(record_id),
                         ));
-                    } else if flags.young_runs.hold(function.object.properties()) {
+                    } else if flags.young_runs.hold(function.object.properties(self.extras)) {
                         note_young_owner(
                             &mut self.lists.young_owners,
-                            function.object.properties().start_offset(),
+                            function.object.properties(self.extras).start_offset(),
                             YoungOwner::Function(record_id),
                         );
                     }
                 }
                 RecordSweep::Dead(_record_id, function) => {
-                    self.properties.release(function.object.properties());
+                    self.properties.release(function.object.properties(self.extras));
                 }
             },
         )
@@ -145,9 +147,9 @@ impl StoppedRecordSweep<'_> {
         self.promise_records
             .sweep(full, age, full, |record| match record {
                 RecordSweep::Keep(record_id, promise) => {
-                    if compacts && promise.object.properties().has_compact_range() {
+                    if compacts && promise.object.properties(self.extras).has_compact_range() {
                         self.lists.direct_property_owners.push((
-                            promise.object.properties().start_offset(),
+                            promise.object.properties(self.extras).start_offset(),
                             Value::direct_promise(record_id),
                         ));
                     }
@@ -155,7 +157,7 @@ impl StoppedRecordSweep<'_> {
                 RecordSweep::Dead(_record_id, promise) => {
                     self.abandoned_contexts.abandon(&promise.record);
                     self.properties
-                        .release_ordinary(promise.object.properties());
+                        .release_ordinary(promise.object.properties(self.extras));
                 }
             })
     }
@@ -171,16 +173,16 @@ impl StoppedRecordSweep<'_> {
         self.iterator_records
             .sweep(full, age, full, |record| match record {
                 RecordSweep::Keep(record_id, iterator) => {
-                    if compacts && iterator.object.properties().has_compact_range() {
+                    if compacts && iterator.object.properties(self.extras).has_compact_range() {
                         self.lists.direct_property_owners.push((
-                            iterator.object.properties().start_offset(),
+                            iterator.object.properties(self.extras).start_offset(),
                             Value::direct_iterator(record_id),
                         ));
                     }
                 }
                 RecordSweep::Dead(_record_id, iterator) => {
                     self.properties
-                        .release_ordinary(iterator.object.properties());
+                        .release_ordinary(iterator.object.properties(self.extras));
                 }
             })
     }
@@ -200,16 +202,16 @@ impl StoppedRecordSweep<'_> {
                     if full {
                         *self.live_payload_bytes += collection.payload_bytes();
                     }
-                    if compacts && collection.object.properties().has_compact_range() {
+                    if compacts && collection.object.properties(self.extras).has_compact_range() {
                         self.lists.direct_property_owners.push((
-                            collection.object.properties().start_offset(),
+                            collection.object.properties(self.extras).start_offset(),
                             Value::direct_collection(record_id),
                         ));
                     }
                 }
                 RecordSweep::Dead(_record_id, collection) => {
                     self.properties
-                        .release_ordinary(collection.object.properties());
+                        .release_ordinary(collection.object.properties(self.extras));
                     collection.entries.record().release(self.collection_arenas);
                 }
             })

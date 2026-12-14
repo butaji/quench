@@ -27,8 +27,7 @@ fn native_array_layout_is_derived_from_the_current_storage_types() {
     );
     assert_eq!(
         NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET,
-        std::mem::offset_of!(ObjectExtras, head)
-            + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, elements)
+        std::mem::offset_of!(ExtrasRecord, elements)
     );
     let layout = super::super::NATIVE_ARRAY_LAYOUT;
     assert_eq!(
@@ -54,15 +53,13 @@ fn native_object_layout_is_derived_from_the_current_storage_types() {
     );
     assert_eq!(
         NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET,
-        std::mem::offset_of!(ObjectExtras, head)
-            + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, arena_start)
+        std::mem::offset_of!(ExtrasRecord, arena_start)
     );
 
     let layout = super::super::NATIVE_OBJECT_LAYOUT;
     assert_eq!(
         layout.extras_inline_values_offset,
-        std::mem::offset_of!(ObjectExtras, head)
-            + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, inline_properties)
+        std::mem::offset_of!(ExtrasRecord, inline_properties)
             + std::mem::offset_of!(DisplacedInline, 0)
     );
     assert_eq!(layout.record_size, std::mem::size_of::<Object>());

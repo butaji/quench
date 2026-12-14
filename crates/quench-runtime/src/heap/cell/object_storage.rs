@@ -12,43 +12,83 @@ impl Object {
     /// whether it owns extras, which its drop frees. Inline values hold no arena words;
     /// without extras the payload word is the storage position alone, upper half zero
     /// (`plain_storage_start`).
+    /// Releases a dead object's storage: its values in `values`, and its extras record and rare
+    /// extras in `extras`. Inline values hold no arena words; without extras the payload word is
+    /// the storage position alone, upper half zero (`plain_storage_start`).
     #[inline(always)]
-    pub(crate) fn release_storage(&self, arena: &mut ValueArena) -> bool {
+    pub(crate) fn release_storage(&self, values: &mut ValueArena, extras: &mut ExtrasArena) {
         // An array's sweep releases its properties (`ValueArena::release_ordinary`).
         debug_assert!(!self.is_array());
+        if let Some(id) = self.extras_id() {
+            extras.release(id);
+        }
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
-            return self.extras_pointer().is_some();
+            return;
         }
         if self.payload >> u32::BITS == 0 {
-            arena.release(ValueVec::from_parts(self.payload as u32, self.aux()));
-            return false;
+            values.release(ValueVec::from_parts(self.payload as u32, self.aux()));
+            return;
         }
-        arena.release(self.properties());
-        true
+        values.release(self.properties(extras));
     }
 
-    /// Whether the object owns extras (`ObjectExtras`): the data a plain object lacks.
+    /// Whether the object owns extras (`ExtrasRecord`): the data a plain object lacks.
     #[inline(always)]
     pub(crate) fn has_extras(&self) -> bool {
-        self.extras_pointer().is_some()
+        self.extras_id().is_some()
     }
 
+    /// The object's extras record, where it has one.
     #[inline]
-    pub(super) fn extras(&self) -> Option<&ObjectExtras> {
-        // SAFETY: a tagged payload owns a live `ObjectExtras` for the object's lifetime.
-        self.extras_pointer().map(|extras| unsafe { &*extras })
-    }
-    pub(super) fn extras_mut(&mut self) -> &mut ObjectExtras {
-        let extras = match self.extras_pointer() {
-            Some(extras) => extras,
-            None => self.install_extras(),
-        };
-        // SAFETY: owned by this object, and `&mut self` makes the borrow unique.
-        unsafe { &mut *extras }
+    pub(crate) fn extras<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a ExtrasRecord> {
+        self.extras_id().map(|id| arena.record(id))
     }
 
-    /// Moves the payload word into new extras, which the object then owns, and returns them.
-    fn install_extras(&mut self) -> *mut ObjectExtras {
+    /// The object's extras record for a change, installed on first use.
+    pub(crate) fn extras_mut<'a>(&mut self, arena: &'a mut ExtrasArena) -> &'a mut ExtrasRecord {
+        let id = match self.extras_id() {
+            Some(id) => id,
+            None => self.install_extras(arena),
+        };
+        arena.record_mut(id)
+    }
+
+    /// The object's extras record for a change, where it has one.
+    #[inline]
+    pub(crate) fn extras_mut_existing<'a>(
+        &mut self,
+        arena: &'a mut ExtrasArena,
+    ) -> Option<&'a mut ExtrasRecord> {
+        self.extras_id().map(|id| arena.record_mut(id))
+    }
+
+    /// The object's rare extras, where it has any.
+    #[inline]
+    pub(crate) fn rare<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a RareExtras> {
+        self.extras_id().and_then(|id| arena.rare(id))
+    }
+
+    /// The object's rare extras for a change, made empty on first use.
+    pub(crate) fn rare_mut<'a>(&mut self, arena: &'a mut ExtrasArena) -> &'a mut RareExtras {
+        let id = match self.extras_id() {
+            Some(id) => id,
+            None => self.install_extras(arena),
+        };
+        arena.rare_mut(id)
+    }
+
+    /// The object's rare extras for a change, where it has any.
+    #[inline]
+    pub(crate) fn rare_existing_mut<'a>(
+        &mut self,
+        arena: &'a mut ExtrasArena,
+    ) -> Option<&'a mut RareExtras> {
+        self.extras_id().and_then(|id| arena.rare_existing_mut(id))
+    }
+
+    /// Moves the payload word into a new extras record, which the object then owns, and returns
+    /// its id.
+    fn install_extras(&mut self, arena: &mut ExtrasArena) -> ArenaId<ExtrasRecord> {
         // Inline-elements arrays pack elements inside `payload`; materialize before taking extras.
         self.materialize_inline_array_elements();
         // Extras hold a wide run's start only: a narrow run's owner widens first
@@ -59,19 +99,20 @@ impl Object {
         );
         let (inline, arena_start) = self.payload_inline_and_position();
         let elements = self.payload_backing();
-        self.payload = Self::tag_extras(Box::new(ObjectExtras {
-            head: ObjectExtrasHead {
-                inline_properties: DisplacedInline(inline),
-                arena_start,
-                elements,
-                element_facts: 0,
-            },
-            ..ObjectExtras::default()
-        }));
+        let id = arena.alloc().expect("the object extras arena's range");
+        *arena.record_mut(id) = ExtrasRecord {
+            inline_properties: inline,
+            arena_start,
+            elements,
+            element_facts: 0,
+            pad: [0; 3],
+            rare: NO_PART,
+        };
+        self.payload = Self::tag_extras(id);
         // Extras are never dropped while the object lives, so the bit only sets.
         self.note_shape_layout_change();
         self.set_aux(self.aux() | crate::value_vec::EXTRAS_FORM);
-        self.extras_pointer().expect("extras just installed")
+        id
     }
 
     /// The inline values and arena start the payload word moves into extras with: the inline
@@ -97,12 +138,6 @@ impl Object {
         } else {
             super::ArrayElements::new()
         }
-    }
-
-    #[inline]
-    pub(super) fn extras_mut_existing(&mut self) -> Option<&mut ObjectExtras> {
-        // SAFETY: as in `extras`, with `&mut self` making the borrow unique.
-        self.extras_pointer().map(|extras| unsafe { &mut *extras })
     }
 
     /// The payload word of inline `values`, when each has a narrow form.
@@ -148,23 +183,22 @@ impl Object {
 
     /// The inline property slots, wherever they live.
     #[inline(always)]
-    pub(super) fn inline_values(&self) -> [Value; INLINE_PROPERTY_COUNT] {
-        match self.extras() {
-            Some(extras) => extras.inline_properties.0,
+    pub(super) fn inline_values(&self, extras: &ExtrasArena) -> [Value; INLINE_PROPERTY_COUNT] {
+        match self.extras(extras) {
+            Some(record) => record.inline_properties,
             None => Self::unpack_inline(self.payload),
         }
     }
 
-    /// Stores the inline property slots: in the payload word when each value has a narrow
-    /// form and the object has no extras, else in the extras.
     /// Stores `values` in the inline slots as one payload word, when the object keeps them
     /// there (inline storage, no extras) and each has a narrow form; `false` otherwise,
     /// changing nothing.
     pub(crate) fn store_packed_inline_values(
         &mut self,
+        extras: &ExtrasArena,
         values: [Value; INLINE_PROPERTY_COUNT],
     ) -> bool {
-        if !self.properties().has_inline_property_storage() || self.extras_pointer().is_some() {
+        if !self.properties(extras).has_inline_property_storage() || self.has_extras() {
             return false;
         }
         match Self::pack_inline(values) {
@@ -176,13 +210,19 @@ impl Object {
         }
     }
 
-    pub(super) fn store_inline_values(&mut self, values: [Value; INLINE_PROPERTY_COUNT]) {
+    pub(super) fn store_inline_values(
+        &mut self,
+        extras: &mut ExtrasArena,
+        values: [Value; INLINE_PROPERTY_COUNT],
+    ) {
         // An array keeps no inline storage (`Heap::initialize_object_properties`).
         debug_assert!(!self.is_array());
-        match (self.extras_mut_existing(), Self::pack_inline(values)) {
-            (Some(extras), _) => extras.inline_properties.0 = values,
-            (None, Some(word)) => self.payload = word,
-            (None, None) => self.extras_mut().inline_properties.0 = values,
+        if let Some(record) = self.extras_mut_existing(extras) {
+            record.inline_properties = values;
+        } else if let Some(word) = Self::pack_inline(values) {
+            self.payload = word;
+        } else {
+            self.extras_mut(extras).inline_properties = values;
         }
     }
 
@@ -194,14 +234,15 @@ impl Object {
         proto: Value,
         properties: ValueVec,
         inline_properties: [Value; INLINE_PROPERTY_COUNT],
+        extras: &mut ExtrasArena,
     ) -> Self {
         let mut object = Self::from_header(Self::encode_proto(proto), 0, 0);
-        object.initialize_properties(properties);
+        object.initialize_properties(properties, extras);
         // A new object has no extras: its payload word holds the values when each is narrow.
         if properties.has_inline_property_storage() {
             match Self::pack_inline(inline_properties) {
                 Some(word) => object.payload = word,
-                None => object.extras_mut().inline_properties.0 = inline_properties,
+                None => object.extras_mut(extras).inline_properties = inline_properties,
             }
         }
         object
@@ -237,9 +278,9 @@ impl Object {
 
     #[quench_macros::test_visible]
     #[inline(always)]
-    pub(crate) fn inline_properties(&self) -> Option<[Value; INLINE_PROPERTY_COUNT]> {
+    pub(crate) fn inline_properties(&self, extras: &ExtrasArena) -> Option<[Value; INLINE_PROPERTY_COUNT]> {
         (self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == OBJECT_INLINE_STORAGE)
-            .then(|| self.inline_values())
+            .then(|| self.inline_values(extras))
     }
 
     /// What a mark visit needs of an object that stores its properties inline and has no
@@ -269,13 +310,13 @@ impl Object {
 
     /// The inline property at `slot`, when the object stores its properties inline.
     #[inline(always)]
-    pub(crate) fn inline_property(&self, slot: usize) -> Option<Value> {
+    pub(crate) fn inline_property(&self, extras: &ExtrasArena, slot: usize) -> Option<Value> {
         if self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) != OBJECT_INLINE_STORAGE {
             return None;
         }
         debug_assert!(slot < INLINE_PROPERTY_COUNT);
-        Some(match self.extras() {
-            Some(extras) => extras.inline_properties.0[slot],
+        Some(match self.extras(extras) {
+            Some(record) => record.inline_properties[slot],
             None => Value::from_narrow(self.payload_narrow(slot)),
         })
     }
@@ -283,10 +324,10 @@ impl Object {
     /// Stores `value` at inline `slot`, moving the inline values into extras when the payload
     /// word cannot hold it.
     #[cfg(test)]
-    pub(crate) fn set_inline_property(&mut self, slot: usize, value: Value) {
+    pub(crate) fn set_inline_property(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) {
         // A cached slot past the inline values is a caller bug, not a reason to panic here.
-        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(slot, value) {
-            self.set_inline_property_wide(slot, value);
+        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, slot, value) {
+            self.set_inline_property_wide(extras, slot, value);
         }
     }
 
@@ -294,17 +335,17 @@ impl Object {
     /// cannot hold `value`; `false` leaves the object unchanged for the caller to move its
     /// values to the arena.
     #[inline(always)]
-    pub(crate) fn store_inline_narrow(&mut self, slot: usize, value: Value) -> bool {
-        debug_assert!(self.properties().has_inline_property_storage());
+    pub(crate) fn store_inline_narrow(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) -> bool {
+        debug_assert!(self.properties(extras).has_inline_property_storage());
         debug_assert!(slot < INLINE_PROPERTY_COUNT);
-        match (self.extras_pointer(), value.to_narrow()) {
-            (None, Some(narrow)) => {
+        match (self.has_extras(), value.to_narrow()) {
+            (false, Some(narrow)) => {
                 self.store_payload_narrow(slot, narrow);
                 true
             }
-            (None, None) => false,
-            (Some(_), _) => {
-                self.set_inline_property_wide(slot, value);
+            (false, None) => false,
+            (true, _) => {
+                self.set_inline_property_wide(extras, slot, value);
                 true
             }
         }
@@ -318,13 +359,13 @@ impl Object {
     #[inline(always)]
     pub(crate) fn admits_plain_append(&self, slot: usize, value: Value) -> bool {
         debug_assert!(self.admits_cached_add());
-        if self.extras_pointer().is_some() {
+        if self.has_extras() {
             return false;
         }
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
             return slot < INLINE_PROPERTY_COUNT && value.to_narrow().is_some();
         }
-        ValueArena::appends_in_place(self.properties(), slot)
+        ValueArena::appends_in_place(self.properties_plain(), slot)
     }
 
     /// Whether a cached add at `slot`, as for `admits_plain_append`, to this object, which has
@@ -334,9 +375,9 @@ impl Object {
     #[inline(always)]
     pub(crate) fn admits_reserved_append(&self, properties: &ValueArena, slot: usize) -> bool {
         debug_assert!(self.admits_cached_add());
-        self.extras_pointer().is_none()
+        !self.has_extras()
             && self.meta() & OBJECT_INLINE_STORAGE == 0
-            && properties.reserved_room(self.properties(), slot + 1)
+            && properties.reserved_room(self.properties_plain(), slot + 1)
     }
 
     /// Appends `value` at `slot` and moves to `shape`, the add `admits_reserved_append`
@@ -353,7 +394,7 @@ impl Object {
         properties.note_shape_value(shape, slot, value, referent);
         debug_assert!(self.admits_reserved_append(properties, slot));
         // SAFETY: `admits_reserved_append` found the reservation's room for the value.
-        unsafe { properties.push_reserved(self.properties(), slot, value) };
+        unsafe { properties.push_reserved(self.properties_plain(), slot, value) };
         self.set_shape(shape, properties);
     }
 
@@ -376,7 +417,7 @@ impl Object {
         {
             Some(narrow) => self.store_payload_narrow(slot, narrow),
             // SAFETY: `admits_plain_append` found the arena range's room for the value.
-            None => unsafe { properties.push_in_place(self.properties(), slot, value) },
+            None => unsafe { properties.push_in_place(self.properties_plain(), slot, value) },
         }
         self.set_shape(shape, properties);
     }
@@ -450,20 +491,18 @@ impl Object {
     /// Stores `value` into inline `slot` of an `Extended` object (`exact_storage`), whose
     /// extras hold its inline values.
     #[inline(always)]
-    pub(crate) fn store_extended_inline(&mut self, slot: usize, value: Value) {
-        let extras = self
-            .extras_pointer()
-            .expect("an extended object has extras");
-        // SAFETY: owned by this object, and `&mut self` makes the borrow unique.
-        unsafe { (*extras).head.inline_properties.0[slot] = value };
+    pub(crate) fn store_extended_inline(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) {
+        self.extras_mut_existing(extras)
+            .expect("an extended object has extras")
+            .inline_properties[slot] = value;
     }
 
     /// `set_inline_property` into extras: the object has them, or `value` has no narrow form.
     #[cold]
-    pub(super) fn set_inline_property_wide(&mut self, slot: usize, value: Value) {
-        let mut values = self.inline_values();
+    pub(super) fn set_inline_property_wide(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) {
+        let mut values = self.inline_values(extras);
         values[slot] = value;
-        self.store_inline_values(values);
+        self.store_inline_values(extras, values);
     }
 
     pub(crate) fn replace_property_storage(
@@ -471,13 +510,14 @@ impl Object {
         mut properties: ValueVec,
         inline_properties: [Value; INLINE_PROPERTY_COUNT],
         arena: &mut ValueArena,
+        extras: &mut ExtrasArena,
     ) -> ValueVec {
-        let previous = self.properties();
+        let previous = self.properties(extras);
         properties.preserve_integrity_from(previous);
-        self.set_properties(properties, arena);
+        self.set_properties(properties, arena, extras);
         // Arena storage keeps its position in the payload word (or the extras) instead.
         if properties.has_inline_property_storage() {
-            self.store_inline_values(inline_properties);
+            self.store_inline_values(extras, inline_properties);
         }
         previous
     }
@@ -489,11 +529,13 @@ impl Object {
         source: &Self,
         properties: ValueVec,
         arena: &mut ValueArena,
+        extras: &mut ExtrasArena,
     ) -> ValueVec {
-        let previous = self.properties();
-        self.set_properties(properties, arena);
+        let previous = self.properties(extras);
+        self.set_properties(properties, arena, extras);
         if properties.has_inline_property_storage() {
-            self.store_inline_values(source.inline_values());
+            let values = source.inline_values(extras);
+            self.store_inline_values(extras, values);
         }
         previous
     }

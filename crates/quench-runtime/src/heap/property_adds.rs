@@ -111,7 +111,7 @@ impl Heap {
             append_property(data, properties, slot, value, shape, 0, referent);
             slot
         } else {
-            let (data, properties) = self
+            let (data, properties, extras) = self
                 .object_and_arena_mut(object)
                 .expect("property owner is an object");
             let slot = properties.len(data.properties());

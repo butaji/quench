@@ -73,7 +73,7 @@ impl Heap {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let object = unsafe { self.object_records.get_live_mut(record_id) };
-            widen_narrow_run(object, &mut self.properties);
+            widen_narrow_run(object, &mut self.properties, &mut self.extras_arena);
             return Some(object);
         }
         self.object_mut_other(value)
@@ -197,7 +197,7 @@ impl Heap {
     pub(in crate::heap) fn object_and_arena_mut(
         &mut self,
         value: Value,
-    ) -> Option<(&mut Object, &mut ValueArena)> {
+    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena)> {
         let reference = value.heap_reference()?;
         if let HeapReference::LegacySlot(index) = reference {
             self.remember(index as usize);
@@ -207,7 +207,7 @@ impl Heap {
                 .cell
                 .as_mut()?
                 .object_mut()?;
-            return Some((object, &mut self.properties));
+            return Some((object, &mut self.properties, &mut self.extras_arena));
         }
         self.record_object_and_arena(reference)
     }
@@ -217,8 +217,9 @@ impl Heap {
     fn record_object_and_arena(
         &mut self,
         reference: HeapReference,
-    ) -> Option<(&mut Object, &mut ValueArena)> {
+    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena)> {
         let properties = &mut self.properties;
+        let extras = &mut self.extras_arena;
         // SAFETY: record references name live records; `&mut self` is exclusive.
         let object: &mut Object = unsafe {
             match reference {
@@ -239,13 +240,13 @@ impl Heap {
                 _ => return None,
             }
         };
-        Some((object, properties))
+        Some((object, properties, extras))
     }
 
     #[quench_macros::test_visible]
     /// Changes a published object's shape, retiring target-shape readers first.
     pub(crate) fn set_object_shape(&mut self, value: Value, shape: u32) {
-        let (object, arena) = self
+        let (object, arena, _) = self
             .object_and_arena_mut(value)
             .expect("shape owner is an object");
         object.set_shape(shape, arena);

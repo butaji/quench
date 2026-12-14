@@ -49,7 +49,7 @@ impl Heap {
     /// Two objects never share arena storage: sweeping either would free the other's values.
     pub(crate) fn copy_property_storage(&mut self, source: &Object, target: Value) -> bool {
         self.admit_object_contents(source);
-        let Some((object, properties)) = self.object_and_arena_mut(target) else {
+        let Some((object, properties, extras)) = self.object_and_arena_mut(target) else {
             return false;
         };
         let storage = properties.duplicate(source.properties());

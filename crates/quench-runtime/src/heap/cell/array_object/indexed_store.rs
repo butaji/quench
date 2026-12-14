@@ -8,10 +8,10 @@ impl Object {
     /// and an object without extras that is no array has none yet (the shared empty backing).
     /// `array` is `is_array()`, a constant where the caller's type knows it (`ArrayObject`).
     #[inline(always)]
-    pub(crate) fn elements_where(&self, array: bool) -> &super::ArrayElements {
+    pub(crate) fn elements_where<'a>(&'a self, array: bool, extras: &'a ExtrasArena) -> &'a super::ArrayElements {
         debug_assert!(!(array && self.is_inline_array_elements()));
-        match self.extras() {
-            Some(extras) => &extras.elements,
+        match self.extras(extras) {
+            Some(record) => &record.elements,
             // SAFETY: without extras, an array's payload word is the backing it owns.
             None if array => unsafe {
                 super::ArrayElements::from_raw_ref(std::ptr::addr_of!(self.payload))
@@ -23,16 +23,19 @@ impl Object {
     /// `elements_where` for a change: an object that is no array takes extras first, which
     /// then own its backing.
     #[inline(always)]
-    pub(crate) fn elements_raw_mut_where(&mut self, array: bool) -> &mut super::ArrayElements {
+    pub(crate) fn elements_raw_mut_where<'a>(
+        &'a mut self,
+        array: bool,
+        extras: &'a mut ExtrasArena,
+    ) -> &'a mut super::ArrayElements {
         if !array {
-            return &mut self.extras_mut().head.elements;
+            return &mut self.extras_mut(extras).elements;
         }
         if self.is_inline_array_elements() {
             self.materialize_inline_array_elements();
         }
-        match self.extras_pointer() {
-            // SAFETY: owned by this object, and `&mut self` makes the borrow unique.
-            Some(extras) => unsafe { &mut (*extras).head.elements },
+        match self.extras_mut_existing(extras) {
+            Some(record) => &mut record.elements,
             // SAFETY: as in `elements_where`, with `&mut self` making the borrow unique.
             None => unsafe {
                 super::ArrayElements::from_raw_mut(std::ptr::addr_of_mut!(self.payload))
@@ -84,23 +87,21 @@ impl Object {
 
     /// The index keys an object's dense elements leave out, where it has any.
     #[inline(always)]
-    pub(crate) fn sparse(&self) -> Option<&crate::heap::SparseElements> {
-        self.extras()?.rare()?.sparse.as_deref()
+    pub(crate) fn sparse<'a>(&'a self, extras: &'a ExtrasArena) -> Option<&'a crate::heap::SparseElements> {
+        self.rare(extras)?.sparse.as_deref()
     }
 
     /// `sparse` for a change, made present.
-    pub(crate) fn sparse_mut(&mut self) -> &mut crate::heap::SparseElements {
-        self.extras_mut()
-            .rare_mut()
+    pub(crate) fn sparse_mut<'a>(&'a mut self, extras: &'a mut ExtrasArena) -> &'a mut crate::heap::SparseElements {
+        self.rare_mut(extras)
             .sparse
             .get_or_insert_with(Box::default)
     }
 
     /// Takes the sparse part away, leaving the object none.
-    pub(crate) fn take_sparse(&mut self) -> Option<crate::heap::SparseElements> {
+    pub(crate) fn take_sparse(&mut self, extras: &mut ExtrasArena) -> Option<crate::heap::SparseElements> {
         let sparse = self
-            .extras_mut_existing()?
-            .rare_mut_existing()?
+            .rare_existing_mut(extras)?
             .sparse
             .take()?;
         Some(*sparse)

@@ -196,6 +196,7 @@ impl Heap {
             collection_arenas: &mut self.collection_arenas,
             array_records: &mut self.array_records,
             properties: &mut self.properties,
+            extras: &mut self.extras_arena,
             payload_bytes: &mut self.payload_bytes,
             live_payload_bytes: &mut *live_payload_bytes,
             abandoned_contexts: &mut self.abandoned_contexts,

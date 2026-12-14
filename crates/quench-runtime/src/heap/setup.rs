@@ -289,13 +289,13 @@ impl Heap {
             Some(record_id) => {
                 let object = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
                 // A prototype takes extras (`Object::mark_as_prototype`), which hold wide runs.
-                access::widen_narrow_run(object, &mut self.properties);
+                access::widen_narrow_run(object, &mut self.properties, &mut self.extras_arena);
                 Some(object)
             }
             // A cell's object (a function marked as a constructor's dependency) widens as well.
             None => {
-                let (object, properties) = self.object_and_arena_mut(prototype)?;
-                access::widen_narrow_run(object, properties);
+                let (object, properties, extras) = self.object_and_arena_mut(prototype)?;
+                access::widen_narrow_run(object, properties, extras);
                 Some(object)
             }
         }

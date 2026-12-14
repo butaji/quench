@@ -15,7 +15,11 @@ impl ArrayObject {
     /// A new array of `prototype` with no properties: `new` of `Object::new(prototype)`,
     /// made with its arena storage at once.
     #[inline(always)]
-    pub(crate) fn fresh(prototype: Value, elements: super::ArrayElements) -> Self {
+    pub(crate) fn fresh(
+        prototype: Value,
+        elements: super::ArrayElements,
+        extras: &mut ExtrasArena,
+    ) -> Self {
         // The layout depends on the prototype alone: the last one's is kept, so a run of new
         // arrays (every literal of one realm) interns nothing.
         #[thread_local]
@@ -33,7 +37,7 @@ impl ArrayObject {
             }
         } else {
             let mut object = Object::from_header(meta, 0, 0);
-            object.initialize_properties(ValueVec::new());
+            object.initialize_properties(ValueVec::new(), extras);
             // SAFETY: as above.
             unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (meta, object.layout) };
             object
@@ -41,7 +45,7 @@ impl ArrayObject {
         let mut object = object;
         debug_assert!(object.proto() == prototype);
         debug_assert!(
-            object.extras_pointer().is_none() && object.payload == u64::from(EMPTY_POSITION)
+            !object.has_extras() && object.payload == u64::from(EMPTY_POSITION)
         );
         // No extras and no property store: the payload word takes the backing.
         object.payload = elements.into_raw();
@@ -64,7 +68,11 @@ impl ArrayObject {
         Some(Self { object })
     }
 
-    pub fn new(mut object: Object, elements: impl Into<super::ArrayElements>) -> Self {
+    pub fn new(
+        mut object: Object,
+        elements: impl Into<super::ArrayElements>,
+        extras: &mut ExtrasArena,
+    ) -> Self {
         let elements = elements.into();
         // Without extras before or after, the array form is a function of the object's layout
         // alone (its payload ends as the empty position): the last ones are kept.
@@ -72,53 +80,51 @@ impl ArrayObject {
         static mut LAST: [(u32, u32); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, 0); LAYOUT_MEMO_ENTRIES];
         let input = object.layout;
         let at = crate::fibonacci::slot32(input, LAYOUT_MEMO_ENTRIES.trailing_zeros());
-        let plain = object.extras_pointer().is_none();
+        let plain = !object.has_extras();
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };
         if plain && key == input {
             debug_assert!(
                 object
-                    .inline_properties()
+                    .inline_properties(extras)
                     .is_none_or(|values| values.iter().all(|value| value.is_undefined()))
             );
             debug_assert!(
-                object.inline_properties().is_some() || object.payload == u64::from(EMPTY_POSITION)
+                object.inline_properties(extras).is_some() || object.payload == u64::from(EMPTY_POSITION)
             );
             object.layout = layout;
             object.payload = u64::from(EMPTY_POSITION);
-            return Self::attach(object, elements);
+            return Self::attach(object, elements, extras);
         }
-        let object = Self::array_form(object);
-        if plain && object.extras_pointer().is_none() {
+        let object = Self::array_form(object, extras);
+        if plain && !object.has_extras() {
             debug_assert_eq!({ object.payload }, u64::from(EMPTY_POSITION));
             // SAFETY: as above.
             unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (input, object.layout) };
         }
-        Self::attach(object, elements)
+        Self::attach(object, elements, extras)
     }
 
     /// `object` in the array form `new` gives it.
-    pub(super) fn array_form(mut object: Object) -> Object {
+    pub(super) fn array_form(mut object: Object, extras: &mut ExtrasArena) -> Object {
         // Read as a plain object until its storage takes the array form below.
         object.set_meta(object.meta() & !OBJECT_ARRAY);
         // Array objects keep named properties in the arena; a fresh object has none inline.
-        let current = object.properties();
+        let current = object.properties(extras);
         if current.has_inline_property_storage() {
             debug_assert!(
                 object
-                    .inline_properties()
+                    .inline_properties(extras)
                     .is_some_and(|values| values.iter().all(|value| value.is_undefined()))
             );
             let mut properties = ValueVec::new();
             properties.set_auxiliary(current.auxiliary());
             properties.preserve_integrity_from(current);
-            object.initialize_properties(properties);
+            object.initialize_properties(properties, extras);
         }
         // An array without extras holds no property store (`set_storage_position`).
-        if object.extras_pointer().is_none()
-            && object.array_store_needs_extras(object.payload as u32)
-        {
-            object.extras_mut();
+        if !object.has_extras() && object.array_store_needs_extras(object.payload as u32) {
+            object.extras_mut(extras);
         }
         object.set_meta(object.meta() | OBJECT_ARRAY);
         object
@@ -126,10 +132,10 @@ impl ArrayObject {
 
     /// The array of `object`, an array's object in its array form (`new`), and `elements`:
     /// they go to its extras, or to its payload word where it has none.
-    pub(super) fn attach(mut object: Object, elements: super::ArrayElements) -> Self {
+    pub(super) fn attach(mut object: Object, elements: super::ArrayElements, extras: &mut ExtrasArena) -> Self {
         debug_assert!(object.is_array());
-        match object.extras_mut_existing() {
-            Some(extras) => extras.elements = elements,
+        match object.extras_mut_existing(extras) {
+            Some(record) => record.elements = elements,
             None => {
                 debug_assert!(object.payload == u64::from(EMPTY_POSITION));
                 object.payload = elements.into_raw();
@@ -234,7 +240,7 @@ impl ArrayObject {
     #[inline]
     pub(crate) fn needs_drop(&self) -> bool {
         !self.is_inline_elements()
-            && (self.object.extras_pointer().is_some() || self.elements().owner_count() != 0)
+            && (self.object.has_extras() || self.elements().owner_count() != 0)
     }
 
     /// `ArrayElements::survive_nursery`: the same values, so no proof or dependent retires.
@@ -272,12 +278,14 @@ impl ArrayObject {
     }
 }
 
-impl Clone for ArrayObject {
-    fn clone(&self) -> Self {
-        let mut object = self.object.clone();
+impl ArrayObject {
+    /// A copy of this array: its object (`Object::duplicate`), and its backing, which a copy without
+    /// extras owns in its payload word.
+    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena) -> Self {
+        let mut object = self.object.duplicate(extras);
         if self.is_inline_elements() {
             object.payload = self.object.payload;
-        } else if object.extras_pointer().is_none() {
+        } else if !object.has_extras() {
             object.payload = self.elements().clone().into_raw();
         }
         Self { object }
@@ -290,7 +298,7 @@ impl Drop for ArrayObject {
             return;
         }
         // Extras drop their backing with the object; without them, the payload word owns it.
-        if self.object.extras_pointer().is_none() {
+        if !self.object.has_extras() {
             // SAFETY: the payload word is the backing this array owns, taken once here.
             drop(unsafe { super::ArrayElements::from_raw(self.object.payload) });
             self.object.payload = u64::from(EMPTY_POSITION);
@@ -427,9 +435,7 @@ impl std::fmt::Debug for Object {
         formatter
             .debug_struct("Object")
             .field("proto", &self.proto())
-            .field("properties", &self.properties())
-            .field("inline_properties", &self.inline_values())
-            .field("extras", &self.extras())
+            .field("has_extras", &self.has_extras())
             .finish()
     }
 }
