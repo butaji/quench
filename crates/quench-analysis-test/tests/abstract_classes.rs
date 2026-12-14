@@ -57,7 +57,7 @@ fn a_join_cannot_borrow_the_address_of_another_path() {
             "function run(flag) {{ class A {{}} class B {{}} return flag ? A.prototype : {other}; }}"
         );
         let (stage, solved) = common::solve_with_stage(&source, Some("run"), "run");
-        assert!(stage.lacks_address(solved.returned), "{other}");
-        assert!(!stage.realm_held(solved.returned), "{other}");
+        assert!(stage.may_lack_address(solved.returned), "{other}");
+        assert!(!stage.prototype_object(solved.returned), "{other}");
     }
 }

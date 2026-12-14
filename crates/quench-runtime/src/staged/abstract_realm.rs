@@ -246,9 +246,9 @@ impl Abstract {
         Some(())
     }
 
-    /// A single path with no runtime address prevents a word read, even
-    /// when other definitions of the same register have storage.
-    pub fn lacks_address(&self, slot: Slot) -> bool {
+    /// Any path that may have no address requires a representation proof
+    /// before reading an existing word home. Mixed sites count here too.
+    pub fn may_lack_address(&self, slot: Slot) -> bool {
         self.reachable_sites(slot.value).iter().any(|&site| {
             matches!(
                 self.sites[site as usize].0,
@@ -257,16 +257,23 @@ impl Abstract {
         })
     }
 
-    /// A closure's prototype or a realm holder or native held entirely
-    /// by the solve. A use requiring a runtime address must decline.
+    /// A realm holder or native held entirely by the solve.
     pub fn realm_held(&self, slot: Slot) -> bool {
         let &[site] = self.sites(slot.value) else { return false };
         let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
-        match self.sites[site as usize].0 {
-            Position::Prototype(_) => self.prototype_owner(slot).is_some(),
-            Position::Intrinsic(_) | Position::Native(_) => slot.ty.is_subtype(objects),
-            _ => false,
-        }
+        slot.ty.is_subtype(objects)
+            && matches!(self.sites[site as usize].0, Position::Intrinsic(_) | Position::Native(_))
+    }
+
+    /// A prototype needs one exact owner before its storage can be elided.
+    pub fn prototype_object(&self, slot: Slot) -> bool {
+        self.prototype_owner(slot).is_some()
+    }
+
+    /// The fields the records of `site` hold, each with the join of every value stored there, the
+    /// stores of keys the solve does not know (`ANY_KEY`) included.
+    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
+        self.objects.cells.range((site, 0)..=(site, u32::MAX)).map(|(&(_, atom), &value)| (atom, value))
     }
 
     /// The realm natives every site `callee` names is, where each is one.
