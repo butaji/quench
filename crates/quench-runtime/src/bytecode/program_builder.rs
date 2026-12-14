@@ -335,6 +335,8 @@ fn draft_function(draft: FunctionDraft) -> Function {
         wide: draft.wide,
         registers: draft.registers,
         undefined_register: draft.undefined_register,
+        // Final bytecode has the same lazy liveness derivation as a lowered function.
+        register_roots: super::RegisterRoots::new(true),
         dispatch: DispatchClass::General,
         handlers: draft.handlers.into(),
         source_positions,

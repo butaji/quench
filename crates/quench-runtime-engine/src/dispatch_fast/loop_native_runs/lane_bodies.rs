@@ -18,11 +18,20 @@ pub(in crate::dispatch_fast) fn specialize_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    // The entry activation's array parameters, sampled: a lane body's loops read them typed (`observed_reads`).
-    if lane_takes_ahead_image(cx, own, code, vm) {
-        return install_ahead_in_lane(cx, own, function, code, vm);
+    let epoch = vm.programs.js_jit_diagnostics_enabled().then(|| own.body_epoch());
+    let warming = if lane_takes_ahead_image(cx, own, code, vm) {
+        install_ahead_in_lane(cx, own, function, code, vm)
+    } else {
+        body_on_jit_routes(cx, own, function, now, parameters, looped)
+    };
+    // A new epoch can also mean a refusal. Only published code owns exit sites.
+    if let Some(before) = epoch
+        && before != own.body_epoch()
+        && let Some(body) = own.body_view_in_lane()
+    {
+        own.tier().body_stats.compiled(function, &body.inlined);
     }
-    body_on_jit_routes(cx, own, function, now, parameters, looped)
+    warming
 }
 
 /// Specializes `function`'s lane body on the JIT's routes, now or as the lane's warm-up counts (`specialize_in_lane`).
@@ -114,10 +123,7 @@ pub(crate) fn jit_lane_body(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
-    match vm.base_unit_or_outcome(code, function, parameters, own) {
-        Ok(unit) => vm.base_body_work(unit, code, function, work.generic, parameters, own, &direct),
-        Err(outcome) => outcome,
-    }
+    vm.base_body_work(code, function, work.generic, parameters, own, &direct)
 }
 
 /// The direct callees of `function`'s body, which its lane body calls by their compiled entries (`jit_lane_body`).

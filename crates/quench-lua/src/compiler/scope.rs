@@ -81,6 +81,8 @@ impl LexScope {
 
 #[derive(Clone, Debug)]
 pub(super) struct LoopFrame {
+    /// A bounded numeric counter, live only within this loop's lexical scope.
+    pub(super) counter: Option<(Register, quench_runtime::typed_ir::IntRange)>,
     pub(super) scope_depth: usize,
     pub(super) break_jumps: Vec<usize>,
 }

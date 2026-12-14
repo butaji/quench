@@ -126,3 +126,14 @@ numeral_presence.lua|0|missing|aot
 numeral_presence.lua 0|0|number|aot
 numeral_presence.lua -0x1.fp+2|0|number|aot
 numeral_presence.lua 1e+|0|missing|aot
+number_default.lua|0|seven|aot
+number_default.lua yes|0|zero|aot
+number_absent.lua|0|missing|aot
+number_absent.lua yes|0|present|aot
+number_pair.lua|0|same|aot
+number_pair.lua a|0|different|aot
+number_pair.lua a b|0|same|aot
+number_equal.lua|0|missing|aot
+number_equal.lua yes|0|zero|aot
+missing_global.lua|0|missing|aot
+missing_global.lua yes|0|present|aot

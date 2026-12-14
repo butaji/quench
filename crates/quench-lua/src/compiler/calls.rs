@@ -19,168 +19,138 @@ fn call_result(dst: Register, tail: bool) -> CallResult {
 
 impl Compiler {
     pub(super) fn compile_call_expr(&mut self, call: &CallExpr, dst: Register, tail: bool) {
-        if call.method.is_none() {
-            self.compile_literal_chunk(call);
-        }
         let saved = self.fn_mut().next_reg;
-        let spread = has_trailing_multival(&call.args);
-        let count = call.args.len() as u16 + u16::from(call.method.is_some());
-        let base = self.fn_mut().alloc_regs(if spread {
-            u16::from(call.method.is_some())
+        let (callee, this, args) = self.call_target(call);
+        let result = call_result(dst, tail);
+        let pc = if has_trailing_multival(&call.args) {
+            let array = self.fn_mut().alloc_reg();
+            self.emit_open_values(args, &call.args, this, CallResult::To(array));
+            self.fn_mut().code.call_spread(result, callee, this, array)
         } else {
-            count
-        });
-        let (callee, receiver) = self.compile_callee(call, base);
-        let pc = if spread {
-            let this = self.fn_mut().undefined_register();
-            let packed = self.fn_mut().alloc_reg();
-            self.build_packed_call_args(receiver, &call.args, packed);
-            self.fn_mut()
-                .code
-                .call_spread(call_result(dst, tail), callee, this, packed)
-        } else {
-            // The receiver already occupies argument zero. Evaluate explicit
-            // arguments left to right, after looking up the method.
-            let args = base + u16::from(receiver.is_some());
-            for (offset, arg) in call.args.iter().enumerate() {
-                self.compile_expr_single(arg, args + offset as u16);
-            }
-            self.emit_direct_call(callee, base, count, dst, tail)
+            self.emit_arguments(args, &call.args);
+            self.fn_mut().code.call(result, callee, this, args)
         };
         self.fn_mut().record_pc_offset(pc, call.span.offset);
         self.fn_mut().next_reg = saved;
     }
 
-    /// Evaluate the callee once. A method keeps its receiver in the first
-    /// argument register so even a nested call cannot overwrite it.
-    fn compile_callee(
-        &mut self,
-        call: &CallExpr,
-        receiver: Register,
-    ) -> (Register, Option<Register>) {
-        let Some(name) = &call.method else {
-            return (self.compile_expr_to_reg(&call.callee), None);
-        };
-        let callee = self.fn_mut().alloc_reg();
-        self.compile_expr_single(&call.callee, receiver);
-        let atom = self.prog.intern(name);
-        let site = self.prog.next_cache_site();
-        self.fn_mut().code.get_field(callee, receiver, site, atom);
-        (callee, Some(receiver))
-    }
-
-    pub(super) fn build_packed_call_args(
-        &mut self,
-        first_arg: Option<Register>,
-        args: &[Expr],
-        out_arr_reg: Register,
-    ) {
-        let saved = self.fn_mut().next_reg;
-        let helper_reg = self.fn_mut().alloc_reg();
-        let prefix_len = args.len().saturating_sub(1) + usize::from(first_arg.is_some());
-        let arg_base = self.fn_mut().alloc_regs((prefix_len + 1) as u16);
-        let tail_reg = arg_base + self.emit_packed_prefix_args(first_arg, args, arg_base);
-        self.emit_packed_tail(&args[args.len() - 1], helper_reg, tail_reg);
-        self.emit_direct_call(
-            helper_reg,
-            arg_base,
-            (prefix_len + 1) as u16,
-            out_arr_reg,
-            false,
-        );
-        self.fn_mut().next_reg = saved;
-    }
-
-    fn emit_packed_prefix_args(
-        &mut self,
-        first_arg: Option<Register>,
-        args: &[Expr],
-        arg_base: Register,
-    ) -> u16 {
-        let mut cursor = 0_u16;
-        if let Some(recv) = first_arg {
-            self.fn_mut().code.emit_move(arg_base, recv);
-            cursor += 1;
-        }
-        for arg in &args[..args.len() - 1] {
-            self.compile_expr_single(arg, arg_base + cursor);
-            cursor += 1;
-        }
-        cursor
-    }
-
-    fn emit_packed_tail(&mut self, last: &Expr, helper_reg: Register, tail_reg: Register) {
-        let helper_name = if matches!(last, Expr::Vararg(_)) {
-            HELPER_PACK_SPREAD
+    /// Evaluate the receiver once into the first argument before lookup can run guest code.
+    /// A plain callee can stay in an uncaptured local. Captured bindings are read into
+    /// temporaries by compile_expr_to_reg before any argument can reassign them.
+    fn call_target(&mut self, call: &CallExpr) -> (Register, Register, Window) {
+        let callee = if call.method.is_some() {
+            self.fn_mut().alloc_reg()
         } else {
-            HELPER_PACK_TAIL
+            self.compile_literal_chunk(call);
+            self.compile_expr_to_reg(&call.callee)
         };
-        self.emit_load_helper(helper_name, helper_reg);
+        let this = self.fn_mut().undefined_register();
+        let args = self.argument_window(call.args.len() + usize::from(call.method.is_some()));
+        if let Some(method) = &call.method {
+            self.compile_expr_single(&call.callee, args.base);
+            let atom = self.prog.intern(method);
+            let site = self.prog.next_cache_site();
+            self.fn_mut().code.get_field(callee, args.base, site, atom);
+        }
+        (callee, this, args)
+    }
+
+    fn argument_window(&mut self, count: usize) -> Window {
+        let count = count as u16;
+        Window {
+            base: self.fn_mut().alloc_regs(count),
+            count,
+        }
+    }
+
+    /// The explicit arguments fill the suffix after any implicit receiver.
+    fn emit_arguments(&mut self, window: Window, args: &[Expr]) {
+        let first = window.base + window.count - args.len() as u16;
+        for (reg, arg) in (first..).zip(args) {
+            self.compile_expr_single(arg, reg);
+        }
+    }
+
+    /// A trailing call or vararg expands in place. The same input window supplies
+    /// either a packed argument array or the caller's own multiple results.
+    fn emit_open_values(
+        &mut self,
+        window: Window,
+        values: &[Expr],
+        this: Register,
+        result: CallResult,
+    ) {
+        let (last, prefix) = values.split_last().expect("a multivalue tail");
+        let fixed = Window {
+            count: window.count - 1,
+            ..window
+        };
+        self.emit_arguments(fixed, prefix);
+        let tail = fixed.base + fixed.count;
+        let helper = self.fn_mut().alloc_reg();
+        let (spread, call_tail) = match result {
+            CallResult::To(_) => (HELPER_PACK_SPREAD, HELPER_PACK_TAIL),
+            CallResult::Returned(_) => (HELPER_RET_SPREAD, HELPER_RET_TAIL),
+        };
         match last {
-            Expr::Call(call) => self.compile_call_expr(call, tail_reg, false),
-            Expr::Vararg(_) => self.emit_load_vararg_slot(tail_reg),
+            Expr::Call(call) => {
+                self.emit_load_helper(call_tail, helper);
+                self.compile_call_expr(call, tail, false);
+            }
+            Expr::Vararg(_) => {
+                self.emit_load_helper(spread, helper);
+                self.emit_load_vararg_slot(tail);
+            }
             _ => unreachable!("has_trailing_multival checked"),
         }
+        self.fn_mut().code.call(result, helper, this, window);
     }
 
-    pub(super) fn compile_return_stmt(&mut self, values: &[Expr], allow_ptc: bool) {
-        if values.len() == 1 && !values[0].is_multival() {
-            let r = self.compile_expr_to_reg(&values[0]);
-            self.fn_mut().code.emit_return(r, RETURN_ONE_VALUE);
-            return;
-        }
-        if values.len() == 1
-            && allow_ptc
-            && let Expr::Call(call) = &values[0]
-        {
-            let r = self.fn_mut().alloc_reg();
-            self.compile_call_expr(call, r, true);
-            return;
-        }
-        self.compile_multi_return(values);
-    }
-
-    fn compile_multi_return(&mut self, values: &[Expr]) {
+    pub(super) fn compile_return_stmt(&mut self, values: &[Expr], close: &[u16]) {
         let saved = self.fn_mut().next_reg;
-        if values.is_empty() {
-            let nil = self.fn_mut().undefined_register();
-            self.fn_mut().code.emit_return(nil, RETURN_NO_VALUES);
-            return;
+        match values {
+            [Expr::Call(call)] if close.is_empty() => {
+                let dst = self.fn_mut().alloc_reg();
+                self.compile_call_expr(call, dst, true);
+            }
+            [value] if !value.is_multival() => {
+                let reg = self.compile_expr_to_reg(value);
+                self.emit_close_list(close);
+                self.fn_mut().code.emit_return(reg, RETURN_ONE_VALUE);
+            }
+            _ => self.compile_multi_return(values, close),
         }
-        let helper_reg = self.fn_mut().alloc_reg();
-        let arg_base = self.fn_mut().alloc_regs(values.len() as u16);
-        self.emit_multi_return_args(values, helper_reg, arg_base);
-        self.emit_direct_call(helper_reg, arg_base, values.len() as u16, 0, true);
         self.fn_mut().next_reg = saved;
     }
 
-    fn emit_multi_return_args(
-        &mut self,
-        values: &[Expr],
-        helper_reg: Register,
-        arg_base: Register,
-    ) {
-        let tail_multival = values.last().is_some_and(Expr::is_multival);
-        let limit = if tail_multival {
-            values.len() - 1
+    /// Evaluate each result before closing locals. Fixed results already occupy
+    /// their final window. Only an open tail needs packing across the close calls.
+    fn compile_multi_return(&mut self, values: &[Expr], close: &[u16]) {
+        let this = self.fn_mut().undefined_register();
+        if values.is_empty() {
+            self.emit_close_list(close);
+            self.fn_mut().code.emit_return(this, RETURN_NO_VALUES);
+            return;
+        }
+        let result = CallResult::Returned(0);
+        let open = has_trailing_multival(values);
+        let window = self.argument_window(values.len());
+        if open && close.is_empty() {
+            self.emit_open_values(window, values, this, result);
+            return;
+        }
+        let (helper_name, args) = if open {
+            let array = self.argument_window(1);
+            self.emit_open_values(window, values, this, CallResult::To(array.base));
+            (HELPER_RET_SPREAD, array)
         } else {
-            values.len()
+            self.emit_arguments(window, values);
+            (HELPER_RET, window)
         };
-        for (i, expr) in values[..limit].iter().enumerate() {
-            self.compile_expr_single(expr, arg_base + i as u16);
-        }
-        if !tail_multival {
-            self.emit_load_helper(HELPER_RET, helper_reg);
-        } else if matches!(values.last(), Some(Expr::Vararg(_))) {
-            self.emit_load_helper(HELPER_RET_SPREAD, helper_reg);
-            self.emit_load_vararg_slot(arg_base + limit as u16);
-        } else {
-            self.emit_load_helper(HELPER_RET_TAIL, helper_reg);
-            let Some(Expr::Call(call)) = values.last() else {
-                unreachable!("multival is Call or Vararg");
-            };
-            self.compile_call_expr(call, arg_base + limit as u16, false);
-        }
+        self.emit_close_list(close);
+        let helper = self.fn_mut().alloc_reg();
+        self.emit_load_helper(helper_name, helper);
+        self.fn_mut().code.call(result, helper, this, args);
     }
 
     pub(super) fn emit_direct_call(

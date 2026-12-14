@@ -130,11 +130,9 @@ pub(crate) fn host_utf8_codepoint(cx: &mut NativeContext<'_>, _this: RootId, arg
 pub(crate) fn host_utf8_codes(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let s = check_arg(args, cx, "codes", 1)?;
     let _ = extract_lua_bytes(cx, s)?.ok_or_else(|| bad_arg(cx, "codes", 1, "string expected"))?;
-    let g = cx.global_object();
-    let k = cx.string_rooted("\0host:qlua_utf8_next");
-    let next_fn = cx.raw_get(g, k);
-    let init = cx.exact_int64(0);
-    cx.return_multiple(&[next_fn, s, init])
+    super::iterator_triple(cx, s, |host| &mut host.utf8_next, |cx| {
+        cx.host_function(super::registry::UTF8_NEXT_ID)
+    })
 }
 
 pub(crate) fn host_utf8_next(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {

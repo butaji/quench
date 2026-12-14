@@ -43,10 +43,14 @@ pub(super) fn analyse(
     ctx: &Proofs<'_>,
     rows: Vec<Decoded>,
     (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
+    helpers: LaneHelpers,
 ) -> Result<Analysed, Refusal> {
     let (kinds, reprs, homes, webs, mut decoded) = decode_rows(ctx, rows);
     let stores = prove(ctx, (prototypes, shapes), &homes, &mut decoded);
-    check_interpreted(ctx, &decoded)?;
+    // Ahead images cover every function, including ones the live tiers would decline.
+    if helpers != LaneHelpers::Ahead {
+        check_interpreted(ctx, &decoded)?;
+    }
     let facts = entry_facts(ctx, (&homes, &webs), &mut decoded, &kinds);
     Ok(Analysed {
         decoded,
@@ -125,15 +129,15 @@ pub(super) fn prove(
     decoded.iter().any(|row| row.admitted && !row.recheck)
 }
 
-/// A region that interprets a row in its loop is an error.
-pub(super) fn check_interpreted(ctx: &Proofs<'_>, decoded: &[Decoded]) -> Result<(), Refusal> {
-    if ctx.ending == Ending::Region
-        && let Some(generic) = decoded
-            .iter()
-            .enumerate()
-            .find(|(k, row)| ctx.reached.contains(*k) && interprets(row))
-    {
-        return Err(Refusal::Interprets(match ctx.stitched.origins.get(generic.0) {
+/// Report the original instruction even when stitching expanded earlier rows.
+fn check_interpreted(ctx: &Proofs<'_>, decoded: &[Decoded]) -> Result<(), Refusal> {
+    let rows = decoded
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| ctx.reached.contains(*k))
+        .map(|(k, row)| (k, interprets(row), row.target));
+    if let Some(at) = interpreted_loop(ctx.ending, rows) {
+        return Err(Refusal::Interprets(match ctx.stitched.origins.get(at) {
             Some(Origin::Caller(pc)) => ctx.function.instructions().nth(*pc as usize).map(|i| i.op()),
             _ => None,
         }));

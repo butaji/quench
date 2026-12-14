@@ -4,7 +4,7 @@
 //! is the program's only one.
 use super::{ProgramId, ProgramStore};
 use crate::Value;
-use crate::code_dependencies::{CodeReaders, DependentCode};
+use crate::code_dependencies::{self as deps, DependentCode, space};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -18,9 +18,6 @@ pub(super) struct RootConstants {
     /// The root closures made for the program (`Vm::note_root_run`), counted up to two: past
     /// one, no root slot is written-once for reads anymore and no record keeps its value.
     root_runs: std::cell::Cell<u8>,
-    /// The published code that folded a written-once slot's value (`Identity::Folded`), retired
-    /// by the program's second root run (`ProgramStore::note_root_run`).
-    readers: std::cell::RefCell<CodeReaders>,
     /// The environment of the root's first activation that captured its locals
     /// (`ProgramStore::note_root_environment`): the one a written-once slot is read from, while
     /// the root has run at most once. A GC root (`ProgramStore::extend_roots`).
@@ -56,6 +53,14 @@ impl ProgramStore {
             .is_some_and(|(words, _)| crate::bitset::words_contain(words, usize::from(slot)))
     }
 
+    /// Retires the code that folded a root constant of any program this store holds, its readers being the thread's
+    /// `ROOT_CONSTANT` owners by program index: the store drops, or a restore replaces it.
+    pub(super) fn retire_root_constant_readers(&self) {
+        for index in 0..self.programs.len() {
+            deps::retire(space::ROOT_CONSTANT, index as u32);
+        }
+    }
+
     /// Notes another run of program `id`'s root (its root closure is made); whether it is its
     /// second. From its second, the code that folded a written-once root slot is retired and
     /// its readers retire: its root
@@ -67,7 +72,7 @@ impl ProgramStore {
         let runs = &entry.root_constants.root_runs;
         runs.set(runs.get().saturating_add(1).min(ONE_ROOT_RUN + 1));
         if runs.get() > ONE_ROOT_RUN {
-            entry.root_constants.readers.borrow_mut().retire(0);
+            deps::retire(space::ROOT_CONSTANT, id.0);
             return true;
         }
         false
@@ -80,10 +85,7 @@ impl ProgramStore {
         id: ProgramId,
         code: &Rc<dyn DependentCode>,
     ) -> bool {
-        let Some(entry) = self.entry(id) else {
-            return false;
-        };
-        entry.root_constants.readers.borrow_mut().subscribe(0, code)
+        self.entry(id).is_some() && deps::subscribe(space::ROOT_CONSTANT, id.0, code)
     }
 
     /// `subscribe_root_constant` for each of `programs`, the programs whose root constants a body

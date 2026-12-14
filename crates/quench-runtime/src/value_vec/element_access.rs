@@ -5,7 +5,7 @@ use super::*;
 impl ValueArena {
     pub(crate) fn reset(&mut self) {
         self.widened_shapes.clear();
-        self.shape_readers.reset();
+        deps::reset(space::SHAPE);
         self.values.clear();
         self.free = [FreeRuns::EMPTY; BUCKETS];
         self.released_values = 0;

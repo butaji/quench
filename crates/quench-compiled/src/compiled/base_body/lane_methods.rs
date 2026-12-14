@@ -308,7 +308,7 @@ impl Vm {
             .owned
             .iter()
             .all(|callee| self.same_realm_user_target(callee.callee).is_some());
-        let Some(mut method) = LaneMethod::of_base_body(
+        let Some(method) = LaneMethod::of_base_body(
             self.programs.tiers(),
             built,
             function,
@@ -321,12 +321,24 @@ impl Vm {
         ) else {
             return LaneBodyOutcome::Declined;
         };
-        method.exits = ExitTable::of_code(code);
+        self.install_base_method(method, code, caller)
+    }
+
+    fn install_base_method(
+        &mut self,
+        mut method: LaneMethod,
+        code: &[WideInstruction],
+        caller: &crate::compiled::lane_interface::LaneView,
+    ) -> LaneBodyOutcome {
         // A body native callers call by its entry (`bind_callees`) pays for itself whatever its
         // length, as a Cranelift body does (`start_lane_method`).
         if !method.amortizes_entry() && !caller.called_by_bodies() {
             refuse(self, Refusal::NotAmortized);
             return LaneBodyOutcome::Short;
+        }
+        // Recovery uses the exit word itself. Only the trace reads per-PC descriptions.
+        if self.programs.js_jit_diagnostics_enabled() {
+            method.exits = ExitTable::of_code(code);
         }
         bind_callees(method.calls.callees(), caller);
         self.publish_lane_method_outcome(method)
@@ -340,45 +352,22 @@ impl Vm {
         .map_or(LaneBodyOutcome::Declined, LaneBodyOutcome::Published)
     }
 
-    /// `function`'s body for lane activations under `--b-jit`: what `parameters` (the entry's)
-    /// showed and the places a predecessor left at (`generic`) specialize its rows, and `direct`
-    /// (the callees each call site reached) its calls. Declined where the function has no row to
-    /// run first, or is too short for its entry to pay (`amortizes_entry`).
-    /// The unit `base_body_work` compiles `function` as, or the outcome the gate gives where it
-    /// declines (`admission::specialize`): not covered, too short to repay its entry (refused as
-    /// `NotAmortized`), or indexing a typed parameter.
-    pub fn base_unit_or_outcome(
-        &mut self,
-        program: &ResidualProgram,
-        function: u32,
-        parameters: &[Value],
-        caller: &crate::compiled::lane_interface::LaneView,
-    ) -> Result<super::admission::CompiledUnit, LaneBodyOutcome> {
-        // An execution-only build (no `jit`) runs no stencil tier.
-        #[cfg(not(feature = "jit"))]
-        {
-            let _ = (program, function, parameters, caller);
-            return Err(LaneBodyOutcome::Declined);
-        }
-        #[cfg(feature = "jit")]
-        self.base_unit_or_outcome_compiled(program, function, parameters, caller)
-    }
-
-    /// The admission facts of the Base-tier unit of `body`, whose instructions are `code`.
+    /// Admit the same decoded instructions that the region will own.
     #[cfg(feature = "jit")]
-    fn base_unit_facts(
+    fn admit_base_body(
         &self,
         body: &quench_runtime::bytecode::Function,
         code: &[quench_runtime::bytecode::WideInstruction],
         parameters: &[Value],
         caller: &crate::compiled::lane_interface::LaneView,
-    ) -> super::admission::UnitFacts {
-        super::admission::UnitFacts {
+    ) -> Result<(), LaneBodyOutcome> {
+        let facts = super::admission::UnitFacts {
             covers: super::base_region::covers(code),
             amortizes: super::body_may_amortize(
                 self.programs.tiers(),
                 body,
                 crate::compiled::admission::Tier::Base,
+                code.iter().copied(),
             ),
             called_by_bodies: caller.called_by_bodies(),
             indexes_typed: indexes_typed_parameter(code, |register| {
@@ -387,27 +376,13 @@ impl Vm {
                     .is_some_and(|value| self.is_typed_array(*value))
             }),
             ..Default::default()
-        }
-    }
-
-    #[cfg(feature = "jit")]
-    fn base_unit_or_outcome_compiled(
-        &mut self,
-        program: &ResidualProgram,
-        function: u32,
-        parameters: &[Value],
-        caller: &crate::compiled::lane_interface::LaneView,
-    ) -> Result<super::admission::CompiledUnit, LaneBodyOutcome> {
-        let Some(body) = program.function_get(function as usize) else {
-            return Err(LaneBodyOutcome::Declined);
         };
-        let code: Vec<_> = body.instructions().collect();
-        let facts = self.base_unit_facts(body, &code, parameters, caller);
-        match super::admission::specialize(super::admission::UnitRequest {
+        let request = super::admission::UnitRequest {
             kind: super::admission::UnitKind::Base,
             facts,
-        }) {
-            super::admission::Decision::Compile(unit) => Ok(unit),
+        };
+        match super::admission::specialize(request) {
+            super::admission::Decision::Compile(_) => Ok(()),
             super::admission::Decision::Short => {
                 refuse(self, Refusal::NotAmortized);
                 Err(LaneBodyOutcome::Short)
@@ -416,10 +391,9 @@ impl Vm {
         }
     }
 
-    /// `base_body_work` for `function`, whose `unit` the gate cleared (`base_unit_or_outcome`).
+    /// Decode the body once. Admission inspects the same rows the region takes ownership of.
     pub fn base_body_work(
         &mut self,
-        unit: super::admission::CompiledUnit,
         program: &ResidualProgram,
         function: u32,
         generic: &[LaneExit],
@@ -430,17 +404,16 @@ impl Vm {
         // An execution-only build (no `jit`) stitches no stencil body.
         #[cfg(not(feature = "jit"))]
         {
-            let _ = (unit, program, function, generic, parameters, caller, direct);
+            let _ = (program, function, generic, parameters, caller, direct);
             return LaneBodyOutcome::Declined;
         }
         #[cfg(feature = "jit")]
-        self.base_body_work_compiled(unit, program, function, generic, parameters, caller, direct)
+        self.base_body_work_compiled(program, function, generic, parameters, caller, direct)
     }
 
     #[cfg(feature = "jit")]
     fn base_body_work_compiled(
         &mut self,
-        unit: super::admission::CompiledUnit,
         program: &ResidualProgram,
         function: u32,
         generic: &[LaneExit],
@@ -448,16 +421,15 @@ impl Vm {
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
     ) -> LaneBodyOutcome {
-        let _ = unit;
-        let _mark = quench_runtime::trace::CompileMark::begin("b-jit", "body", function, 0, || {
-            program
-                .function_get(function as usize)
-                .map_or(0, |body| body.instructions().count())
-        });
         let Some(body) = program.function_get(function as usize) else {
             return LaneBodyOutcome::Declined;
         };
-        let Some(inputs) = self.folded_inputs(program, function, body, parameters, direct) else {
+        let code: Vec<_> = body.instructions().collect();
+        if let Err(outcome) = self.admit_base_body(body, &code, parameters, caller) {
+            return outcome;
+        }
+        let _mark = quench_runtime::trace::CompileMark::begin("b-jit", "body", function, 0, || code.len());
+        let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, direct) else {
             return LaneBodyOutcome::Declined;
         };
         let Ok(built) =

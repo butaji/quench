@@ -84,16 +84,22 @@ impl Abstract {
         self.host_names = Some(names);
     }
 
-    /// A bare realm has no ECMAScript holders. Unmodelled bindings stay
-    /// unknown, including those installed by the host after its functions.
+    /// A bare realm has no ECMAScript holders. Track the names even
+    /// of bindings without a row so unknown values never imply absence.
     #[cold]
     pub fn bare_host(host: &impl crate::Host, alias: &'static str) -> Self {
         let mut globals = std::collections::HashMap::new();
+        let mut names = host.additional_globals();
         for id in host.global_functions() {
             let index = id.0 as usize;
-            let name = host.function_descriptor(index).and_then(|d| d.global);
-            if let (Some(name), Some(row)) = (name, host.function_row(index)) {
+            let Some(name) = host.function_descriptor(index).and_then(|d| d.global) else {
+                names = None;
+                continue;
+            };
+            if let Some(row) = host.function_row(index) {
                 globals.insert(name, HostObject::Operation(id.0, row));
+            } else if let Some(names) = &mut names {
+                names.push(name);
             }
         }
         if let Some(name) = host.script_arguments() {
@@ -101,6 +107,12 @@ impl Abstract {
         }
         globals.insert(alias, HostObject::Globals);
         let mut stage = Self::default();
+        if let Some(mut names) = names {
+            names.extend(globals.keys().copied());
+            names.extend(host.global_strings().iter().map(|&(name, _)| name));
+            names.extend(host.global_bodies().iter().map(|body| body.name));
+            stage.close_host(names.into_iter().map(str::to_owned));
+        }
         stage.bare = Some(Bare {
             globals,
             strings: host.global_strings(),
@@ -331,6 +343,7 @@ impl Abstract {
                 Some(Slot::of_type(Type::language(ValueType::String)))
             }
             (HostObject::ScriptArguments, _) => Some(super::abstract_objects::undefined()),
+            (HostObject::Globals, _) if self.host_lacks(atom) => Some(super::abstract_objects::undefined()),
             (HostObject::Globals, _) => Some(self.host_global(name).unwrap_or(Slot::ANY)),
             (HostObject::Console, "log") => Some(self.host_object(HostObject::ConsoleLog)),
             (HostObject::Process, "argv") => Some(self.host_object(HostObject::Arguments)),

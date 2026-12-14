@@ -355,7 +355,6 @@ fn one_literal_can_distinguish_two_results() {
 fn a_choice_requires_complete_coverage_and_one_machine_representation() {
     for input in [
         "x ? '1' : y",
-        "x ? '1' : 'bad'",
         "x ? '1' : '9007199254740993'",
         "x ? '1' : y ? '2' : '3'",
     ] {
@@ -363,4 +362,36 @@ fn a_choice_requires_complete_coverage_and_one_machine_representation() {
         let rows = effects(&source, Abstract::bare_host(&Writer, "root"));
         assert!(!rows.iter().any(|row| matches!(row, Effect::Choice(_) | Effect::Constant(_))), "{input}");
     }
+}
+
+#[test]
+fn a_failed_conversion_can_share_an_optional_integer() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    for input in ["x ? '1' : 'bad'", "x ? 'bad' : '0'", "x ? '-2147483648' : 'bad'"] {
+        let source = format!("var x = root.args[1]; root.parse({input});");
+        let rows = effects(&source, Abstract::bare_host(&Writer, "root"));
+        let choice = rows.iter().find_map(|effect| match effect {
+            Effect::Choice(choice) => Some(choice),
+            _ => None,
+        }).unwrap_or_else(|| panic!("{input}"));
+        assert_eq!(choice.held, NumberHeld::Optional);
+        assert!(choice.results.iter().any(|value| value.is_undefined()));
+        assert!(choice.results.iter().any(|value| value.as_int().is_some()));
+    }
+}
+
+#[test]
+fn optional_numbers_do_not_decide_equality_by_their_tags() {
+    let source = "
+        var a = root.parse(root.args[1] ? '0' : 'bad');
+        var b = root.parse(root.args[2] ? '0' : 'bad');
+        if (a === b) root.send('same'); else root.send('different');
+    ";
+    assert_eq!(lines(source), 2);
+}
+
+#[test]
+fn a_missing_row_is_not_proof_of_a_missing_global() {
+    let source = "if (root.unknown) root.send('yes'); else root.send('no');";
+    assert_eq!(lines(source), 2);
 }

@@ -12,7 +12,7 @@ use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::typed_ir::{Reals, Type};
 
 pub(super) use quench_layers::engine::closed::{int32_slot, rep_of, text_word};
-use quench_layers::engine::closed::{join, optional};
+use quench_layers::engine::closed::{convert, join, optional};
 
 /// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, an
 /// int32-or-`undefined`. A register
@@ -148,34 +148,14 @@ pub(super) fn define(
     };
     let first = convert(builder, value, rep, home)?;
     builder.def_var(variable, first);
-    for &at in numeric_homes(home) {
+    // An absent word has no numeric payload to propagate.
+    for &at in numeric_homes(rep) {
         if let Some((other, target)) = vars[at].filter(|&(other, _)| other != variable) {
             let converted = convert(builder, value, rep, target)?;
             builder.def_var(other, converted);
         }
     }
     Ok(Some(variable))
-}
-
-/// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64
-/// narrowed, either as the int32-or-`undefined` word, that word as a Number, `undefined`'s or `null`'s word as its
-/// absent int32. A narrowed value is read only where the solve proves it an int32, so the truncation is exact.
-/// `Err` names a home a value of another class reaches.
-pub(super) fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep) -> Result<ir::Value, Rep> {
-    Ok(match (rep, home) {
-        (rep, home) if rep == home => value,
-        (Rep::Int32, Rep::Float64) => code::widen(builder, value),
-        (Rep::Float64, Rep::Int32) => code::narrow(builder, value),
-        (Rep::Int32, Rep::Optional) => code::optional_of_int32(builder, value),
-        (Rep::Float64, Rep::Optional) => code::optional_of_number(builder, value),
-        (Rep::Optional, Rep::Float64) => code::optional_number(builder, value),
-        (Rep::Optional, Rep::Int32) => {
-            let number = code::optional_number(builder, value);
-            code::narrow(builder, number)
-        }
-        (Rep::Word, Rep::Optional) => code::optional_of_absent(builder, value),
-        (_, home) => return Err(home),
-    })
 }
 
 /// The machine type of a register of representation `rep` (`None`: no word).

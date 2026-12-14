@@ -1,4 +1,5 @@
 use super::*;
+use crate::bytecode::ConditionCompiler;
 
 mod jumps_and_labels;
 mod loops;

@@ -11,7 +11,10 @@ use super::*;
 /// CommonJS loader itself is compile-first (`execute_module`, `failed_wrapper_goal`).
 pub(crate) fn source_kind(path: &Path) -> Result<quench_runtime::SourceKind, String> {
     let path = real_path_for_kind(path)?;
-    source_kind_of_real(&path)
+    source_kind_of_real(&path, || {
+        let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+        Ok(detect_source_kind_for_path(&path, &source_text(&bytes)))
+    })
 }
 
 /// The path whose package scope decides `path`'s goal: `.js`, `.ts` or an extensionless file
@@ -32,33 +35,27 @@ pub(super) fn real_path_for_kind(path: &Path) -> Result<std::borrow::Cow<'_, Pat
 pub(super) const SOURCE_KIND_DETECTION_UNAVAILABLE: &str =
     "native guest code required: source-kind detection is unavailable";
 
-/// `source_kind` of a path that is already its real path, as a module the loader resolved.
-pub(crate) fn source_kind_of_real(path: &Path) -> Result<quench_runtime::SourceKind, String> {
-    match declared_source_kind(path)? {
-        Some(kind) => Ok(kind),
-        None => {
-            if quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY {
-                return Err(SOURCE_KIND_DETECTION_UNAVAILABLE.into());
-            }
-            let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-            Ok(detect_source_kind_for_path(path, &source_text(&bytes)))
-        }
-    }
-}
-
-/// `source_kind_of_real` of a file whose bytes the caller already holds: detecting from
-/// them keeps a second copy of a large file (typescript.js, 9 MB) from being read alongside.
-pub(crate) fn source_kind_of_real_bytes(
+/// Only ambiguous files need syntax detection. The caller supplies the
+/// source it already has, or opens the file lazily when only a path is known.
+fn source_kind_of_real(
     path: &Path,
-    bytes: &[u8],
+    detect: impl FnOnce() -> Result<quench_runtime::SourceKind, String>,
 ) -> Result<quench_runtime::SourceKind, String> {
     match declared_source_kind(path)? {
         Some(kind) => Ok(kind),
         None if quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY => {
             Err(SOURCE_KIND_DETECTION_UNAVAILABLE.into())
         }
-        None => Ok(detect_source_kind_for_path(path, &source_text(bytes))),
+        None => detect(),
     }
+}
+
+/// Classify a resolved module without decoding binary or explicitly typed files.
+pub(crate) fn source_kind_of_real_bytes(
+    path: &Path,
+    bytes: &[u8],
+) -> Result<quench_runtime::SourceKind, String> {
+    source_kind_of_real(path, || Ok(detect_source_kind_for_path(path, &source_text(bytes))))
 }
 
 pub(super) fn detect_source_kind_for_path(path: &Path, text: &str) -> quench_runtime::SourceKind {

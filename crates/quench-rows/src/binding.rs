@@ -24,27 +24,27 @@ impl<T> Static<T> {
 /// What a `Stable` value depends on: invalidating it retires every residual that assumed the value.
 pub trait Dependency: Copy {
     /// The dependency's identity in the registry that invalidates it.
-    fn id(self) -> u32;
+    fn id(self) -> u64;
 }
 
-/// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its kind is part
+/// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). The fixed spaces
+/// are named here; the runtime names its own owner spaces, numbered from 3, where it defines them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Space(pub u8);
+
+impl Space {
+    /// The program-wide facts (`Global`).
+    pub const GLOBAL: Space = Space(0);
+    /// A shape: its field offsets and forms, and its departures.
+    pub const SHAPE: Space = Space(1);
+    /// A prototype object's identity and contents.
+    pub const PROTOTYPE: Space = Space(2);
+}
+
+/// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part
 /// of its identity, so a shape id and a prototype id never collide, and nothing outside this crate picks raw ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Dep(u32);
-
-/// The kinds of dependency, each its own id space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum DepKind {
-    /// One of the program-wide facts (`Global`).
-    Global = 0,
-    /// A shape (a layout id): its field offsets and forms.
-    Shape = 1,
-    /// A prototype object's identity and contents.
-    Prototype = 2,
-    /// An owner a published code read (a slot owner, a global cell, a layout) in a reader table's own space.
-    Owner = 3,
-}
+pub struct Dep(u64);
 
 /// The program-wide facts a specialization may rest on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,46 +62,32 @@ pub enum Global {
     ClosedWorld = 4,
 }
 
-/// Bits of a dependency's id below its kind.
-const DEP_INDEX_BITS: u32 = 30;
-
 impl Dep {
-    const fn of(kind: DepKind, index: u32) -> Self {
-        assert!(index < 1 << DEP_INDEX_BITS, "a dependency index fits below its kind");
-        Self((kind as u32) << DEP_INDEX_BITS | index)
-    }
-    /// The dependency at `index` of `kind`.
-    pub const fn of_kind(kind: DepKind, index: u32) -> Self {
-        Self::of(kind, index)
+    /// The dependency at `owner` of `space`: owners are dense within their space, so a registry keeps one flat table
+    /// per space.
+    pub const fn owner(space: Space, owner: u32) -> Self {
+        Self((space.0 as u64) << 32 | owner as u64)
     }
     pub const fn global(fact: Global) -> Self {
-        Self::of(DepKind::Global, fact as u32)
+        Self::owner(Space::GLOBAL, fact as u32)
     }
     pub const fn shape(id: u32) -> Self {
-        Self::of(DepKind::Shape, id)
+        Self::owner(Space::SHAPE, id)
     }
     pub const fn prototype(id: u32) -> Self {
-        Self::of(DepKind::Prototype, id)
+        Self::owner(Space::PROTOTYPE, id)
     }
-    pub const fn owner(id: u32) -> Self {
-        Self::of(DepKind::Owner, id)
+    pub const fn space(self) -> Space {
+        Space((self.0 >> 32) as u8)
     }
-    pub const fn kind(self) -> DepKind {
-        match self.0 >> DEP_INDEX_BITS {
-            0 => DepKind::Global,
-            1 => DepKind::Shape,
-            2 => DepKind::Prototype,
-            _ => DepKind::Owner,
-        }
-    }
-    /// The dependency's index within its kind: dense, so a registry keeps one flat table per kind.
+    /// The owner's number within its space.
     pub const fn index(self) -> u32 {
-        self.0 & ((1 << DEP_INDEX_BITS) - 1)
+        self.0 as u32
     }
 }
 
 impl Dependency for Dep {
-    fn id(self) -> u32 {
+    fn id(self) -> u64 {
         self.0
     }
 }
@@ -121,6 +107,16 @@ impl Generation {
 pub struct Stamp {
     pub dependency: Dep,
     pub generation: Generation,
+}
+
+impl Stamp {
+    /// Evidence is a set of dependency generations. Two generations of one
+    /// dependency stay distinct so the older one still rejects a stale plan.
+    pub(crate) fn canonical(mut stamps: Vec<Self>) -> Vec<Self> {
+        stamps.sort_unstable();
+        stamps.dedup();
+        stamps
+    }
 }
 
 /// A value fixed while `D` holds: a residual may fold it, recorded against `D` at a generation.
@@ -232,12 +228,12 @@ mod tests {
     fn promotion_needs_an_edge_proof() {
         Edge::scope(|edge| {
             let value = Dyn::new(3.0);
-            let (stable, _) = edge.promote(Int32, value, Dep::owner(7), Generation::INITIAL)
+            let (stable, _) = edge.promote(Int32, value, Dep::owner(Space(9), 7), Generation::INITIAL)
                 .expect("3 is an int32");
             assert_eq!(*stable.get(), 3.0);
-            assert_eq!(stable.dependency(), Dep::owner(7));
+            assert_eq!(stable.dependency(), Dep::owner(Space(9), 7));
             assert_eq!(stable.generation(), Generation::INITIAL);
-            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(7), Generation::INITIAL);
+            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(Space(9), 7), Generation::INITIAL);
             assert_eq!(*rejected.err().expect("fraction").get(), 0.5);
         });
     }

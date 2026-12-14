@@ -391,7 +391,7 @@ impl ProgramStore {
             let code: &ResidualProgram = &entry.residual;
             let op_at = |function: u32, pc: u32| {
                 code.function_get(function as usize)
-                    .and_then(|body| body.instructions().nth(pc as usize))
+                    .and_then(|body| body.code.get(pc as usize).map(|&word| body.widened(word)))
                     .map(|instruction| format!("{:?}", instruction.op()))
             };
             let views = (0..u32::MAX)

@@ -129,3 +129,16 @@ fn a_loop_calling_a_published_body_runs_as_a_region_that_lends_its_frame() {
         ran.kinds
     );
 }
+
+#[test]
+fn only_repeated_interpreter_steps_outweigh_dispatch_savings() {
+    use crate::compiled::base_region::function::planning::interpreted_loop;
+    let once = [(0, true, None), (1, false, None), (2, false, Some(1)), (3, true, None)];
+    assert_eq!(interpreted_loop(Ending::Body, once.into_iter()), None);
+    assert_eq!(interpreted_loop(Ending::Region, once.into_iter()), Some(0));
+
+    let nested = [(0, false, None), (1, true, None), (2, false, Some(2)), (3, false, Some(0))];
+    assert_eq!(interpreted_loop(Ending::Body, nested.into_iter()), Some(1));
+    let header = [(0, true, None), (1, false, Some(0))];
+    assert_eq!(interpreted_loop(Ending::Body, header.into_iter()), Some(0));
+}

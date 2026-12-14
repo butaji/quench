@@ -3,19 +3,20 @@
 use super::Compiler;
 use super::scope::VarStorage;
 use crate::ast::{Block, Expr, FuncBody, LocalAttr, Stmt};
-use quench_runtime::bytecode::{Emit as _, Operations as _};
-use quench_runtime::bytecode::{RETURN_ONE_VALUE, Register};
+use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _};
+use quench_runtime::bytecode::Register;
 
 impl Compiler {
     pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> bool {
         let mut terminated = false;
-        for stmt in stmts {
+        for (index, stmt) in stmts.iter().enumerate() {
             terminated = match stmt {
                 Stmt::Return { values, .. } => {
-                    self.compile_return_flow(values);
+                    let close = self.fn_mut().close_slots_above(0);
+                    self.compile_return_stmt(values, &close);
                     return true;
                 }
-                _ => match self.compile_stmt(stmt) {
+                _ => match self.compile_stmt(stmt, stmts.get(index + 1)) {
                     Ok(term) => term,
                     Err(err) => {
                         self.error = Some(err);
@@ -27,55 +28,7 @@ impl Compiler {
         terminated
     }
 
-    fn compile_return_flow(&mut self, values: &[Expr]) {
-        let close_slots = self.fn_mut().close_slots_above(0);
-        if close_slots.is_empty() {
-            self.compile_return_stmt(values, true);
-            return;
-        }
-        let saved = self.fn_mut().next_reg;
-        if super::calls::has_trailing_multival(values) {
-            let arr_reg = self.fn_mut().alloc_reg();
-            self.build_packed_call_args(None, values, arr_reg);
-            self.emit_close_list(&close_slots);
-            let helper = self.fn_mut().alloc_reg();
-            self.emit_load_helper(super::scope::HELPER_RET_SPREAD, helper);
-            self.emit_direct_call(helper, arr_reg, 1, 0, true);
-            self.fn_mut().next_reg = saved;
-            return;
-        }
-        let regs = self.eval_rhs_regs_for_ret(values);
-        self.emit_close_list(&close_slots);
-        self.emit_ret_from_evaluated(&regs);
-        self.fn_mut().next_reg = saved;
-    }
-
-    fn eval_rhs_regs_for_ret(&mut self, values: &[Expr]) -> Vec<Register> {
-        values
-            .iter()
-            .map(|e| {
-                let r = self.fn_mut().alloc_reg();
-                self.compile_expr_single(e, r);
-                r
-            })
-            .collect()
-    }
-
-    fn emit_ret_from_evaluated(&mut self, regs: &[Register]) {
-        if regs.len() == 1 {
-            self.fn_mut().code.emit_return(regs[0], RETURN_ONE_VALUE);
-            return;
-        }
-        let helper = self.fn_mut().alloc_reg();
-        self.emit_load_helper(super::scope::HELPER_RET, helper);
-        let base = self.fn_mut().alloc_regs(regs.len() as u16);
-        for (i, &r) in regs.iter().enumerate() {
-            self.fn_mut().code.emit_move(base + i as u16, r);
-        }
-        self.emit_direct_call(helper, base, regs.len() as u16, 0, true);
-    }
-
-    fn compile_stmt(&mut self, stmt: &Stmt) -> Result<bool, String> {
+    fn compile_stmt(&mut self, stmt: &Stmt, next: Option<&Stmt>) -> Result<bool, String> {
         match stmt {
             Stmt::Do { body } => self.compile_scoped_block(body),
             Stmt::Assign {
@@ -85,7 +38,7 @@ impl Compiler {
                 Ok(false)
             }
             Stmt::Local { names, values, .. } => {
-                self.compile_local_decl(names, values);
+                self.compile_local_decl(names, values, next);
                 Ok(false)
             }
             Stmt::LocalFunc { name, func } => {
@@ -147,7 +100,8 @@ impl Compiler {
     fn compile_jump_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
         match stmt {
             Stmt::Return { values, .. } => {
-                self.compile_return_flow(values);
+                let close = self.fn_mut().close_slots_above(0);
+                    self.compile_return_stmt(values, &close);
                 Ok(())
             }
             Stmt::Break(_) => self.compile_break(),
@@ -176,14 +130,13 @@ impl Compiler {
         let mut exit_jumps = Vec::new();
         let mut all_terminated = else_block.is_some();
         for (i, (cond, body)) in branches.iter().enumerate() {
-            let j_false = self.emit_cond_jump_false(cond, 0);
+            let j_false = self.condition_exits(cond, false);
             let branch_term = self.compile_scoped_block(body)?;
             all_terminated &= branch_term;
             if !branch_term && (else_block.is_some() || i + 1 < branches.len()) {
                 exit_jumps.push(self.fn_mut().code.jump(0));
             }
-            let next_pc = self.fn_mut().code.pc();
-            self.fn_mut().code.patch_jump(j_false, next_pc);
+            self.patch_exits(&j_false);
         }
         if let Some(blk) = else_block {
             all_terminated &= self.compile_scoped_block(blk)?;
@@ -195,14 +148,23 @@ impl Compiler {
         Ok(all_terminated)
     }
 
-    fn compile_local_decl(&mut self, names: &[(String, LocalAttr)], values: &[Expr]) {
+    fn compile_local_decl(
+        &mut self,
+        names: &[(String, LocalAttr)],
+        values: &[Expr],
+        next: Option<&Stmt>,
+    ) {
         let storages: Vec<VarStorage> = names
             .iter()
             .map(|(n, a)| self.fn_mut().alloc_var_storage(n, *a == LocalAttr::Close))
             .collect();
         let saved = self.fn_mut().next_reg;
         let regs = self.alloc_storage_eval_regs(&storages);
-        self.eval_rhs_adjusted_into(&regs, values);
+        if let Some(length) = super::tables::initial_extent(names, values, next) {
+            self.emit_table_storage(regs[0], length);
+        } else {
+            self.eval_rhs_adjusted_into(&regs, values);
+        }
         for (idx, ((name, attr), &storage)) in names.iter().zip(&storages).enumerate() {
             let is_close = *attr == LocalAttr::Close;
             let is_const = *attr == LocalAttr::Const || is_close;

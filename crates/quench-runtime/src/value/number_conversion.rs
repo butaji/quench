@@ -18,20 +18,21 @@ impl super::Value {
         if super::is_int_bits(self.0) { Some(self.0 as u32 as i32) } else { None }
     }
 
+    #[inline(always)]
+    fn double_payload(self) -> Option<f64> {
+        super::is_double_bits(self.0).then_some(f64::from_bits(self.0))
+    }
+
     /// Arithmetic has usually handled the integer pair before this conversion.
     #[inline(always)]
     pub fn as_number(self) -> Option<f64> {
-        if super::is_double_bits(self.0) {
-            Some(f64::from_bits(self.0))
-        } else {
-            self.as_int().map(f64::from)
-        }
+        self.double_payload().or_else(|| self.as_int().map(f64::from))
     }
 
     /// A binary64 constant can also denote an exact int32. Preserve negative zero.
     #[inline(always)]
     pub fn number_int32(self) -> Option<i32> {
-        exact_int32(self.as_number()?)
+        self.as_int().or_else(|| exact_int32(self.double_payload()?))
     }
 }
 

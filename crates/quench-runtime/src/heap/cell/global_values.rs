@@ -20,7 +20,7 @@
 //! integrity or prototype use changes (`Object::note_global_layout_change`) or a lexical
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
-use crate::code_dependencies::{CodeReaders, DependentCode};
+use crate::code_dependencies::{self as deps, DependentCode, space};
 use std::rc::Rc;
 
 /// How often a global cell was written since it was created: written at most once, its value
@@ -70,13 +70,9 @@ pub struct GlobalLayoutFact {
     epoch: u32,
 }
 
-/// The owner a table's layout holders subscribe under: a layout is one subject.
-const LAYOUT_OWNER: u32 = 0;
-
 /// One kind of cell of a table: who holds each, and how often each was written.
 #[derive(Default)]
 struct Cells {
-    readers: CodeReaders,
     constancy: Vec<Constancy>,
 }
 
@@ -88,14 +84,14 @@ impl Cells {
             .unwrap_or_default()
     }
 
-    /// Whether the write retired code that held the cell.
-    fn note_write(&mut self, index: u32) -> bool {
+    /// Whether the write retired code that held the cell, of `space` (`cell_space`).
+    fn note_write(&mut self, index: u32, space: quench_rows::Space) -> bool {
         let index_usize = index as usize;
         if self.constancy.len() <= index_usize {
             self.constancy.resize(index_usize + 1, Constancy::Unwritten);
         }
         self.constancy[index_usize] = self.constancy[index_usize].rise();
-        self.readers.retire(index)
+        deps::retire(space, index)
     }
 }
 
@@ -107,8 +103,15 @@ struct Table {
     epoch: u32,
     /// The code that holds the global object's layout, and how often that layout changed or
     /// was shadowed.
-    layout: crate::code_dependencies::CodeReaders,
     layout_epoch: u32,
+}
+
+/// The reader space of `cell`'s value: its index is the owner.
+fn cell_space(cell: GlobalCell) -> quench_rows::Space {
+    match cell {
+        GlobalCell::Slot(_) => space::GLOBAL_SLOT,
+        GlobalCell::Binding(_) => space::GLOBAL_BINDING,
+    }
 }
 
 impl Table {
@@ -169,7 +172,7 @@ pub fn subscribe_global_value(fact: GlobalFact, code: &Rc<dyn DependentCode>) ->
         let (cells, index) = held.cells(fact.cell);
         epoch == fact.epoch
             && cells.constancy(index) == fact.constancy
-            && cells.readers.subscribe(index, code)
+            && deps::subscribe(cell_space(fact.cell), index, code)
     })
     .unwrap_or(false)
 }
@@ -178,7 +181,7 @@ pub fn subscribe_global_value(fact: GlobalFact, code: &Rc<dyn DependentCode>) ->
 pub fn note_global_write(table: u32, cell: GlobalCell) {
     with_table(table, |held| {
         let (cells, index) = held.cells(cell);
-        cells.note_write(index);
+        cells.note_write(index, cell_space(cell));
     });
 }
 
@@ -187,9 +190,9 @@ pub fn note_global_write(table: u32, cell: GlobalCell) {
 pub fn note_global_shadowed(table: u32) {
     with_table(table, |held| {
         held.epoch = held.epoch.wrapping_add(1);
-        held.slots.readers.reset();
+        deps::reset(space::GLOBAL_SLOT);
         held.layout_epoch = held.layout_epoch.wrapping_add(1);
-        held.layout.retire(LAYOUT_OWNER);
+        deps::retire(space::GLOBAL_LAYOUT, table);
     });
 }
 
@@ -199,9 +202,9 @@ pub fn note_global_reset(table: u32) {
     with_table(table, |held| {
         held.epoch = held.epoch.wrapping_add(1);
         held.layout_epoch = held.layout_epoch.wrapping_add(1);
-        held.slots.readers.reset();
-        held.bindings.readers.reset();
-        held.layout.retire(LAYOUT_OWNER);
+        deps::reset(space::GLOBAL_SLOT);
+        deps::reset(space::GLOBAL_BINDING);
+        deps::retire(space::GLOBAL_LAYOUT, table);
     });
 }
 
@@ -217,7 +220,7 @@ pub fn global_layout_fact(table: u32) -> Option<GlobalLayoutFact> {
 /// `false` where it changed since the fact was taken or the reader table is full.
 pub fn subscribe_global_layout(fact: GlobalLayoutFact, code: &Rc<dyn DependentCode>) -> bool {
     with_table(fact.table, |held| {
-        held.layout_epoch == fact.epoch && held.layout.subscribe(LAYOUT_OWNER, code)
+        held.layout_epoch == fact.epoch && deps::subscribe(space::GLOBAL_LAYOUT, fact.table, code)
     })
     .unwrap_or(false)
 }
@@ -226,7 +229,7 @@ pub fn subscribe_global_layout(fact: GlobalLayoutFact, code: &Rc<dyn DependentCo
 fn note_global_layout(table: u32) {
     with_table(table, |held| {
         held.layout_epoch = held.layout_epoch.wrapping_add(1);
-        held.layout.retire(LAYOUT_OWNER);
+        deps::retire(space::GLOBAL_LAYOUT, table);
     });
 }
 

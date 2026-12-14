@@ -11,6 +11,8 @@ const DEFAULT_PATH: &str = "./?.lua;./?/init.lua";
 /// `package.config`: directory separator, path separator, name mark, executable-dir mark, ignore mark.
 const CONFIG: &str = "/\n;\n?\n!\n-\n";
 
+pub(super) const NAME: &str = "package";
+
 pub(crate) fn install_package(
     cx: &mut NativeContext<'_>,
     globals: RootId,
@@ -34,7 +36,7 @@ pub(crate) fn install_package(
         let key = cx.string_rooted(name);
         cx.raw_set(package, key, value)?;
     }
-    let loaded_key = cx.string_rooted("package");
+    let loaded_key = cx.string_rooted(NAME);
     cx.raw_set(loaded, loaded_key, package)?;
     cx.raw_set(globals, loaded_key, package)
 }
@@ -129,7 +131,7 @@ pub(crate) fn host_require(
     };
     let name = String::from_utf8_lossy(&name_bytes).into_owned();
     let globals = cx.global_object();
-    let package = field(cx, globals, "package");
+    let package = field(cx, globals, NAME);
     let loaded = field(cx, package, "loaded");
     let cached = cx.raw_get(loaded, name_root);
     if !is_nil(cx, cached) {

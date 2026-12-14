@@ -211,3 +211,43 @@ fn osr_transitions_between_tiers_keep_the_output() {
         }
     }
 }
+
+#[test]
+fn indexed_inputs_require_a_matching_view_on_every_entry() {
+    for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
+        let (ok, stdout) = run_fixture(flag, "indexed_inputs.js");
+        assert!(ok, "indexed_inputs.js under {flag}");
+        assert_eq!(
+            stdout.lines().collect::<Vec<_>>(),
+            ["61440", "104448", "61440", "104448", "61440"],
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn no_jit_never_enters_a_compiled_loop() {
+    assert_eq!(function_attempts_and_region_runs("--no-jit"), (0, 0));
+}
+
+#[test]
+fn shared_conditional_exits_preserve_javascript_truth_and_order() {
+    for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
+        let (ok, stdout) = run_fixture(flag, "conditional_exits.js");
+        assert!(ok, "conditional_exits.js under {flag}");
+        assert_eq!(
+            stdout.lines().collect::<Vec<_>>(),
+            ["left a", "left a", "right ab", "right abc", "left abc", "5000"],
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn host_functions_and_resolvers_keep_independent_descriptors() {
+    for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
+        let (ok, stdout) = run_fixture(flag, "native_info.cjs");
+        assert!(ok, "native_info.cjs under {flag}");
+        assert_eq!(stdout.lines().collect::<Vec<_>>(), ["replaced false 4", "42"], "{flag}");
+    }
+}

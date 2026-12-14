@@ -182,10 +182,14 @@ impl<'a> NativeContext<'a> {
         program
             .validate_unless_proven()
             .map_err(|msg| self.error(crate::JsError::validation(msg)))?;
-        let pid = self
-            .vm
-            .store_module_program(program)
-            .ok_or_else(|| RootedError::host("program store capacity exceeded"))?;
+        // Only modules share a root environment. A callable script binds its
+        // arguments and locals afresh on every invocation, including reentry.
+        let pid = if program.is_module() {
+            self.vm.store_module_program(program)
+        } else {
+            self.vm.store_dynamic_program(program)
+        }
+        .ok_or_else(|| RootedError::host("program store capacity exceeded"))?;
         let stored = self
             .vm
             .programs
