@@ -36,6 +36,8 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+pub mod abstract_modules;
+#[cfg(not(stencil_build))]
 pub mod exits;
 mod abstract_prefix;
 pub mod demand;
