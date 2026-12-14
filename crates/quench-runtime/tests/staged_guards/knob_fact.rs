@@ -45,6 +45,7 @@ const TEXT_EXTENSIONS: &[&str] = &[".sh", ".py", ".js", ".mjs", ".cjs", ".ts", "
 const WRITE_TOKENS: &[&str] = &[
     ".env(",
     ".envs(",
+    "EnvFile(", // Generated inputs handed to rustc through Command::envs.
     "set_var(",
     "remove_var(",
     "env_remove(",
@@ -280,10 +281,21 @@ fn tier_definitions(sources: &[Source]) -> BTreeMap<String, String> {
     defined
 }
 
+/// Reject impossible files before parsing lines. The exact identifier and comment
+/// rules still apply to every candidate.
+fn production_mentions<'a>(
+    sources: &'a [Source],
+    name: &'a str,
+) -> impl Iterator<Item = &'a Source> {
+    sources
+        .iter()
+        .filter(move |source| source.rust && !source.test && source.text.contains(name))
+}
+
 /// The non-test files that name the tier constant `name` outside its line in `definition`.
 fn tier_readers(sources: &[Source], name: &str, definition: &str) -> BTreeSet<String> {
     let mut readers = BTreeSet::new();
-    for source in sources.iter().filter(|source| source.rust && !source.test) {
+    for source in production_mentions(sources, name) {
         for line in code_lines(source) {
             if word_positions(line, name).is_empty()
                 || (source.path == definition && value_name(line).as_deref() == Some(name))
@@ -329,7 +341,7 @@ fn fact_names(sources: &[Source]) -> BTreeSet<String> {
 /// The non-test files that construct the fact `name` (its writers) and those that only name it (readers).
 fn fact_uses(sources: &[Source], name: &str) -> (BTreeSet<String>, BTreeSet<String>) {
     let (mut readers, mut writers) = (BTreeSet::new(), BTreeSet::new());
-    for source in sources.iter().filter(|source| source.rust && !source.test) {
+    for source in production_mentions(sources, name) {
         for line in code_lines(source) {
             if is_declaration(line) || word_positions(line, name).is_empty() {
                 continue;
