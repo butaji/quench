@@ -10,6 +10,10 @@ use std::process::{Command, ExitStatus};
 const SUITE: &str = "v8-v7";
 const FOOTER: &str = "var n=0; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 20; i++) b.run(); b.TearDown(); n++; }); }); print(\"ok \" + n);";
 
+/// The guest argument every program runs with: `process.argv`'s last entry, which the primitives read as their `n`. One
+/// iteration keeps each primitive's loops running (a primitive's outer iteration is about a million operations).
+const ARGUMENT: &str = "1";
+
 /// A `quench` CLI mode: the interpreter (the oracle) and the tiers it is compared against, each selected by its flag.
 macro_rules! cli_mode {
     ($($name:ident => $tier:ident, $flag:literal;)*) => {
@@ -28,13 +32,24 @@ macro_rules! cli_mode {
 
 cli_mode! {
     Interpreter => Interp, "--no-jit";
+    Routed => Default, "";
     BJit => BJit, "--b-jit";
     UJit => UJit, "--u-jit";
 }
 
+/// The AOT compiler: `quench compile` to a binary, which then runs with the same argument.
+struct Aot;
+
+impl Run for Aot {
+    const TIER: Tier = Tier::Aot;
+    fn run(&self, program: &str) -> Observation {
+        run_aot(program)
+    }
+}
+
 /// The tiers every case is compared under.
-fn tiers() -> [&'static dyn RunDyn; 2] {
-    [&BJit, &UJit]
+fn tiers() -> [&'static dyn RunDyn; 4] {
+    [&Routed, &BJit, &UJit, &Aot]
 }
 
 macro_rules! oracle_suite {
@@ -160,15 +175,59 @@ fn shrunk_report(program: &str, tiers: &[&dyn RunDyn], tier: Tier) -> String {
 fn run_cli(flag: &str, program: &str) -> Observation {
     let path = source_path(flag.trim_start_matches('-'), program);
     std::fs::write(&path, program).expect("write program");
-    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
+    command
         .args(std::iter::once(flag).filter(|flag| !flag.is_empty()))
-        .arg(&path)
+        .arg(&path);
+    observe(&mut command)
+}
+
+/// Compiles `program` with `quench compile` (the profile the compile tests use), then runs the binary. A compile the
+/// Jones census refuses is `Refused`; any other compile failure is a `Threw`, a disagreement with the oracle.
+fn run_aot(program: &str) -> Observation {
+    let source = source_path("aot", program);
+    std::fs::write(&source, program).expect("write program");
+    let binary = source.with_extension("bin");
+    let built = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "experiment"])
         .env_remove("NODE_OPTIONS")
         .output()
-        .expect("run quench");
+        .expect("run quench compile");
+    let stderr = String::from_utf8_lossy(&built.stderr);
+    if !built.status.success() {
+        return Observation {
+            output: String::new(),
+            outcome: compile_failure(&stderr),
+        };
+    }
+    observe(&mut Command::new(binary))
+}
+
+/// Runs a prepared command with `ARGUMENT` as its guest argument, and observes its output and exit.
+fn observe(command: &mut Command) -> Observation {
+    let output = command
+        .arg(ARGUMENT)
+        .env_remove("NODE_OPTIONS")
+        .output()
+        .expect("run program");
     Observation {
         output: String::from_utf8_lossy(&output.stdout).into_owned(),
         outcome: outcome(output.status, &String::from_utf8_lossy(&output.stderr)),
+    }
+}
+
+/// The outcome of a compile that failed: `Refused` with the census's reason, or `Threw` with the first line of stderr.
+fn compile_failure(stderr: &str) -> Outcome {
+    match stderr.lines().find(|line| line.starts_with("refused:")) {
+        Some(reason) => Outcome::Refused(reason.to_owned()),
+        None => Outcome::Threw(format!(
+            "quench compile: {}",
+            stderr.lines().next().unwrap_or_default()
+        )),
     }
 }
 

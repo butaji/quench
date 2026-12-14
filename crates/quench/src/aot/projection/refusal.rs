@@ -172,6 +172,8 @@ pub enum Rule {
     Isa(String),
     /// The emitter's object, as it reports the failure.
     Emit(String),
+    /// The residual keeps `guards` guard exits, so it is no Jones-optimal image.
+    GuardExits { guards: u64 },
     /// The front end's read or compile of the entry, as it reports it.
     Frontend(String),
     /// The program's storage layout, as the closed layer reports it.
@@ -190,6 +192,7 @@ impl fmt::Display for Rule {
             Self::DynamicCode(construct) => {
                 write!(f, "{construct} constructs code at run time: outside the image contract")
             }
+            Self::GuardExits { guards } => write!(f, "{guards} guard exits: not Jones-optimal"),
             Self::Isa(text) | Self::Emit(text) | Self::Frontend(text) | Self::Storage(text) => f.write_str(text),
         }
     }

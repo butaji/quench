@@ -12,11 +12,14 @@ pub struct Observation {
     pub outcome: Outcome,
 }
 
-/// How a run ended: the value it returned, or the error it threw.
+/// How a run ended: the value it returned, the error it threw, or the compile refusal that kept it from running.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Returned(String),
     Threw(String),
+    /// The AOT compiler refused the program, with its reason. The Jones census counts refusals, so `differ` does not
+    /// report them as wrong answers.
+    Refused(String),
 }
 
 /// A run of a program under one tier. The interpreter is the oracle; every other tier is compared against it.
@@ -44,14 +47,17 @@ impl<R: Run> RunDyn for R {
     }
 }
 
-/// The tiers whose observation of `program` differs from the oracle's, each with what it observed.
+/// The tiers whose observation of `program` differs from the oracle's, each with what it observed. An AOT refusal is
+/// no difference: refusals are tracked by the Jones census, so only AOT's refusals are skipped.
 pub fn differ<I: Run>(oracle: &I, tiers: &[&dyn RunDyn], program: &str) -> Vec<(Tier, Observation)> {
     let expected = oracle.run(program);
     tiers
         .iter()
         .filter_map(|run| {
             let actual = run.run_dyn(program);
-            (actual != expected).then(|| (run.tier(), actual))
+            let census_refusal =
+                run.tier() == Tier::Aot && matches!(actual.outcome, Outcome::Refused(_));
+            (actual != expected && !census_refusal).then(|| (run.tier(), actual))
         })
         .collect()
 }

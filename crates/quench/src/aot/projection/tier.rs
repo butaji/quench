@@ -108,8 +108,7 @@ impl Projection for Aot<'_> {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
         let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
-        certify(Object(object)).map_err(|exits| {
-            ProgramRefusal::Program(Rule::Emit(format!("{} guard exits: not Jones-optimal", exits.guards)))
-        })
+        certify(Object(object))
+            .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
     }
 }

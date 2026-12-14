@@ -7,9 +7,11 @@ use crate::Combinator;
 use crate::region::Region;
 use quench_stack::projection::Sealed;
 
-/// The four tiers. `UJit` and `Aot` are one projection (`Emit`) over an open and a closed world.
+/// The tiers. `UJit` and `Aot` are one projection (`Emit`) over an open and a closed world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
+    /// The default mode: routes each function by predicted cost among the others, so it is no single projection.
+    Default,
     Interp,
     BJit,
     UJit,
@@ -17,13 +19,14 @@ pub enum Tier {
 }
 
 impl Tier {
-    /// The projection of the staged rows the tier is.
-    pub const fn projection(self) -> quench_stack::projection::Projection {
+    /// The projection of the staged rows the tier is; `None` for `Default`, which routes among the others.
+    pub const fn projection(self) -> Option<quench_stack::projection::Projection> {
         use quench_stack::projection::Projection as P;
         match self {
-            Tier::Interp => P::Concrete,
-            Tier::BJit => P::StencilStage,
-            Tier::UJit | Tier::Aot => P::Emit,
+            Tier::Default => None,
+            Tier::Interp => Some(P::Concrete),
+            Tier::BJit => Some(P::StencilStage),
+            Tier::UJit | Tier::Aot => Some(P::Emit),
         }
     }
 }
