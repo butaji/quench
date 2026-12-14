@@ -1,11 +1,12 @@
 //! The tier decision rule for a lane body's compile (`tier-decision-rule-v1`, sections 1, 3, 5):
-//! a compile is admitted where the model's net gain in nanoseconds is positive under the
-//! credible lower bound of the entries to come. The thresholds it replaced are gone; the
-//! numbers it reads are the VM's `Tiers::priors`. The compile and the plan are priced by their work (IR
-//! instructions), not timed: what is compiled then repeats from run to run, under callgrind and
-//! the virtual clock alike (policies follow work, not wall time).
+//! a compile is admitted where the model's net gain in Ir is positive under the credible lower
+//! bound of the entries to come. The numbers it reads are the VM's `Tiers::priors` (the calibrated
+//! cost table). The compile and the plan are priced by their work (IR instructions), not timed: what
+//! is compiled then repeats from run to run, under callgrind and the virtual clock alike (policies
+//! follow work, not wall time).
 
 use super::tier_policy::{PER_MILLE, Priors, Tiers};
+use quench_rows::cost::CostKind;
 
 /// What the model knows of one function at a decision point.
 pub struct Observed {
@@ -19,9 +20,9 @@ pub struct Observed {
     pub ir: usize,
 }
 
-/// The part per thousand of a compile's time that waits on the running program: the prior's
-/// where the process has a second core for the code generator's thread, all of it where it
-/// has one (the compile then takes the program's own time).
+/// The part per thousand of a compile's time that waits on the running program: the table's
+/// `CompileWallShare` where the process has a second core for the code generator's thread, all of it
+/// where it has one (the compile then takes the program's own time).
 const SINGLE_CORE: usize = 1;
 
 pub fn compile_wall_permille(priors: &Priors) -> u64 {
@@ -30,21 +31,17 @@ pub fn compile_wall_permille(priors: &Priors) -> u64 {
         std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE)
     });
     if second_core {
-        priors.compile_wall_permille
+        priors.costs.get(CostKind::CompileWallShare)
     } else {
         PER_MILLE
     }
 }
 
-/// What a body of `ir` instructions costs the running program before it runs: its plan
-/// (`plan_ns`, all on the program's thread; 0 once the plan is made) and the wall share of its compile.
-pub fn outlay_ns(
-    ir: usize,
-    plan_ns_per_ir: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> u64 {
-    ir as u64 * (plan_ns_per_ir + compile_ns_per_ir * wall_permille / PER_MILLE)
+/// What a body of `ir` instructions costs the running program before it runs, in Ir: its plan
+/// (`plan_per_ir`, all on the program's thread; 0 once the plan is made) and the wall share of its
+/// compile (`compile_per_ir`).
+pub fn outlay_ir(ir: usize, plan_per_ir: u64, compile_per_ir: u64, wall_permille: u64) -> u64 {
+    ir as u64 * (plan_per_ir + compile_per_ir * wall_permille / PER_MILLE)
 }
 
 /// The future uses of a compile after `count` past ones (Lindy): `count / remaining_divisor`.
@@ -52,37 +49,31 @@ pub fn future_count(priors: &Priors, count: u64) -> u64 {
     count / priors.remaining_divisor
 }
 
-/// The net gain in ns of a compile: `future` uses to come, each saving `saved` ns, less the
+/// The net gain in Ir of a compile: `future` uses to come, each saving `saved` Ir, less the
 /// `outlay` the compile and its entry cost the program. Exact: no product saturates.
-pub fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
+pub fn net_gain_ir(future: u64, saved: u64, outlay: u64) -> i128 {
     i128::from(future) * i128::from(saved) - i128::from(outlay)
 }
 
 /// Whether a body compiled quick moves to an optimizing compile after `observed.entries` entries
 /// in all: the entries to come (`remaining_divisor`) at the optimized body's extra saving per
-/// entry repay its plan and compile.
+/// bytecode (`QuickPerBytecode` over `AheadPerBytecode`) repay its plan and compile.
 pub fn optimizes(tiers: &Tiers, observed: &Observed) -> bool {
-    optimizes_under(&tiers.priors, observed)
-}
-
-fn optimizes_under(priors: &Priors, observed: &Observed) -> bool {
-    repays_over(priors, priors.quick_body_share, observed)
-}
-
-/// Whether an optimizing u-jit compile repays over a body that takes `share` per mille of the
-/// interpreter's time: the entries to come (`remaining_divisor`) at the extra saving repay its plan and compile.
-fn repays_over(priors: &Priors, share: u64, observed: &Observed) -> bool {
-    let work = (observed.length + observed.loop_work) * priors.interpreter_ns;
-    let gain = work * share.saturating_sub(priors.body_share) / PER_MILLE;
-    let outlay = outlay_ns(
+    let priors = &tiers.priors;
+    let saved_per_bytecode = priors
+        .costs
+        .get(CostKind::QuickPerBytecode)
+        .saturating_sub(priors.costs.get(CostKind::AheadPerBytecode));
+    let work = observed.length + observed.loop_work;
+    let outlay = outlay_ir(
         observed.ir,
-        priors.plan_ns_per_ir,
-        priors.compile_ns_per_ir,
+        priors.costs.get(CostKind::PlanPerIr),
+        priors.costs.get(CostKind::CompilePerIr),
         compile_wall_permille(priors),
     );
-    net_gain_ns(
+    net_gain_ir(
         future_count(priors, u64::from(observed.entries)),
-        gain,
+        work.saturating_mul(saved_per_bytecode),
         outlay,
     ) > 0
 }

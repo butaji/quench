@@ -3,17 +3,17 @@
 //! which runs the work cheapest: the interpreter, against the region's b-jit code (or, for a loop
 //! body, its u-jit code over the tier below it).
 //!
-//! The costs come from the priors alone (`Priors::interpreted_cost`, `Priors::compiled_cost`): the
-//! interpreter runs a span's bytecodes at `interpreter_ns` each, the region's code at
-//! `base_body_share` of that, and each entry into the region costs `region_entry_ns`. The compile
-//! costs the learned nanoseconds per IR instruction (`tier_model`) over the `ir_per_bytecode` of the
-//! span, at the wall share of its time, and is paid once, with the entry that enters the compiled loop.
+//! The costs come from the calibrated table alone (`Priors::interpreted_cost`, `Priors::compiled_cost`,
+//! `quench_rows::cost::CALIBRATED`): the interpreter runs a span's bytecodes at `InterpPerBytecode`
+//! each, the region's code at `BasePerBytecode`, and each entry into the region costs `RegionEntry`.
+//! The compile costs `CompilePerIr` over the `ir_per_bytecode` of the span, at the wall share of its
+//! time (`CompileWallShare`), and is paid once, with the entry that enters the compiled loop.
 //! The iterations to come are `taken / remaining_divisor` (Lindy), where a compile is irreversible.
 
 use super::tier_model::compile_wall_permille;
 use super::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
 use crate::compiled::admission::Tier;
-use quench_rows::cost::{TierCost, pick};
+use quench_rows::cost::{CostKind, TierCost, pick};
 
 /// The interpreter's and the region's costs of `work` bytecodes run `runs` times: the region pays
 /// `entry` each run and `compile` once. The interpreter is listed first, so a tie stays interpreted.
@@ -62,30 +62,19 @@ fn first_admitted(mut lo: u64, mut hi: u64, holds: impl Fn(u64) -> bool) -> u64 
 }
 
 /// What compiling a loop `span` bytecodes long costs the running program, plus the one entry the
-/// compiled loop is entered by, in ns: `ir_per_bytecode` IR instructions a bytecode, at the learned
-/// nanoseconds per IR instruction and the compile's wall share.
-fn outlay_ns(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> u64 {
-    priors.region_entry_ns
-        + span * loops.ir_per_bytecode * compile_ns_per_ir * wall_permille / PER_MILLE
+/// compiled loop is entered by, in Ir: `ir_per_bytecode` IR instructions a bytecode, at `CompilePerIr`
+/// and the compile's wall share.
+fn span_outlay_ir(priors: &Priors, loops: &Loops, span: u64, wall_permille: u64) -> u64 {
+    priors.costs.get(CostKind::RegionEntry)
+        + span * loops.ir_per_bytecode * priors.costs.get(CostKind::CompilePerIr) * wall_permille
+            / PER_MILLE
 }
 
 /// The fewest backward jumps after which the region's compile pays, and never fewer than the
 /// warm-up: its call sites have linked and its entry facts are observed.
 #[quench_macros::test_visible]
-fn required_taken(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> u32 {
-    let outlay = outlay_ns(priors, loops, span, compile_ns_per_ir, wall_permille);
+fn required_taken(priors: &Priors, loops: &Loops, span: u64, wall_permille: u64) -> u32 {
+    let outlay = span_outlay_ir(priors, loops, span, wall_permille);
     let pays = |taken: u64| {
         let runs = taken / priors.remaining_divisor;
         second_wins(&region_costs(priors, span, runs, 0, outlay))
@@ -106,7 +95,6 @@ pub fn admission_taken(tiers: &Tiers, span: u64) -> u32 {
         &tiers.priors,
         &tiers.loops,
         span,
-        tiers.priors.compile_ns_per_ir,
         compile_wall_permille(&tiers.priors),
     )
 }
@@ -122,7 +110,7 @@ fn keeps_entering(
     entries: u64,
     iterations: u64,
 ) -> bool {
-    let entry = entry_ns(priors);
+    let entry = entry_ir(priors);
     let credit = loops.prior_runs.saturating_mul(entry);
     let entered = entries.saturating_mul(entry).saturating_sub(credit);
     first_wins(&kept_costs(
@@ -150,10 +138,10 @@ pub fn repaid_entries(tiers: &Tiers, span: u64, entries: u64, iterations: u64) -
     keeps(0).then(|| first_admitted(1, u64::from(u32::MAX), |more| !keeps(more)) - 1)
 }
 
-/// What entering a loop region and leaving it costs, in ns: the prior's `region_entry_ns`. A tier decision is a
-/// function of the program and the priors alone, so every run of a program decides the same.
-pub fn entry_ns(priors: &Priors) -> u64 {
-    priors.region_entry_ns
+/// What entering a loop region and leaving it costs, in Ir: the table's `RegionEntry`. A tier decision is a
+/// function of the program and the table alone, so every run of a program decides the same.
+pub fn entry_ir(priors: &Priors) -> u64 {
+    priors.costs.get(CostKind::RegionEntry)
 }
 
 /// Whether a loop `span` bytecodes long whose runs take `trip` iterations each repays a region's entry within one
@@ -164,7 +152,7 @@ pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {
         priors,
         trip.saturating_mul(span),
         1,
-        entry_ns(priors),
+        entry_ir(priors),
         0,
     ))
 }
@@ -209,11 +197,20 @@ pub fn body_taken(tiers: &Tiers, span: u64, ir: usize, unplanned: bool) -> u64 {
         return 0;
     }
     let priors = &tiers.priors;
-    let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
+    let plan = if unplanned {
+        priors.costs.get(CostKind::PlanPerIr)
+    } else {
+        0
+    };
     // The compile charged whole against what an iteration saves over the tier below: the b-jit
     // region where the default mode runs one, the interpreter otherwise (TOD-2194).
-    let outlay = priors.region_entry_ns
-        + super::tier_model::outlay_ns(ir, plan, priors.compile_ns_per_ir, PER_MILLE);
+    let outlay = priors.costs.get(CostKind::RegionEntry)
+        + super::tier_model::outlay_ir(
+            ir,
+            plan,
+            priors.costs.get(CostKind::CompilePerIr),
+            PER_MILLE,
+        );
     let below = crate::compiled::admission::tier_runs(&[Tier::Base]);
     body_required_taken(
         priors,

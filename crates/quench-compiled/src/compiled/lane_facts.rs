@@ -13,7 +13,7 @@ pub fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) -> bool {
     })
 }
 
-/// The work one entry of a body runs, which repays the entry's cost (`Priors::body_entry_ns`), a few
+/// The work one entry of a body runs, which repays the entry's cost (`CostKind::BodyEntry`), a few
 /// hundred instructions the lane's own run of a short leaf never pays: the bytecodes its loops run
 /// per entry, a call its code makes natively, or length. Each tier reads it off what it has of the
 /// body (the bytecode before a plan, the planned unit, the placed body, and the lane's measured

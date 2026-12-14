@@ -17,7 +17,7 @@ pub struct Speculation {
 }
 
 /// A guarded read is a load and a compare; the probe is the VM cache's hit path; an exit costs
-/// the region entry and exit plumbing (`Priors::region_entry_ns`, 140 ns) and the replayed
+/// the region entry and exit plumbing (`CostKind::RegionEntry`, 140 ns) and the replayed
 /// instructions of the leave.
 pub const SPECULATION: Speculation = Speculation {
     guard_read_ns: 1,

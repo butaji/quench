@@ -6,7 +6,7 @@
 //! never a controller.
 
 use crate::jit_mode::Tier;
-use quench_rows::cost::TierCost;
+use quench_rows::cost::{CostKind, CostTable, TierCost};
 use quench_rows::projection::Tier as RowTier;
 
 mod limits;
@@ -66,44 +66,15 @@ pub struct Stitch {
 /// Parts per thousand, the unit of a prior's share.
 pub const PER_MILLE: u64 = 1000;
 
-/// The priors the tier model starts from, each a statement about the world until the engine's own
-/// measurements replace it (`tier-decision-rule-v1`): nothing here is fitted to a benchmark row.
+/// The numbers the tier model starts from, each a statement about the world until the engine's own
+/// measurements replace it (`tier-decision-rule-v1`): nothing here is fitted to a benchmark row. The
+/// costs of work, entries and compiles are the calibrated table (`quench_rows::cost::CALIBRATED`).
 pub struct Priors {
-    /// Nanoseconds an interpreted lane bytecode takes.
-    pub interpreter_ns: u64,
-    /// A u-jit body's per-bytecode time as a share of the interpreter's, in thousandths: bodies
-    /// run 2 to 5 times faster per entry than the interpreter once entered (inclusive timing).
-    pub body_share: u64,
-    /// Nanoseconds the code generator takes to compile one IR instruction: a fixed price on the
-    /// compile's work (the running ratio it replaced settled at 1.3-2.2 us on JS3 rows).
-    pub compile_ns_per_ir: u64,
-    /// The part per thousand of a compile's time that waits on the running program: compiles run
-    /// on the code generator's thread, so most of their time overlaps it (two cores).
-    pub compile_wall_permille: u64,
-    /// Nanoseconds entering a loop region from the lane costs per call, and a body's entry
-    /// (measured about 300 ns: some 1,100 instructions at 0.3 ns).
-    pub region_entry_ns: u64,
-    pub body_entry_ns: u64,
-    /// A b-jit body's per-bytecode time as a share of the interpreter's: stencil code runs about
-    /// half of it (values stay in the frame). Its entry is `body_entry_ns`, as a u-jit body's: both
-    /// publish a `LaneMethod` the one entry driver runs (`Vm::run_lane_body`),
-    /// whose binding of the lane frame is the crossing's cost, not the code the body enters.
-    pub base_body_share: u64,
-    /// A u-jit body compiled without the mid-end (`CompileLevel::Quick`: no e-graph, no loop
-    /// unswitching), as a share of the interpreter's time per bytecode, and the share of an
-    /// optimized compile's time its compile takes, both per mille. Richards' compile profile
-    /// (Nov 18): of 972M Ir of Cranelift, the e-graph took 179M and poll unswitching 140M, so a
-    /// quick compile costs about two thirds; its code keeps the values the e-graph would have
-    /// folded, a third more time per bytecode than `body_share`.
-    pub quick_body_share: u64,
-    pub quick_compile_permille: u64,
-    /// The divisor of the entries and the interpreter time so far that gives the credible lower
+    /// The calibrated cost of each kind of work, entry, compile and plan, in Ir.
+    pub costs: CostTable,
+    /// The divisor of the entries and the iterations so far that gives the credible lower
     /// bound of those to come, where the decision (a compile) is irreversible.
     pub remaining_divisor: u64,
-    /// Nanoseconds the plan of a lane body (inlining, proofs, lowering to IR) takes per IR
-    /// instruction on the program's own thread (measured 1.46 us on Box2D): a fixed price on its
-    /// work, none of which overlaps the program as a compile on the code generator's thread does.
-    pub plan_ns_per_ir: u64,
 }
 
 /// The loop tier (OSR regions at backward jumps).
@@ -267,39 +238,35 @@ impl Tiers {
 }
 
 impl Priors {
-    /// The interpreter's cost of one run of `work` bytecodes of a lane body: `interpreter_ns` each.
+    /// The interpreter's cost of one run of `work` bytecodes of a lane body: `InterpPerBytecode` each.
     /// The interpreter enters the lane's own run free, so it has no entry cost.
     pub fn interpreted_cost(&self, work: u64) -> TierCost {
         TierCost {
             tier: RowTier::Interp,
-            per_run: work.saturating_mul(self.interpreter_ns),
+            per_run: work.saturating_mul(self.costs.get(CostKind::InterpPerBytecode)),
             entry: 0,
             compile: 0,
             runs: 1,
         }
     }
 
-    /// The cost of one run of `work` bytecodes of the lane body `tier` compiles: the share of the
-    /// interpreter's time per bytecode its code still takes (`base_body_share` for a stencil body,
-    /// `body_share` for a Cranelift body, which the AOT image shares), and each entry's crossing
-    /// (`body_entry_ns`, the one entry driver's). The compile is not a lane body's cost here: it
-    /// is paid by the program's own thread and priced by the compile model.
+    /// The cost of one run of `work` bytecodes of the lane body `tier` compiles: its per-bytecode work
+    /// (`BasePerBytecode` for a stencil body, `AheadPerBytecode` for a Cranelift body, which the AOT image
+    /// shares), and each entry's crossing (`BodyEntry`, the one entry driver's). The compile is not a lane
+    /// body's cost here: it is paid by the program's own thread and priced by the compile model.
     ///
-    /// Break-even against the interpreter, with `s` the share: the body wins once
-    /// `work x interpreter_ns x (1 - s) > body_entry_ns`, so the work must exceed
-    /// `body_entry_ns x PER_MILLE / (interpreter_ns x (PER_MILLE - s))`. A tie goes to the interpreter.
+    /// Break-even against the interpreter, with `i` and `b` the interpreter's and the body's per-bytecode
+    /// Ir: the body wins once `work x (i - b) > BodyEntry`, so the work must exceed `BodyEntry / (i - b)`.
+    /// A tie goes to the interpreter.
     pub fn compiled_cost(&self, tier: Tier, work: u64) -> TierCost {
-        let (tier, share) = match tier {
-            Tier::Base => (RowTier::BJit, self.base_body_share),
-            Tier::Ahead => (RowTier::Aot, self.body_share),
+        let (tier, kind) = match tier {
+            Tier::Base => (RowTier::BJit, CostKind::BasePerBytecode),
+            Tier::Ahead => (RowTier::Aot, CostKind::AheadPerBytecode),
         };
         TierCost {
             tier,
-            per_run: work
-                .saturating_mul(self.interpreter_ns)
-                .saturating_mul(share)
-                / PER_MILLE,
-            entry: self.body_entry_ns,
+            per_run: work.saturating_mul(self.costs.get(kind)),
+            entry: self.costs.get(CostKind::BodyEntry),
             compile: 0,
             runs: 1,
         }

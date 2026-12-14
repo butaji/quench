@@ -57,7 +57,108 @@ pub const fn order_holds(m: &Measured) -> bool {
         && default <= ujit
 }
 
-/// One tier's predicted cost of running a body, in the unit of its fields (the caller's: ns, or Ir).
+/// What a `CostTable` value prices. Per-bytecode kinds are the work one bytecode of a lane body
+/// costs in the tier that runs it; the rest are entries, compiles and plans. `PlanPerIr` is the last
+/// kind: `CostKind::COUNT` follows from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CostKind {
+    /// One bytecode run by the interpreter.
+    InterpPerBytecode,
+    /// One bytecode run by the b-jit stencil body.
+    BasePerBytecode,
+    /// One bytecode run by the Cranelift body the AOT image shares with the u-jit.
+    AheadPerBytecode,
+    /// One bytecode run by a u-jit body compiled without the mid-end (`CompileLevel::Quick`).
+    QuickPerBytecode,
+    /// Entering a lane body: the one entry driver's crossing, the same for every body tier.
+    BodyEntry,
+    /// Entering a loop region from the lane.
+    RegionEntry,
+    /// The code generator's time per IR instruction.
+    CompilePerIr,
+    /// The per-mille share of a compile's time that waits on the running program when a second core
+    /// runs the code generator's thread. A share, not Ir: the one row a `CostTable` holds per mille.
+    CompileWallShare,
+    /// The plan of a lane body per IR instruction, on the program's own thread.
+    PlanPerIr,
+}
+
+impl CostKind {
+    /// The number of kinds, one value each in a `CostTable`.
+    pub const COUNT: usize = Self::PlanPerIr as usize + 1;
+}
+
+/// One kind's value in a table's authored form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CostRow {
+    pub kind: CostKind,
+    pub value: u64,
+}
+
+/// One value per `CostKind`: the costs the tier models read. A table is data: a recalibration builds
+/// another from `CALIBRATED`, and the models read it by kind, never by a constant of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CostTable {
+    values: [u64; CostKind::COUNT],
+}
+
+impl CostTable {
+    /// The table of `rows`, which must name every kind exactly once.
+    pub const fn new(rows: &[CostRow]) -> Self {
+        assert!(rows.len() == CostKind::COUNT, "one row per cost kind");
+        let mut values = [0; CostKind::COUNT];
+        let mut seen = [false; CostKind::COUNT];
+        let mut i = 0;
+        while i < rows.len() {
+            let slot = rows[i].kind as usize;
+            assert!(!seen[slot], "each cost kind is one row");
+            seen[slot] = true;
+            values[slot] = rows[i].value;
+            i += 1;
+        }
+        Self { values }
+    }
+
+    /// The value of `kind`.
+    pub const fn get(&self, kind: CostKind) -> u64 {
+        self.values[kind as usize]
+    }
+
+    /// `self` with `kind` set to `value`: a test's variant of a table.
+    pub const fn with(mut self, kind: CostKind, value: u64) -> Self {
+        self.values[kind as usize] = value;
+        self
+    }
+}
+
+/// The calibrated costs. Values are in Ir, except `CompileWallShare`, a per-mille share.
+///
+/// Seeded from the ns priors the tier models read before this table, at 4 Ir per ns (a 0.25 ns
+/// instruction, the rate the priors' 0.3 ns notes put near):
+/// - `InterpPerBytecode`: 10 ns is 40 Ir.
+/// - `BasePerBytecode`: 40 x 500 / 1000 = 20 (the b-jit body's share of the interpreter's time).
+/// - `AheadPerBytecode`: 40 x 300 / 1000 = 12. `QuickPerBytecode`: 40 x 400 / 1000 = 16.
+/// - `BodyEntry`: 330 ns is 1,320 Ir. `RegionEntry`: 140 ns is 560 Ir.
+/// - `CompilePerIr`: 2000 ns is 8,000 Ir. `PlanPerIr`: 1500 ns is 6,000 Ir.
+/// - `CompileWallShare`: 100 per mille, a share and so kept as it was.
+///
+/// Every cost is linear in the unit, so the rate changes no pick: each tier's total scales by it alike,
+/// and the admission break-evens (the tests that pin them) hold at any rate. 4 keeps every share's
+/// division exact, so no rounding moves a break-even either. Calibration (`QUENCH_DEV=ir-mark`, callgrind)
+/// replaces these seeds row by row, and recalibration edits this table only.
+pub const CALIBRATED: CostTable = CostTable::new(&[
+    CostRow { kind: CostKind::InterpPerBytecode, value: 40 },
+    CostRow { kind: CostKind::BasePerBytecode, value: 20 },
+    CostRow { kind: CostKind::AheadPerBytecode, value: 12 },
+    CostRow { kind: CostKind::QuickPerBytecode, value: 16 },
+    CostRow { kind: CostKind::BodyEntry, value: 1_320 },
+    CostRow { kind: CostKind::RegionEntry, value: 560 },
+    CostRow { kind: CostKind::CompilePerIr, value: 8_000 },
+    CostRow { kind: CostKind::CompileWallShare, value: 100 },
+    CostRow { kind: CostKind::PlanPerIr, value: 6_000 },
+]);
+
+/// One tier's predicted cost of running a body, in Ir.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TierCost {
     pub tier: crate::projection::Tier,

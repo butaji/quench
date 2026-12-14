@@ -153,8 +153,8 @@ use crate::compiled::lane_facts::*;
 
 #[test]
 fn a_straight_line_unit_repays_its_entry_from_the_tier_length() {
-    // The Cranelift body at `TEST_PRIORS` (share 300, entry 330, 10 ns a bytecode) repays its entry
-    // above 330 x 1000 / (10 x 700) = 47.1 bytecodes: 47 lose to the interpreter, 48 win.
+    // The Cranelift body at `TEST_PRIORS` (40 Ir a bytecode interpreted, 12 Ir run by the body, entry
+    // 1,320 Ir) repays its entry above 1320 / (40 - 12) = 47.1 bytecodes: 47 lose to the interpreter, 48 win.
     let priors = &tier_policy::TEST_PRIORS;
     let picks_body = |work: u64| {
         let costs = [

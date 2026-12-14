@@ -2,10 +2,10 @@ use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
-use crate::compiled::tier_model::compile_wall_permille;
 use crate::compiled::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
 
 use crate::compiled::loop_model::*;
+use quench_rows::cost::CostKind;
 use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
 
 const LOOPS: Loops = Loops {
@@ -15,10 +15,9 @@ const LOOPS: Loops = Loops {
     widen_after_leaves: 4,
     max_compilations: 8,
 };
-const COST: u64 = PRIORS.compile_ns_per_ir;
 
 fn required(span: u64, wall: u64) -> u32 {
-    required_taken(&PRIORS, &LOOPS, span, COST, wall)
+    required_taken(&PRIORS, &LOOPS, span, wall)
 }
 
 fn repays_entries(
@@ -56,8 +55,8 @@ fn the_repaid_entries_are_exactly_the_entries_the_spare_covers() {
 
 #[test]
 fn a_longer_body_saves_more_per_iteration_and_compile_cost_grows_with_it_alike() {
-    // Both sizes need 4,800 trips for the compile. The 140 ns entry needs
-    // three more trips at 50 ns saved, or one at 200 ns saved.
+    // Both sizes need 4,800 trips for the compile. The 560 Ir entry (140 ns) needs
+    // three more trips at 200 Ir saved (50 ns), or one at 800 Ir saved.
     assert_eq!(required(10, PER_MILLE), 4_803 * PRIORS.remaining_divisor as u32);
     assert_eq!(required(40, PER_MILLE), 4_801 * PRIORS.remaining_divisor as u32);
 }
@@ -69,27 +68,33 @@ fn a_shared_core_asks_more_iterations_and_a_second_core_fewer() {
 
 #[test]
 fn a_cheap_compile_asks_the_warm_up_alone() {
-    assert_eq!(
-        required_taken(&PRIORS, &LOOPS, 10, 1, 100),
-        LOOPS.warmup_taken
-    );
+    let cheap = Priors {
+        costs: PRIORS.costs.with(CostKind::CompilePerIr, 1),
+        ..PRIORS
+    };
+    assert_eq!(required_taken(&cheap, &LOOPS, 10, 100), LOOPS.warmup_taken);
 }
 
 #[test]
 fn a_loop_that_saves_nothing_is_never_compiled() {
+    let interpreted = PRIORS.costs.get(CostKind::InterpPerBytecode);
     let free = Priors {
-        base_body_share: PER_MILLE,
+        costs: PRIORS.costs.with(CostKind::BasePerBytecode, interpreted),
         ..PRIORS
     };
-    assert_eq!(required_taken(&free, &LOOPS, 10, COST, PER_MILLE), u32::MAX);
+    assert_eq!(required_taken(&free, &LOOPS, 10, PER_MILLE), u32::MAX);
 }
 
 #[test]
 fn a_body_that_inlines_its_calls_asks_iterations_for_its_own_size() {
     // 8,000 instructions planned (12 ms) and compiled (24 ms at full wall) work through 1,000
-    // bytecodes an iteration, 7 us saved: some 20,000 iterations, though the span is 10.
-    let outlay =
-        crate::compiled::tier_model::outlay_ns(8_000, PRIORS.plan_ns_per_ir, COST, PER_MILLE);
+    // bytecodes an iteration, 7 ns saved each: some 20,000 iterations, though the span is 10.
+    let outlay = crate::compiled::tier_model::outlay_ir(
+        8_000,
+        PRIORS.costs.get(CostKind::PlanPerIr),
+        PRIORS.costs.get(CostKind::CompilePerIr),
+        PER_MILLE,
+    );
     let taken = body_required_taken(&PRIORS, body_work(&LOOPS, 10, 8_000), outlay, false);
     assert!(taken > 19_000 && taken < 22_000, "{taken}");
     assert_eq!(body_work(&LOOPS, 10, 40), 10);
@@ -97,7 +102,7 @@ fn a_body_that_inlines_its_calls_asks_iterations_for_its_own_size() {
 
 #[test]
 fn runs_of_many_iterations_repay_their_entries() {
-    // 50 ns per stencil iteration against a 140 ns entry. Only three trips repay it.
+    // 200 Ir (50 ns) per stencil iteration against a 560 Ir entry (140 ns). Only three trips repay it.
     assert!(!repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 2_000_000));
     assert!(repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 3_000_000));
     assert!(repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 5_000_000));
@@ -129,8 +134,12 @@ fn a_site_whose_runs_pay_keeps_entering_however_many_entries_it_makes() {
 
 #[test]
 fn stencil_admission_and_retirement_ignore_other_backends() {
-    let other = Priors { body_share: PER_MILLE, ..PRIORS };
-    assert_eq!(required_taken(&other, &LOOPS, 10, COST, PER_MILLE), required(10, PER_MILLE));
+    let interpreted = PRIORS.costs.get(CostKind::InterpPerBytecode);
+    let other = Priors {
+        costs: PRIORS.costs.with(CostKind::AheadPerBytecode, interpreted),
+        ..PRIORS
+    };
+    assert_eq!(required_taken(&other, &LOOPS, 10, PER_MILLE), required(10, PER_MILLE));
     assert_eq!(
         keeps_entering(&other, &LOOPS, 10, 500, 800),
         keeps_entering(&PRIORS, &LOOPS, 10, 500, 800)
