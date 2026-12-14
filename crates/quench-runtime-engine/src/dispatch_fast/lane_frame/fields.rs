@@ -276,10 +276,11 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 /// Keep the non-selected branches out of rustc's monomorphization graph.
 /// Use the table only at the generic definition, never at each handler.
 macro_rules! static_cases {
-    ($key:expr; $($pattern:pat => $body:expr,)+ ; $fallback:expr) => {
-        $(if const { matches!($key, $pattern) } { $body } else)+ { $fallback }
+    ($key:expr; $($pattern:pat $(if $guard:expr)? => $body:expr,)+ ; $fallback:expr) => {
+        $(if const { matches!($key, $pattern $(if $guard)?) } { $body } else)+ { $fallback }
     };
 }
+pub(super) use static_cases;
 
 impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
     /// A lane's name proof lives in the frame, so its decoder takes unit.
