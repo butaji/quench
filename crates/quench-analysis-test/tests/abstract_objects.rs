@@ -430,3 +430,17 @@ fn a_prototype_replaced_after_its_method_store_keeps_the_missing_case() {
     let returned = solved_from_script(source, "run").returned;
     assert!(!returned.ty.is_subtype(Type::language(ValueType::Function)), "run returns {returned:?}");
 }
+
+#[test]
+fn a_realm_array_of_a_length_holds_holes_of_that_length() {
+    use quench_runtime::staged::abstract_frame::Slot;
+    use quench_runtime::typed_ir::{IntRange, Type};
+    let source = "function run() { var a = new Array(3); a[0] = 1; \
+                  console.log(a[0] + a[1]); return a; } run();";
+    let (mut stage, solved) = common::solve_with_stage(source, None, "run");
+    let &[site] = stage.sites(solved.returned.value) else { panic!("one array site") };
+    assert_eq!(stage.dense_at(site), Some(3));
+    let read = stage.element_at(solved.returned, Slot::of_ints(IntRange { min: 1, max: 1 }));
+    assert!(Type::UNDEFINED.is_subtype(read.ty), "a hole reads undefined: {read:?}");
+    assert!(Type::NUMBER.is_subtype(read.ty), "a stored element reads a Number: {read:?}");
+}

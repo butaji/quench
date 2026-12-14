@@ -24,7 +24,7 @@ pub enum Global {
 }
 
 /// What constructing a realm constructor makes, as far as running no guest code: a fresh record
-/// of its prototype holding its arguments as elements (`Array`), its object argument or else a
+/// of its prototype holding its arguments as elements, or a lone Number's holes (`Array`), its object argument or else a
 /// fresh record (`Object`), a fresh record of its prototype holding a time value, a Number (`Date`;
 /// called, it answers a String), or what code the abstract solve does not see makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -30,6 +30,11 @@ impl Definer<'_, '_, '_> {
                 let value = self.edge(Edge::TimeValue, &[])[0];
                 return self.complete_call(site, None, Some((value, Rep::Float64)), before);
             }
+            // An `Array` construction with a dense length: its record is the storage's, its holes undefined.
+            Some(Effect::Allocated(elements)) => {
+                let record = self.allocate_array(elements).map_err(Missing::Storage)?;
+                return self.complete_call(site, Some(record), None, before);
+            }
             Some(Effect::Callee(_)) => return Err(Missing::AmbiguousCallee),
             _ => return Err(Missing::UnresolvedCallee),
         };

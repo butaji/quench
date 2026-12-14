@@ -7,8 +7,10 @@ use super::abstract_program::Calls;
 use super::abstract_stage::Abstract;
 use super::{Allocation, Frame, Invocation};
 
+mod elements;
 mod passed;
 mod site;
+use elements::array_elements;
 pub(super) use passed::Passed;
 use crate::bytecode::{Register, ResidualProgram};
 use crate::heap::Native;
@@ -71,6 +73,13 @@ fn constructed_effect(
     {
         return Effect::TimeRecord(result);
     }
+    // An array a construction makes with a dense length is one fresh site, its elements held at it.
+    if matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Elements))
+        && let &[made] = stage.sites(result.value)
+        && stage.dense_at(made).is_some()
+    {
+        return Effect::Allocated(made);
+    }
     effect
 }
 
@@ -126,8 +135,9 @@ fn enter(
 
 /// A call or construction of a realm constructor that runs no guest code: a fresh record of the
 /// call's site, linked to the constructor's prototype, holding the values passed as its
-/// elements (`Array`); for `Object`, its object argument where it may be one; for `Date`, a
-/// record holding its time value, a Number (called, a String).
+/// elements, or for a lone Number, the holes of its length (`Array`, `elements::array_elements`);
+/// for `Object`, its object argument where it may be one; for `Date`, a record holding its time
+/// value, a Number (called, a String).
 #[cold]
 fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Made, &Passed)) -> Slot {
     // `Date()` called answers a String of the time now, its arguments unread.
@@ -137,9 +147,7 @@ fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Ma
     let record = stage.constructed(call.at, call.callee);
     match made {
         Made::Elements => {
-            for value in passed.values() {
-                stage.named_store(record, ELEMENTS, value);
-            }
+            array_elements(stage, record, passed);
             record
         }
         Made::Wraps if !passed.at(0).ty.is_subtype(Type::IMMEDIATE) => {
