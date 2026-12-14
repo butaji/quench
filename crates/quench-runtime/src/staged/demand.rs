@@ -17,24 +17,54 @@ use crate::bytecode::{
 };
 use smallvec::SmallVec;
 
-/// The wrapping sums of one function's code and the reads that take their low 32 bits.
+/// The wrapping sums of one function's code and the reads that take their low 32 bits. Its fields are private: a backend
+/// reaches them only through a `WrapProof` (`proof_at`).
 #[derive(Clone, Debug, Default)]
 pub struct Wraps {
     /// Each pc's: whether its instruction is a wrapping int32 sum.
-    pub wrapping: BitSet,
+    wrapping: BitSet,
     /// Each pc's registers it reads as a wrapping sum's int32 (every definition that reaches it wraps).
     low: BitRows,
     columns: Columns,
 }
 
+/// The proof about one pc of a function's code: whether its instruction is a wrapping int32 sum (`wraps`). Only
+/// `Wraps::proof_at` makes one, so a backend wraps a sum only where the solve proved it. It is `Copy`, so a row's plans
+/// can carry it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WrapProof {
+    pc: usize,
+    wrapping: bool,
+}
+
+impl WrapProof {
+    /// The pc the proof is about.
+    pub fn pc(self) -> usize {
+        self.pc
+    }
+
+    /// Whether the instruction at the pc is a wrapping int32 sum, which is an `Overflow::Wrap`.
+    pub fn wraps(self) -> bool {
+        self.wrapping
+    }
+}
+
 impl Wraps {
-    /// Whether the read of `register` at `pc` takes a wrapping sum's int32.
-    pub fn reads_low(&self, pc: usize, register: Register) -> bool {
-        pc < self.wrapping.len()
-            && self
-                .columns
-                .index(register)
-                .is_some_and(|index| words_contain(self.low.row(pc), index))
+    /// The proof at `pc`, where `pc` is in the code.
+    pub fn proof_at(&self, pc: usize) -> Option<WrapProof> {
+        (pc < self.wrapping.len()).then(|| WrapProof { pc, wrapping: self.wrapping.contains(pc) })
+    }
+
+    /// The proofs of the wrapping sums, by pc ascending.
+    pub fn wrapping_proofs(&self) -> impl Iterator<Item = WrapProof> + '_ {
+        self.wrapping.iter().map(|pc| WrapProof { pc, wrapping: true })
+    }
+
+    /// Whether the read of `register` at the proof's pc takes a wrapping sum's int32.
+    pub fn reads_low(&self, proof: WrapProof, register: Register) -> bool {
+        self.columns
+            .index(register)
+            .is_some_and(|index| words_contain(self.low.row(proof.pc), index))
     }
 }
 
@@ -117,53 +147,8 @@ fn reads(instruction: WideInstruction) -> (Option<Reads>, bool) {
     )
 }
 
-/// Only a candidate destination can ever supply a wrapping definition.
-/// Rank in the initial set is stable as counterexamples remove candidates.
-/// Keep direct indices if compression would save no matrix words.
-#[derive(Clone, Debug, Default)]
-struct Columns {
-    width: usize,
-    groups: SmallVec<[(u64, usize); INLINE_WORDS]>,
-}
-
-impl Columns {
-    fn new(registers: usize, points: &[Point], wrapping: &BitSet) -> Self {
-        let words = words_for(registers);
-        let direct = Self {
-            width: registers,
-            groups: SmallVec::new(),
-        };
-        if words <= 1 {
-            return direct;
-        }
-        let mut groups: SmallVec<[(u64, usize); INLINE_WORDS]> = smallvec::smallvec![(0_u64, 0); words];
-        for pc in wrapping.iter() {
-            let register = points[pc].definition.expect("candidate has a destination");
-            let (word, bit) = slot_bit(usize::from(register));
-            groups[word].0 |= bit;
-        }
-        let mut width = 0;
-        for (mask, first) in &mut groups {
-            *first = width;
-            width += mask.count_ones() as usize;
-        }
-        if words_for(width) == words {
-            direct
-        } else {
-            Self { width, groups }
-        }
-    }
-
-    fn index(&self, register: Register) -> Option<usize> {
-        let index = usize::from(register);
-        if self.groups.is_empty() {
-            return (index < self.width).then_some(index);
-        }
-        let (word, bit) = slot_bit(index);
-        let &(mask, first) = self.groups.get(word)?;
-        (mask & bit != 0).then(|| first + (mask & (bit - 1)).count_ones() as usize)
-    }
-}
+mod columns;
+use columns::Columns;
 
 /// Each point records only counterexamples. A register in `blocked` has a
 /// reaching non-wrapping definition. The set grows, so a sum can lose

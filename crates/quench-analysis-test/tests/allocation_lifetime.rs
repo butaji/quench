@@ -7,7 +7,7 @@ mod common;
 use common::{named, solve_program};
 use quench_runtime::staged::Allocation;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{AllocationPlan, Lifetime, Placement, SiteLifetimes, plans};
+use quench_runtime::staged::lifetime::{Lifetime, Placement, PlacementProof, SiteLifetimes, plans};
 use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::DecodeContext;
 
@@ -22,7 +22,7 @@ fn plans_of(
     source: &str,
     owner: Option<&str>,
     placed: &dyn Fn(Site, u32) -> bool,
-) -> (Vec<AllocationPlan>, Abstract, u32) {
+) -> (Vec<PlacementProof>, Abstract, u32) {
     let (program, stage, solved) = solve_program(source, None);
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
     let set = ProgramSet::single(&program, DecodeContext::of(&program));

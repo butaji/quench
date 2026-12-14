@@ -19,7 +19,7 @@ use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program::{solve_modules, solve_set};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{self, AllocationPlan};
+use quench_runtime::staged::lifetime::{self, PlacementProof};
 use quench_runtime::staged::program_set::{ProgramSet, TextId};
 use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
@@ -112,8 +112,9 @@ pub(super) struct Unit<'a> {
     /// The storage proved by the rows and the module cells' data object, if any.
     pub(super) storage: Storage,
     pub(super) cells: Option<RootedData>,
-    /// The lifetime each site's records have, proven from the solve, indexed by site (`lifetime::plans`).
-    pub(super) plans: Vec<AllocationPlan>,
+    /// The placement each site's records take, proven from the solve, indexed by site (`lifetime::plans`). The only
+    /// source a site is allocated or placed by.
+    pub(super) plans: Vec<PlacementProof>,
     /// The data index of each `Lifetime::Static` site's record, declared at its first make.
     statics: std::cell::RefCell<HashMap<Site, u32>>,
 }

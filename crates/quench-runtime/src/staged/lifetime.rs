@@ -3,7 +3,7 @@
 //! holds it. It is `Region` where it is made at most once per activation and no value it reaches outlives that
 //! activation. It is `Register` where it is `Region` and, further, every use of it is a field access by a known atom
 //! or a copy between registers (`register::fields_only`): then no memory holds it at all, and each field is a
-//! variable. Every other record is `Heap`, the GC arena's. `AllocationPlan` is built only by `plans`, so a backend
+//! variable. Every other record is `Heap`, the GC arena's. `PlacementProof` is built only by `plans`, so a backend
 //! allocates each site through its proof.
 //!
 //! A region record's fields may hold references: the collector's stack scan is conservative (`mark_stack` reads every
@@ -65,16 +65,38 @@ impl Lifetime {
     }
 }
 
-/// A site's proven lifetime, with the function and pc of the instruction that makes it. Its fields are private to this
-/// module.
+/// A site's placement, proven by `plans`: the lifetime the solve proves for the record the site makes, and the placement
+/// that lifetime takes. Its fields are private to this module and `plans` is the only maker, so a backend allocates a
+/// site only through its proof.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AllocationPlan {
+pub struct PlacementProof {
+    site: Site,
     owner: Option<u32>,
     pc: Option<u32>,
     lifetime: Lifetime,
+    placement: Placement,
 }
 
-impl AllocationPlan {
+impl PlacementProof {
+    fn new(site: Site, (owner, pc): (Option<u32>, Option<u32>), lifetime: Lifetime) -> Self {
+        Self { site, owner, pc, lifetime, placement: lifetime.placement() }
+    }
+
+    /// The site this proof places.
+    pub fn site(&self) -> Site {
+        self.site
+    }
+
+    /// Where the site's records live: the placement a backend allocates them by.
+    pub fn placement(&self) -> Placement {
+        self.placement
+    }
+
+    /// The proven lifetime of the site's records.
+    pub fn lifetime(&self) -> Lifetime {
+        self.lifetime
+    }
+
     /// The function whose instruction makes the record; `None` for a construction's receiver or a host's object.
     pub fn owner(&self) -> Option<u32> {
         self.owner
@@ -84,20 +106,16 @@ impl AllocationPlan {
     pub fn pc(&self) -> Option<u32> {
         self.pc
     }
-
-    pub fn lifetime(&self) -> Lifetime {
-        self.lifetime
-    }
 }
 
-/// The plan of every site the solve names, indexed by site. `placed(site, atom)` is whether the storage gives the
-/// field `atom` of `site`'s records a place, the one representation a `Register` field needs.
+/// The placement proof of every site the solve names, indexed by site. `placed(site, atom)` is whether the storage gives
+/// the field `atom` of `site`'s records a place, the one representation a `Register` field needs.
 pub fn plans(
     set: &ProgramSet<'_>,
     stage: &Abstract,
     solved: &[Option<Solved>],
     placed: &dyn Fn(Site, u32) -> bool,
-) -> Vec<AllocationPlan> {
+) -> Vec<PlacementProof> {
     let candidates = (0..stage.sites.len()).map(|index| candidate(stage, index as Site)).collect();
     let region = containment::region_sites(stage, solved, candidates);
     (0..stage.sites.len())
@@ -108,7 +126,7 @@ pub fn plans(
                 _ => (None, None),
             };
             let lifetime = lifetime(stage, solved, (set, placed), &region, index as Site);
-            AllocationPlan { owner, pc, lifetime }
+            PlacementProof::new(index as Site, (owner, pc), lifetime)
         })
         .collect()
 }
@@ -122,7 +140,7 @@ pub struct SiteLifetimes {
 
 impl SiteLifetimes {
     /// The table of `plans`. A site no instruction makes (a construction's receiver, a host's object) has no key.
-    pub fn new(plans: &[AllocationPlan]) -> Self {
+    pub fn new(plans: &[PlacementProof]) -> Self {
         let lifetimes = plans
             .iter()
             .filter_map(|plan| Some(((plan.owner?, plan.pc?), plan.lifetime)))
@@ -209,13 +227,13 @@ pub struct PlacementColumns {
 impl PlacementColumns {
     /// The columns of `plans`, each site placed by its `Position::Allocation(owner, pc)`. Two sites at one pc whose
     /// placements disagree are both dropped, so that pc takes `Placement::Collector`.
-    pub fn from_plans(stage: &Abstract, plans: &[AllocationPlan]) -> Self {
+    pub fn from_plans(stage: &Abstract, plans: &[PlacementProof]) -> Self {
         let mut functions: Vec<Vec<(u32, Placement)>> = Vec::new();
         for (plan, (position, _)) in plans.iter().zip(stage.sites.iter()) {
             let Position::Allocation(owner, pc) = *position else {
                 continue;
             };
-            let placement = plan.lifetime().placement();
+            let placement = plan.placement();
             if placement == Placement::Collector {
                 continue;
             }

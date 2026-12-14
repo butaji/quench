@@ -158,8 +158,8 @@ pub struct ClosedPlans {
     pub call: bool,
     pub unobserved_return_count: bool,
     pub generic: bool,
-    /// The only use of this exact sum observes its low 32 bits.
-    pub truncated_sum: bool,
+    /// The proof at this row's pc (`Wraps::proof_at`): a sum whose proof `wraps` is an `Overflow::Wrap`.
+    pub truncated_sum: Option<quench_runtime::staged::demand::WrapProof>,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,

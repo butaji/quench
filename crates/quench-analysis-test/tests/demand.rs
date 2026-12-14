@@ -32,7 +32,7 @@ fn wrapping(source: &str, name: &str) -> usize {
     };
     let demands = common::solved_from_script(source, name).demand;
     let wraps = staged::demand::wraps(&code, usize::from(function.registers), operation, int32, &demands);
-    wraps.wrapping.iter().count()
+    wraps.wrapping_proofs().count()
 }
 
 #[test]
@@ -58,8 +58,9 @@ fn a_sum_with_int32_operands_read_through_to_int32_wraps_its_low_bits() {
         int32,
         &demands,
     );
-    let sum = wraps.wrapping.iter().next().expect("the sum wraps");
-    assert!(wraps.reads_low(sum + 1, code[sum].defined_register().unwrap()));
+    let sum = wraps.wrapping_proofs().next().expect("the sum wraps");
+    let after = wraps.proof_at(sum.pc() + 1).expect("the sum's successor");
+    assert!(wraps.reads_low(after, code[sum.pc()].defined_register().unwrap()));
 }
 
 #[test]
@@ -100,7 +101,8 @@ fn unreachable_reads_do_not_acquire_low_bits() {
     let reached = quench_runtime::bytecode::reachable_from(&code, [0]);
     assert!((0..code.len()).any(|pc| !reached.contains(pc)));
     for pc in (0..code.len()).filter(|&pc| !reached.contains(pc)) {
-        assert!((0..f.registers).all(|reg| !wraps.reads_low(pc, reg)));
+        let proof = wraps.proof_at(pc).expect("a pc of the code");
+        assert!((0..f.registers).all(|reg| !wraps.reads_low(proof, reg)));
     }
 }
 
@@ -135,13 +137,15 @@ fn sparse_destinations_keep_their_identity_across_register_words() {
         |_, _| true,
         &demands,
     );
-    let sums: Vec<_> = wraps.wrapping.iter().collect();
+    let sums: Vec<_> = wraps.wrapping_proofs().map(|proof| proof.pc()).collect();
     assert_eq!(sums.len(), 1);
     let destination = code[sums[0]].defined_register().unwrap();
-    let uses: Vec<_> = (0..code.len()).filter(|&pc| wraps.reads_low(pc, destination)).collect();
+    let reads = |pc: usize| wraps.proof_at(pc).is_some_and(|proof| wraps.reads_low(proof, destination));
+    let uses: Vec<_> = (0..code.len()).filter(|&pc| reads(pc)).collect();
     assert_eq!(uses.len(), 1);
+    let proof = wraps.proof_at(uses[0]).expect("a pc of the code");
     for register in 0..function.registers {
-        assert_eq!(wraps.reads_low(uses[0], register), register == destination);
+        assert_eq!(wraps.reads_low(proof, register), register == destination);
     }
 }
 
