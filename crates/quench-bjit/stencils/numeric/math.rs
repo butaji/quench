@@ -2,6 +2,7 @@
 //! `Math.imul`, `Math.clz32`, `switch`'s case slot, and the unary `!` and `-`.
 
 use super::*;
+use crate::staged::call_native::{MathCall, NumberNative, step_number_native_of};
 use crate::staged::math::FloatUnary;
 use crate::staged::numeric::{
     ExtremeOperation, ImulOperation, IntCaseOperation, MathOperation, RemainderOperation,
@@ -112,28 +113,27 @@ fn math_row<const K: u8>(mut frame: Places) -> Out {
     finish(frame, done)
 }
 
-/// `Math.clz32` of the first operand, an int32 (0..=32): `staged::math::leading_zeros` of its ToUint32. An int32 is its own bits;
-/// a Number whose ToUint32 is exact (`value::exact_uint32`, the one conversion the interpreter's `number_to_u32` also
-/// starts from) takes that. Any other word leaves with nothing written, for the interpreter's own conversion.
+/// `Math.clz32` of the first operand: the staged Math native `LeadingZeros` (`step_number_native_of`), the one body the
+/// interpreter's native runs (ToUint32, then the leading zeros of its low 32 bits). Its boxed int answer is written to the
+/// destination; a word the native does not take leaves with nothing written.
 #[inline(always)]
-fn clz32_row(mut frame: Places) -> Out {
-    let (mut stage, operand) = (Concrete::from_hole(0), Operand::register(LEFT));
-    let uint32 = match frame.int_operand(&mut stage, operand, ()).map(Int32::word) {
-        Some(word) => Some(word as u32),
-        None => frame
-            .number_operand(&mut stage, operand, ())
-            .and_then(|bits| crate::value::exact_uint32(f64::from_bits(bits.word()))),
-    };
-    let Some(uint32) = uint32 else {
-        return Out::Exit(frame.s);
-    };
-    frame.write(
+fn leading_zeros_row(mut frame: Places) -> Out {
+    let mut stage = Concrete::from_hole(0);
+    let word = frame.read(&mut stage, LEFT);
+    let answer = step_number_native_of(
         &mut stage,
-        DEST,
-        u64::from(crate::staged::math::leading_zeros(uint32)),
-        Representation::Int32,
+        NumberNative::Math(MathCall::LeadingZeros),
+        &[word],
+        (),
     );
-    finish(frame, true)
+    let done = match answer {
+        Some(value) => {
+            frame.write(&mut stage, DEST, value, Representation::Tagged);
+            true
+        }
+        None => false,
+    };
+    finish(frame, done)
 }
 
 /// `switch`'s case slot (`NumberOperation::IntCase`): the minimum is the second operand's immediate (hole 2), the maximum hole 3
@@ -187,7 +187,7 @@ pub(super) fn math_run<const K: u8, const D: u8, const A: u8, const B: u8, const
         MATH_FIRST..=MATH_LAST => math_row::<K>(frame),
         MIN | MAX => extreme_row::<K>(frame),
         IMUL => imul_row::<SPEC>(frame),
-        CLZ32 => clz32_row(frame),
+        CLZ32 => leading_zeros_row(frame),
         INT_CASE => int_case_row(frame),
         NOT | NEG => unary_row::<K>(frame),
         _ => control_run::<K, D, A, B>(frame),

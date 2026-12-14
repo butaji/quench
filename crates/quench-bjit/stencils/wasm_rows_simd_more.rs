@@ -24,7 +24,6 @@ fn operate<const OP: u32>(left: u128, right: u128, lane: u8) -> u128 {
     }
 }
 
-/// The bytes a vector load of `OP` reads.
 /// The bytes a splat's or zero-extending load's lane takes, by its width.
 const LOAD16_BYTES: usize = 2;
 const LOAD32_BYTES: usize = 4;
