@@ -239,7 +239,8 @@ mod weak;
 pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view_epoch};
 pub use cell::*;
 pub(crate) use collection_entries::{
-    CollectionEntries, CollectionEntry, Entries, WeakMapEntries, WeakSetEntries, number_key_hash,
+    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, RECORD_WORDS, WeakMapEntries,
+    WeakSetEntries, number_key_hash,
 };
 use external::array_payload_bytes;
 use records::{

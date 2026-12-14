@@ -262,10 +262,9 @@ impl Vm {
             },
             GroupByKind::Map => {
                 let key_hash = self.same_value_zero_hash(key);
-                let Some(entries) = self.heap.map_entries_mut(result) else {
-                    unreachable!("groupBy owns a Map result")
-                };
-                entries.push((key, group), key_hash);
+                self.heap
+                    .with_map_entries_mut(result, |entries| entries.push((key, group), key_hash))
+                    .expect("groupBy owns a Map result");
             }
         }
         Ok(())

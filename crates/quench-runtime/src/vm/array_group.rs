@@ -103,9 +103,8 @@ impl Vm {
             self.set_property(grouped, atom, bucket)?;
         } else {
             let key_hash = self.same_value_zero_hash(key);
-            if let Some(entries) = self.heap.map_entries_mut(grouped) {
-                entries.push((key, bucket), key_hash);
-            }
+            self.heap
+                .with_map_entries_mut(grouped, |entries| entries.push((key, bucket), key_hash));
         }
         Ok(())
     }

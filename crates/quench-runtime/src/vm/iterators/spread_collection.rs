@@ -219,13 +219,7 @@ impl Vm {
             done: false,
             ext: crate::heap::IteratorExt::default(),
         });
-        let registered = if let Some(entries) = self.heap.map_entries_mut(source) {
-            entries.register_iterator(iterator)
-        } else if let Some(entries) = self.heap.set_entries_mut(source) {
-            entries.register_iterator(iterator)
-        } else {
-            0
-        };
+        let registered = self.heap.register_collection_iterator(source, iterator);
         // Finished and collected iterators stay registered until the collection compacts or
         // clears; pruning at each doubling bounds the registry by twice its running iterators
         // at an amortized constant cost per registration.

@@ -176,8 +176,18 @@ pub(crate) enum ArenaKind {
     Strings,
     /// String code units past U+00FF: the wide run of a flat string.
     WideStrings,
-    /// Collection tables.
-    Collections,
+    /// Collection table keys.
+    CollectionKeys,
+    /// Collection table values of a Map.
+    CollectionValues,
+    /// Collection table folded hashes.
+    CollectionHashes,
+    /// Collection open-addressed index tags.
+    CollectionIndexTags,
+    /// Collection open-addressed index slots.
+    CollectionIndexSlots,
+    /// Collection live iterator cursors.
+    CollectionIterators,
 }
 
 /// A side arena as a snapshot sees it: its used bytes and free lists out, and a section back in.
@@ -208,7 +218,7 @@ impl Heap {
             (ArenaKind::Elements, &self.element_arena.words),
             (ArenaKind::Extras, &self.extras_arena.records),
         ];
-        arenas.into_iter()
+        arenas.into_iter().chain(self.collection_arenas.kinds())
     }
 
     /// Every side arena of the heap, with its kind, for a restore to map sections into.
@@ -221,6 +231,6 @@ impl Heap {
             (ArenaKind::Elements, &mut self.element_arena.words),
             (ArenaKind::Extras, &mut self.extras_arena.records),
         ];
-        arenas.into_iter()
+        arenas.into_iter().chain(self.collection_arenas.kinds_mut())
     }
 }

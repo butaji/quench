@@ -1,5 +1,6 @@
 //! The edges a record contributes to a mark walk: object, environment, array and function children.
 
+use super::collection_entries::CollectionArenas;
 use super::*;
 
 impl Heap {
@@ -258,12 +259,20 @@ impl Heap {
     }
     /// A Map's or Set's edges besides its object: its keys and values, or its values.
     #[inline]
-    pub(super) fn collection_edges(entries: &CollectionStorage, work: &mut Vec<Value>) {
+    pub(super) fn collection_edges(
+        arenas: &CollectionArenas,
+        entries: &CollectionStorage,
+        work: &mut Vec<Value>,
+    ) {
         match entries {
-            CollectionStorage::Map(entries) => {
-                work.extend(entries.iter().flat_map(|(key, value)| [key, value]))
+            CollectionStorage::Map(entries) => work.extend(
+                EntriesView::<(Value, Value)>::new(arenas, *entries)
+                    .iter()
+                    .flat_map(|(key, value)| [key, value]),
+            ),
+            CollectionStorage::Set(entries) => {
+                work.extend(EntriesView::<Value>::new(arenas, *entries).iter())
             }
-            CollectionStorage::Set(entries) => work.extend(entries.iter()),
         }
     }
     /// A function's edges: its object (with any realm override), and its closure environment.
