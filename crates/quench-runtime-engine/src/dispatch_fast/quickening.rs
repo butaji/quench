@@ -115,6 +115,30 @@ pub(super) struct FieldSite {
 }
 
 impl FieldSite {
+    /// A leaf runs without pushing a frame. Its caller still tops the stack, and a nested
+    /// activation can itself run while the leaf is set. Only publish a hint if retirement can reach
+    /// the record through its owning function. Extra inlined views have no such address.
+    fn hint_owner(self) -> Option<u32> {
+        // SAFETY: the running context keeps the program's views and any active leaf target live.
+        let cx = unsafe { &*self.cx };
+        let owns = |function: u32| {
+            // SAFETY: the program's views live for the lane run.
+            unsafe { &*cx.views }
+                .get(function as usize)
+                .and_then(super::program_store::derived_lane_view)
+                .is_some_and(|view| view.records() == cx.base)
+        };
+        if !cx.leaf.call.is_null() {
+            // SAFETY: a running leaf retains its resolved target until materialization or return.
+            let function = unsafe { (*cx.leaf.target).function };
+            if owns(function) {
+                return Some(function);
+            }
+        }
+        let function = super::running_function_in_lane(self.cx);
+        owns(function).then_some(function)
+    }
+
     /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
     /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
     pub(super) fn publish_shape(self, shape: u32) -> bool {
@@ -131,7 +155,10 @@ impl FieldSite {
     fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {
         // SAFETY: the context's VM outlives the lane run.
         let vm = unsafe { &*(*self.cx).vm };
-        let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(self.cx));
+        let Some(function) = self.hint_owner() else {
+            return false;
+        };
+        let edge = SiteEdge::new(vm.specializations(), function);
         let Some(specialization) = edge.observe(self.pc, dependency, fact, seen) else {
             return false;
         };

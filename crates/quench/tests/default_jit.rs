@@ -109,12 +109,12 @@ fn the_jit_mode_flags_select_one_mode_and_the_old_flag_is_gone() {
 }
 
 /// Runs the fixture under `flag`; the exit status and stdout.
-fn run_fixture(flag: &str, fixture: &str) -> (bool, String) {
+fn run_fixture<'a>(flag: impl Into<Option<&'a str>>, fixture: &str) -> (bool, String) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(fixture);
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg(flag)
+        .args(flag.into())
         .arg(path)
         .env_remove("NODE_OPTIONS")
         .output()
@@ -282,5 +282,15 @@ fn lua_hot_calls_complete_natively_in_compiled_modes() {
             let [_, entered, _, _, completed] = events;
             assert!(entered >= completed && completed > 0, "{flag:?} {events:?}");
         }
+    }
+}
+
+/// Two frameless readers at the same PC depend on the parent's missing fields.
+#[test]
+fn prototype_writes_retire_both_leaf_readers() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (ok, output) = run_fixture(flag, "leaf_readers.lua");
+        assert!(ok, "{flag:?}");
+        assert_eq!(output, "99\t42\n", "{flag:?}");
     }
 }
