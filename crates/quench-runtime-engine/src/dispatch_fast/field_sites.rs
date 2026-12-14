@@ -5,9 +5,7 @@ use quench_runtime::vm::engine_types::LeafRow;
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
-pub(crate) use own_forms::{
-    own_form_index, own_formed_handler, own_site_form, own_site_this,
-};
+pub(crate) use own_forms::{own_form_index, own_formed_handler, own_site_form, own_site_this};
 
 /// Own-field site numbers per storage form: the `this` and register sites of one form (`own_site`).
 const SITES_PER_FORM: u8 = 2;
@@ -65,79 +63,21 @@ pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
     None
 }
 
-/// The typed keyed read and write rows of each native kind (`element_typed_row`).
-const TYPED_FORMS: [LaneRow; 2 * quench_runtime::staged::typed_elements::NATIVE_KINDS] = typed_forms!(0 1 2 3 4 5 6 7 8);
-macro_rules! typed_forms {
-    ($($index:literal)*) => {
-        [$(lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[$index]),
-        lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[$index]),)*]
-    };
-}
-use typed_forms;
-
-/// Every other generated row the field-site pickers return, which `project_site` finds by its image:
-/// each store opcode's plain row and one row per storage form, the
-/// nested reads of each pair of hop classes and the general reads of `this` and of a register.
-const FIELD_FORMS: &[LaneRow] = &[
-    lane_row!(generated_row; FIELD_STORE, ACC_NONE, FLAG_UNREAD),
-    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_FLAT)),
-    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_INLINE)),
-    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_EXTRAS)),
-    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_EXTRAS_INLINE)),
-    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD),
-    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_FLAT)),
-    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_INLINE)),
-    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_EXTRAS)),
-    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_EXTRAS_INLINE)),
-    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, FLAG_UNREAD),
-    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_FLAT)),
-    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_INLINE)),
-    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_EXTRAS)),
-    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_EXTRAS_INLINE)),
-    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD),
-    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_FLAT)),
-    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_INLINE)),
-    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_EXTRAS)),
-    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_EXTRAS_INLINE)),
-    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[0][0]),
-    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[0][1]),
-    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[1][0]),
-    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[1][1]),
-    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS),
-    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER),
-];
-
-/// The plain row of `op` (no site fact) of `FIELD_FORMS`: a store record's row before its site is read.
-const fn plain_field_row(op: u16) -> LaneRow {
-    let mut k = 0;
-    while k < FIELD_FORMS.len() {
-        let row = FIELD_FORMS[k];
-        if let Some(LeafRow::Generated { op: row_op, acc: ACC_NONE, flag: FLAG_UNREAD }) = row.kind().leaf()
-            && row_op == op
-        {
-            return row;
-        }
-        k += 1;
-    }
-    panic!("a plain field row of FIELD_FORMS")
-}
-
-/// The field form the site fact `site` of `op` quickens to (`quicken`): `guard(site, leaf(op))`.
-fn project_site(op: u16, site: u8) -> Option<LaneRow> {
-    super::quickening::quicken(FIELD_FORMS, op, ACC_NONE, super::quickening::NO_OPERATOR, u32::from(site))
-}
-
-/// The field form of a site whose fact a picker proved listed (`project_site`).
-fn field_form(op: u16, site: u8) -> LaneRow {
-    project_site(op, site).expect("a field form of FIELD_FORMS")
-}
+mod field_forms;
+use field_forms::{TYPED_FORMS, field_form, plain_field_row, project_site};
 
 /// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind.
 pub(crate) fn element_typed_row(read: bool, index: u32) -> LaneRow {
     let op = if read { ELEMENT_READ } else { ELEMENT_WRITE };
     let site = u32::from(TYPED_KIND_SITES[index as usize]);
-    super::quickening::quicken(&TYPED_FORMS, op, ACC_NONE, super::quickening::NO_OPERATOR, site)
-        .expect("a typed form of TYPED_FORMS")
+    super::quickening::quicken(
+        &TYPED_FORMS,
+        op,
+        ACC_NONE,
+        super::quickening::NO_OPERATOR,
+        site,
+    )
+    .expect("a typed form of TYPED_FORMS")
 }
 
 /// The typed array kind the element record at `pc` of `view` observed, where its row is a typed
@@ -157,7 +97,13 @@ pub(crate) fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArra
                 .kind
         })
 }
-const _: [fn(&quench_runtime::vm::engine_types::LaneView, usize) -> Option<quench_runtime::tier_surface::TypedArrayKind>; 2] = [typed_element_kind, crate::compiled::lane_interface::typed_element_kind];
+const _: [fn(
+    &quench_runtime::vm::engine_types::LaneView,
+    usize,
+) -> Option<quench_runtime::tier_surface::TypedArrayKind>; 2] = [
+    typed_element_kind,
+    crate::compiled::lane_interface::typed_element_kind,
+];
 
 /// Whether `kind` is the kind of a typed keyed read row (`read`) or write row, of any native kind
 /// (`element_typed_row`): its image is that opcode at a typed kind's site.
@@ -215,7 +161,12 @@ pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow
 /// form (`store_formed_handler`), the hint `layout` the store just matched (`in_row`) or a VM store set. The arena that
 /// keeps slot representations (`tracks_slot_representations`) leaves a store plain: its tracked site owns it.
 #[inline(never)]
-pub(crate) fn requicken_store_form<const OP: u16>(script: *mut LaneContext, ip: Ip, layout: u32, in_row: bool) {
+pub(crate) fn requicken_store_form<const OP: u16>(
+    script: *mut LaneContext,
+    ip: Ip,
+    layout: u32,
+    in_row: bool,
+) {
     if unsafe { vm(script) }
         .heap_reads()
         .tracks_slot_representations()
@@ -446,7 +397,8 @@ pub(crate) const fn returning_leaf(site: u8) -> u8 {
 /// Whether `kind` is the kind of the returning own-field row of no leaf form, at `this` or a register
 /// (`returning_site`): the leaf call's reads recognise it as the own read it is.
 pub(super) fn returning_own_row(kind: RowKind) -> bool {
-    kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)).kind()
+    kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF))
+        .kind()
         || kind
             == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF))
                 .kind()

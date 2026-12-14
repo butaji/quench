@@ -54,16 +54,29 @@ impl Projection for Quickening {
     }
 
     /// A closed program is AOT's input: quickening projects one site.
-    fn project_program(&mut self, _program: &Program, _facts: &impl Facts) -> Result<LaneRow, NoForm> {
+    fn project_program(
+        &mut self,
+        _program: &Program,
+        _facts: &impl Facts,
+    ) -> Result<LaneRow, NoForm> {
         Err(NoForm)
     }
 }
 
 /// The form of `forms` that `guard(fact, leaf(op, acc, operand))` projects to, where the site's edge proved
 /// `fact`: opcode `op` at accumulator field `acc` and leaf operand byte `operand` (an operator, or `NO_OPERATOR`).
-pub(super) fn quicken(forms: &'static [LaneRow], op: u16, acc: u8, operand: u8, fact: u32) -> Option<LaneRow> {
+pub(super) fn quicken(
+    forms: &'static [LaneRow],
+    op: u16,
+    acc: u8,
+    operand: u8,
+    fact: u32,
+) -> Option<LaneRow> {
     let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
     Quickening { forms }
-        .project(&Combinator::guard(fact, Combinator::leaf(leaf)), &SiteFact(fact))
+        .project(
+            &Combinator::guard(fact, Combinator::leaf(leaf)),
+            &SiteFact(fact),
+        )
         .ok()
 }
