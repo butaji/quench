@@ -30,8 +30,8 @@ fn write_export_and_call() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("aot_several_files_call");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create scratch directory");
-    std::fs::write(dir.join("a.mjs"), "export function add(x, y) { return x + y; }\n").expect("write a.mjs");
-    std::fs::write(dir.join("b.mjs"), "import { add } from './a.mjs';\nconsole.log(add(40, 2));\n").expect("write b.mjs");
+    std::fs::write(dir.join("a.mjs"), "export function answer() { return 42; }\n").expect("write a.mjs");
+    std::fs::write(dir.join("b.mjs"), "import { answer } from './a.mjs';\nconsole.log(answer());\n").expect("write b.mjs");
     dir.join("b.mjs")
 }
 
