@@ -260,6 +260,7 @@ pub mod runtime_activation;
 pub(crate) mod string_replace;
 /// String search builtins (indexOf, lastIndexOf, includes, startsWith, endsWith) and cuts (slice, substring, substr).
 pub(crate) mod string_search;
+pub(crate) mod array_slice;
 pub use string_search::cut as string_cut;
 /// String.prototype.split with a string separator: the cut offsets, once.
 pub(crate) mod string_split;

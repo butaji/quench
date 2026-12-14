@@ -63,6 +63,7 @@ const fn operation(name: &str) -> HostFunctionId {
 
 pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = operation("co_wrap_call");
 pub(crate) const GMATCH_NEXT_ID: HostFunctionId = operation("str_gmatch_next");
+pub(crate) const RET_TAIL_ID: HostFunctionId = operation("__qlua_ret_tail");
 pub const TONUMBER_ID: HostFunctionId = operation("tonumber");
 pub const ERROR_ID: HostFunctionId = operation("error");
 pub const PRINT_ID: HostFunctionId = operation("print");

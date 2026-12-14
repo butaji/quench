@@ -17,6 +17,9 @@ use std::rc::Rc;
 mod edges;
 #[path = "abstract_frame/slots.rs"]
 mod slots;
+mod copies;
+mod registers;
+pub use registers::{Registers, Snapshot};
 pub use edges::{Compared, NOTHING_COMPARED, TableEntries};
 
 /// A register: its word and the type the rows proved of its value.
@@ -27,8 +30,6 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// The values either of two paths reaches. An immediate names no record, so the join names
-    /// the other side's records.
     /// `self`, grown from `old` once too often, widened: its numbers to their widened ranges and
     /// any word, its type widened; the sites it names stay, since they are finitely many.
     pub fn widened(mut self, old: Self) -> Self {
@@ -41,19 +42,39 @@ impl Slot {
         self
     }
 
+    /// A refinement can rule out every value on one edge. Neither the
+    /// discarded word nor its sites contribute to the other edge.
     pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
+        if self.ty == Type::NEVER {
+            return other;
+        }
+        if other.ty == Type::NEVER {
+            return self;
+        }
         let (left, right) = (self.beside(other), other.beside(self));
         let mut value = stage.join(left.value, right.value);
-        let immediate = |slot: Self| slot.ty != Type::NEVER && slot.ty.is_subtype(Type::IMMEDIATE);
+        let immediate = |slot: Self| slot.ty.is_subtype(Type::IMMEDIATE);
         match (immediate(self), immediate(other)) {
             (true, false) => value.points = other.value.points,
             (false, true) => value.points = self.value.points,
+            _ => {}
+        }
+        // The Numbers a word may be are those of the sides that may hold one: `undefined` beside a Number adds no
+        // NaN to them (its bits read as a binary64 are one), so a row's Number path reads the Number side's alone.
+        match (left.holds_numbers(), right.holds_numbers()) {
+            (true, false) => value.reals = left.value.reals(),
+            (false, true) => value.reals = right.value.reals(),
             _ => {}
         }
         Self {
             value,
             ty: self.ty.join(other.ty),
         }
+    }
+
+    /// Whether the slot may hold a Number: its reals then describe it.
+    fn holds_numbers(self) -> bool {
+        self.ty != Type::NEVER && !self.ty.is_subtype(Type::NUMBER.complement_languages())
     }
 
     /// `self` as a join with `other` reads it: an int32's word is its low 32 bits, which mean
@@ -100,10 +121,15 @@ pub enum AbstractControl {
     Raise(Register),
 }
 
+mod effects;
+pub use effects::{Access, Effect, LiteralChoice, TextPart};
+pub use super::abstract_arith::text_word;
+
 /// The abstract register file of one activation, and what the running row proved for its edges.
 #[derive(Clone, Debug)]
 pub struct AbstractFrame {
-    pub slots: Vec<Slot>,
+    pub(super) copies: copies::Copies,
+    pub slots: Registers,
     pub this: Slot,
     /// The types rows proved of registers along the edges of the jump they end in (`Frame::refine`).
     pub refinements: Vec<(Register, Type, Edge)>,
@@ -113,8 +139,8 @@ pub struct AbstractFrame {
     pub constants: Constants,
     /// The (function, pc) of the running row: its allocation site.
     pub at: (u32, u32),
-    /// The call site the running row reached, for the driver to realize (`CallFrame::call_helper`).
-    pub called: Option<super::Invocation>,
+    /// The current row's effect, consumed before the next row.
+    pub effect: Option<Effect>,
     /// The register whose tagged word a row read last, for a store that takes only the word
     /// (`Frame::store_capture`) to keep its type.
     pub tagged: Option<Slot>,
@@ -125,7 +151,7 @@ pub struct AbstractFrame {
     pub bounds: Vec<(Register, Reals, Edge)>,
     /// The bindings of one instance (`Abstract::single`) every path here stored before reaching
     /// it, its callers' paths included: a read of one sees no `undefined` it started as.
-    pub stored: Vec<super::abstract_bindings::Binding>,
+    pub stored: Vec<super::abstract_bindings::Stored>,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -142,7 +168,7 @@ impl std::fmt::Debug for Constants {
 /// the driver's bookkeeping, not facts.
 impl PartialEq for AbstractFrame {
     fn eq(&self, other: &Self) -> bool {
-        self.slots == other.slots && self.this == other.this && self.stored == other.stored
+        self.slots == other.slots && self.this == other.this && self.stored == other.stored && self.copies == other.copies
     }
 }
 
@@ -150,13 +176,14 @@ impl AbstractFrame {
     #[cold]
     pub fn new(registers: usize, this: Slot) -> Self {
         Self {
-            slots: vec![Slot::UNSET; registers],
+            copies: copies::Copies::default(),
+            slots: Registers::new(registers),
             this,
             refinements: Vec::new(),
             rounds: 0,
             constants: Constants::default(),
             at: (0, 0),
-            called: None,
+            effect: None,
             tagged: None,
             compared: NOTHING_COMPARED,
             bounds: Vec::new(),
@@ -208,23 +235,14 @@ impl AbstractFrame {
         let before = self.stored.len();
         self.stored.retain(|binding| other.stored.contains(binding));
         grew |= self.stored.len() != before;
-        // A slot joined with itself is itself: only the slots that differ reach the stage.
-        for (slot, incoming) in self.slots.iter_mut().zip(&other.slots) {
-            if *slot == *incoming {
-                continue;
-            }
-            let joined = slot.join(stage, *incoming);
-            grew |= joined != *slot;
-            *slot = joined;
-        }
+        grew |= self.copies.intersect(&other.copies);
+        grew |= self.slots.merge(&other.slots, |old, incoming| old.join(stage, incoming));
         grew
     }
 
-    /// Widens every word that grew since `before` to any word (its type widens in `join`).
-    pub fn widen(&mut self, before: &[Slot]) {
-        for (slot, old) in self.slots.iter_mut().zip(before) {
-            *slot = slot.widened(*old);
-        }
+    /// Widen only changed registers.
+    pub fn widen(&mut self, before: &Registers) {
+        self.slots.merge(before, Slot::widened);
     }
 
     /// Narrows `register` to `ty` for the successor of `edge` (a row's refinement).
@@ -234,6 +252,9 @@ impl AbstractFrame {
                 // A set of language types the test left (`!= null` on its other edge): the slot's values among them.
                 if let Some(bits) = ty.language_bits() {
                     slot.ty = slot.ty.retain_languages(bits);
+                    if slot.ty == Type::NEVER {
+                        *slot = Slot::UNSET;
+                    }
                 }
                 return;
             }
@@ -246,34 +267,7 @@ impl AbstractFrame {
     }
 }
 
-/// A Number constant as its machine word (an int32's low bits, else its binary64), as the closed
-/// frame holds it; any other constant as its value's bits, typed as its value alone types it where
-/// the constant keeps no type.
-pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
-    match constant.value.number_int32() {
-        Some(int) => (
-            AbstractValue::constant(u64::from(int as u32)),
-            Type::int(IntRange::singleton(int)),
-        ),
-        None if constant.value.as_number().is_some() => (
-            AbstractValue::constant(constant.value.to_bits()),
-            Type::NUMBER,
-        ),
-        // A string the build interns: its word is a pointer the program image places, so the solve
-        // keeps its type alone.
-        None if constant.ty.is_subtype(Type::language(crate::ValueType::String)) => {
-            let text = Slot::of_type(constant.ty);
-            (text.value, text.ty)
-        }
-        None => {
-            let ty = match constant.ty.is_any() {
-                true => Type::immediate(constant.value),
-                false => constant.ty,
-            };
-            (AbstractValue::constant(constant.value.to_bits()), ty)
-        }
-    }
-}
+pub use slots::constant_word;
 
 /// The int32 an int32 word may hold.
 fn int_type(value: AbstractValue) -> Type {
@@ -329,6 +323,7 @@ impl Frame<Abstract> for AbstractFrame {
         _miss: Option<()>,
     ) -> Option<(AbstractValue, Type)> {
         let read = self.local(stage, slot);
+        self.time_copy(stage, read);
         Some((read.value, read.ty))
     }
     fn store_local(
@@ -356,6 +351,7 @@ impl Frame<Abstract> for AbstractFrame {
         let Some(slot) = self.slots.get_mut(usize::from(register)) else {
             return;
         };
+        self.copies.forget(register);
         *slot = match stage.undecided() {
             false => Slot { value, ty },
             true => Slot {
@@ -363,6 +359,15 @@ impl Frame<Abstract> for AbstractFrame {
                 ty: slot.ty.join(ty),
             },
         };
+    }
+    fn move_register(&mut self, stage: &mut Abstract, to: Register, from: Register) -> AbstractValue {
+        let slot = self.slot(from);
+        self.time_copy(stage, slot);
+        if to != from {
+            self.write(stage, to, slot.value, slot.ty);
+            self.copied(stage, slot, from, to);
+        }
+        slot.value
     }
     fn this(&mut self, _stage: &mut Abstract) -> AbstractValue {
         self.this.value
@@ -389,14 +394,30 @@ impl Frame<Abstract> for AbstractFrame {
         let objects = Type::language(crate::ValueType::Object)
             .join(Type::language(crate::ValueType::Function));
         Some(match slot.ty {
+            ty if ty == Type::language(crate::ValueType::Boolean) => slot.presence(),
             ty if ty.is_subtype(Type::NULLISH) => AbstractCond::False,
             ty if ty.is_subtype(objects) => AbstractCond::True,
             _ => AbstractCond::Unknown,
         })
     }
+    fn truthiness_under(
+        &mut self,
+        stage: &mut Abstract,
+        register: Register,
+        rule: super::TruthRule,
+    ) -> Option<AbstractCond> {
+        if rule == super::TruthRule::Coercive {
+            return self.truthiness(stage, register);
+        }
+        Some(self.slot(register).presence())
+    }
+
     fn branch(&mut self, stage: &mut Abstract, condition: AbstractCond) -> AbstractControl {
         if let Some(pending) = stage.take_pending() {
             self.relation_edges(pending);
+        }
+        if self.effect.is_none() {
+            self.effect = condition.known().map(Effect::Branch);
         }
         AbstractControl::Branch(condition)
     }
@@ -424,25 +445,4 @@ impl Frame<Abstract> for AbstractFrame {
     }
 }
 
-impl super::PropertyFrame<Abstract> for AbstractFrame {
-    type Plans = super::NoPlans;
-    fn plans(&self) -> super::NoPlans {
-        super::NoPlans
-    }
-}
-
-impl super::GlobalFrame<Abstract> for AbstractFrame {}
-/// A call is the driver's to realize (`abstract_program`): the row's decoded site is recorded and
-/// its result defined there.
-impl super::CallFrame<Abstract> for AbstractFrame {
-    fn call_helper(
-        &mut self,
-        _stage: &mut Abstract,
-        site: &super::Invocation,
-        _direct: Option<AbstractValue>,
-    ) -> Option<AbstractValue> {
-        self.called = Some(*site);
-        Some(AbstractValue::TOP)
-    }
-}
-impl super::EnvironmentFrame<Abstract> for AbstractFrame {}
+mod answers;

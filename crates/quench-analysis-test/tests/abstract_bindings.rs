@@ -80,6 +80,34 @@ fn a_called_script_function_is_entered_with_its_arguments() {
 }
 
 #[test]
+fn only_the_single_activation_has_a_program_wide_cell() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let source = "function owner(n) { var x = 7; function get() { return x; } return get(); } owner(1);";
+    let store = |effect| matches!(effect, Some(Effect::Environment { write: true, .. }));
+    let once = common::solved(source, "owner");
+    assert!(once.before.iter().flatten().any(|frame| store(frame.effect)));
+    let nested = solved_from_script(source, "owner");
+    assert!(!nested.before.iter().flatten().any(|frame| store(frame.effect)));
+}
+
+#[test]
+fn opening_a_dead_zone_needs_the_plain_local_proof_to_disappear() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    for (body, safe) in [("let x = 7; return x;", true), ("return x; let x = 7;", false)] {
+        let source = format!("(function step(a,b,c,d,e) {{ {body} }});");
+        let solved = common::solved(&source, "step");
+        let slot = solved.before.iter().flatten().find_map(|frame| match frame.effect {
+            Some(Effect::Open(slot)) => Some(slot),
+            _ => None,
+        }).expect("opening the dead zone must be recorded");
+        let program = quench_runtime::Engine::specialize(&source, "abstract.js").unwrap();
+        let function = program.function(common::named(&program, "step"));
+        assert_eq!(function.plain_local(&program, usize::from(slot)), safe);
+        assert_eq!(function.written_frame_slots(&program).slot(slot).is_some(), safe);
+    }
+}
+
+#[test]
 fn a_script_var_a_function_adds_a_fraction_to_settles() {
     let returned =
         solved_from_script("var x = 0; function step() { x = x + 0.5; return x; } step();", "step").returned;
@@ -92,3 +120,17 @@ fn a_sum_of_a_number_and_undefined_is_a_number() {
     assert!(returned.ty.is_subtype(Type::NUMBER), "f returns {returned:?}");
 }
 
+
+#[test]
+fn an_int32_beside_undefined_keeps_its_int32s() {
+    let returned = solved_from_script("function f(k) { var u = k > 0 ? 3 : undefined; return u; } f(3); f(-1);", "f").returned;
+    let optional = Type::NUMBER.join(Type::language(ValueType::Undefined));
+    assert_eq!(returned.ty, optional, "f returns {returned:?}");
+    assert!(returned.value.reals().int32().is_some(), "f returns {returned:?}");
+}
+
+#[test]
+fn undefined_plus_one_beside_an_int32_may_be_nan() {
+    let returned = solved_from_script("function f(k) { var u = k > 0 ? 3 : undefined; return u + 1; } f(3); f(-1);", "f").returned;
+    assert!(returned.value.reals().nan, "f returns {returned:?}");
+}

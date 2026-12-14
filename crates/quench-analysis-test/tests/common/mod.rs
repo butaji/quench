@@ -2,13 +2,12 @@
 
 #![allow(dead_code)]
 
-use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::{self, DecodeContext};
-use quench_runtime::{Engine, ResidualProgram, Value};
+use quench_runtime::{Engine, ResidualProgram};
 
 /// The function of `program` named `name`.
 pub fn named(program: &ResidualProgram, name: &str) -> usize {
@@ -34,7 +33,7 @@ pub fn solved_from_script(source: &str, name: &str) -> Solved {
 }
 
 /// The solve of function `name`, the program entered at function `entry` (the script where none).
-fn solve(source: &str, entry: Option<&str>, name: &str) -> Solved {
+pub fn solve(source: &str, entry: Option<&str>, name: &str) -> Solved {
     let program =
         Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"));
     let (start, index) = (
@@ -44,16 +43,7 @@ fn solve(source: &str, entry: Option<&str>, name: &str) -> Solved {
     let function = program.function(start);
     let mut entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
     entry.slots.fill(Slot::ANY);
-    let constant_at = |index: usize| {
-        let value = match program.constants.get(index)? {
-            Constant::Number(number) => Value::number(*number),
-            Constant::Boolean(boolean) => Value::boolean(*boolean),
-            Constant::Null => Value::NULL,
-            Constant::Undefined => Value::UNDEFINED,
-            _ => return None,
-        };
-        Some(staged::Constant::untyped(value))
-    };
+    let constant_at = |index| staged::Constant::from_pool(&program, index);
     let context = DecodeContext {
         constant_at: Some(&constant_at),
         ..DecodeContext::of(&program)

@@ -7,130 +7,37 @@ use quench_layers::engine::closed_code::frontend::{Builder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
-use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::abstract_frame::{Snapshot, Slot};
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::typed_ir::{Reals, Type};
 
-/// The representation the solve proves of a value it holds in `slot`: `None` where no path defines it (unset),
-/// `Err` where no one word holds every value it may be.
-pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
-    if slot == Slot::UNSET {
-        return Ok(None);
-    }
-    if closure(stage, slot).is_some() || host(stage, slot).is_some() || stage.realm_held(slot) {
-        return Ok(Some(Rep::Static));
-    }
-    let integral = slot.ty.is_subtype(Type::NUMBER) && slot.value.reals().int32().is_some();
-    if slot.ty.int_range().is_some() || integral {
-        return Ok(Some(Rep::Int32));
-    }
-    if slot.ty.is_subtype(Type::NUMBER) {
-        return Ok(Some(Rep::Float64));
-    }
-    if slot
-        .ty
-        .is_subtype(Type::language(quench_runtime::ValueType::Boolean))
-    {
-        return Ok(Some(Rep::Byte));
-    }
-    if slot.value.word.as_constant().is_some() || slot.ty.body_index().is_some() {
-        return Ok(Some(Rep::Static));
-    }
-    // An object of the program's sites is its record's address; `null` and `undefined` are words below every one.
-    let objects = [
-        quench_runtime::ValueType::Object,
-        quench_runtime::ValueType::Undefined,
-        quench_runtime::ValueType::Null,
-    ]
-    .map(Type::language)
-    .into_iter()
-    .fold(Type::NEVER, Type::join);
-    if slot.ty != Type::NEVER && slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
-        return Ok(Some(Rep::Word));
-    }
-    // A string is its string value's word (`replay_support::text`), as `undefined` and `null` are words too.
-    let texts = [
-        quench_runtime::ValueType::String,
-        quench_runtime::ValueType::Undefined,
-        quench_runtime::ValueType::Null,
-    ]
-    .map(Type::language)
-    .into_iter()
-    .fold(Type::NEVER, Type::join);
-    if slot.ty != Type::NEVER && slot.ty.is_subtype(texts) {
-        return Ok(Some(Rep::Word));
-    }
-    Err(format!("a value of type {:?} no one word holds", slot.ty))
-}
+pub(super) use quench_layers::engine::closed::{int32_slot, rep_of, text_word};
+use quench_layers::engine::closed::{join, optional};
 
-/// The one host object a value names where the solve proves it one (`abstract_host`): the host holds it, so no word
-/// carries it, and the reads of it are the support object's edges.
-pub(super) fn host(
-    stage: &Abstract,
-    slot: Slot,
-) -> Option<quench_runtime::staged::abstract_host::HostObject> {
-    let sites = stage.sites(slot.value);
-    let first = stage.host(*sites.first()?)?;
-    sites
-        .iter()
-        .all(|&site| stage.host(site) == Some(first))
-        .then_some(first)
-}
-
-/// The one function a value names where the solve proves it a closure of one function alone: the build holds it
-/// whole (its environment is the program's own), so no word carries it.
-pub(super) fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
-    let mut functions = stage
-        .sites(slot.value)
-        .iter()
-        .map(|&site| match stage.allocation(site) {
-            quench_runtime::staged::Allocation::Closure { function } => Some(function),
-            _ => None,
-        });
-    let first = functions.next()??;
-    functions
-        .all(|function| function == Some(first))
-        .then_some(first)
-}
-
-/// The representation holding both `a` and `b`: an int32 widens to a binary64; a value the build holds whole
-/// joins only another.
-pub(super) fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
-    Ok(match (a, b) {
-        (None, other) | (other, None) => other,
-        (Some(a), Some(b)) if a == b => Some(a),
-        // A value the build holds whole is never written (`Homes::write` skips it) and every read of it folds by
-        // its fact where it is read (`Registers::held`), so a register that also holds words elsewhere keeps their
-        // home.
-        (Some(Rep::Static), other) | (other, Some(Rep::Static)) => other,
-        (Some(Rep::Int32 | Rep::Float64), Some(Rep::Int32 | Rep::Float64)) => Some(Rep::Float64),
-        (Some(a), Some(b)) => return Err(format!("a register holds both {a:?} and {b:?}")),
-    })
-}
-
-/// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte. A register
+/// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, an
+/// int32-or-`undefined`. A register
 /// the bytecode reuses for an int32 here and a binary64 there keeps both Number homes, so each read takes the one its
 /// slot proves and an int32 never travels through a binary64 it must convert back.
-const CLASSES: usize = 4;
+const CLASSES: usize = 5;
 /// The classes of the two Number homes, each written beside the other (`Registers::write`).
 const INT32: usize = 0;
 const FLOAT64: usize = 1;
+/// The class of an object's or string's word.
+const WORD: usize = 2;
+/// The class of a boolean's byte.
+const BYTE: usize = 3;
+/// The class of an int32-or-`undefined` (`Rep::Optional`), kept beside the Number homes.
+const OPTIONAL: usize = 4;
 
 fn class(rep: Rep) -> Option<usize> {
     match rep {
         Rep::Int32 => Some(INT32),
         Rep::Float64 => Some(FLOAT64),
-        Rep::Word | Rep::Optional => Some(2),
-        Rep::Byte => Some(3),
+        Rep::Word => Some(WORD),
+        Rep::Optional => Some(OPTIONAL),
+        Rep::Byte => Some(BYTE),
         Rep::Static => None,
     }
-}
-
-/// Whether the solve proves the value it holds in `slot` an int32, the proof `rep_of` takes.
-pub(super) fn int32_slot(slot: Slot) -> bool {
-    let number = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::NUMBER);
-    number && (slot.ty.int_range().is_some() || slot.value.reals().int32().is_some())
 }
 
 /// The class of the value the solve holds in `slot`: a Number's by the proof `rep_of` takes for an int32.
@@ -141,9 +48,11 @@ fn class_of_slot(slot: Slot) -> usize {
     } else if number {
         FLOAT64
     } else if slot.ty == Type::language(quench_runtime::ValueType::Boolean) {
-        3
+        BYTE
+    } else if slot.ty == optional() {
+        OPTIONAL
     } else {
-        2
+        WORD
     }
 }
 
@@ -186,18 +95,15 @@ impl Reps {
             FLOAT64 => self.classes[INT32],
             _ => None,
         };
-        self.one().or_else(|| self.classes[at].or(other)).or_else(|| self.number())
+        self.classes[at].or(other).or_else(|| {
+            if self.held { Some(Rep::Static) } else { self.one().or_else(|| self.number()) }
+        })
     }
 
     /// The binary64 home of a register that keeps only Number homes, which holds every value it is defined with.
     fn number(&self) -> Option<Rep> {
-        let numbers = self.classes[2..].iter().all(Option::is_none) && !self.held;
+        let numbers = [WORD, BYTE].iter().all(|&at| self.classes[at].is_none()) && !self.held;
         numbers.then_some(self.classes[FLOAT64]).flatten()
-    }
-
-    /// Whether some home of the register keeps `rep`.
-    pub(super) fn keeps(&self, rep: Rep) -> bool {
-        self.classes.contains(&Some(rep)) || (rep == Rep::Static && self.one() == Some(Rep::Static))
     }
 }
 
@@ -212,27 +118,22 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
     })
 }
 
-/// The variable of `vars` that keeps a value of representation `rep`: its class's, a Number's other Number home, or
-/// the register's only one.
-pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    own_var(vars, rep).or_else(|| {
-        let mut kept = vars.iter().flatten();
-        match (kept.next(), kept.next()) {
-            (Some(&only), None) => Some(only),
-            _ => None,
-        }
-    })
+fn beside(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
+    match rep {
+        Rep::Int32 => vars[FLOAT64].or(vars[OPTIONAL]),
+        Rep::Float64 => vars[INT32].or(vars[OPTIONAL]),
+        Rep::Optional => vars[INT32].or(vars[FLOAT64]),
+        Rep::Word => vars[OPTIONAL],
+        _ => None,
+    }
 }
 
-/// The home of `rep`'s own class among `vars`, or the other Number home for a Number.
-fn own_var(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    let other = match rep {
-        Rep::Int32 => vars[FLOAT64],
-        Rep::Float64 => vars[INT32],
-        _ => None,
-    };
-    class(rep).and_then(|at| vars[at]).or(other)
+/// Number definitions and absent words may share the optional integer home.
+/// A register reused for a static value must leave unrelated variables alone.
+pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
+    class(rep).and_then(|at| vars[at]).or_else(|| beside(vars, rep))
 }
+
 
 /// Defines a register's homes `vars` with `value` of representation `rep`: its class's home, and the other Number
 /// home beside it (an int32 widened, a binary64 narrowed), so whichever home a later read's slot names holds the value.
@@ -242,24 +143,38 @@ pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, r
     let Some((variable, home)) = var_for(vars, rep) else {
         return Ok(());
     };
-    let converted = |builder: &mut Builder<'_>, home: Rep| match (rep, home) {
-        (rep, home) if rep == home => Ok(value),
-        (Rep::Int32, Rep::Float64) => Ok(code::widen(builder, value)),
-        (Rep::Float64, Rep::Int32) => Ok(code::narrow(builder, value)),
-        (_, home) => Err(home),
-    };
-    let first = converted(builder, home)?;
+    let first = convert(builder, value, rep, home)?;
     builder.def_var(variable, first);
-    let beside = match home {
-        Rep::Int32 => vars[FLOAT64],
-        Rep::Float64 => vars[INT32],
-        _ => None,
-    };
-    if let Some((variable, home)) = beside {
-        let second = converted(builder, home)?;
+    // The homes kept beside one of a Number: the other Number home, and the int32-or-`undefined` home.
+    let numbers = |&(other, rep): &(Variable, Rep)| other != variable && matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional);
+    let beside = [INT32, FLOAT64, OPTIONAL].map(|at| vars[at].filter(numbers));
+    let number = matches!(home, Rep::Int32 | Rep::Float64 | Rep::Optional);
+    for (variable, home) in beside.into_iter().flatten().filter(|_| number) {
+        let second = convert(builder, value, rep, home)?;
         builder.def_var(variable, second);
     }
     Ok(())
+}
+
+/// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64
+/// narrowed, either as the int32-or-`undefined` word, that word as a Number, `undefined`'s or `null`'s word as its
+/// absent int32. A narrowed value is read only where the solve proves it an int32, so the truncation is exact.
+/// `Err` names a home a value of another class reaches.
+pub(super) fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep) -> Result<ir::Value, Rep> {
+    Ok(match (rep, home) {
+        (rep, home) if rep == home => value,
+        (Rep::Int32, Rep::Float64) => code::widen(builder, value),
+        (Rep::Float64, Rep::Int32) => code::narrow(builder, value),
+        (Rep::Int32, Rep::Optional) => code::optional_of_int32(builder, value),
+        (Rep::Float64, Rep::Optional) => code::optional_of_number(builder, value),
+        (Rep::Optional, Rep::Float64) => code::optional_number(builder, value),
+        (Rep::Optional, Rep::Int32) => {
+            let number = code::optional_number(builder, value);
+            code::narrow(builder, number)
+        }
+        (Rep::Word, Rep::Optional) => code::optional_of_absent(builder, value),
+        (_, home) => return Err(home),
+    })
 }
 
 /// The machine type of a register of representation `rep` (`None`: no word).
@@ -287,13 +202,14 @@ fn fitted(slot: Slot, rep: Rep) -> Slot {
 
 /// The registers of the function being defined, before one step.
 pub(super) struct Registers<'a> {
-    pub(super) program: &'a ResidualProgram,
+    pub(super) locals: &'a mut quench_layers::engine::closed::Locals,
+    pub(super) module: &'a super::module::Module<'a>,
     /// Each register's variables, one per class of representation it keeps.
     pub(super) vars: &'a [Vars],
     /// Each register's representations.
     pub(super) reps: &'a [Reps],
     /// The solve's frame before the step.
-    pub(super) before: &'a AbstractFrame,
+    pub(super) before: &'a Snapshot,
     /// Why a write found no home for its value, if one did.
     pub(super) refused: Option<String>,
     /// The function's `this`, a record's address, where it takes one.
@@ -326,7 +242,7 @@ impl Registers<'_> {
         builder: &mut Builder<'_>,
         register: Register,
     ) -> Option<Option<(ir::Value, Rep)>> {
-        let (_, home) = self.home(register)?;
+        let home = self.fact(register);
         let slot = *self.before.slots.get(usize::from(register))?;
         let constant = slot.value.word.as_constant().is_some();
         let words = |ty: quench_runtime::ValueType| slot.ty == Type::language(ty);
@@ -349,32 +265,38 @@ impl Registers<'_> {
         builder: &mut Builder<'_>,
         index: usize,
     ) -> Option<(ir::Value, Rep)> {
-        let constant = super::module::constant_at(self.program, index)?;
-        let value = constant.value;
-        if let Some(number) = value.as_number() {
-            let int = number as i32;
-            if f64::from(int) == number && !(number == 0.0 && number.is_sign_negative()) {
-                return Some((
-                    code::constant(builder, types::I32, i64::from(int)),
-                    Rep::Int32,
-                ));
-            }
-            return Some((code::number(builder, number), Rep::Float64));
+        let constant = quench_runtime::staged::Constant::from_pool(self.module.program, index)?;
+        if let Some(index) = constant.string_index {
+            return Some((self.string_address(builder, index)?, Rep::Word));
         }
-        if let Some(boolean) = value.as_bool() {
-            return Some((
-                code::constant(builder, types::I8, i64::from(boolean)),
-                Rep::Byte,
-            ));
-        }
-        if value.is_null() {
-            return Some((code::absent(builder, Absent::Null), Rep::Word));
-        }
-        value.is_undefined().then(|| (code::absent(builder, Absent::Undefined), Rep::Word))
+        quench_layers::engine::closed::immediate(builder, constant.immediate()?)
     }
 }
 
 impl Homes for Registers<'_> {
+    fn snapshot(&self) -> Option<&Snapshot> {
+        Some(self.before)
+    }
+
+    fn string_address(&self, builder: &mut Builder<'_>, index: u32) -> Option<ir::Value> {
+        Some(super::module::data_address(builder, self.module.string_data(index as usize)?))
+    }
+
+    fn text_contents_equal(&self, builder: &mut Builder<'_>, words: [ir::Value; 2]) -> Option<ir::Value> {
+        Some(self.module.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
+    }
+
+    fn proven_type(&self, register: Register) -> Option<Type> {
+        self.before.slots.get(usize::from(register)).map(|slot| slot.ty)
+    }
+
+    fn int32_home(&self, operand: Operand) -> bool {
+        match operand.register_index() {
+            Some(reg) => self.reps.get(usize::from(reg)).and_then(Reps::one) == Some(Rep::Int32),
+            None => constant_is_int32(self.module.program, operand),
+        }
+    }
+
     fn this(&mut self, _builder: &mut Builder<'_>) -> Option<ir::Value> {
         self.this
     }
@@ -407,7 +329,7 @@ impl Homes for Registers<'_> {
                     return held;
                 }
                 let (variable, rep) = self.home(register)?;
-                            Some((builder.use_var(variable), rep))
+                Some((builder.use_var(variable), rep))
             }
             OperandKind::Constant => self.constant(builder, usize::from(operand.payload())),
             _ => None,
@@ -422,15 +344,12 @@ impl Homes for Registers<'_> {
         rep: Rep,
     ) {
         let at = usize::from(register);
-            // A definition of a value the build holds whole (`undefined` beside int32 definitions) keeps no word where no
-        // home of its class exists: its readers fold it by fact (`held`).
-        let homeless = class(rep).is_some() && self.vars.get(at).is_some_and(|vars| own_var(vars, rep).is_none());
-        if homeless && self.reps.get(at).is_some_and(|reps| reps.held) {
+        if rep == Rep::Static {
             return;
         }
         let Some(vars) = self.vars.get(at).filter(|vars| var_for(vars, rep).is_some()) else {
-            let held = self.reps.get(at).is_some_and(|reps| reps.one() == Some(Rep::Static));
-            if rep != Rep::Static && !held {
+            // Constants without a residual home are rematerialized by `held`.
+            if !self.reps.get(at).is_some_and(|reps| reps.held) {
                 self.refused = Some(format!("register {register} has no home for a {rep:?}"));
             }
             return;
@@ -449,6 +368,10 @@ impl Homes for Registers<'_> {
         let (value, rep) = self.read(builder, Operand::register(source))?;
         self.write(builder, destination, value, rep);
         Some(value)
+    }
+
+    fn locals(&mut self) -> Option<&mut quench_layers::engine::closed::Locals> {
+        Some(self.locals)
     }
 
     fn register_count(&self) -> usize {
@@ -476,12 +399,8 @@ impl Homes for Registers<'_> {
 
 /// Whether the program's constant `operand` is an int32 (not `-0`).
 pub(super) fn constant_is_int32(program: &ResidualProgram, operand: Operand) -> bool {
-    if operand.kind() != Some(OperandKind::Constant) {
-        return false;
-    }
-    super::module::constant_at(program, usize::from(operand.payload()))
-        .and_then(|constant| constant.value.as_number())
-        .is_some_and(|number| {
-            f64::from(number as i32) == number && !(number == 0.0 && number.is_sign_negative())
-        })
+    operand.constant_index()
+        .and_then(|index| quench_runtime::staged::Constant::from_pool(program, usize::from(index)))
+        .and_then(|constant| constant.immediate()?.number_int32())
+        .is_some()
 }

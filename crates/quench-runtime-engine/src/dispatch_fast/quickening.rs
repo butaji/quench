@@ -73,6 +73,7 @@ impl<'s> SiteEdge<'s> {
 }
 
 impl Projection for Quickening {
+    type Program = Program;
     const TIER: Tier = Tier::Interp;
     type Residual = LaneRow;
     type Refusal = NoForm;

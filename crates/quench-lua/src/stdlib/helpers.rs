@@ -81,7 +81,7 @@ pub(crate) fn opt_float_arg(
     }
     if let Some(bytes) = extract_lua_bytes(cx, val)? {
         let s = String::from_utf8_lossy(&bytes);
-        return Ok(super::helpers_num::parse_lua_number_str(s.trim()).map(|n| match n {
+        return Ok(super::base::NUMBER_PARSER.parse(&s).map(|n| match n {
             LuaNum::Int(i) => i as f64,
             LuaNum::Float(f) => f,
         }));
@@ -89,11 +89,7 @@ pub(crate) fn opt_float_arg(
     Ok(None)
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum LuaNum {
-    Int(i64),
-    Float(f64),
-}
+pub(crate) use quench_runtime::staged::host_rows::ParsedNumber as LuaNum;
 
 pub(crate) fn opt_lua_num(
     cx: &mut NativeContext<'_>,
@@ -106,7 +102,7 @@ pub(crate) fn opt_lua_num(
         return Ok(Some(LuaNum::Float(cx.to_number(val)?)));
     }
     if let Some(bytes) = extract_lua_bytes(cx, val)? {
-        return Ok(super::helpers_num::parse_lua_number_str(String::from_utf8_lossy(&bytes).trim()));
+        return Ok(super::base::NUMBER_PARSER.parse(&String::from_utf8_lossy(&bytes)));
     }
     Ok(None)
 }
@@ -196,16 +192,12 @@ pub(crate) fn host_ret(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId
 pub(crate) fn host_ret_tail(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let last_count = cx.last_return_count();
     let extra = cx.take_extra_returns();
-    if args.is_empty() {
+    let Some((window, extra)) = quench_runtime::staged::host_rows::trailing_returns(args, last_count, &extra) else {
         return cx.return_multiple(&[]);
-    }
-    let prefix = &args[..args.len() - 1];
-    let mut out = Vec::with_capacity(prefix.len() + usize::from(last_count > 0) + extra.len());
-    out.extend_from_slice(prefix);
-    if last_count > 0 {
-        out.push(args[args.len() - 1]);
-        out.extend_from_slice(&extra);
-    }
+    };
+    let mut out = Vec::with_capacity(window.len() + extra.len());
+    out.extend_from_slice(window);
+    out.extend_from_slice(extra);
     cx.return_multiple(&out)
 }
 
@@ -240,22 +232,13 @@ pub(crate) fn host_take_extra1(cx: &mut NativeContext<'_>, _this: RootId, _args:
 pub(crate) fn host_pack_tail(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let last_count = cx.last_return_count();
     let extra = cx.take_extra_returns();
-    let Some((&tail_first, prefix)) = args.split_last() else {
+    let Some((window, extra)) = quench_runtime::staged::host_rows::trailing_returns(args, last_count, &extra) else {
         return Ok(cx.create_indexed_table(0, false));
     };
-    let tail_total = if last_count == 0 { 0 } else { 1 + extra.len() };
-    let arr = cx.create_indexed_table(prefix.len() + tail_total, false);
-    for (i, &v) in prefix.iter().enumerate() {
+    let arr = cx.create_indexed_table(window.len() + extra.len(), false);
+    for (i, &v) in window.iter().chain(extra).enumerate() {
         let k = cx.exact_int64(i as i64);
         cx.raw_set(arr, k, v)?;
-    }
-    if tail_total > 0 {
-        let k = cx.exact_int64(prefix.len() as i64);
-        cx.raw_set(arr, k, tail_first)?;
-        for (i, &v) in extra.iter().enumerate() {
-            let ki = cx.exact_int64((prefix.len() + 1 + i) as i64);
-            cx.raw_set(arr, ki, v)?;
-        }
     }
     Ok(arr)
 }

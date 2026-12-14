@@ -174,20 +174,23 @@ impl Vm {
 
     /// `PackTrailingReturns` of `args`, whose last is the first value of the call before it.
     fn intrinsic_pack_trailing_returns(&mut self, args: &[Value]) -> Option<Value> {
-        let (&first, leading) = args.split_last()?;
-        let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT]>::from_slice(leading);
-        if self.last_return_count() != 0 {
-            values.push(first);
-            values.extend_from_slice(&self.call.extra_returns);
-        }
+        let (window, extra) = crate::staged::host_rows::trailing_returns(
+            args,
+            self.last_return_count(),
+            &self.call.extra_returns,
+        )?;
+        let elements = if extra.is_empty() {
+            ArrayElements::from_slice(window)
+        } else {
+            let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT]>::from_slice(window);
+            values.extend_from_slice(extra);
+            ArrayElements::from_slice(&values)
+        };
         self.reset_extra_returns_if_set();
         // The array the host function makes (`NativeContext::create_indexed_table`): a zero-based
         // Array, which the spread call (`CallArray`) reads as its argument list.
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        Some(
-            self.heap
-                .alloc_fresh_array(prototype, ArrayElements::from_slice(&values)),
-        )
+        Some(self.heap.alloc_fresh_array(prototype, elements))
     }
 
     fn intrinsic_raw_next(&mut self, args: &[Value]) -> Option<Value> {

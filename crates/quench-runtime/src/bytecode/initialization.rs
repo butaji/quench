@@ -51,6 +51,26 @@ impl InitializedSlot {
 }
 
 impl Function {
+    /// Frame slots that can start without a value in SSA. The same analysis
+    /// used for register promotion must prove a store before every read,
+    /// including reads fused into a field access or a handler.
+    pub fn written_frame_slots(&self, program: &super::ResidualProgram) -> Initialized {
+        let mut candidates = BitSet::new(usize::from(self.locals));
+        for row in self.instructions_of(|op| op.traits().has(Traits::FRAME_LOCAL_STORE)) {
+            let slot = row.local_slot();
+            if self.plain_local(program, slot) && !self.local_slot_uses_environment(slot) {
+                candidates.insert(slot);
+            }
+        }
+        Initialized(initialized_before_reads(
+            self,
+            &program.superinstructions,
+            &candidates,
+            &candidates,
+            &FlowCell::new(),
+        ))
+    }
+
     /// The definite-initialization edge fact of this function's local slots (`Initialized`): a slot no
     /// `InitializeTdz` names starts initialized (`undefined`) and stays so; a slot one names is initialized
     /// where no read can reach it while maybe-uninitialized (`initialized_before_reads`).

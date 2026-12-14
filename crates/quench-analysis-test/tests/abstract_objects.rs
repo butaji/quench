@@ -108,6 +108,270 @@ fn an_arguments_object_holds_what_its_call_passed() {
 }
 
 #[test]
+fn a_literal_key_passed_to_a_function_selects_one_closure() {
+    let source = "function first() { return 3; } function second() { return 7; }
+                  var table = {};
+                  var a = 'one', b = 'two';
+                  table[a] = first; table[b] = second;
+                  function load(k) { return table[k](); } load('two');";
+    returns_number(solved_from_script(source, "load"), "load", 7);
+}
+
+#[test]
+fn a_literal_key_reads_its_named_field() {
+    let source = "function pick(o, k) { return o[k]; } pick({a: 3, b: 4}, 'a');";
+    returns_number(solved_from_script(source, "pick"), "pick", 3);
+}
+
+#[test]
+fn a_numeric_string_store_reaches_an_element_read() {
+    entered(
+        "function f() { return 4; } var a = []; var k = '1'; a[k] = f; a[1]();",
+        "f",
+    );
+}
+
+#[test]
+fn joining_distinct_literal_keys_keeps_both_possible_targets() {
+    let source = "function f() { return 3; } function g() { return 4; }
+                  var o = {a: f, b: g};
+                  function call(k) { return o[k](); } call('a'); call('b');";
+    entered(source, "f");
+    entered(source, "g");
+}
+
+#[test]
+fn joining_literal_keys_excludes_unrelated_properties() {
+    let source = "function pick(k) { return table[k]; }
+                  var table = {a: 7, b: 7, other: 99};
+                  pick('a'); pick('b');";
+    returns_number(solved_from_script(source, "pick"), "pick", 7);
+}
+
+#[test]
+fn an_array_call_defers_its_result_until_the_arguments_are_read() {
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    use quench_runtime::staged::{self, Arguments, Operation, Passing, Step};
+    let mut frame = AbstractFrame::new(3, Slot::ANY);
+    let mut stage = Abstract::default();
+    let list = Slot::of_type(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object));
+    frame.slots[2] = list;
+    let call = |passing| Operation::SpreadCall {
+        destination: 2,
+        callee: 0,
+        receiver: 1,
+        arguments: Arguments::Window { first: 2, count: 1 },
+        passing,
+    };
+    let answer = staged::step(&mut stage, &mut frame, call(Passing::Array));
+    assert!(matches!(answer, Step::Value(_)));
+    let Some(quench_runtime::staged::abstract_frame::Effect::Call(site, array)) = frame.effect.take() else {
+        panic!("expected deferred array call");
+    };
+    assert_eq!(array, Some(site.result));
+    assert_eq!(frame.slots[2], list);
+    let spread = staged::step(&mut stage, &mut frame, call(Passing::Iterable));
+    assert!(matches!(spread, Step::Unresolved));
+    assert!(frame.effect.is_none());
+}
+
+#[test]
+fn a_console_alias_keeps_the_host_result() {
+    let source = "function run() { const write = console.log; return write(5); } run();";
+    let returned = solved_from_script(source, "run").returned;
+    assert_eq!(
+        returned.value.word.as_constant(),
+        Some(quench_runtime::Value::UNDEFINED.to_bits())
+    );
+}
+
+#[test]
+fn a_local_console_uses_its_own_method() {
+    let source = "function run(console) { return console.log(); }
+                  run({ log: function () { return 7; } });";
+    returns_number(solved_from_script(source, "run"), "run", 7);
+}
+
+#[test]
+fn a_replaced_host_method_cannot_fold_to_the_original() {
+    let source = "function replacement() { return 7; }
+                  console.log = replacement; console.log();";
+    entered(source, "replacement");
+}
+
+#[test]
+fn named_effects_keep_the_receiver_only_on_the_accessing_row() {
+    use quench_runtime::staged::abstract_frame::{Access, Effect};
+    let solved = common::solved(
+        "function step(){ var x = {}; x.answer = 42; return x.answer; }",
+        "step",
+    );
+    let mut effects = solved.before.iter().flatten().filter_map(|frame| frame.effect);
+    assert!(matches!(effects.next(), Some(Effect::EmptyRecord(_))));
+    let Some(Effect::Field { base, atom, access: Access::Store(_) }) = effects.next() else {
+        panic!("missing named store");
+    };
+    let Some(Effect::Field { base: read, atom: key, access: Access::Read(_) }) = effects.next() else {
+        panic!("missing named read");
+    };
+    assert_eq!((base, atom), (read, key));
+    assert!(effects.next().is_none());
+    assert!(solved.entries.iter().flatten().all(|entry| entry.effect.is_none()));
+}
+
+#[test]
+fn a_method_keeps_the_function_the_row_resolved() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    use quench_runtime::{ValueType, typed_ir::Type};
+    let solved = common::solved(
+        "function step(){ var x = { f: function(){ return 4; } }; return x.f(); }",
+        "step",
+    );
+    let callee = solved.before.iter().flatten().find_map(|frame| match frame.effect {
+        Some(Effect::Callee(value)) => Some(value),
+        _ => None,
+    }).expect("the method call must retain its target");
+    assert!(callee.ty.is_subtype(Type::language(ValueType::Function)));
+    assert_ne!(callee.ty, Type::NEVER);
+}
+
+#[test]
+fn release_visits_each_reachable_closure_once_across_cycles_and_new_stores() {
+    use quench_runtime::staged::Allocation;
+    use quench_runtime::staged::abstract_frame::Slot;
+    use quench_runtime::staged::abstract_stage::Abstract;
+    use quench_runtime::{ValueType, typed_ir::Type};
+
+    let mut stage = Abstract::default();
+    let mut closure = |function| Slot {
+        value: stage.allocate((0, function), Allocation::Closure { function }),
+        ty: Type::language(ValueType::Function),
+    };
+    let first = closure(0);
+    for i in 1..130 {
+        closure(i);
+    }
+    let last = closure(130);
+    let later = closure(131);
+    stage.named_store(first, 0, last);
+    stage.named_store(last, 0, first);
+    stage.release([first]);
+    assert_eq!(stage.take_released(), vec![0, 130]);
+    stage.release([last]);
+    assert!(stage.take_released().is_empty());
+    stage.named_store(last, 1, later);
+    assert_eq!(stage.take_released(), vec![131]);
+}
+
+#[test]
+fn a_keyed_store_initializes_a_named_read_through_an_alias() {
+    let source = "var table = {}, key = 'answer'; table[key] = 7;
+                  function read(alias) { return alias.answer; } read(table);";
+    returns_number(solved_from_script(source, "read"), "read", 7);
+}
+
+#[test]
+fn a_named_store_initializes_a_keyed_read_in_the_callee() {
+    let source = "var table = {}; table.answer = 7;
+                  function read(k) { return table[k]; } read('answer');";
+    returns_number(solved_from_script(source, "read"), "read", 7);
+}
+
+#[test]
+fn a_read_before_initialization_keeps_the_missing_case() {
+    let source = "var table = {}; function read() { return table.answer; }
+                  read(); table.answer = 7; read();";
+    let returned = solved_from_script(source, "read").returned;
+    assert!(!returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER));
+}
+
+#[test]
+fn a_multi_key_store_does_not_initialize_either_key() {
+    let source = "var table = {}; function write(k) { table[k] = 7; return table.answer; }
+                  write('other'); write('answer');";
+    let returned = solved_from_script(source, "write").returned;
+    assert!(!returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER));
+}
+
+#[test]
+fn a_conditional_field_store_is_not_definite_at_the_join() {
+    let source = "function read(flag) { var table = {}; if (flag) table.answer = 7;
+                  return table.answer; }";
+    let returned = common::solved(source, "read").returned;
+    assert!(!returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER));
+}
+
+#[test]
+fn one_allocation_site_in_a_loop_can_make_distinct_records() {
+    let source = "function read(n) { var first;
+                  for (var i = 0; i < n; ++i) { var t = {}; if (!i) first = t; }
+                  t.answer = 7; return first.answer; }";
+    let returned = common::solved(source, "read").returned;
+    assert!(!returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER));
+}
+
+#[test]
+fn two_different_stores_can_initialize_the_same_field_on_every_path() {
+    let source = "function read(flag) { var table = {}; var key = 'answer';
+                  if (flag) table.answer = 7; else table[key] = 7;
+                  return table.answer; }";
+    common::returns(source, "read", 7);
+}
+
+#[test]
+fn a_missing_key_among_several_reads_keeps_the_missing_case() {
+    let source = "var table = {}; table.answer = 7;
+                  function read(k) { return table[k]; } read('answer'); read('missing');";
+    let returned = solved_from_script(source, "read").returned;
+    let nil = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Undefined);
+    assert!(nil.is_subtype(returned.ty));
+    assert!(!returned.ty.is_subtype(nil));
+}
+
+#[test]
+fn a_method_stored_on_an_empty_record_is_a_definite_callee() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    use quench_runtime::{ValueType, typed_ir::Type};
+    let source = "var table = {  }; table.answer = function () { return 7; };
+                  function read() { return table.answer(); } read();";
+    let solved = solved_from_script(source, "read");
+    let target = solved.before.iter().flatten().find_map(|frame| match frame.effect {
+        Some(Effect::Callee(target)) => Some(target),
+        _ => None,
+    }).unwrap();
+    assert_eq!(target.ty, Type::language(ValueType::Function));
+    returns_number(solved, "read", 7);
+}
+
+#[test]
+fn a_static_key_and_a_named_read_share_a_record_and_cell() {
+    use quench_runtime::staged::abstract_frame::{Access, Effect};
+    let solved = common::solved(
+        "function read(){ var o = {}, k = 'value'; o[k] = 7; return o.value + o[k]; }",
+        "read",
+    );
+    let fields: Vec<_> = solved.before.iter().flatten().filter_map(|row| match row.effect {
+        Some(Effect::Field { base, atom, access }) => Some((base, atom, access)),
+        _ => None,
+    }).collect();
+    let [(base, key, Access::Store(_)), (a, i, Access::Read(_)), (b, j, Access::Read(_))] =
+        fields.as_slice() else { panic!("missing field effects: {fields:?}") };
+    assert_eq!((base, key), (a, i));
+    assert_eq!((base, key), (b, j));
+}
+
+#[test]
+fn a_join_of_distinct_keys_cannot_select_one_field_plan() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let solved = solved_from_script(
+        "function pick(o,k){o[k]=3;return o[k];} var t={};pick(t,'a');pick(t,'b');",
+        "pick",
+    );
+    assert!(solved.before.iter().flatten().all(|row| !matches!(row.effect, Some(Effect::Field { .. }))));
+}
+
+#[test]
 fn a_field_a_constructor_stores_on_every_path_is_its_own() {
     let source = "function C(x) { if (x > 0) this.v = x; else this.v = 7; this.w = 1; }\n\
                   function run(k) { var c = new C(k); return c.v; } run(3); run(-3);";

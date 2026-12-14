@@ -11,7 +11,7 @@ mod instanceof;
 mod nullish;
 
 #[cfg(not(stencil_build))]
-pub(in crate::staged) use equality::equality;
+pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
 
 use super::numeric::OperandObservation;
@@ -216,11 +216,13 @@ fn outcome<S: NumericStage, F: ArithFrame<S>>(
         }
         Comparison::Equality { strict, negated } => {
             // The edges' facts hold however the pair is decided: by the words here or by the VM after.
-            nullish::refine_equality::<S, F>(frame, [left, right], (strict, negated), negate);
-            equality::equality(stage, frame, [left, right], (strict, negated))
+            nullish::refine_equality(stage, frame, [left, right], (strict, negated), negate)
+                .or_else(|| equality::equality(stage, frame, [left, right], (strict, negated)))
         }
         Comparison::ValueEquality { negated } => {
-            equality::value_equality(stage, frame, [left, right], negated)
+            // Non-coercing equality matches only the tested nullish kind.
+            nullish::refine_equality(stage, frame, [left, right], (true, negated), negate)
+                .or_else(|| equality::value_equality(stage, frame, [left, right], negated))
         }
         Comparison::Nullish {
             expected,
@@ -358,7 +360,12 @@ fn decided_by_vm<S: NumericStage, F: ArithFrame<S>>(
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PairFact {
     Number(Domain),
+    /// Boolean literals and computed predicates may use different encodings.
+    Boolean,
     Identity,
+    /// A pair of texts or a pointer and an absence sentinel. A comparison
+    /// with a sentinel never needs the contents or an object equality hook.
+    Pointer,
     /// Two numbers each of which may be `undefined` or `null` instead: an equality compares them as numbers, or as
     /// absent values, which no number equals (`NumericFrame::absent_equal`).
     Absent,
@@ -386,7 +393,8 @@ pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact
     match (left, right) {
         (Held::Int32, Held::Int32) => Some(PairFact::Number(super::Domain::Int32)),
         (left, right) if number(left) && number(right) => Some(PairFact::Number(super::Domain::Float64)),
-        (Held::Word, Held::Word) | (Held::Byte, Held::Byte) => Some(PairFact::Identity),
+        (Held::Word, Held::Word) => Some(PairFact::Identity),
+        (Held::Byte, Held::Byte) => Some(PairFact::Boolean),
         _ => None,
     }
 }
@@ -401,31 +409,31 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>>(
     fact: PairFact,
     (strict, negated): (bool, bool),
 ) -> Option<S::Cond> {
-    let relation = if negated {
-        NumberRelation::NotEqual
-    } else {
-        NumberRelation::Equal
-    };
-    match fact {
+    let equal = match fact {
         PairFact::Number(domain) => {
-            super::numeric::relation_holds(stage, frame, left, right, relation, domain)
+            let relation = if negated {
+                NumberRelation::NotEqual
+            } else {
+                NumberRelation::Equal
+            };
+            return super::numeric::relation_holds(stage, frame, left, right, relation, domain);
+        }
+        PairFact::Boolean => {
+            let a = equality::boolean_word(stage, frame, left)?;
+            let b = equality::boolean_word(stage, frame, right)?;
+            stage.eq(a, b)
         }
         PairFact::Identity => {
-            let equal = {
-                let words = [
-                    frame.operand_word(stage, left)?,
-                    frame.operand_word(stage, right)?,
-                ];
-                stage.eq(words[0], words[1])
-            };
-            Some(if negated { stage.not(equal) } else { equal })
+            let a = frame.operand_word(stage, left)?;
+            let b = frame.operand_word(stage, right)?;
+            stage.eq(a, b)
         }
-        PairFact::Absent => {
-            let equal = frame.absent_equal(stage, [left, right], strict)?;
-            Some(if negated { stage.not(equal) } else { equal })
-        }
-    }
+        PairFact::Pointer => frame.pointer_equal(stage, [left, right], strict)?,
+        PairFact::Absent => frame.absent_equal(stage, [left, right], strict)?,
+    };
+    Some(if negated { stage.not(equal) } else { equal })
 }
+
 /// Whether the tested operand is the one-encoding constant `expected` (not, for `negated`), by
 /// identity.
 #[inline(always)]

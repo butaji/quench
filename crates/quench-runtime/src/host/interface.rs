@@ -202,6 +202,23 @@ pub trait Host: core::any::Any {
         None
     }
 
+    /// Global closures whose bytecode is also available to the program.
+    fn global_bodies(&self) -> &'static [crate::bytecode::GlobalBody] {
+        &[]
+    }
+
+    /// Text bindings installed at realm creation. A program write or
+    /// escape invalidates the initial value like any other global.
+    fn global_strings(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+
+    /// A global table containing the script name at zero and the process
+    /// arguments at positive integer indices, when the host installs one.
+    fn script_arguments(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Install host-owned objects after shared intrinsics and native globals,
     /// before guest execution. Context roots expire when installation returns.
     fn initialize(_context: &mut crate::NativeContext<'_>) -> Result<(), crate::RootedError>

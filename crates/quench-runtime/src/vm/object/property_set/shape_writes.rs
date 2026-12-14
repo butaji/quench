@@ -46,8 +46,7 @@ impl Vm {
         value: Value,
         attributes: DataAttributes,
     ) -> Result<(), JsError> {
-        // ECMAScript property keys can still name elements. Typed keys arrive
-        // already classified and enter the named transition directly.
+        // Under string coercion a canonical index names an element.
         if let PropertyKey::String(atom) = key
             && self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && self.is_element_store_owner(object)
@@ -61,6 +60,18 @@ impl Vm {
             };
             return self.define_array_property(object, index as usize, descriptor).map(drop);
         }
+        self.add_named_data_property(object, key, value, attributes)
+    }
+
+    /// The key has already been classified as a name. Typed string keys
+    /// reach this step directly, including strings spelling array indices.
+    pub(in crate::vm) fn add_named_data_property(
+        &mut self,
+        object: Value,
+        key: PropertyKey,
+        value: Value,
+        attributes: DataAttributes,
+    ) -> Result<(), JsError> {
         let shape = self
             .object_data(object)
             .ok_or_else(|| JsError("property write on non-object".into()))?

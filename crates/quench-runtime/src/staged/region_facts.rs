@@ -15,7 +15,7 @@
 //! not take it does not: the two solves of one engine, not two analyses.
 
 use super::DecodeContext;
-use super::abstract_flow::{self, Solved};
+use super::abstract_flow::{Body, Solved};
 use super::int32_facts::Int32Facts;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
@@ -42,15 +42,10 @@ impl RegionFacts {
         decoded: &[WideInstruction],
         speculate: bool,
     ) -> Self {
-        let entry = || AbstractFrame::new(usize::from(function.registers), Slot::ANY);
+        let body = Body::new(function, context, decoded.into());
         let solve = |speculate| {
-            abstract_flow::solve_open(
-                &mut Abstract::open(speculate),
-                function,
-                decoded,
-                context,
-                (index, entry()),
-            )
+            let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
+            body.solve(&mut Abstract::open(speculate), context, (index, entry), None)
         };
         let Solved { int32, speculated, .. } = solve(speculate);
         if speculated.is_empty() {

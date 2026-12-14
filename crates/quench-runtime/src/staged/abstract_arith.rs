@@ -3,14 +3,14 @@
 //! answers, and the release of an object operand, whose conversion to a primitive may run code
 //! the solve does not see (`valueOf`, `toString`).
 
-use super::abstract_frame::AbstractFrame;
+use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{Float64, GeneralBinary, Int32, IntFact, IntOf, NumberFact, NumberOf, NumericUpdate};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
-use crate::vm::operations::{binary_operator as op, unary_operator as unary};
+use crate::vm::operations::{BINARY_OP_CONCAT, binary_operator as op, unary_operator as unary};
 
 /// A Number or a BigInt: what an arithmetic operator answers on primitives.
 fn numeric() -> Type {
@@ -56,7 +56,81 @@ fn unary_type(operator: u32) -> Type {
     }
 }
 
+/// Text and absence are represented by text addresses and reserved sentinels.
+pub fn text_word(ty: Type) -> bool {
+    let text = Type::language(ValueType::String).join(Type::NULLISH);
+    ty != Type::NEVER && ty.is_subtype(text)
+}
+
+/// Only a guaranteed string makes addition concatenation on every path.
+/// Both operands must already be primitives whose conversion is known.
+fn concatenate(binary: GeneralBinary, [left, right]: [Type; 2]) -> Option<Effect> {
+    let part = |operand, ty: Type| {
+        if text_word(ty) {
+            Some(TextPart::Text(operand))
+        } else if ty != Type::NEVER && ty.is_subtype(Type::NUMBER) {
+            Some(TextPart::Number(operand))
+        } else {
+            None
+        }
+    };
+    Some(Effect::Concatenate([
+        part(binary.left, left)?,
+        part(binary.right, right)?,
+    ]))
+}
+
 impl AbstractFrame {
+    /// A singleton spelling already interned as an atom can be ordered
+    /// without materializing a VM string. JS orders UTF-16 code units.
+    #[cold]
+    fn text_decision(&self, stage: &Abstract, binary: GeneralBinary) -> Option<bool> {
+        let text = |operand| {
+            let slot = self.operand_slot(operand)?;
+            if slot.ty != Type::language(ValueType::String) {
+                return None;
+            }
+            let &[index] = stage.string_indices(&slot.value)? else { return None };
+            let atom = (*stage.objects.string_keys.get(index as usize)?)?;
+            stage.objects.names.get(atom as usize)
+        };
+        let (a, b) = (text(binary.left)?, text(binary.right)?);
+        match super::Comparison::of_operator(binary.operator) {
+            super::Comparison::Relation { relation, .. } => {
+                relation.of_ordering(a.encode_utf16().cmp(b.encode_utf16()))
+            }
+            super::Comparison::Equality { negated, .. } | super::Comparison::ValueEquality { negated } => {
+                Some((a == b) != negated)
+            }
+            _ => None,
+        }
+    }
+
+    /// The extended operator concatenates strings and numeric spellings.
+    /// Only inline integers share the ordinary Number formatter. A hook
+    /// on either operand may instead return an arbitrary value.
+    #[cold]
+    fn sequence_concat(
+        &mut self,
+        stage: &mut Abstract,
+        binary: GeneralBinary,
+        operands: [Slot; 2],
+    ) -> (AbstractValue, Type) {
+        let text = Type::language(ValueType::String);
+        let types = operands.map(|slot| slot.ty);
+        if types.contains(&Type::NEVER) {
+            return (Slot::UNSET.value, Type::NEVER);
+        }
+        if !types.iter().all(|ty| ty.is_subtype(text.join(Type::NUMBER))) {
+            stage.converted(operands);
+            return (AbstractValue::TOP, Type::ANY);
+        }
+        if types.iter().all(|ty| *ty == text || ty.is_int32()) {
+            self.effect = concatenate(binary, types);
+        }
+        (AbstractValue::TOP, text)
+    }
+
     /// The VM's binary operator on the abstract frame: its type, with its operands released where
     /// the operator converts them (every operator but `===`, `!==`, `in`, `instanceof`, and `==` or
     /// `!=` of two values neither a primitive the other converts to).
@@ -64,25 +138,54 @@ impl AbstractFrame {
     fn operated(&mut self, stage: &mut Abstract, binary: GeneralBinary) -> (AbstractValue, Type) {
         let operands = [binary.left, binary.right].map(|operand| {
             self.operand_slot(operand)
-                .unwrap_or(super::abstract_frame::Slot::ANY)
+                .unwrap_or(Slot::ANY)
         });
+        if matches!(super::Comparison::of_operator(binary.operator), super::Comparison::ValueEquality { .. }) {
+            // The VM's equality hook takes two objects. A nil check cannot
+            // invoke the hook or expose either operand to guest code.
+            if operands.iter().all(|slot| !primitive(slot.ty)) {
+                stage.release(operands);
+            }
+            return (AbstractValue::TOP, Type::language(ValueType::Boolean));
+        }
+        if binary.operator == BINARY_OP_CONCAT {
+            return self.sequence_concat(stage, binary, operands);
+        }
+        let types = stage.converted_types(binary.operator, operands);
+        let ty = binary_type(binary.operator, types);
+        if operands.iter().zip(types).any(|(slot, ty)| ty == Type::NUMBER && !primitive(slot.ty)) {
+            self.effect = Some(Effect::TimeValue);
+        }
+        if binary.operator == op::Addition && ty == Type::language(ValueType::String) {
+            self.effect = concatenate(binary, types);
+        }
+        (AbstractValue::TOP, ty)
+    }
+}
+
+fn primitive(ty: Type) -> bool {
+    ty.is_subtype(Type::IMMEDIATE.join(Type::language(ValueType::String)))
+}
+
+impl Abstract {
+    fn converted_types(&mut self, operator: u32, operands: [Slot; 2]) -> [Type; 2] {
         let identity = |ty: Type| ty.is_subtype(objects().join(Type::NULLISH));
-        let converts = match binary.operator {
+        let converts = match operator {
             op::StrictEquality | op::StrictInequality | op::In | op::Instanceof => false,
             op::Equality | op::Inequality => {
                 !(identity(operands[0].ty) && identity(operands[1].ty))
             }
             _ => true,
         };
-        // A Date converts by its realm `valueOf` to its time value, unless `+` converts it by its
-        // `toString`.
-        let hinted = binary.operator != op::Addition;
-        let types = operands.map(|operand| match converts && hinted && stage.time_value(operand) {
+        // A Date converts by its realm `valueOf` to its time value, except with the
+        // default hint used by addition and loose equality.
+        let hinted = !matches!(operator, op::Addition | op::Equality | op::Inequality);
+        let types = operands.map(|operand| match converts && hinted && self.time_value(operand) {
             true => Type::NUMBER,
             false => operand.ty,
         });
         if converts {
-            stage.converted(
+            self.converted(
                 operands
                     .into_iter()
                     .zip(types)
@@ -90,11 +193,10 @@ impl AbstractFrame {
                     .map(|(operand, _)| operand),
             );
         }
-        let types = types.map(|ty| match ty.is_subtype(Type::IMMEDIATE.join(Type::language(ValueType::String))) {
+        types.map(|ty| match primitive(ty) {
             true => ty,
             false => Type::ANY,
-        });
-        (AbstractValue::TOP, binary_type(binary.operator, types))
+        })
     }
 }
 
@@ -108,7 +210,7 @@ impl Abstract {
     /// `valueOf`, reading its time value and running no guest code: its sites each hold a time value
     /// (`TIME_VALUE`, a Number) and its `valueOf` reads a realm native that answers it.
     #[cold]
-    pub(super) fn time_value(&mut self, slot: super::abstract_frame::Slot) -> bool {
+    pub(super) fn time_value(&mut self, slot: Slot) -> bool {
         if !slot.ty.is_subtype(Type::language(ValueType::Object)) || slot.value.word.is_bottom() {
             return false;
         }
@@ -121,17 +223,23 @@ impl Abstract {
             .is_some_and(|natives| natives.iter().all(|native| native.answers_time_value()))
     }
 
+    /// Without a definite time field no slot can satisfy `dates`.
+    #[cold]
+    pub(super) fn has_date_sites(&self) -> bool {
+        self.objects.definite.iter().any(|&(_, field)| field == super::abstract_objects::TIME_VALUE)
+    }
+
     /// Whether every value `slot` holds is a Date record of the program that code the solve does
     /// not see never held: a record holding only its time value (`TIME_VALUE`), which every
     /// conversion of it to a Number reads (`time_value`), or the solve released it.
-    pub fn dates(&self, slot: super::abstract_frame::Slot) -> bool {
+    pub(super) fn dates(&self, slot: Slot) -> bool {
         let sites = self.sites(slot.value);
         slot.ty != Type::NEVER
             && slot.ty.is_subtype(Type::language(ValueType::Object))
             && !sites.is_empty()
             && sites.iter().all(|&site| {
                 self.objects.definite.contains(&(site, super::abstract_objects::TIME_VALUE))
-                    && !self.objects.released.contains(&site)
+                    && !self.objects.released.contains(site as usize)
             })
     }
 
@@ -140,15 +248,9 @@ impl Abstract {
     #[cold]
     pub(super) fn converted(
         &mut self,
-        values: impl IntoIterator<Item = super::abstract_frame::Slot>,
+        values: impl IntoIterator<Item = Slot>,
     ) {
-        let primitive =
-            |ty: Type| ty.is_subtype(Type::IMMEDIATE.join(Type::language(ValueType::String)));
-        let objects: Vec<_> = values
-            .into_iter()
-            .filter(|slot| !primitive(slot.ty))
-            .collect();
-        self.release(objects);
+        self.release(values.into_iter().filter(|slot| !primitive(slot.ty)));
     }
 }
 
@@ -168,8 +270,13 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         stage: &mut Abstract,
         binary: GeneralBinary,
     ) -> Option<(AbstractValue, Type)> {
+        let boolean = Type::language(ValueType::Boolean);
+        if let Some(answer) = self.text_decision(stage, binary) {
+            let bits = crate::Value::boolean(answer).to_bits();
+            return Some((AbstractValue::constant(bits), boolean));
+        }
         self.operated(stage, binary);
-        Some((AbstractValue::TOP, Type::language(ValueType::Boolean)))
+        Some((AbstractValue::TOP, boolean))
     }
     fn general_update(
         &mut self,
@@ -188,7 +295,13 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         source: Register,
     ) -> Option<(AbstractValue, Type)> {
         let operand = self.slot(source);
+        if operator == crate::bytecode::UNARY_OP_SEQUENCE_LENGTH {
+            return Some((AbstractValue::TOP, stage.sequence_type(operand)));
+        }
         let ty = unary_type(operator);
+        if operator == unary::UnaryPlus && text_word(operand.ty) {
+            self.effect = Some(Effect::TextNumber(Operand::register(source)));
+        }
         if ty != Type::language(ValueType::Boolean) && ty != Type::language(ValueType::String) {
             stage.converted([operand]);
         }
@@ -229,9 +342,9 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
     }
     /// A constant operand's value, read as a compared operand too (its word is the stage's own).
     fn constant_operand(&mut self, operand: Operand) -> Option<crate::Value> {
-        let constant = self.pooled(operand)?;
+        let value = self.pooled(operand)?.immediate()?;
         self.read_number(operand, AbstractValue::TOP);
-        Some(constant.value)
+        Some(value)
     }
     /// ToInt32 of a Number operand: an int32 as it is, a binary64 by the stage's truncation.
     fn int32_operand(
@@ -268,6 +381,9 @@ impl super::ArithFrame<Abstract> for AbstractFrame {
         [left, right]: [Operand; 2],
     ) -> Option<super::compare::PairFact> {
         let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
+        if left == right && left == Type::language(ValueType::Boolean) {
+            return Some(super::compare::PairFact::Boolean);
+        }
         match (
             left.is_int32() && right.is_int32(),
             left.is_subtype(Type::NUMBER) && right.is_subtype(Type::NUMBER),

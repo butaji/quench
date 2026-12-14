@@ -35,6 +35,8 @@ pub struct Layout<'a> {
     /// Per row, whether its checked operand is a Number on every path into it, so its number guard is redundant
     /// (`numbers::proven_operands`).
     pub number_held: &'a BitSet,
+    /// The rows no call may have run before since entry (`numbers::facts_fresh`): their Stable facts need no `Heap::Live` check.
+    pub facts_fresh: &'a BitSet,
     /// Per caller PC, the mask of the call's arguments proven Numbers (bit `k`: argument `k`, `call_args::proven_arguments`);
     /// empty where none is proven.
     pub proven_args: &'a super::call_args::ProvenArgs<'a>,

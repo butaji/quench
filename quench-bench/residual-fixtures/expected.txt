@@ -67,3 +67,62 @@ fault_in_loop.js 1|0|fault_in_loop 7|aot
 ctor_unfold.js 1000|0|ctor_unfold 666172500 4500|aot
 literal_reads.js 4|0|literal_reads 725.5|aot
 mixed_stores.js 3|0|mixed_stores 3,6,3x,3;NaN,NaN,undefinedx,0;4,4,2x,2;|aot
+alias_args.js first|0|=node|aot
+alias_args.js first second|0|=node|aot
+record_keys.js|0|=node|aot
+record_keys.js first second|0|=node|aot
+line_alias.lua|0|through an alias|aot
+text_equality.js abc abc|0|=node|aot
+text_equality.js abc xyz|0|=node|aot
+text_equality.js abc|0|=node|aot
+text_equality.js|0|=node|aot
+argument_presence.lua abc|0|missing|aot
+argument_presence.lua abc xyz|0|present|aot
+parse_number.lua|0|zero is present|aot
+dead_join.js|0|missing|aot
+dead_join.js x|0|present|aot
+boolean_join.js|0|=node|aot
+boolean_join.js x|0|=node|aot
+text_parts.js|0|=node|aot
+text_parts.js 1.5|0|=node|aot
+boolean_pair.lua|0|missing|aot
+boolean_pair.lua x|0|present|aot
+packed_storage.js|0|=node|aot
+packed_storage.js x y|0|=node|aot
+named_array.js|0|=node|aot
+named_array.js extra|0|=node|aot
+table_key.lua|0|one|aot
+table_closure.lua|0|shared|aot
+keyed_calls.js|0|=node|aot
+keyed_calls.lua|0|second|aot
+keyed_calls.lua first|0|first|aot
+keyed_returns.js|0|=node|aot
+keyed_returns.js one two|0|=node|aot
+missing_field.js|0|=node|aot
+missing_field.js one|0|=node|aot
+missing_field.js one two|0|=node|aot
+record_cache.lua|0|second|aot
+delegated_method.lua|0|inherited|aot
+copied_method.lua|0|direct|aot
+argument_window.lua|0|absent|aot
+argument_window.lua value|0|present|aot
+zero_results.lua|0|kept|aot
+call_effect.lua|0|observed|aot
+input_slice.js|0|=node|aot
+input_slice.js one|0|=node|aot
+input_slice.js one two three|0|=node|aot
+capturedfn.js|0|=node|aot
+capturedfn.lua|0|called|aot
+literal_choice.lua|0|decimal|aot
+literal_choice.lua yes|0|hex|aot
+clock_samples.js|0|forward|aot
+host_text.lua|0|Lua 5.4|aot
+literal_chunk.lua|0|sum|aot
+chunk_globals.lua|0|loaded|aot
+return_window.lua|0|pair|aot
+numerals.lua|0|two|aot
+numerals.lua yes|0|one|aot
+numeral_presence.lua|0|missing|aot
+numeral_presence.lua 0|0|number|aot
+numeral_presence.lua -0x1.fp+2|0|number|aot
+numeral_presence.lua 1e+|0|missing|aot
