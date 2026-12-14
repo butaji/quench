@@ -73,7 +73,7 @@ fn program_object(
             .nth(JS_COMPILED_MAX_INSTRUCTIONS)
             .is_some()
     {
-        return Err("program exceeds the online projection budget".into());
+        return Err(Rule::OverOnlineBudget.into());
     }
     let contract = tier::contract(&program)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());

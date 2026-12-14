@@ -48,7 +48,7 @@ pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapsho
     let proof = Edge::scope(|edge| edge.check(ClosedWorld, program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)));
     match proof {
         Some(proof) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof])),
-        None => Err(Rule::DynamicCode(program.dynamic_code().unwrap_or_default())),
+        None => Err(Rule::DynamicCode(program.dynamic_code().unwrap_or_default().to_string())),
     }
 }
 
