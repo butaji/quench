@@ -3,27 +3,6 @@
 use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, to_lua_integer, with_bytes_arg};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
-pub(crate) fn install_string(
-    cx: &mut NativeContext<'_>,
-    globals: RootId,
-) -> Result<(), RootedError> {
-    let tbl = super::library(
-        cx,
-        globals,
-        "string",
-        members!(
-            "str_", "byte", "char", "len", "sub", "rep", "reverse", "lower", "upper", "format",
-            "find", "match", "gmatch", "gsub"
-        ),
-    )?;
-    let str_mt = cx.create_bare_object();
-    let idx_k = cx.string_rooted("__index");
-    cx.raw_set(str_mt, idx_k, tbl)?;
-    super::string_arith::install_string_arith_mt(cx, str_mt)?;
-    cx.set_string_prototype(str_mt);
-    Ok(())
-}
-
 pub(crate) fn host_str_len(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let arg = check_arg(args, cx, "len", 1)?;
     let len = with_bytes_arg(cx, arg, "len", 1, <[u8]>::len)?;

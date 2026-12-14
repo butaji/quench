@@ -322,9 +322,7 @@ impl quench_runtime::Host for NodeHost {
     /// frame, only argument values and host state, and enters guest code, if at all, through
     /// the runtime's calls (`Host::host_function_runs_beside_activations`).
     fn host_function_runs_beside_activations(&self, index: usize) -> bool {
-        BESIDE_OPERATIONS
-            .get(index / u64::BITS as usize)
-            .is_some_and(|word| word & (1 << (index % u64::BITS as usize)) != 0)
+        BESIDE_OPERATIONS.contains(index)
     }
 
     fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {

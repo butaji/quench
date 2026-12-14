@@ -1,12 +1,5 @@
 //! `LuaHost` runtime integration and Lua 5.4 standard library table registration.
 
-// Each member becomes a stable function ID before a realm is created.
-macro_rules! members {
-    ($prefix:literal, $($name:literal),+ $(,)?) => {
-        &[$(($name, const { super::registry::host_id(concat!($prefix, $name)) })),+]
-    };
-}
-
 pub(crate) mod base;
 pub(crate) mod base_load;
 pub(crate) mod base_pcall;
@@ -24,11 +17,13 @@ pub(crate) mod string_pattern;
 pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
-use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
-pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
-use registry::LUA_HOST_FUNCTIONS;
 pub use base::error_location;
-pub use registry::{ERROR_ID, PRINT_ID, LOAD_ID, METAMETHOD_NAMES, TONUMBER_ID, function_intrinsic, global_function};
+use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
+use registry::LUA_HOST_FUNCTIONS;
+pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
+pub use registry::{
+    ERROR_ID, LOAD_ID, METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID, function_intrinsic, global_function,
+};
 use std::time::Instant;
 
 const PRNG_INIT_SEED_0: u64 = 0x853C_49E6_748F_EA9B;
@@ -80,6 +75,10 @@ pub(crate) fn elapsed_secs(cx: &mut NativeContext<'_>) -> f64 {
 }
 
 impl Host for LuaHost {
+    fn callback_surface() -> quench_runtime::CallbackSurface {
+        quench_runtime::CallbackSurface::Opaque
+    }
+
     fn write_line(&mut self, text: &str) {
         println!("{text}");
     }
@@ -92,16 +91,41 @@ impl Host for LuaHost {
         true
     }
 
-    fn callback_surface() -> quench_runtime::CallbackSurface {
-        quench_runtime::CallbackSurface::Opaque
-    }
-
     fn functions(&self) -> &[HostFunction] {
         LUA_HOST_FUNCTIONS
     }
 
     fn host_function_runs_beside_activations(&self, index: usize) -> bool {
-        registry::runs_beside_activations(index)
+        registry::BESIDE_OPERATIONS.contains(index)
+    }
+
+    fn global_bodies(&self) -> &'static [quench_runtime::bytecode::GlobalBody] {
+        base_pcall::GLOBAL_BODIES
+    }
+
+    fn global_strings(&self) -> &'static [(&'static str, &'static str)] {
+        GLOBAL_STRINGS
+    }
+
+    fn script_arguments(&self) -> Option<&'static str> {
+        Some(ARG_TABLE_NAME)
+    }
+
+    fn function_row(&self, index: usize) -> Option<quench_runtime::staged::host_rows::HostRow> {
+        use quench_runtime::staged::host_rows::HostRow;
+        match index {
+            i if i == PRINT_ID.0 as usize => Some(base::PRINT_ROW),
+            i if i == LOAD_ID.0 as usize => Some(HostRow::LiteralChunk),
+            i if i == ERROR_ID.0 as usize => Some(HostRow::Raise),
+            i if i == registry::RET_TAIL_ID.0 as usize => Some(HostRow::ReturnTrailing),
+            i if i == TONUMBER_ID.0 as usize => Some(HostRow::ParseNumber(&base::NUMBER_PARSER)),
+            _ => match self.host_function_intrinsic(index)? {
+                HostIntrinsic::SetMetaDescriptor => Some(HostRow::SetDescriptor {
+                    index: METAMETHOD_NAMES[quench_runtime::MetaHook::Index as usize],
+                }),
+                intrinsic => HostRow::result_channel(intrinsic),
+            },
+        }
     }
 
     fn host_function_intrinsic(&self, index: usize) -> Option<HostIntrinsic> {
@@ -111,48 +135,18 @@ impl Host for LuaHost {
     fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
         cx.register_meta_hooks(METAMETHOD_NAMES);
         let globals = cx.global_object();
-        let g_key = cx.string_rooted("_G");
+        let g_key = cx.string_rooted(crate::compiler::GLOBAL_ENV_NAME);
         cx.raw_set(globals, g_key, globals)?;
-        let ver_key = cx.string_rooted(VERSION_NAME);
-        let ver_val = cx.string_rooted(VERSION);
-        cx.raw_set(globals, ver_key, ver_val)?;
+        for &(name, text) in GLOBAL_STRINGS {
+            let key = cx.string_rooted(name);
+            let value = cx.string_rooted(text);
+            cx.raw_set(globals, key, value)?;
+        }
         install_arg_table(cx, globals)?;
         base_pcall::install_yieldable_pcall_xpcall(cx, globals)?;
-        math::install_math(cx, globals)?;
-        string::install_string(cx, globals)?;
-        table_co::install_table_and_coroutine(cx, globals)?;
-        os_io_utf8::install_io_os_utf8(cx, globals)?;
         package::install_package(cx, globals)?;
         Ok(())
     }
-}
-
-/// Bind functions in their owning table directly. Only public globals and
-/// helpers referenced by bytecode need a global property.
-fn bind_members(
-    cx: &mut NativeContext<'_>,
-    table: RootId,
-    members: &[(&str, quench_runtime::HostFunctionId)],
-) -> Result<(), RootedError> {
-    for &(name, id) in members {
-        let key = cx.string_rooted(name);
-        let method = cx.host_function(id)?;
-        cx.raw_set(table, key, method)?;
-    }
-    Ok(())
-}
-
-fn library(
-    cx: &mut NativeContext<'_>,
-    globals: RootId,
-    name: &str,
-    members: &[(&str, quench_runtime::HostFunctionId)],
-) -> Result<RootId, RootedError> {
-    let table = cx.create_bare_object();
-    bind_members(cx, table, members)?;
-    let key = cx.string_rooted(name);
-    cx.raw_set(globals, key, table)?;
-    Ok(table)
 }
 
 /// The global that holds the script's arguments: its name at index 0, its arguments from 1.
@@ -162,6 +156,7 @@ pub const ARG_TABLE_NAME: &str = "arg";
 /// residual image reads as a constant (`builtins::lua_value`).
 pub const VERSION_NAME: &str = "_VERSION";
 pub const VERSION: &str = "Lua 5.4";
+pub(crate) const GLOBAL_STRINGS: &[(&str, &str)] = &[(VERSION_NAME, VERSION)];
 
 fn install_arg_table(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let arg_len = cx.host_as::<LuaHost>().script_args.len();

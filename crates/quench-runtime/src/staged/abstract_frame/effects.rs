@@ -1,0 +1,101 @@
+//! Effects proved by running one staged row.
+use super::{Operand, Register, Slot};
+
+/// The operation a row delegated to the abstract frame. Calls are realized by the
+/// flow driver. Named accesses carry the actual receiver, including local bases.
+#[derive(Clone, Copy, Debug)]
+pub enum Effect {
+    /// The operation always raises and has no normal result.
+    Abrupt,
+    /// A fresh clock sample still held in a record until all uses are known.
+    TimeRecord(Slot),
+    /// The row only transports a time value or uses its numeric conversion.
+    TimeValue,
+    /// The record has no remaining observers. Preserve the clock read.
+    Clock,
+    /// A pure call's entire outcome is this immediate.
+    Constant(crate::Value),
+    /// The input belongs to a closed set of literals with two possible results.
+    Choice(LiteralChoice),
+    /// A grammar decides success. Flow keeps this only if no payload is read.
+    Recognize {
+        source: Register,
+        grammar: &'static crate::staged::host_rows::Grammar,
+        callee: Slot,
+    },
+    /// The call's effects are static and its result aliases an argument.
+    Alias(Register),
+    /// A return window with at least two positions. The remaining
+    /// results can disappear only once every observer is accounted for.
+    ReturnWindow { primary: Register, second: Register },
+    /// A pure allocation held entirely in the abstract store.
+    Virtual,
+    /// A transient argument array whose only use applies this window.
+    /// None while a callee's result count is still pending.
+    Pack(Option<crate::staged::Arguments>),
+    /// The branch direction, after applying the instruction's polarity.
+    Branch(bool),
+    /// The ordinary literal pool holds this immutable read.
+    Literal(u32),
+    Input(crate::staged::abstract_host::Input),
+    /// Conversion and formatting of primitives, without user callbacks.
+    TextNumber(Operand),
+    Concatenate([TextPart; 2]),
+    Call(crate::staged::Invocation, Option<Register>),
+    /// A fresh record with no initial contents. Its layout belongs to
+    /// the allocation site, even when the successor joins other records.
+    EmptyRecord(crate::staged::abstract_stage::Site),
+    /// The actual callee read by the call row, including a method lookup.
+    Callee(Slot),
+    /// The residual body selected by the staged call, including its division.
+    Direct(u32),
+    /// The host row proved that this call only writes a line.
+    Line,
+    /// A local dead-zone marker, elidable only under the plain-local proof.
+    Open(u16),
+    /// An environment cell the program enters only once.
+    Environment {
+        slot: u16,
+        value: Slot,
+        write: bool,
+    },
+    Field {
+        base: Slot,
+        atom: u32,
+        access: Access,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum TextPart {
+    Text(Operand),
+    Number(Operand),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Access {
+    Read(Register),
+    Store(Register),
+}
+
+/// The exact pool index identifies one input. Every remaining literal
+/// yields the same alternative. Dynamic text has no such proof.
+#[derive(Clone, Copy, Debug)]
+pub struct LiteralChoice {
+    pub source: Register,
+    pub literal: u32,
+    pub results: [crate::Value; 2],
+}
+
+impl LiteralChoice {
+    pub fn select<S: crate::staged::Stage>(
+        self,
+        stage: &mut S,
+        input: S::Word,
+        literal: S::Word,
+        [equal, other]: [S::Word; 2],
+    ) -> S::Word {
+        let same = stage.eq(input, literal);
+        stage.select(same, equal, other)
+    }
+}

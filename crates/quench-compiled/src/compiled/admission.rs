@@ -212,7 +212,8 @@ pub enum LoopPlacement {
 /// Capture mode and program kind before the lane is derived. Fusion and loop
 /// installation must agree on whether to reserve a standalone back edge.
 pub fn record_plan(vm: &Vm, kind: quench_runtime::bytecode::ProgramKind) -> RecordPlan {
-    let loops = if vm.execution.compiles() && kind != quench_runtime::bytecode::ProgramKind::Wasm {
+    use super::CompiledJsTierInline;
+    let loops = if vm.tier_may_run(Tier::ANY) && kind != quench_runtime::bytecode::ProgramKind::Wasm {
         LoopPlacement::NativeSites
     } else {
         LoopPlacement::Rows

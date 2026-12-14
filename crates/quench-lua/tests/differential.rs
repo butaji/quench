@@ -1,8 +1,8 @@
-//! Differential integration tests comparing `quench-lua` in every JIT mode byte-for-byte against `/usr/bin/lua5.4`.
+//! Differential integration tests comparing `quench-lua` in every JIT mode byte-for-byte against `lua5.4`.
 
 use std::process::{Command, Output};
 
-const LUA_ORACLE: &str = "/usr/bin/lua5.4";
+const LUA_ORACLE: &str = "lua5.4";
 const QUENCH_LUA: &str = env!("CARGO_BIN_EXE_quench-lua");
 
 fn run_bin(bin: &str, args: &[&str]) -> Output {
@@ -82,6 +82,12 @@ fn diff_05_tables_constructors_and_raw() {
         print(t[1], t[2], t.x, t[4], t[3], rawlen(t))
         rawset(t, 1, "A"); rawset(t, "z", 99)
         print(rawget(t, 1), rawget(t, "z"), rawequal(t, t), rawequal(t, {}))
+        t["1"] = "named"
+        print(t[1], t["1"], rawget(t, "1"), t[1.0])
+        rawset(t, "1", "updated")
+        print(t[1], t["1"])
+        t["1"] = nil
+        print(t[1], t["1"])
     "#);
 }
 

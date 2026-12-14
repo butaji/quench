@@ -8,6 +8,8 @@ use {
 mod buffers_and_views;
 #[path = "api_collection.rs"]
 mod collection;
+#[path = "api_native/coroutines.rs"]
+mod coroutines;
 #[path = "api_native/host_callbacks.rs"]
 mod host_callbacks;
 #[path = "api_native/lazy_properties.rs"]
@@ -22,8 +24,6 @@ mod scope_roots;
 mod scripts_and_modules;
 #[path = "api_native/structured_clone.rs"]
 mod structured_clone;
-#[path = "api_native/coroutines.rs"]
-mod coroutines;
 #[path = "api_native/table_and_meta.rs"]
 mod table_and_meta;
 #[path = "api_native/value_conversion.rs"]
@@ -185,6 +185,51 @@ impl<D: DeserializerDelegate + ?Sized> crate::vm::ReadHooks for Scripted<'_, D> 
 /// Declare global and module-owned native descriptors from one binding table.
 #[macro_export]
 macro_rules! host_functions {
+    // Both split descriptors and combined HostFunctions use catalog order as identity.
+    (@id $catalog:expr, $name:expr) => {{
+        let mut index = 0;
+        loop {
+            assert!(index < $catalog.len(), "unregistered host operation");
+            if $crate::property_names::same_text($catalog[index].name, $name) {
+                assert!(index <= u32::MAX as usize);
+                break $crate::HostFunctionId(index as u32);
+            }
+            index += 1;
+        }
+    }};
+    // A host operation may run beside a frameless activation only by declaration.
+    (@beside) => { false };
+    (@beside beside) => { true };
+    (@policies $vis:vis $table:ident, $catalog:ident; $($flags:tt)*) => {
+        $vis const $table: $crate::bitset::ConstBitSet<{
+            $crate::bitset::words_for($catalog.len())
+        }> = $crate::bitset::ConstBitSet::from_flags(&[$($flags)*]);
+    };
+    // Grouped catalogs project the same entries into the dispatch table and named
+    // member lists. An underscore group holds only globals and private callbacks.
+    (@catalog $vis:vis $catalog:ident, $beside:ident, $intrinsics:ident; $($group:tt {
+        $($scope:ident $name:literal ($arity:literal $(, $policy:ident)?) => $call:path
+            $([$key:expr])? $(as $field:literal)? $(, $intrinsic:ident)?;)*
+    })*) => {
+        $vis const $catalog: &[$crate::HostFunction] = $crate::host_functions! {
+            $($($scope $name ($arity) => $call $([$key])?,)*)*
+        };
+        $crate::host_functions!(@policies $vis $beside, $catalog;
+            $($($crate::host_functions!(@beside $($policy)?),)*)*
+        );
+        $vis const $intrinsics: &[Option<$crate::HostIntrinsic>] = &[
+            $($($crate::host_functions!(@intrinsic $($intrinsic)?),)*)*
+        ];
+        $($crate::host_functions!(@members $group, $catalog; $($(($field, $name),)?)*);)*
+    };
+    (@intrinsic) => { None };
+    (@intrinsic $kind:ident) => { Some($crate::HostIntrinsic::$kind) };
+    (@members _, $catalog:ident;) => {};
+    (@members $table:ident, $catalog:ident; $(($field:literal, $name:expr),)*) => {
+        pub(super) const $table: &[(&str, $crate::HostFunctionId)] = &[
+            $(($field, $crate::host_functions!(@id $catalog, $name)),)*
+        ];
+    };
     (@descriptors; $( $(#[$attribute:meta])* $scope:ident $name:literal ($length:literal) => $callback:path ),* $(,)?) => {
         &[$($(#[$attribute])* $crate::HostFunctionDescriptor {
             name: $name,
@@ -195,14 +240,15 @@ macro_rules! host_functions {
     (@callbacks; $( $(#[$attribute:meta])* $scope:ident $name:literal ($length:literal) => $callback:path ),* $(,)?) => {
         &[$($(#[$attribute])* { $callback as $crate::HostCallback }),*]
     };
-    ($( $(#[$attribute:meta])* $scope:ident $name:literal ($length:literal) => $callback:path ),* $(,)?) => {
+    ($( $(#[$attribute:meta])* $scope:ident $name:literal ($length:literal) => $callback:path $([$key:expr])? ),* $(,)?) => {
         &[$($(#[$attribute])* $crate::HostFunction {
             name: $name,
             length: $length,
-            global: $crate::host_functions!(@global $scope $name),
+            global: $crate::host_functions!(@global $scope $name $([$key])?),
             call: $callback,
         }),*]
     };
+    (@global global $name:literal [$key:expr]) => { Some($key) };
     (@global global $name:literal) => { Some($name) };
     (@global method $name:literal) => { None };
 }

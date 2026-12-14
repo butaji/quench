@@ -1,11 +1,9 @@
-//! The cached shape transitions, by parent shape and transition key. A child shape records
-//! both its parent and the transition that made it, so the index holds only child ids and
-//! confirms a candidate by reading those back from the shape table. Each slot is one word:
-//! the child id and, above it, the high half of its hash, which places the slot and lets a
-//! probe skip a shape that is not the one sought without reading it. The slots are the whole index, with no pointer in them, so a
-//! snapshot keeps them as they are and a restore copies them back (`slots`, `from_slots`).
+//! A shape with one shared transition holds it in `last_child`. Only a branch
+//! needs hash slots. Each slot holds a child id and the high half of its hash.
+//! The child's shape supplies the parent and key. Snapshots keep the inline
+//! child with its parent and copy the branch slots as they are.
 
-use super::{Shape, ShapeTransition, ShapeTransitionKey};
+use super::{NO_LAST_CHILD, Shape, ShapeFacts, ShapeTransition, ShapeTransitionKey};
 use std::hash::{Hash, Hasher};
 
 /// A slot no child holds: no child id is `u32::MAX` (`NO_LAST_CHILD`).
@@ -55,12 +53,7 @@ fn hash(parent: u32, key: ShapeTransitionKey) -> u64 {
 
 /// Whether `child` is the cached transition from `parent` by `key`.
 #[inline]
-pub(super) fn is_transition(
-    shapes: &[Shape],
-    child: u32,
-    parent: u32,
-    key: ShapeTransitionKey,
-) -> bool {
+fn is_transition(shapes: &[Shape], child: u32, parent: u32, key: ShapeTransitionKey) -> bool {
     let origin = origin(shapes, &shapes[child as usize]);
     if origin.parent != parent {
         return false;
@@ -80,15 +73,30 @@ pub(super) fn is_transition(
 }
 
 impl ShapeTransitionIndex {
+    #[inline]
     pub(super) fn get(
         &self,
         shapes: &[Shape],
         parent: u32,
         key: ShapeTransitionKey,
     ) -> Option<u32> {
-        if self.slots.is_empty() {
+        let entry = &shapes[parent as usize];
+        let last = entry.last_child.get();
+        if last == NO_LAST_CHILD {
             return None;
         }
+        if is_transition(shapes, last, parent, key) {
+            return Some(last);
+        }
+        if entry.facts.children() == 1 {
+            return None;
+        }
+        let child = self.branch(shapes, parent, key)?;
+        entry.last_child.set(child);
+        Some(child)
+    }
+
+    fn branch(&self, shapes: &[Shape], parent: u32, key: ShapeTransitionKey) -> Option<u32> {
         let hash = hash(parent, key);
         let mask = self.slots.len() - 1;
         let mut at = home(hash, mask);
@@ -110,12 +118,29 @@ impl ShapeTransitionIndex {
     /// the index does not hold yet.
     pub(super) fn insert(
         &mut self,
-        shapes: &[Shape],
+        shapes: &mut [Shape],
         parent: u32,
         key: ShapeTransitionKey,
         child: u32,
     ) {
         debug_assert!(self.get(shapes, parent, key).is_none());
+        let entry = &mut shapes[parent as usize];
+        let previous = entry.last_child.replace(child);
+        let children = entry.facts.children();
+        if previous == NO_LAST_CHILD {
+            entry.facts = entry.facts.with_children(1);
+            return;
+        }
+        if children == 1 {
+            entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
+            let first = origin(shapes, &shapes[previous as usize]);
+            let first_key = first.transition.cache_key().expect("shared transition");
+            self.index_branch(parent, first_key, previous);
+        }
+        self.index_branch(parent, key, child);
+    }
+
+    fn index_branch(&mut self, parent: u32, key: ShapeTransitionKey, child: u32) {
         if (self.len + 1) * HALF_FULL_RATIO > self.slots.len() {
             self.grow();
         }
@@ -189,13 +214,11 @@ impl ShapeTransitionIndex {
         }
         (len * HALF_FULL_RATIO <= count).then_some(Self { slots: table, len })
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vm::push_child;
     use crate::vm::{
         DEFAULT_SHAPE_ATTRIBUTES, DataAttributes, DictionaryTrigger, property_key::PropertyKey,
     };
@@ -209,53 +232,54 @@ mod tests {
     ) -> (u32, u32) {
         let added = shapes.len() as u32;
         let facts = shapes[0].facts;
-        push_child(
-            shapes,
-            Shape::child(
-                Some(0),
-                ShapeTransition::Add {
-                    key,
-                    slot: 0,
-                    attributes,
-                },
-                1,
-                None,
-                facts,
-            ),
-        );
+        shapes.push(Shape::child(
+            Some(0),
+            ShapeTransition::Add {
+                key,
+                slot: 0,
+                attributes,
+            },
+            1,
+            None,
+            facts,
+        ));
         let dictionary = shapes.len() as u32;
         let facts = shapes[added as usize].facts;
-        push_child(
-            shapes,
-            Shape::child(
-                Some(added),
-                ShapeTransition::Dictionary {
-                    trigger: DictionaryTrigger::PropertyCount,
-                },
-                1,
-                Some(DictionaryTrigger::PropertyCount),
-                facts,
-            ),
-        );
+        shapes.push(Shape::child(
+            Some(added),
+            ShapeTransition::Dictionary {
+                trigger: DictionaryTrigger::PropertyCount,
+            },
+            1,
+            Some(DictionaryTrigger::PropertyCount),
+            facts,
+        ));
         (added, dictionary)
     }
 
-    /// Asserts that the slots of an index holding `child` restore to one that finds `child` by
-    /// its add from the root shape, and that the restored index rejects a shorter table.
-    fn assert_restored_origin(
-        shapes: &[Shape],
-        key: PropertyKey,
-        attributes: DataAttributes,
-        child: u32,
-    ) {
+    fn assert_restored_origin(dictionary: bool) {
+        let mut shapes = Shape::table();
         let mut index = ShapeTransitionIndex::default();
+        let attributes = DEFAULT_SHAPE_ATTRIBUTES.data().unwrap();
+        let key = PropertyKey::string(0);
+        let (added, wrapped) = push_add_and_dictionary(&mut shapes, key, attributes);
+        let child = if dictionary { wrapped } else { added };
         let add = ShapeTransitionKey::Add(key, attributes);
-        index.insert(shapes, 0, add, child);
+        index.insert(&mut shapes, 0, add, child);
+        assert!(index.slots().is_empty());
+        assert_eq!(index.get(&shapes, 0, add), Some(child));
+        let second = PropertyKey::string(1);
+        let other = ShapeTransitionKey::Add(second, attributes);
+        assert_eq!(index.get(&shapes, 0, other), None);
+        let (sibling, _) = push_add_and_dictionary(&mut shapes, second, attributes);
+        index.insert(&mut shapes, 0, other, sibling);
+        assert_eq!(index.children().count(), 2);
         let restored =
             ShapeTransitionIndex::from_slots(shapes.len(), index.slots().iter().copied()).unwrap();
-        assert_eq!(restored.get(shapes, 0, add), Some(child));
+        assert_eq!(restored.get(&shapes, 0, add), Some(child));
+        assert_eq!(restored.get(&shapes, 0, other), Some(sibling));
         assert_eq!(
-            restored.get(shapes, 0, ShapeTransitionKey::FunctionName(0)),
+            restored.get(&shapes, 0, ShapeTransitionKey::FunctionName(0)),
             None
         );
         assert!(ShapeTransitionIndex::from_slots(1, index.slots().iter().copied()).is_none());
@@ -263,12 +287,7 @@ mod tests {
 
     #[test]
     fn restored_slots_keep_dictionary_origins() {
-        let mut shapes = Shape::table();
-        let key = PropertyKey::string(0);
-        let attributes = DEFAULT_SHAPE_ATTRIBUTES.data().unwrap();
-        let (added, dictionary) = push_add_and_dictionary(&mut shapes, key, attributes);
-        for child in [added, dictionary] {
-            assert_restored_origin(&shapes, key, attributes, child);
-        }
+        assert_restored_origin(false);
+        assert_restored_origin(true);
     }
 }

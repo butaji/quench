@@ -14,24 +14,6 @@ enum StrArithOp {
     Pow,
 }
 
-pub(super) fn install_string_arith_mt(
-    cx: &mut NativeContext<'_>,
-    str_mt: RootId,
-) -> Result<(), RootedError> {
-    use super::registry::host_id;
-    const HOOKS: &[(&str, quench_runtime::HostFunctionId)] = &[
-        ("__add", host_id("str_add")),
-        ("__sub", host_id("str_sub_mm")),
-        ("__mul", host_id("str_mul")),
-        ("__div", host_id("str_div")),
-        ("__idiv", host_id("str_idiv")),
-        ("__mod", host_id("str_mod")),
-        ("__pow", host_id("str_pow")),
-        ("__unm", host_id("str_unm")),
-    ];
-    super::bind_members(cx, str_mt, HOOKS)
-}
-
 pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Add, "__add")
 }

@@ -4,30 +4,140 @@
 //! the executable's and the entry's), so a value read from them is typed at the edge and trusted
 //! past it.
 
+use super::abstract_program::Location;
 use super::Allocation;
-use super::abstract_frame::Slot;
+use super::abstract_frame::{Effect, Slot};
 use super::abstract_objects::{ELEMENTS, Position};
 use super::abstract_stage::Abstract;
 use super::abstract_word::AbstractWord;
+use super::host_rows::HostRow;
 use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
+
+mod numbers;
+mod slices;
 
 /// A host object the solve models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HostObject {
+    /// The bare realm and a host operation declared by its installation table.
+    Globals,
+    Operation(u32, HostRow),
+    /// The console and its line writer are host values, like the argument vector.
+    Console,
+    ConsoleLog,
     /// `process`.
     Process,
     /// `process.argv`.
     Arguments,
+    /// A fresh dense copy. Its elements may be read through the input
+    /// while the source and this allocation are both unchanged.
+    ArgumentSlice { at: (u32, u32), start: u32, end: u32 },
+    /// A global table starting with the script name, without the executable.
+    ScriptArguments,
+}
+
+/// An input the host guarantees at this access. Argument indices are in
+/// process order (executable, script, then user arguments).
+#[derive(Clone, Copy, Debug)]
+pub enum Input {
+    Count,
+    Argument(crate::bytecode::Operand),
+    FixedArgument(u32),
+}
+
+/// The bare host supplies the global object's name and the same operation
+/// descriptors that install its functions in the concrete realm.
+pub(super) struct Bare {
+    bodies: &'static [crate::bytecode::GlobalBody],
+    installed: std::collections::HashMap<&'static str, u32>,
+    strings: &'static [(&'static str, &'static str)],
+    literals: std::collections::HashMap<&'static str, u32>,
+    globals: std::collections::HashMap<&'static str, HostObject>,
 }
 
 /// The host globals, by name.
-const HOST_GLOBALS: [(&str, HostObject); 1] = [("process", HostObject::Process)];
+const HOST_GLOBALS: [(&str, HostObject); 2] = [
+    ("process", HostObject::Process),
+    ("console", HostObject::Console),
+];
 
 /// The fewest elements `process.argv` holds: the executable's path and the entry's.
 const LEAST_ARGUMENTS: i64 = 2;
 
+impl HostObject {
+    fn ty(self) -> Type {
+        Type::language(match self {
+            Self::ConsoleLog | Self::Operation(..) => ValueType::Function,
+            _ => ValueType::Object,
+        })
+    }
+}
+
 impl Abstract {
+    /// The stage of a closed program whose host binds exactly the global names `names` (its
+    /// global object's own names, the realm's included).
+    #[cold]
+    pub fn close_host(&mut self, names: impl IntoIterator<Item = String>) {
+        let mut names: Vec<Box<str>> = names.into_iter().map(String::into_boxed_str).collect();
+        names.sort_unstable();
+        self.host_names = Some(names);
+    }
+
+    /// A bare realm has no ECMAScript holders. Unmodelled bindings stay
+    /// unknown, including those installed by the host after its functions.
+    #[cold]
+    pub fn bare_host(host: &impl crate::Host, alias: &'static str) -> Self {
+        let mut globals = std::collections::HashMap::new();
+        for id in host.global_functions() {
+            let index = id.0 as usize;
+            let name = host.function_descriptor(index).and_then(|d| d.global);
+            if let (Some(name), Some(row)) = (name, host.function_row(index)) {
+                globals.insert(name, HostObject::Operation(id.0, row));
+            }
+        }
+        if let Some(name) = host.script_arguments() {
+            globals.insert(name, HostObject::ScriptArguments);
+        }
+        globals.insert(alias, HostObject::Globals);
+        let mut stage = Self::default();
+        stage.bare = Some(Bare {
+            globals,
+            strings: host.global_strings(),
+            bodies: host.global_bodies(),
+            literals: Default::default(),
+            installed: Default::default(),
+        });
+        stage
+    }
+
+    /// Match only declared bindings. A literal chunk has no parent and
+    /// can never impersonate an installed closure with the same name.
+    #[cold]
+    pub(super) fn bind_globals(&mut self, program: &crate::ResidualProgram) {
+        let Some(bare) = &mut self.bare else { return };
+        bare.installed.clear();
+        for body in bare.bodies {
+            let found = program.functions.iter().rposition(|slot| {
+                let header = slot.header();
+                header.parent == Some(0)
+                    && header.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(body.name)
+            });
+            if let Some(index) = found {
+                bare.installed.insert(body.name, index as u32);
+            }
+        }
+        bare.literals.clear();
+        for &(name, text) in bare.strings {
+            let found = program.constants.iter().position(|entry| {
+                matches!(entry, crate::bytecode::Constant::String(s) if &**s == text)
+            });
+            if let Some(index) = found {
+                bare.literals.insert(name, index as u32);
+            }
+        }
+    }
+
     /// The host object every record of `site` is, where its site is a host object's.
     pub fn host(&self, site: super::abstract_stage::Site) -> Option<HostObject> {
         match self.sites.get(site as usize)?.0 {
@@ -38,6 +148,20 @@ impl Abstract {
 
     /// The host object global `name` names, if the host binds one there.
     pub(super) fn host_global(&mut self, name: &str) -> Option<Slot> {
+        if let Some(bare) = &self.bare {
+            if let Some(&function) = bare.installed.get(name) {
+                let site = self.site_at(Position::Installed(function), Allocation::Closure { function });
+                let value = self.record_of(site, AbstractWord::TOP);
+                return Some(Slot { value, ty: Type::language(ValueType::Function) });
+            }
+            if let Some(&index) = bare.literals.get(name) {
+                let mut slot = Slot::of_type(Type::language(ValueType::String));
+                slot.value.points = super::abstract_stage::Points::string(index);
+                return Some(slot);
+            }
+            let object = *bare.globals.get(name)?;
+            return Some(self.host_object(object));
+        }
         let &(_, object) = HOST_GLOBALS.iter().find(|(global, _)| *global == name)?;
         Some(self.host_object(object))
     }
@@ -45,28 +169,170 @@ impl Abstract {
     /// The host object `object` as a value: its one site's record.
     pub(super) fn host_object(&mut self, object: HostObject) -> Slot {
         let allocation = match object {
-            HostObject::Process => Allocation::Empty,
-            HostObject::Arguments => Allocation::Array {
+            HostObject::Globals
+            | HostObject::Operation(..)
+            | HostObject::Process
+            | HostObject::Console
+            | HostObject::ConsoleLog => Allocation::Empty,
+            HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments => Allocation::Array {
                 length: 0,
                 numbers: false,
-                one_based: false,
+                one_based: object == HostObject::ScriptArguments,
             },
         };
         let site = self.site_at(Position::Host(object), allocation);
-        if object == HostObject::Arguments {
-            let text = Slot::of_type(Type::language(ValueType::String));
-            self.objects.cells.entry((site, ELEMENTS)).or_insert(text);
-        }
         let value = self.record_of(site, AbstractWord::TOP);
         Slot {
             value,
-            ty: Type::language(ValueType::Object),
+            ty: object.ty(),
         }
     }
 
-    /// What host object `object` holds as `name`: `process.argv`, and `argv.length`.
-    pub(super) fn host_own(&mut self, object: HostObject, name: &str) -> Option<Slot> {
+    /// A host identity is usable only if every path holds that value.
+    pub fn host_value(&self, slot: Slot) -> Option<HostObject> {
+        // A host object has exactly one interned site (Position::Host).
+        let &[site] = self.sites(slot.value) else {
+            return None;
+        };
+        self.host(site).filter(|object| slot.ty == object.ty())
+    }
+
+    /// Keep the resolved callee unless the exact host operation is known.
+    pub(super) fn call_effect(
+        &self,
+        callee: Slot,
+        args: &[Slot],
+        program: &crate::ResidualProgram,
+        direct: bool,
+    ) -> Effect {
+        if direct && self.line_call(callee, args, program) {
+            Effect::Line
+        } else {
+            Effect::Callee(callee)
+        }
+    }
+
+    /// Which calls reduce to writing a line without further host steps.
+    #[cold]
+    fn line_call(&self, callee: Slot, args: &[Slot], program: &crate::ResidualProgram) -> bool {
+        match self.host_value(callee) {
+            Some(HostObject::ConsoleLog) => true,
+            Some(HostObject::Operation(_, row)) => row.ascii_line(args, |slot| {
+                slot.ty == Type::language(ValueType::String)
+                    && self.string_indices(&slot.value).is_some_and(|indices| {
+                        !indices.is_empty()
+                            && indices.iter().all(|&i| {
+                                matches!(
+                                    program.constants.get(i as usize),
+                                    Some(crate::bytecode::Constant::String(text)) if text.is_ascii()
+                                )
+                            })
+                    })
+            }),
+            _ => false,
+        }
+    }
+
+    /// The result of a known host call. Its arguments can escape to the host.
+    pub(super) fn host_result(
+        &mut self,
+        callee: Slot,
+        arguments: impl Iterator<Item = Slot>,
+    ) -> Option<Slot> {
+        match self.host_value(callee)? {
+            HostObject::ConsoleLog | HostObject::Operation(_, HostRow::AsciiLine) => {
+                self.release(arguments);
+                Some(super::abstract_objects::undefined())
+            }
+            _ => None,
+        }
+    }
+
+    /// A host input is valid only before any program store, including
+    /// through aliases or unknown keys. The abstract store is flow-insensitive.
+    fn input_source(&mut self, base: Slot, atom: u32) -> Option<HostObject> {
+        let object = self.host_value(base)?;
+        let &[site] = self.sites(base.value) else {
+            return None;
+        };
+        self.watch(Location::Object(site));
+        let objects = &self.objects;
+        if self.escaped()
+            || objects.released.contains(site as usize)
+            || objects.cells.contains_key(&(site, atom))
+            || objects
+                .cells
+                .contains_key(&(site, super::abstract_keys::ANY_KEY))
+            || objects.links.contains_key(&site)
+        {
+            return None;
+        }
+        Some(object)
+    }
+
+    pub(super) fn field_read(
+        &mut self,
+        base: Slot,
+        atom: u32,
+        destination: crate::bytecode::Register,
+    ) -> Effect {
+        if let Some(bare) = &self.bare
+            && let Some(name) = self.objects.names.get(atom as usize)
+            && let Some(&index) = bare.literals.get(&**name)
+            && self.input_source(base, atom) == Some(HostObject::Globals)
+        {
+            return Effect::Literal(index);
+        }
+        if atom == self.objects.length
+            && self.input_source(base, atom) == Some(HostObject::Arguments)
+        {
+            return Effect::Input(Input::Count);
+        }
+        Effect::Field {
+            base,
+            atom,
+            access: super::abstract_frame::Access::Read(destination),
+        }
+    }
+
+    /// Shift only proven positive script indices. Index zero is the script
+    /// spelling supplied by the host, which need not be a canonical path.
+    pub(super) fn argument_read(
+        &mut self,
+        base: Slot,
+        key: Slot,
+        index: crate::bytecode::Operand,
+    ) -> Option<Effect> {
+        let input = match self.input_source(base, ELEMENTS)? {
+            HostObject::Arguments if key.ty.is_subtype(Type::NUMBER) => Input::Argument(index),
+            HostObject::ArgumentSlice { start, end, .. } => {
+                let offset = start.checked_add(slices::fixed_index(key)?)?;
+                if offset >= end {
+                    return None;
+                }
+                Input::FixedArgument(offset)
+            }
+            HostObject::ScriptArguments => {
+                let index = slices::fixed_index(key)?;
+                if index == 0 {
+                    return None;
+                }
+                Input::FixedArgument(index.checked_add(1)?)
+            }
+            _ => return None,
+        };
+        Some(Effect::Input(input))
+    }
+
+    /// The values installed on the host objects.
+    pub(super) fn host_own(&mut self, object: HostObject, atom: u32, name: &str) -> Option<Slot> {
         match (object, name) {
+            (HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments, _) if atom == ELEMENTS => {
+                Some(Slot::of_type(Type::language(ValueType::String)))
+            }
+            (HostObject::ScriptArguments, _) => Some(super::abstract_objects::undefined()),
+            (HostObject::Globals, _) => Some(self.host_global(name).unwrap_or(Slot::ANY)),
+            (HostObject::Console, "log") => Some(self.host_object(HostObject::ConsoleLog)),
             (HostObject::Process, "argv") => Some(self.host_object(HostObject::Arguments)),
             (HostObject::Arguments, "length") => {
                 IntRange::bounds(LEAST_ARGUMENTS, i64::from(i32::MAX)).map(Slot::of_ints)

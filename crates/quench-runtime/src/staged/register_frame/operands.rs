@@ -49,6 +49,14 @@ pub fn jump_if<S: Stage, F: Frame<S>>(
     let Some(condition) = frame.truthiness_under(stage, register, truth) else {
         return Step::Unresolved;
     };
+    if truth == crate::staged::TruthRule::NullishOrFalse && frame.register_type(register).is_some() {
+        use crate::staged::Edge::{Following, Target};
+        use crate::typed_ir::Type;
+        let falsy = Type::NULLISH.join(Type::language(crate::ValueType::Boolean));
+        let (yes, no) = if taken { (Target, Following) } else { (Following, Target) };
+        frame.refine(register, Type::NULLISH.complement_languages(), yes);
+        frame.refine(register, falsy, no);
+    }
     let condition = if taken {
         condition
     } else {

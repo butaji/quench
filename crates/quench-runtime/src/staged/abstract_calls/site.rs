@@ -1,0 +1,56 @@
+//! Bind a call site once, before its arguments and effects are specialized.
+use super::{Abstract, AbstractFrame, Call, Invocation, Slot};
+use crate::staged::{Callee, DecodeContext, Receiver, abstract_objects::undefined};
+
+impl<'a> Call<'a> {
+    pub(super) fn at(
+        stage: &mut Abstract,
+        context: DecodeContext<'a>,
+        (caller, frame): (u32, &AbstractFrame),
+        site: &Invocation,
+    ) -> Self {
+        let this = (site.receiver != Receiver::Allocated)
+            .then(|| receiver_slot(stage, frame, site.receiver));
+        let (callee, known) = target(stage, frame, site.callee, this);
+        Self {
+            context,
+            caller,
+            at: frame.at,
+            callee,
+            known,
+            this,
+            stored: stage.call_bindings(callee, &frame.stored),
+        }
+    }
+}
+
+/// Resolve a method against the same receiver the call will pass.
+fn target(
+    stage: &mut Abstract,
+    frame: &AbstractFrame,
+    callee: Callee,
+    this: Option<Slot>,
+) -> (Slot, Option<u32>) {
+    match callee {
+        Callee::Register(r) => (frame.slot(r), None),
+        Callee::Method { atom, .. } => (
+            stage.read_field(this.unwrap_or(Slot::ANY), atom, &frame.stored),
+            None,
+        ),
+        Callee::Known(id) => (Slot::ANY, Some(u32::from(id))),
+    }
+}
+
+/// The receiver a call binds as `this`: a register's value, the activation's `this` or the field
+/// of it a path reads, `undefined`; any value otherwise.
+fn receiver_slot(stage: &mut Abstract, frame: &AbstractFrame, receiver: Receiver) -> Slot {
+    match receiver {
+        Receiver::Register(register) => frame.slot(register),
+        Receiver::This { path: None } => frame.this,
+        Receiver::This {
+            path: Some((atom, _)),
+        } => stage.read_field(frame.this, atom, &frame.stored),
+        Receiver::Undefined => undefined(),
+        _ => Slot::ANY,
+    }
+}

@@ -3,18 +3,138 @@
 //! specializer that proves a call site's arguments takes the declared operation alone, and an
 //! image links only it, not the steps the row leaves to.
 
+mod grammar;
+pub use grammar::Grammar;
+
 use super::Stage;
 use super::value::is_direct_string;
 use crate::Value;
 
+/// Preserve the integer subtype until the consumer chooses its representation.
+#[derive(Clone, Copy, Debug)]
+pub enum ParsedNumber {
+    Int(i64),
+    Float(f64),
+}
+
+/// A pure grammar over text, shared with the concrete host. A declaration
+/// has static identity, independent of compiler function merging.
+#[derive(Debug)]
+pub struct NumberParser {
+    pub convert: fn(&str) -> Option<ParsedNumber>,
+    /// When present, this grammar decides conversion success completely.
+    pub grammar: Option<&'static Grammar>,
+}
+
+impl PartialEq for NumberParser {
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::eq(self, other)
+    }
+}
+
+impl Eq for NumberParser {}
+
+impl core::hash::Hash for NumberParser {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        core::ptr::hash(self, state);
+    }
+}
+
+impl NumberParser {
+    /// With no radix, the first argument alone decides the result.
+    pub fn default_argument<'a, T>(&self, args: &'a [T], absent: impl FnOnce(&T) -> bool) -> Option<&'a T> {
+        if let Some(base) = args.get(1) && !absent(base) {
+            return None;
+        }
+        args.first()
+    }
+
+    pub fn parse(&self, text: &str) -> Option<ParsedNumber> {
+        (self.convert)(text)
+    }
+
+    /// Only values the frame can materialize exactly can replace a call.
+    pub(super) fn immediate(&self, text: &str) -> Option<Value> {
+        match self.parse(text) {
+            Some(ParsedNumber::Int(n)) => Some(Value::integer(i32::try_from(n).ok()?)),
+            Some(ParsedNumber::Float(n)) => Some(Value::from_float_bits64(n.to_bits())),
+            None => Some(Value::UNDEFINED),
+        }
+    }
+}
+
+/// A call window ends with the previous call's primary word. A zero-result
+/// call has a placeholder there. All other results follow in a second slice.
+/// No primary register means the intrinsic cannot consume this window.
+pub(super) fn trailing_window(width: usize, returns: u32) -> Option<usize> {
+    let prefix = width.checked_sub(1)?;
+    Some(if returns == 0 { prefix } else { width })
+}
+
+/// The same two ranges for rooted host arguments and unrooted VM words.
+#[inline]
+pub fn trailing_returns<'a, T>(
+    args: &'a [T],
+    returns: u32,
+    extra: &'a [T],
+) -> Option<(&'a [T], &'a [T])> {
+    let width = trailing_window(args.len(), returns)?;
+    Some((&args[..width], if returns == 0 { &[] } else { extra }))
+}
+
 /// A row a host operation may declare.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum HostRow {
+    /// The prefix followed by all results of the previous call, as an
+    /// argument array (HostIntrinsic::PackTrailingReturns).
+    PackTrailingReturns,
+    /// Consume the first extra result, or nil for a shorter window.
+    TakeFirstExtraReturn,
+    /// Transfer to the active exception handler.
+    Raise,
+    /// Return the entire argument window.
+    ReturnMulti,
+    /// Return the prefix followed by all results of the previous call.
+    ReturnTrailing,
+    /// A single literal text instantiates its parentless bytecode body.
+    LiteralChunk,
+    /// Return the argument window if its first value is neither false nor nil.
+    ReturnMultiIfFirstHolds,
+    /// Two tables. The second supplies the first's metadata and the call
+    /// returns the first. A sole table-valued index hook delegates reads.
+    SetDescriptor { index: &'static str },
+    /// With no radix, numbers pass through and text parses to a number
+    /// or undefined. An explicit nil argument yields undefined.
+    ParseNumber(&'static NumberParser),
+    /// A single ASCII string writes its bytes and a newline and returns
+    /// undefined. Other arities and conversions remain the callback's.
+    AsciiLine,
     /// A text writer: a call whose arguments past the first `bound` (the ones a bound method
     /// passes) are all strings is first a call of host operation `plain`, with the same
     /// arguments, which writes them as text and answers `undefined`, or answers `false` for a
     /// call it leaves to the operation's own steps; any other call runs those steps.
     PlainText { bound: u8, plain: u32 },
+}
+
+impl HostRow {
+    /// The VM intrinsic determines which result channel this operation
+    /// observes, independently of the host's binding name.
+    #[cfg(not(stencil_build))]
+    pub fn result_channel(intrinsic: crate::HostIntrinsic) -> Option<Self> {
+        use crate::HostIntrinsic;
+        Some(match intrinsic {
+            HostIntrinsic::ReturnMulti => Self::ReturnMulti,
+            HostIntrinsic::ReturnMultiIfFirstHolds => Self::ReturnMultiIfFirstHolds,
+            HostIntrinsic::PackTrailingReturns => Self::PackTrailingReturns,
+            HostIntrinsic::TakeFirstExtraReturn => Self::TakeFirstExtraReturn,
+            _ => return None,
+        })
+    }
+
+    /// The plain line case shared by host callbacks and specialization.
+    pub fn ascii_line<T>(self, args: &[T], ascii: impl FnOnce(&T) -> bool) -> bool {
+        matches!((self, args), (Self::AsciiLine, [text]) if ascii(text))
+    }
 }
 
 /// Admits `HostRow::PlainText`: every argument word is a direct string reference (the one
@@ -44,4 +164,18 @@ pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> 
         .skip(usize::from(bound))
         .map(|value| value.to_bits());
     admit_plain_text(&mut super::Concrete::new(std::ptr::null()), words, ()).map(|()| plain)
+}
+
+#[cfg(not(stencil_build))]
+#[cold]
+/// The function `program` compiled for the chunk of literal text `text`: the
+/// closure runtime `load(text)` answers, its `_ENV` the realm's global table.
+pub fn literal_chunk(program: &crate::ResidualProgram, text: &str) -> Option<u32> {
+    (0..program.function_count())
+        .find(|&index| {
+            let function = program.function(index);
+            function.parent.is_none()
+                && function.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(text)
+        })
+        .map(|index| index as u32)
 }

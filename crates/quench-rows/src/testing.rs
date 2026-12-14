@@ -80,6 +80,7 @@ pub struct Relabel;
 quench_stack::projection!(Relabel => Concrete);
 
 impl Projection for Relabel {
+    type Program = Program;
     const TIER: Tier = Tier::Interp;
     type Residual = Program;
     type Refusal = Infallible;

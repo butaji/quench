@@ -7,12 +7,11 @@
 
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register,
-    RegisterWindow, WideInstruction, for_each_instruction_successor,
+    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField,
+    Register, RegisterWindow, WideInstruction, for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
 use crate::staged::{NumberOperation, Operation};
-use crate::vm::operations::NumberArithmetic;
 
 /// The instructions of `code` that are an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
 pub fn truncated(code: &[WideInstruction]) -> BitSet {
@@ -50,7 +49,7 @@ fn integral(instruction: WideInstruction) -> bool {
         && matches!(
             Operation::<u64, ()>::number_of(instruction),
             Some(NumberOperation::Arithmetic(ArithmeticOperation { operation, .. }))
-                if operation != NumberArithmetic::Divide
+                if operation.integral()
         )
 }
 

@@ -9,42 +9,10 @@ use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 const PRNG_DISCARD_BITS: u32 = 11;
 const PRNG_FLOAT_DIVISOR: f64 = (1_u64 << 53) as f64;
 
-pub(crate) fn install_math(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let tbl = super::library(
-        cx,
-        globals,
-        "math",
-        members!(
-            "math_",
-            "abs",
-            "acos",
-            "asin",
-            "atan",
-            "ceil",
-            "cos",
-            "deg",
-            "exp",
-            "floor",
-            "fmod",
-            "log",
-            "max",
-            "min",
-            "modf",
-            "rad",
-            "random",
-            "randomseed",
-            "sin",
-            "sqrt",
-            "tan",
-            "tointeger",
-            "type",
-            "ult"
-        ),
-    )?;
-    install_math_constants(cx, tbl)
-}
-
-fn install_math_constants(cx: &mut NativeContext<'_>, tbl: RootId) -> Result<(), RootedError> {
+pub(super) fn install_math_constants(
+    cx: &mut NativeContext<'_>,
+    tbl: RootId,
+) -> Result<(), RootedError> {
     let pi_k = cx.string_rooted("pi");
     let pi_v = cx.float64(std::f64::consts::PI);
     cx.raw_set(tbl, pi_k, pi_v)?;

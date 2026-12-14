@@ -1,88 +1,13 @@
-//! Lua 5.4 numeric string parsing and numeric `for` preparation helper.
+//! Lua 5.4 numeric `for` preparation helper.
 
 use super::helpers::{I64_BOUND_F64, I64_MIN_F64, LuaNum, opt_lua_num, raise_msg};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
-const LUA_HEX_RADIX: u32 = 16;
-const HEX_RADIX_F64: f64 = 16.0;
-const HEX_EXP_BASE_F64: f64 = 2.0;
-const HEX_ALPHA_DIGIT_OFFSET: u8 = 10;
 const FOR_MODE_SKIP: i64 = 0;
 const FOR_MODE_ASC: i64 = 1;
 const FOR_MODE_DESC: i64 = -1;
 const FOR_MODE_REM: i64 = 2;
 const FOR_PREP_STEP_ARG_IDX: usize = 2;
-
-pub(crate) fn parse_lua_number_str(s: &str) -> Option<LuaNum> {
-    if s.is_empty() {
-        return None;
-    }
-    let (neg, body) = if let Some(rest) = s.strip_prefix('-') {
-        (true, rest)
-    } else if let Some(rest) = s.strip_prefix('+') {
-        (false, rest)
-    } else {
-        (false, s)
-    };
-    if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
-        return parse_hex_string_num(neg, hex);
-    }
-    if !body.contains(['.', 'e', 'E']) && !body.bytes().any(|b| b.is_ascii_whitespace())
-        && let Ok(raw) = s.parse::<i64>()
-    {
-        return Some(LuaNum::Int(raw));
-    }
-    s.parse::<f64>()
-        .ok()
-        .filter(|_| !s.contains("nan"))
-        .map(LuaNum::Float)
-}
-
-fn parse_hex_string_num(neg: bool, hex: &str) -> Option<LuaNum> {
-    if !hex.contains(['.', 'p', 'P'])
-        && let Ok(u) = u64::from_str_radix(hex, LUA_HEX_RADIX)
-    {
-        let v = if neg { (u as i64).wrapping_neg() } else { u as i64 };
-        return Some(LuaNum::Int(v));
-    }
-    let (sig_part, exp) = split_hex_exp(hex)?;
-    let (int_s, frac_s) = sig_part.split_once('.').unwrap_or((sig_part, ""));
-    if int_s.is_empty() && frac_s.is_empty() {
-        return None;
-    }
-    let mut acc = 0.0_f64;
-    for b in int_s.bytes() {
-        acc = acc * HEX_RADIX_F64 + f64::from(hex_val(b)?);
-    }
-    let mut scale = 1.0_f64 / HEX_RADIX_F64;
-    for b in frac_s.bytes() {
-        acc += f64::from(hex_val(b)?) * scale;
-        scale /= HEX_RADIX_F64;
-    }
-    let scaled = acc * HEX_EXP_BASE_F64.powi(exp);
-    Some(LuaNum::Float(if neg { -scaled } else { scaled }))
-}
-
-fn split_hex_exp(hex: &str) -> Option<(&str, i32)> {
-    let Some(pos) = hex.find(['p', 'P']) else {
-        return Some((hex, 0));
-    };
-    let exp_s = &hex[pos + 1..];
-    if exp_s.is_empty() {
-        return None;
-    }
-    let exp = exp_s.parse::<i32>().ok()?;
-    Some((&hex[..pos], exp))
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    Some(match b {
-        b'0'..=b'9' => b - b'0',
-        b'a'..=b'f' => b - b'a' + HEX_ALPHA_DIGIT_OFFSET,
-        b'A'..=b'F' => b - b'A' + HEX_ALPHA_DIGIT_OFFSET,
-        _ => return None,
-    })
-}
 
 pub(crate) fn host_for_prep(
     cx: &mut NativeContext<'_>,

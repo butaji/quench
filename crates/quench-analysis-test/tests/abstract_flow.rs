@@ -217,3 +217,180 @@ fn an_early_return_inside_a_loop_is_the_only_return_reached() {
         7,
     );
 }
+
+#[test]
+fn solved_blocks_keep_the_branch_targets_used_for_emission() {
+    let source = "function choose(x) { if (x) return 4; return 9; }";
+    let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
+    let function = program.function(common::named(&program, "choose"));
+    let facts = solved(source, "choose");
+    let starts = facts.leaders.iter().filter(|&pc| pc < facts.before.len());
+    assert_eq!(starts.count(), facts.entries.len());
+    assert!(facts.entries.len() > 1);
+    for (pc, instruction) in function.instructions().enumerate() {
+        let successors = quench_runtime::bytecode::instruction_successors(pc, instruction);
+        if successors.as_slice() != [pc + 1] {
+            assert!(facts.leaders.contains(pc + 1));
+            assert!(successors.iter().all(|&to| facts.leaders.contains(to)));
+        }
+    }
+}
+
+#[test]
+fn a_truncating_reader_requires_proven_int32_inputs() {
+    use quench_runtime::staged::{Operation, demand};
+    let source = "function fold(x, y) { return (x + y) | 0; }";
+    let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
+    let function = program.function(common::named(&program, "fold"));
+    let code: Vec<_> = function.instructions().collect();
+    let operation = |pc: usize| Operation::number_of(code[pc]);
+    let solve = |known| demand::wraps(&code, usize::from(function.registers), operation, |_, _| known);
+    let wrapped = solve(true);
+    let sum = wrapped.wrapping.iter().position(|&wrap| wrap).expect("a wrapping sum");
+    assert!(wrapped.reads_low(sum + 1, code[sum].defined_register().unwrap()));
+    assert!(!solve(false).wrapping[sum]);
+}
+
+#[test]
+fn repeated_updates_to_a_returned_record_settle() {
+    let step = common::solved_from_script(
+        "function step(o) {
+            if (o == null) return { x: 0, y: 0 };
+            o.x += 3;
+            o.y = o.y + 0.5;
+            return o;
+        }
+        let o = null;
+        for (let i = 0; i < 20; i = (i + 1) | 0) o = step(o);",
+        "step",
+    );
+    assert!(!step.returned.value.word.is_bottom());
+}
+
+fn nil_jump(negated: bool, negate: bool) -> quench_runtime::staged::Operation<quench_runtime::staged::abstract_stage::AbstractValue, ()> {
+    use quench_runtime::bytecode::Operand;
+    use quench_runtime::staged::{Comparison, Operation};
+    Operation::CompareJump {
+        comparison: Comparison::ValueEquality { negated },
+        left: Operand::register(0),
+        right: Operand::constant(0).unwrap(),
+        negate,
+    }
+}
+
+#[test]
+fn a_known_function_never_takes_the_nil_edge() {
+    use quench_runtime::staged::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    use quench_runtime::staged::abstract_word::AbstractCond;
+    use quench_runtime::staged::{self, Constant, Step};
+    use quench_runtime::typed_ir::Type;
+    use quench_runtime::{Value, ValueType};
+
+    let mut stage = Abstract::default();
+    let mut frame = AbstractFrame::new(1, Slot::ANY);
+    frame.slots[0] = Slot::of_type(Type::language(ValueType::Function));
+    frame.constants = Constants([Some(Constant::untyped(Value::UNDEFINED))].into());
+    for (op, jump) in [(true, true), (true, false), (false, true), (false, false)] {
+        let result = staged::step(&mut stage, &mut frame, nil_jump(op, jump));
+        let Step::Control(AbstractControl::Branch(condition)) = result else {
+            panic!("expected a branch");
+        };
+        assert_eq!(condition, if op == jump { AbstractCond::False } else { AbstractCond::True });
+    }
+}
+
+#[test]
+fn value_equality_excludes_only_the_tested_nil_on_the_unequal_edge() {
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Constants, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    use quench_runtime::staged::{self, Constant, Edge};
+    use quench_runtime::typed_ir::Type;
+    use quench_runtime::{Value, ValueType};
+
+    let mut frame = AbstractFrame::new(1, Slot::ANY);
+    let object = Type::language(ValueType::Object);
+    let nil = Type::language(ValueType::Undefined);
+    let mut stage = Abstract::default();
+    let record = stage.allocate((0, 0), staged::Allocation::Empty);
+    let method = stage.allocate((0, 1), staged::Allocation::Closure { function: 7 });
+    let receiver = Slot { value: record, ty: object };
+    stage.define(receiver, 0, Slot { value: method, ty: Type::language(ValueType::Function) });
+    frame.slots[0] = Slot { value: record, ty: object.join(nil) };
+    frame.constants = Constants([Some(Constant::untyped(Value::UNDEFINED))].into());
+    let _ = staged::step(&mut stage, &mut frame, nil_jump(false, true));
+    assert!(stage.take_released().is_empty());
+    for (reg, ty, edge) in frame.refinements.clone() {
+        if matches!(edge, Edge::Target) {
+            frame.narrow(reg, ty);
+        }
+    }
+    assert_eq!(frame.slots[0].ty, object);
+}
+
+#[test]
+fn the_decoded_number_row_uses_only_the_proven_domain() {
+    use quench_runtime::staged::numeric::{Domain, NumberOperation, Overflow};
+    use quench_runtime::staged::Operation;
+    let source = "function sum(x, y) { return (x + y) | 0; }";
+    let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
+    let sum = program.function(common::named(&program, "sum"))
+        .instructions()
+        .find_map(|row| Operation::number_of(row.split_return().0))
+        .unwrap();
+    let arithmetic = |op| match op {
+        NumberOperation::Arithmetic(row) => (row.domain, row.overflow),
+        _ => panic!("expected an arithmetic row"),
+    };
+    assert_eq!(arithmetic(sum.by_facts(|_| false, false)), (Domain::Float64, Overflow::Widen));
+    assert_eq!(arithmetic(sum.by_facts(|_| true, false)), (Domain::Int32, Overflow::Exit));
+    assert_eq!(arithmetic(sum.by_facts(|_| true, true)), (Domain::Int32, Overflow::Wrap));
+}
+
+#[test]
+fn an_impossible_edge_cannot_erase_a_later_return_value() {
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    use quench_runtime::typed_ir::{IntRange, Type};
+    use quench_runtime::ValueType;
+
+    let mut frame = AbstractFrame::new(1, Slot::ANY);
+    frame.slots[0] = Slot::of_type(Type::language(ValueType::Undefined));
+    frame.narrow(0, Type::language(ValueType::Undefined).complement_languages());
+    let dead = frame.slots[0];
+    let live = Slot::of_ints(IntRange::singleton(7));
+    let mut stage = Abstract::default();
+    assert_eq!(dead, Slot::UNSET);
+    assert_eq!(dead.join(&mut stage, live), live);
+    assert_eq!(live.join(&mut stage, dead), live);
+}
+
+#[test]
+fn register_snapshots_isolate_writes_and_share_unchanged_pages() {
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    use quench_runtime::staged::abstract_stage::Abstract;
+    let mut left = AbstractFrame::new(33, Slot::ANY);
+    let before = left.slots.clone();
+    let mut right = left.clone();
+    left.slots[0] = Slot::ANY;
+    right.slots[32] = Slot::ANY;
+    assert_eq!(before[0], Slot::UNSET);
+    assert_eq!(left.slots[32], Slot::UNSET);
+    assert!(std::ptr::eq(&left.slots[16], &right.slots[16]));
+    assert!(left.join(&mut Abstract::default(), &right));
+    assert_eq!(left.slots[0], Slot::ANY);
+    assert_eq!(left.slots[32], Slot::ANY);
+    assert_eq!(right.slots[0], Slot::UNSET);
+    assert!(std::ptr::eq(&left.slots[16], &before[16]));
+    assert_eq!(left.slots.iter().count(), 33);
+    assert!(left.slots.get(33).is_none());
+}
+
+#[test]
+fn zero_register_snapshots_are_empty() {
+    use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+    let mut frame = AbstractFrame::new(0, Slot::ANY);
+    frame.slots.fill(Slot::ANY);
+    assert!(frame.slots.is_empty());
+    assert_eq!(frame.slots.iter().count(), 0);
+}

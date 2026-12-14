@@ -95,15 +95,8 @@ pub(crate) fn row_operands(
     )
 }
 
-/// Whether `left`, `right` and `result` are all int32 words: the value's own pair tag test (`Value::int_pair`).
-#[inline(always)]
-pub(crate) fn int32_words(left: Value, right: Value, result: Value) -> bool {
-    Value::int_pair(left, right).is_some() && Value::int_pair(result, result).is_some()
-}
-
-/// Notes the operands of a step a quickened row completed at the record `ip`, unless the step stayed
-/// int32 (`int32_words`): the int32 path pays the one tag test, and the rest notes out of line.
-/// A row whose result is no number (a comparison) passes an operand as `result`.
+/// A comparison of two int32s returns a Boolean without widening. An arithmetic
+/// overflow of that pair, on the other hand, must widen the site's feedback.
 ///
 /// # Safety
 /// As `note_operands`.
@@ -114,15 +107,27 @@ pub(crate) unsafe fn note_unless_int32(
     (left, right): (Value, Value),
     result: Value,
 ) -> bool {
-    if int32_words(left, right, result) {
+    if Value::int_pair(left, right).is_some()
+        && (result.as_int().is_some() || result.as_bool().is_some())
+    {
         return false;
     }
     // SAFETY: the caller's contract.
-    if !unsafe { noted_by_words(cx, ip, left, right) } {
-        // SAFETY: the caller's contract.
-        unsafe { note_completed(cx, ip, left, right, result) }
-    }
+    unsafe { note_widened(cx, ip, (left, right)) };
     true
+}
+
+/// A pair the staged row has already established needs feedback, including two
+/// int32 operands whose arithmetic overflowed. The pair's tags need no second guard.
+///
+/// # Safety
+/// As `note_operands`.
+#[inline(always)]
+pub(crate) unsafe fn note_widened(cx: *mut LaneContext, ip: Ip, (left, right): (Value, Value)) {
+    // SAFETY: the caller's contract.
+    if !unsafe { noted_by_words(cx, ip, left, right) } {
+        unsafe { note_completed(cx, ip, left, right) }
+    }
 }
 
 /// Whether the record's byte holds every class its operator form can still add: a Number form's
@@ -165,13 +170,10 @@ pub(crate) unsafe fn noted_by_words(
     kinds != OperandKinds::INT32 && unsafe { feedback_cell(cx, ip) }.get().contains(kinds)
 }
 
-/// `note_unless_int32`'s note: a relation's Boolean of two int32s stayed int32 and notes nothing.
+/// The site's first observation of this operand class.
 #[cold]
 #[inline(never)]
-unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value, result: Value) {
-    if result.as_bool().is_some() && Value::int_pair(left, right).is_some() {
-        return;
-    }
+unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) {
     // SAFETY: the caller's contract.
     unsafe { note_operands(cx, ip, left, right) }
 }

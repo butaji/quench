@@ -308,12 +308,28 @@ impl Vm {
         if let Some(function) = self.native.table.get(kind) {
             return function;
         }
+        self.create_builtin(kind, None, None)
+    }
+
+    /// The first request may already have the name and length of the method.
+    fn create_builtin(
+        &mut self,
+        kind: Native,
+        private: Option<(Value, Value)>,
+        info: Option<(Atom, f64)>,
+    ) -> Value {
         debug_assert!(
-            super::native_rows::row_name(kind).is_some() || NATIVES.contains(&kind),
+            private.is_some() || super::native_rows::row_name(kind).is_some() || NATIVES.contains(&kind),
             "{kind:?} has no shared function"
         );
-        let function = self.native_with_realm(kind, Value::NULL, self.native.table.realm);
-        self.native.table.insert(kind, function);
+        let (env, realm) = private.unwrap_or((Value::NULL, self.native.table.realm));
+        let function = match info {
+            Some((name, length)) => self.native_with_info(kind, env, realm, length, Some(name)),
+            None => self.native_with_realm(kind, env, realm),
+        };
+        if private.is_none() {
+            self.native.table.insert(kind, function);
+        }
         function
     }
 

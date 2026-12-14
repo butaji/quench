@@ -119,31 +119,31 @@ pub fn abstraction_plan<A: Abstraction>(abstraction: &A, snapshot: &Snapshot) ->
 
 /// What a projection specializes: one row composition (a site's guard, a quickened form), a region, or a whole
 /// program. Each names the `Projection` method that projects it, so `specialize` is one function for all three.
-pub trait Subject {
-    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal>;
+pub trait Subject<P: Projection> {
+    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal>;
 }
 
-impl Subject for Combinator {
-    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
+impl<P: Projection> Subject<P> for Combinator {
+    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
         target.project(self, snapshot)
     }
 }
 
-impl Subject for Region {
-    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
+impl<P: Projection> Subject<P> for Region {
+    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
         target.project_region(self, snapshot)
     }
 }
 
-impl Subject for Program {
-    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
+impl<P: Projection<Program = Program>> Subject<P> for Program {
+    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
         target.project_program(self, snapshot)
     }
 }
 
 /// Projects `subject` (a combinator, region or program) on `target` under `snapshot`'s facts, and records the
 /// generations the snapshot's folds rest on.
-pub fn specialize<S: Subject + ?Sized, P: Projection>(
+pub fn specialize<S: Subject<P> + ?Sized, P: Projection>(
     subject: &S,
     snapshot: &Snapshot,
     target: &mut P,

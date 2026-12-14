@@ -1,0 +1,115 @@
+//! Resolve a declared operation before it can release its arguments.
+use super::*;
+use crate::staged::Invocation;
+use crate::staged::abstract_frame::Effect;
+use crate::staged::abstract_host::HostObject;
+use crate::staged::abstract_word::AbstractWord;
+use crate::staged::host_rows::HostRow;
+
+impl AbstractFrame {
+    #[cold]
+    pub(in crate::staged) fn host_call(
+        &mut self,
+        stage: &mut Abstract,
+        program: &ResidualProgram,
+        callee: Slot,
+        site: &Invocation,
+        args: &[Slot],
+    ) -> Option<(Effect, Slot)> {
+        let HostObject::Operation(_, row) = stage.host_value(callee)? else {
+            return None;
+        };
+        match row {
+            HostRow::SetDescriptor { index } => {
+                self.set_descriptor(stage, program, site, args, (callee, index))
+            }
+            HostRow::Raise => {
+                stage.release(args.iter().copied());
+                Some((Effect::Abrupt, Slot::UNSET))
+            }
+            HostRow::ReturnMulti | HostRow::ReturnTrailing => {
+                return_window(stage, program, site, args, (callee, row))
+            }
+            HostRow::LiteralChunk => self.chunk(stage, program, args),
+            HostRow::ReturnMultiIfFirstHolds => returned_argument(program, site, args),
+            HostRow::ParseNumber(parser) => {
+                stage.parsed_number((callee, parser), site, args, program)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A fixed prefix can survive a dynamic tail. Release all extra
+/// results until the projection can prove how they are consumed.
+#[cold]
+fn return_window(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    site: &Invocation,
+    args: &[Slot],
+    (callee, row): (Slot, HostRow),
+) -> Option<(Effect, Slot)> {
+    let prefix = args
+        .len()
+        .checked_sub(usize::from(row == HostRow::ReturnTrailing))?;
+    let first = *args[..prefix].first()?;
+    stage.release(args[1..].iter().copied());
+    let effect = if matches!(args[..prefix], [_, _, ..]) {
+        let mut regs = site.arguments.registers(&program.method_arguments);
+        Effect::ReturnWindow {
+            primary: regs.next()?,
+            second: regs.next()?,
+        }
+    } else {
+        Effect::Callee(callee)
+    };
+    Some((effect, first))
+}
+
+/// The intrinsic returns the whole argument window. An alias accounts
+/// for both channels only when the window contains exactly one value.
+fn returned_argument(
+    program: &ResidualProgram,
+    site: &Invocation,
+    args: &[Slot],
+) -> Option<(Effect, Slot)> {
+    let [arg] = args else { return None };
+    let source = site.arguments.registers(&program.method_arguments).next()?;
+    arg.presence()
+        .known()?
+        .then_some((Effect::Alias(source), *arg))
+}
+
+impl AbstractFrame {
+    /// Use the same closure facts as MakeClosure. The compiler embeds
+    /// only successfully parsed chunks with the default environment.
+    #[cold]
+    fn chunk(
+        &self,
+        stage: &mut Abstract,
+        program: &ResidualProgram,
+        args: &[Slot],
+    ) -> Option<(Effect, Slot)> {
+        let [arg] = args else { return None };
+        if arg.ty != Type::language(ValueType::String) {
+            return None;
+        }
+        let &[index] = stage.string_indices(&arg.value)? else {
+            return None;
+        };
+        let crate::bytecode::Constant::String(text) = program.constants.get(index as usize)? else {
+            return None;
+        };
+        let function = crate::staged::host_rows::literal_chunk(program, text)?;
+        let position = Position::Chunk(self.at.0, self.at.1, function);
+        let site = stage.site_at(position, Allocation::Closure { function });
+        stage.closure_created(function, &self.stored);
+        let value = stage.record_of(site, AbstractWord::TOP);
+        let slot = Slot {
+            value,
+            ty: Type::language(ValueType::Function),
+        };
+        Some((Effect::Virtual, slot))
+    }
+}

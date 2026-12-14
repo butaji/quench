@@ -2,8 +2,7 @@
 pub(super) const DICTIONARY_TRIGGER_DELETION_PATTERN: u16 = 2;
 pub(super) const DICTIONARY_TRIGGER_PROTOTYPE_USE: u16 = 3;
 pub(super) const DICTIONARY_TRIGGER_MODULE_NAMESPACE: u16 = 4;
-/// The closure and descriptor shape caches of a realm: one slot per way.
-pub(super) const CLOSURE_SHAPE_SLOTS: usize = 2;
+/// The descriptor shape cache of a realm: one slot per way.
 pub(super) const DESCRIPTOR_SHAPE_SLOTS: usize = 2;
 /// The argument positions the natives read by meaning (`args.get(position)`), shared by the
 /// natives that take the same argument at the same position.

@@ -49,3 +49,30 @@ fn a_loop_function_that_has_run_long_compiles_under_the_measured_model() {
         vm.tier_events()
     );
 }
+
+#[test]
+fn interpreted_runtime_keeps_hot_loops_in_the_lane() {
+    use quench_runtime::{ExecutionMode, MemoryPolicy, Runtime, SystemHost, TierEvent};
+
+    let program = Engine::specialize(
+        r#"
+        function walk(start) {
+            let sum = 0;
+            for (let i = 0; i < 100000; i++) sum += start + i;
+            return sum;
+        }
+        for (let k = 0; k < 20; k++) {
+            if (walk(k) !== 4999950000 + k * 100000) throw Error('loop sum');
+        }
+        "#,
+        "interpreted-loops.js",
+    )
+    .unwrap();
+    let mut runtime = Runtime::new(SystemHost);
+    runtime.set_memory_policy(MemoryPolicy::Throughput);
+    runtime.set_execution_mode(ExecutionMode::Interpreted);
+    runtime.execute(&program).unwrap();
+    for event in [TierEvent::Published, TierEvent::Entered, TierEvent::OsrRun] {
+        assert_eq!(runtime.tier_events().count(event), 0, "{event:?}");
+    }
+}

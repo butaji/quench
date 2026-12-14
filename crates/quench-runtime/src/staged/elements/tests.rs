@@ -6,6 +6,50 @@ use super::write::*;
 use super::*;
 use crate::Value;
 
+fn span_keys() -> [Value; 14] {
+    [
+        Value::integer(i32::MIN),
+        Value::integer(-1),
+        Value::integer(0),
+        Value::integer(1),
+        Value::integer(2),
+        Value::integer(3),
+        Value::integer(i32::MAX),
+        Value::number(0.25),
+        Value::number(-0.0),
+        Value::NAN,
+        Value::NULL,
+        Value::UNDEFINED,
+        Value::TRUE,
+        Value::direct_object(1),
+    ]
+}
+
+#[test]
+fn a_span_checks_the_full_key_before_addressing_either_origin() {
+    let values = [Value::TRUE, Value::FALSE];
+    let mut stage = Concrete::new(core::ptr::null());
+    for origin in [0, 1] {
+        let view = DenseView {
+            values: values.as_ptr() as u64,
+            length: values.len() as u64,
+            packed: false,
+            within: false,
+            double: None,
+            uncounted: false,
+            origin: Some(origin as u64),
+        };
+        for key in span_keys() {
+            let expected = key.as_int()
+                .and_then(|n| n.checked_sub(origin))
+                .and_then(|i| values.get(i as usize))
+                .map(|v| v.to_bits());
+            let (span, index) = super::super::element_rows::span_access(&mut stage, view, key.to_bits());
+            assert_eq!(read_element(&mut stage, span, index, ()), expected, "{origin} {key:?}");
+        }
+    }
+}
+
 #[test]
 fn a_dense_element_reads_present_values_and_leaves_past_the_backing_or_at_a_hole() {
     let elements = [Value::number(1.5), Value::DELETED, Value::UNDEFINED];

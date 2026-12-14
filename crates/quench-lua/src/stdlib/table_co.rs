@@ -6,36 +6,6 @@ use super::helpers::{
 use quench_runtime::staged::TruthRule;
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
-pub(crate) fn install_table_and_coroutine(
-    cx: &mut NativeContext<'_>,
-    globals: RootId,
-) -> Result<(), RootedError> {
-    super::library(
-        cx,
-        globals,
-        "table",
-        members!(
-            "tbl_", "insert", "remove", "concat", "sort", "pack", "unpack", "move"
-        ),
-    )?;
-    super::library(
-        cx,
-        globals,
-        "coroutine",
-        members!(
-            "co_",
-            "create",
-            "resume",
-            "yield",
-            "status",
-            "running",
-            "isyieldable",
-            "wrap"
-        ),
-    )?;
-    Ok(())
-}
-
 fn lua_len(cx: &mut NativeContext<'_>, t: RootId) -> Result<i64, RootedError> {
     if let Some(hook) = lookup_meta_field(cx, t, "__len") {
         let undef = cx.undefined();

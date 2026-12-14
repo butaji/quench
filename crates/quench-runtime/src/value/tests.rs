@@ -237,6 +237,9 @@ fn length_encoding_matches_number_at_representation_boundaries() {
 fn check(number: f64) {
     let encoded = Value::number(number);
     let decoded = encoded.as_number().unwrap();
+    let binary64 = Value::from_float_bits64(number.to_bits());
+    assert_eq!(binary64.number_int32(), encoded.as_int(), "{number:?}");
+    assert_eq!(encoded.number_int32(), encoded.as_int(), "{number:?}");
     if number.is_nan() {
         assert_eq!(encoded.to_bits(), super::CANONICAL_NAN);
     } else {

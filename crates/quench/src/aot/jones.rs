@@ -1,6 +1,8 @@
 //! The Typed-Jones gate: the one decision whether `quench compile` writes an executable. A program
 //! is pure when its residual lowers every instruction by a staged row or a static fold (a residual
 //! image). Every other program is refused, and the reason names what the compiler could not lower.
+#[path = "projection/residual_report.rs"]
+mod residual_report;
 use super::{DependencyGraph, GraphRequirement, projection as residual};
 use quench_runtime::NativeTarget;
 use serde_json::{Value, json};
@@ -25,17 +27,14 @@ pub(super) fn decide(
     if let Some(reason) = refused_before_running(graph, target) {
         return Ok(Verdict::Refused(reason));
     }
-    // The residual object is pure in the program: it is built on a thread of its own, joined here.
-    let speculated = (graph.files.len() == 1)
-        .then(|| speculate(entry, target))
-        .transpose()?;
-    let Some(speculated) = speculated else {
+    if graph.files.len() != 1 {
         return Ok(Verdict::Refused(format!(
             "{} source files: a residual image compiles one entry file",
             graph.files.len()
         )));
-    };
-    residual_verdict(speculated.join(), staged, work, report)
+    }
+    let built = residual::project(entry, target, residual::ProjectionScope::Offline)?.join();
+    residual_verdict(built, staged, work, report)
 }
 
 /// Why `decide` refuses before anything runs: a program with an unresolved requirement never executes, and a pure
@@ -52,19 +51,6 @@ fn refused_before_running(graph: &DependencyGraph, target: &NativeTarget) -> Opt
     })
 }
 
-/// Builds the residual object of `entry` on a thread with the compile's stack (`decide`).
-fn speculate(
-    entry: &Path,
-    target: &NativeTarget,
-) -> Result<std::thread::JoinHandle<residual::Built>, String> {
-    let (entry, target) = (entry.to_path_buf(), target.clone());
-    std::thread::Builder::new()
-        .name("quench-residual".into())
-        .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(move || residual::program_object(&entry, &target, residual::ProjectionScope::Offline))
-        .map_err(|error| error.to_string())
-}
-
 /// The residual step of `decide`: the residual image if every opcode lowers, else the refusal.
 /// A panic in the residual compiler is a refusal too, so a compiler bug never aborts the compile.
 fn residual_verdict(
@@ -73,8 +59,12 @@ fn residual_verdict(
     work: &Path,
     report: &mut Value,
 ) -> Result<Verdict, String> {
-    let compiled = match built {
-        Ok(built) => residual::compile(built, staged, work, report)?,
+    let object = match built {
+        Ok(Ok(object)) => object,
+        Ok(Err(reason)) => {
+            report["residual"] = json!({"status": "refused", "reason": reason});
+            return Ok(Verdict::Refused(format!("residual declined: {reason}")));
+        }
         Err(payload) => {
             return Ok(Verdict::Refused(format!(
                 "residual compiler panicked: {}",
@@ -82,12 +72,9 @@ fn residual_verdict(
             )));
         }
     };
-    if !compiled {
-        return Ok(Verdict::Refused(format!(
-            "residual declined: {}",
-            text(&report["residual"]["reason"])
-        )));
-    }
+    super::image_link::link_object(&object, staged, work)?;
+    report["residual"] = json!({"status": "image", "compiled": residual_report::of(object.residual())});
+    report["engine_linked"] = json!(false);
     report["execution_mode"] = json!("residual");
     report["support_variant"] = json!("residual");
     Ok(Verdict::Residual)

@@ -80,7 +80,7 @@ pub struct Type(pub(super) TypeKind);
 impl Type {
     pub const NEVER: Self = Self(TypeKind::Language(0));
     pub const ANY: Self = Self(TypeKind::Language(ANY_LANGUAGES));
-    pub(crate) const NULLISH: Self = Self(TypeKind::Language(
+    pub const NULLISH: Self = Self(TypeKind::Language(
         Languages::of(ValueType::Null)
             .union(Languages::of(ValueType::Undefined))
             .bits(),

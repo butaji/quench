@@ -191,14 +191,14 @@ impl ShapeFacts {
         )
     }
 
-    /// The child count, in bits 10 and 11: none, exactly one, or `CHILDREN_MANY` for two or more,
-    /// which saturates. Set per shape by `push_child` as its children are added, and never
+    /// The cached child count, in bits 10 and 11: none, exactly one, or `CHILDREN_MANY` for two or more,
+    /// which saturates. Set by `ShapeTransitionIndex::insert`, never
     /// inherited: `Shape::child` clears the bits `extended_by` copies from the parent.
     pub(in crate::vm) const CHILDREN_SHIFT: u32 = 10;
     pub(in crate::vm) const CHILDREN_MASK: u16 = 0b11 << Self::CHILDREN_SHIFT;
     pub(in crate::vm) const CHILDREN_MANY: u16 = 2;
 
-    /// The child count: 0, 1, or `CHILDREN_MANY`.
+    /// The number of shared transitions: 0, 1, or `CHILDREN_MANY`.
     #[inline(always)]
     pub(in crate::vm) fn children(self) -> u16 {
         (self.0 & Self::CHILDREN_MASK) >> Self::CHILDREN_SHIFT
@@ -316,8 +316,8 @@ pub(in crate::vm) struct Shape {
     /// spent toward a lookup index.
     pub(in crate::vm) memo: std::cell::Cell<u16>,
     pub(in crate::vm) lookup_index: OnceCell<Box<ShapeLookupIndex>>,
-    /// The child of this shape's latest cached transition (`NO_LAST_CHILD` before one), tried
-    /// before the transition index: objects of one layout grow by the same keys in turn.
+    /// The latest shared child, or `NO_LAST_CHILD`. It is the entire index until
+    /// a second transition branches from this shape.
     pub(in crate::vm) last_child: std::cell::Cell<u32>,
 }
 
@@ -452,24 +452,4 @@ impl Shape {
             last_child: std::cell::Cell::new(NO_LAST_CHILD),
         }
     }
-}
-
-/// Appends `child` to the shape table, counting it among its parent's children
-/// (`ShapeFacts::children`). A parent's first child is also its `last_child`, so a walk down a
-/// chain of single children (`Vm::predicted_run_capacity`) finds the child without the
-/// transition index. Every shape made from a parent is appended here, so the counts are exact
-/// for the table as it stands.
-pub(crate) fn push_child(shapes: &mut Vec<Shape>, child: Shape) {
-    let id = u32::try_from(shapes.len()).expect("object shape table exhausted");
-    if let Some(parent) = child.parent() {
-        let entry = &mut shapes[parent as usize];
-        let children = entry.facts.children();
-        if children == 0 {
-            entry.last_child.set(id);
-        }
-        entry.facts = entry
-            .facts
-            .with_children((children + 1).min(ShapeFacts::CHILDREN_MANY));
-    }
-    shapes.push(child);
 }

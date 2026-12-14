@@ -17,20 +17,8 @@ pub fn replace_element<S: Stage>(
     old: S::Word,
     value: S::Word,
 ) {
-    let others = stage.load_u32(
-        Region::Elements.mutable(),
-        values,
-        crate::heap::OTHERS_FROM_VALUES,
-    );
-    let (added, removed) = (other(stage, value), other(stage, old));
-    let others = recount(stage, others, added, removed);
-    stage.store_u32(
-        Region::Elements.mutable(),
-        values,
-        crate::heap::OTHERS_FROM_VALUES,
-        others,
-    );
-    stage.store_u64(Region::Elements.mutable(), address, 0, value);
+    let removed = other(stage, old);
+    write_counted(stage, values, address, value, removed);
 }
 
 /// Marks the backing at `values` as counting no others (`OTHERS_UNKNOWN`), so stores through a
@@ -64,22 +52,38 @@ fn write_appended<S: Stage>(
     length: S::Word,
     value: S::Word,
 ) -> S::Word {
-    count_other(stage, values, value);
-    stage.store_u64(Region::Elements.mutable(), address, 0, value);
+    let none = stage.constant(0);
+    write_counted(stage, values, address, value, none);
     let grown = stage.add_imm(length, 1u32);
     store_flagged_length(stage, values, grown);
     grown
 }
 
-/// Counts `value` among the others of the backing at `values`, as `replace_element` counts an
-/// element that replaces none.
+/// Both insertion and replacement change the count by the difference between
+/// the new and old contributions. An unchanged class needs no header access,
+/// including when the owner has suspended counting.
 #[inline(always)]
-fn count_other<S: Stage>(stage: &mut S, values: S::Word, value: S::Word) {
-    let at = crate::heap::OTHERS_FROM_VALUES;
-    let others = stage.load_u32(Region::Elements.mutable(), values, at);
-    let (added, none) = (other(stage, value), stage.constant(0));
-    let others = recount(stage, others, added, none);
-    stage.store_u32(Region::Elements.mutable(), values, at, others);
+fn write_counted<S: Stage>(
+    stage: &mut S,
+    values: S::Word,
+    address: S::Word,
+    value: S::Word,
+    removed: S::Word,
+) {
+    let added = other(stage, value);
+    let unchanged = stage.eq(added, removed);
+    stage.effect_if(
+        unchanged,
+        |_| {},
+        #[inline(always)]
+        |stage| {
+            let at = crate::heap::OTHERS_FROM_VALUES;
+            let others = stage.load_u32(Region::Elements.mutable(), values, at);
+            let others = recount(stage, others, added, removed);
+            stage.store_u32(Region::Elements.mutable(), values, at, others);
+        },
+    );
+    replace_uncounted_element(stage, address, value);
 }
 
 /// Stores `length` as the count of the backing at `values`; the length word keeps its flags

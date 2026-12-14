@@ -114,16 +114,13 @@ pub(super) fn append_compacted_shape(
         _ => shapes[parent as usize].dictionary_trigger(),
     };
     let parent_facts = shapes[parent as usize].facts;
-    push_child(
-        shapes,
-        Shape::child(
-            Some(parent),
-            transition,
-            storage_len,
-            dictionary_trigger,
-            parent_facts,
-        ),
-    );
+    shapes.push(Shape::child(
+        Some(parent),
+        transition,
+        storage_len,
+        dictionary_trigger,
+        parent_facts,
+    ));
     if let Some(key) = cache_key {
         transitions.insert(shapes, parent, key, shape);
     }

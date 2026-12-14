@@ -84,7 +84,7 @@ impl Vm {
         context: CallContext,
         args: &[Value],
     ) {
-        let fixed = usize::from(function.params) - usize::from(function.rest);
+        let fixed = function.fixed_parameters();
         let passed = fixed.min(args.len());
         frame.locals.clear();
         frame.locals.extend_from_slice(&args[..passed]);

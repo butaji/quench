@@ -44,7 +44,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
                 .constant_at
                 .and_then(|at| at(usize::from(index)))
         {
-            return Some(constant_word(stage, constant.value))
+            return Some(staged::Frame::constant(self, stage, constant))
                 .filter(|(_, rep)| *rep != Rep::Static);
         }
         self.homes.read(stage.builder, operand)
@@ -190,7 +190,43 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         if !self.plans.call {
             return None;
         }
+        use staged::abstract_frame::Effect;
+        match self.homes.snapshot().and_then(|row| row.effect) {
+            Some(Effect::Choice(choice)) => return self.select_literal(stage, site.result, choice),
+            Some(Effect::Recognize { source, grammar, .. }) => {
+                let (text, Rep::Word) = self.operand(stage, Operand::register(source))? else {
+                    return None;
+                };
+                let present = grammar.recognizes(stage, text);
+                self.homes.write(stage.builder, site.result, present, Rep::Byte);
+                return Some(present);
+            }
+            _ => {}
+        }
         self.called = Some(*site);
         Some(stage.constant(0))
+    }
+}
+
+impl<H: Homes> ClosedFrame<'_, H> {
+    /// Materialize only the two result words and the discriminating address.
+    fn select_literal(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        result: Register,
+        choice: staged::abstract_frame::LiteralChoice,
+    ) -> Option<ir::Value> {
+        let (input, Rep::Word) = self.operand(stage, Operand::register(choice.source))? else {
+            return None;
+        };
+        let literal = self.homes.string_address(stage.builder, choice.literal)?;
+        let (equal, rep) = immediate(stage.builder, choice.results[0])?;
+        let (other, alternative) = immediate(stage.builder, choice.results[1])?;
+        if rep != alternative {
+            return None;
+        }
+        let word = choice.select(stage, input, literal, [equal, other]);
+        self.homes.write(stage.builder, result, word, rep);
+        Some(word)
     }
 }

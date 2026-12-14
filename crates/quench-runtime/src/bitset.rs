@@ -51,17 +51,31 @@ pub(crate) fn words_contain(words: &[u64], index: usize) -> bool {
     words.get(word).is_some_and(|&word| word & bit != 0)
 }
 
-pub(crate) const fn words_for(len: usize) -> usize {
+pub const fn words_for(len: usize) -> usize {
     len.div_ceil(WORD_BITS)
 }
 
 /// A fixed-capacity bitset over `0..WORDS * WORD_BITS`, constructible in `const`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ConstBitSet<const WORDS: usize>([u64; WORDS]);
+pub struct ConstBitSet<const WORDS: usize>([u64; WORDS]);
 
 impl<const WORDS: usize> ConstBitSet<WORDS> {
     pub(crate) const fn empty() -> Self {
         Self([0; WORDS])
+    }
+
+    /// Pack a static table of membership flags in index order.
+    pub const fn from_flags(flags: &[bool]) -> Self {
+        assert!(words_for(flags.len()) <= WORDS);
+        let mut set = Self::empty();
+        let mut index = 0;
+        while index < flags.len() {
+            if flags[index] {
+                set.insert(index);
+            }
+            index += 1;
+        }
+        set
     }
 
     #[inline(always)]
@@ -71,7 +85,7 @@ impl<const WORDS: usize> ConstBitSet<WORDS> {
     }
 
     #[inline(always)]
-    pub(crate) const fn contains(&self, index: usize) -> bool {
+    pub const fn contains(&self, index: usize) -> bool {
         let (word, bit) = slot_bit(index);
         word < WORDS && self.0[word] & bit != 0
     }
@@ -280,6 +294,24 @@ impl BitRows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn static_flags_cross_words_and_leave_padding_clear() {
+        const LEN: usize = 2 * WORD_BITS + 1;
+        const SET: ConstBitSet<{ words_for(LEN) }> = {
+            let mut flags = [false; LEN];
+            flags[WORD_BITS - 1] = true;
+            flags[WORD_BITS] = true;
+            flags[LEN - 1] = true;
+            ConstBitSet::from_flags(&flags)
+        };
+        for index in 0..=LEN + WORD_BITS {
+            assert_eq!(
+                SET.contains(index),
+                [WORD_BITS - 1, WORD_BITS, LEN - 1].contains(&index)
+            );
+        }
+    }
 
     #[test]
     fn small_sets_stay_inline_and_iterate_in_order() {

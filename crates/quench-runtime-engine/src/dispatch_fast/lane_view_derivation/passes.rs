@@ -147,7 +147,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     fn native_sites(&self) -> bool {
-        matches!(self.facts.loops, crate::compiled::admission::LoopPlacement::NativeSites)
+        matches!(self.facts.plan.loops, crate::compiled::admission::LoopPlacement::NativeSites)
     }
 
     /// The loop sites the loop tier installs in a JavaScript body, with the loops it rejects.
@@ -200,10 +200,8 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &self.facts.decoded,
                 self.facts.constants,
                 live_masks(self.facts.live),
-                usize::from(self.facts.function.registers),
                 self.facts.resolves_names,
-                self.facts.speculates,
-                !self.facts.function.handlers.is_empty(),
+                self.facts.plan.speculates,
             )
         })
         .flatten();

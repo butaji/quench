@@ -4,6 +4,47 @@
 use super::*;
 
 impl<W, P> Operation<W, P> {
+    /// Substitute an applied register window before specializing the call
+    /// itself. The callee, receiver and destination belong to the original row.
+    #[cfg(not(stencil_build))]
+    pub fn projected(self, before: Option<&crate::staged::abstract_frame::Snapshot>) -> Self {
+        let Some(before) = before else { return self };
+        let operation = match (before.arguments, self.gathered_call()) {
+            (Some(arguments), Some((call, destination))) => {
+                let Some((mut site, _)) = call.applied(destination) else { return self };
+                site.arguments = arguments;
+                Self::Call(CallOperation::Site(site))
+            }
+            _ => self,
+        };
+        operation.specialized(before.effect)
+    }
+
+    /// Reuse the ordinary constant and control rows for effects that the
+    /// abstract projection decided completely.
+    #[cfg(not(stencil_build))]
+    pub fn specialized(self, effect: Option<crate::staged::abstract_frame::Effect>) -> Self {
+        use crate::staged::abstract_frame::Effect;
+        match (self, effect) {
+            (Self::Call(CallOperation::Site(_)), Some(Effect::Pack(Some(_)) | Effect::Virtual)) => Self::Nop,
+            (Self::Call(CallOperation::Site(site)), Some(Effect::Literal(index))) => Self::LoadConst {
+                destination: site.result,
+                constant: Constant::text(index),
+            },
+            (Self::Call(CallOperation::Site(site)), Some(Effect::Constant(value))) => Self::LoadConst {
+                destination: site.result,
+                constant: Constant::untyped(value),
+            },
+            (Self::Call(CallOperation::Site(site)), Some(Effect::Alias(source))) => Self::Move {
+                destination: site.result,
+                source,
+            },
+            (Self::JumpIf { .. } | Self::CompareJump { .. }, Some(Effect::Branch(true))) => Self::Jump,
+            (Self::JumpIf { .. } | Self::CompareJump { .. }, Some(Effect::Branch(false))) => Self::Nop,
+            (other, _) => other,
+        }
+    }
+
     /// The operation under the edge fact `initialized` (`bytecode::Initialized`): a checked local row on its slot
     /// is the plain row (rule 1, fact elimination), so no tier re-tests the deleted marker the fact rules out.
     #[cfg(not(stencil_build))]

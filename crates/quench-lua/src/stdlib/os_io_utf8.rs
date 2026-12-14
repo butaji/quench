@@ -6,26 +6,6 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) fn install_io_os_utf8(
-    cx: &mut NativeContext<'_>,
-    globals: RootId,
-) -> Result<(), RootedError> {
-    super::library(cx, globals, "io", members!("io_", "write", "flush", "read"))?;
-    super::library(
-        cx,
-        globals,
-        "os",
-        members!("os_", "clock", "time", "getenv", "exit"),
-    )?;
-    super::library(
-        cx,
-        globals,
-        "utf8",
-        members!("utf8_", "char", "len", "codepoint", "codes"),
-    )?;
-    Ok(())
-}
-
 pub(crate) fn host_io_write(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let mut buf = Vec::new();
     for (idx, &arg) in args.iter().enumerate() {

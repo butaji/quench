@@ -37,6 +37,10 @@ pub(in crate::staged) fn value_equality<S: NumericStage, F: ArithFrame<S>>(
     [left, right]: [Operand; 2],
     negated: bool,
 ) -> Option<S::Cond> {
+    #[cfg(not(stencil_build))]
+    if let Some(fact) = primitive_pair(stage, frame, [left, right]) {
+        return statically_equal(stage, frame, [left, right], fact, (true, negated));
+    }
     let words = [
         frame.operand_word(stage, left)?,
         frame.operand_word(stage, right)?,
@@ -44,6 +48,64 @@ pub(in crate::staged) fn value_equality<S: NumericStage, F: ArithFrame<S>>(
     let pair = generic::decide_value_equal(stage, words);
     let operator = super::value_equality_operator(negated);
     resolve_equality(stage, frame, [left, right], (operator, negated), pair)
+}
+
+/// Normalize a proven Boolean to the stage's predicate representation.
+/// An abstract register can hold a tagged literal or a computed condition.
+#[cfg(not(stencil_build))]
+pub(super) fn boolean_word<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operand: Operand,
+) -> Option<S::Word> {
+    let condition = match operand.register_index() {
+        Some(register) => frame.truthiness(stage, register)?,
+        None => {
+            let value = frame.constant_operand(operand)?.as_bool()?;
+            let word = stage.constant(u64::from(value));
+            stage.eq_imm(word, 1u64)
+        }
+    };
+    Some(stage.cond_word(condition))
+}
+
+/// Distinct objects may compare equal through a language hook.
+#[cfg(not(stencil_build))]
+fn primitive_pair<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operands: [Operand; 2],
+) -> Option<PairFact> {
+    frame
+        .static_operands(stage, operands)
+        .filter(|fact| !matches!(fact, PairFact::Identity))
+}
+
+/// A stored comparison consumes the same proof as a fused branch. Once
+/// the pair is unboxed, a failed proof must never retry on tagged words.
+#[cfg(not(stencil_build))]
+pub(in crate::staged) fn stored_equality<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: crate::bytecode::Register,
+    operands: [Operand; 2],
+    comparison: Comparison,
+) -> Option<Step<S::Word, F::Control>> {
+    let (fact, flags) = match comparison {
+        Comparison::ValueEquality { negated } => {
+            (primitive_pair(stage, frame, operands)?, (true, negated))
+        }
+        Comparison::Equality { strict, negated } => {
+            (frame.static_operands(stage, operands)?, (strict, negated))
+        }
+        _ => return None,
+    };
+    let Some(condition) = statically_equal(stage, frame, operands, fact, flags) else {
+        return Some(Step::Unresolved);
+    };
+    let (word, ty) = frame.boolean(stage, condition);
+    frame.write(stage, destination, word, ty);
+    Some(Step::Value(word))
 }
 
 #[inline(always)]

@@ -14,11 +14,18 @@ pub type SiteSet = u32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Form {
     None,
+    /// Some alternatives name sites but the set is not a proof of identity.
+    /// Only escape traversal may use these edges.
+    Mixed,
     Value,
     Id,
     Scaled,
-    Record(Option<i64>),
+    // Alongside the byte offset, the fields written through this reference
+    // on every path. Two instances at one site need not have the same fields.
+    Record(Option<i64>, SiteSet),
     Table(Table),
+    String(u32),
+    Strings(SiteSet),
 }
 
 /// The records a word may name and the form it names them in.
@@ -46,7 +53,7 @@ impl Points {
     pub const fn record(set: SiteSet, delta: i64) -> Self {
         Self {
             set,
-            form: Form::Record(Some(delta)),
+            form: Form::Record(Some(delta), 0),
         }
     }
 
@@ -57,14 +64,22 @@ impl Points {
         }
     }
 
+    /// Literal pool indices never enter the set of record sites.
+    pub(crate) const fn string(index: u32) -> Self {
+        Self {
+            set: 0,
+            form: Form::String(index),
+        }
+    }
+
     pub const fn set(self) -> SiteSet {
-        self.set
+        if matches!(self.form, Form::Mixed) { 0 } else { self.set }
     }
 
     /// The byte delta into the record an address names, where it names one at a known delta.
     pub const fn delta(self) -> Option<i64> {
         match self.form {
-            Form::Record(delta) => delta,
+            Form::Record(delta, _) => delta,
             _ => None,
         }
     }
@@ -76,8 +91,8 @@ impl Points {
     /// The sum of two words: an address plus a word is an address further into that record.
     pub fn add(a: Self, b: Self, word_a: super::AbstractWord, word_b: super::AbstractWord) -> Self {
         match (a.form, b.form) {
-            (Form::Record(_), Form::None) => a.offset_by(word_b, 1),
-            (Form::None, Form::Record(_)) => b.offset_by(word_a, 1),
+            (Form::Record(..), Form::None) => a.offset_by(word_b, 1),
+            (Form::None, Form::Record(..)) => b.offset_by(word_a, 1),
             _ => Self::NONE,
         }
     }
@@ -85,10 +100,10 @@ impl Points {
     /// An address moved by `sign` times `word`: a known delta where the word is a constant.
     pub fn offset_by(self, word: super::AbstractWord, sign: i64) -> Self {
         match (self.form, word.as_constant()) {
-            (Form::Record(Some(delta)), Some(bits)) => {
-                self.with(Form::Record(Some(delta + sign * bits as i64)))
+            (Form::Record(Some(delta), 0), Some(bits)) => {
+                self.with(Form::Record(Some(delta + sign * bits as i64), 0))
             }
-            (Form::Record(_), _) => self.with(Form::Record(None)),
+            (Form::Record(..), _) => self.with(Form::Record(None, 0)),
             _ => Self::NONE,
         }
     }
@@ -159,26 +174,130 @@ impl Interner {
         &self.sets[set as usize]
     }
 
-    /// The points of either of two paths: the union of their sites where they name them in one
-    /// form, else nothing known.
+    /// String pool indices use the same set interner as allocation sites.
+    /// A singleton needs no allocation or lookup.
+    fn strings<'a>(&'a self, points: &'a Points) -> Option<&'a [u32]> {
+        match &points.form {
+            Form::String(index) => Some(std::slice::from_ref(index)),
+            Form::Strings(set) => Some(self.members(*set)),
+            _ => None,
+        }
+    }
+
+    #[cold]
+    fn union(a: &[u32], b: &[u32]) -> Vec<u32> {
+        let mut members = Vec::with_capacity(a.len() + b.len());
+        members.extend_from_slice(a);
+        members.extend_from_slice(b);
+        members.sort_unstable();
+        members.dedup();
+        members
+    }
+
+    /// Sites are alternatives, but only writes common to both paths survive.
+    #[cold]
+    fn common(&mut self, a: SiteSet, b: SiteSet) -> SiteSet {
+        if a == b || a == 0 {
+            return a;
+        }
+        if b == 0 {
+            return b;
+        }
+        let mut common = self.members(a).to_vec();
+        common.retain(|key| self.members(b).binary_search(key).is_ok());
+        self.intern(common)
+    }
+
+    /// Keep reachability across every join. Only compatible forms can also
+    /// establish the complete set needed by a load or a direct call.
     #[cold]
     pub(super) fn join(&mut self, a: Points, b: Points) -> Points {
         if a == b {
             return a;
         }
-        let form = match (a.form, b.form) {
-            (Form::Record(x), Form::Record(y)) => Form::Record(if x == y { x } else { None }),
-            (x, y) if x == y => x,
-            _ => return Points::NONE,
-        };
-        let mut members = self.members(a.set).to_vec();
-        members.extend_from_slice(self.members(b.set));
-        members.sort_unstable();
-        members.dedup();
-        Points {
-            set: self.intern(members),
-            form,
+        if let (Some(left), Some(right)) = (self.strings(&a), self.strings(&b)) {
+            let indices = Self::union(left, right);
+            return Points {
+                set: 0,
+                form: Form::Strings(self.intern(indices)),
+            };
         }
+        let form = match (a.form, b.form) {
+            (Form::Record(x, left), Form::Record(y, right)) => {
+                Form::Record(if x == y { x } else { None }, self.common(left, right))
+            }
+            (x, y) if x == y => x,
+            _ if a.set == 0 && b.set == 0 => return Points::NONE,
+            _ => Form::Mixed,
+        };
+        let set = match (a.set, b.set) {
+            (0, set) | (set, 0) => set,
+            (x, y) if x == y => x,
+            (x, y) => self.intern(Self::union(self.members(x), self.members(y))),
+        };
+        Points { set, form }
+    }
+}
+
+impl super::Abstract {
+    /// The word naming a fresh record of `site`.
+    pub fn record_of(&mut self, site: Site, word: AbstractWord) -> AbstractValue {
+        AbstractValue {
+            word,
+            points: Points::record(self.sets.one(site), 0),
+            reals: Reals::ANY,
+            ints: IntRange::FULL,
+        }
+    }
+
+    /// The sites `value` may name.
+    pub fn sites(&self, value: AbstractValue) -> &[Site] {
+        self.sets.members(value.points.set())
+    }
+
+    /// Any known record that could be handed to an opaque operation.
+    pub(in crate::staged) fn reachable_sites(&self, value: AbstractValue) -> &[Site] {
+        self.sets.members(value.points.set)
+    }
+
+    /// The values either of two paths reaches.
+    pub fn join(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
+        if a.word.is_bottom() {
+            return b;
+        }
+        if b.word.is_bottom() {
+            return a;
+        }
+        AbstractValue {
+            word: a.word.join(b.word),
+            points: self.sets.join(a.points, b.points),
+            reals: a.reals().hull(b.reals()),
+            ints: a.ints.join(b.ints),
+        }
+    }
+
+    /// Copies, calls and returns carry this proof with the receiver. No
+    /// other reference acquires it merely by naming the same allocation site.
+    pub(in crate::staged) fn mark_field(&mut self, value: &mut AbstractValue, atom: u32) {
+        if let Form::Record(Some(0), fields) = &mut value.points.form {
+            let keys = self.sets.members(*fields);
+            if keys.binary_search(&atom).is_err() {
+                *fields = self.sets.intern(Interner::union(keys, &[atom]));
+            }
+        }
+    }
+
+    pub(in crate::staged) fn has_field(&self, value: AbstractValue, atom: u32) -> bool {
+        matches!(value.points.form, Form::Record(Some(0), fields)
+            if self.sets.members(fields).binary_search(&atom).is_ok())
+    }
+
+    /// The possible pool indices of a literal or a join of literals.
+    pub(in crate::staged) fn string_indices<'a>(
+        &'a self,
+        value: &'a AbstractValue,
+    ) -> Option<&'a [u32]> {
+        self.sets.strings(&value.points)
     }
 }
 

@@ -48,7 +48,7 @@ view_handler! {
                 }
             }
         }
-        if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } {
+        if const { element_row(LaneFields::<OP, FLAG>::OPCODE) } {
             // A keyed read's row is installed for a register base and key without result flags
             // (`element_read_row`), a keyed write's operands are three registers, as the
             // handlers these rows replaced read them: stated so the decode's operand tests fold.
@@ -379,12 +379,12 @@ view_handler! {
         let operands = if notes && FLAG == FLAG_REGISTERS {
             (r.get(i.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK), r.get(i.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK))
         } else if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
-        // Number arithmetic notes on its binary64 path itself (`note_beyond_int32`), so its int32 result
+        // Number arithmetic notes on its binary64 path itself (`observe_operands`), so its int32 result
         // tests nothing after the step; any other arithmetic row notes the pair its step completed.
         let arithmetic = operation.is_float_arithmetic();
-        if notes { frame.feedback = Some((cx, ip)); }
+        if notes && arithmetic { frame.feedback = Some((cx, ip)); }
         let step = if const { literal_row(LaneFields::<OP, FLAG>::OPCODE) } { literal_step::<OP, ACC, FLAG>(cx, r, ip, view, operation) }
-            else if const { operator_frame_row(LaneFields::<OP, FLAG>::OPCODE) } { operator_frame::<OP, ACC>(cx, r, ip, view, notes).step::<OP>(operation) }
+            else if const { operator_frame_row(LaneFields::<OP, FLAG>::OPCODE) } { operator_frame::<OP, ACC>(cx, r, ip, view, notes && arithmetic).step::<OP>(operation) }
             else { step_row::<OP, _>(&mut stage, &mut frame, operation) };
         if notes && !arithmetic && let Step::Value(value) = step {
             // SAFETY: the record is this arithmetic record of the running view.
@@ -487,16 +487,16 @@ view_handler! {
             }
             // A row that left the lane run ends the run.
             Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(ip),
-            // A keyed read past its in-place arm: its protocol miss's keyed paths (`get_index_miss_in_lane`).
-            Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element))
-                && matches!(LaneFields::<OP, FLAG>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A), quench_runtime::bytecode::FieldLayout::ResultRegister) } => {
-                let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(get_index_miss_in_lane, r, ip, Carried::script_in(script, view))
-            }
-            // A keyed write past its in-place replacement: an append, a hole, a typed array, a key.
-            Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } => {
-                let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(set_index_miss, r, ip, Carried::script_in(script, view))
+            Step::Unresolved if const { element_row(LaneFields::<OP, FLAG>::OPCODE) } => {
+                let read = const { quench_runtime::staged::element_read_family(LaneFields::<OP, FLAG>::OPCODE) };
+                let carried = Carried::script_in(cx, view);
+                // Reads keep their result accumulator on the full heap path.
+                if const { FLAG == FLAG_SET } {
+                    if read { sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD).dispatch(), r, ip, carried) }
+                    sibling!(crate::dispatch_fast::element_protocol_row(false).dispatch(), r, ip, carried)
+                }
+                if read { sibling!(get_index_miss_in_lane, r, ip, carried) }
+                sibling!(set_index_miss, r, ip, carried)
             }
             // A transfer (a Wasm return) resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),

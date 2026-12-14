@@ -95,12 +95,11 @@ pub fn emit_native_module(
 /// Mach-O, COFF); the baseline picks the instructions.
 pub fn emit_native_module_for(
     module_name: &str,
-    mut functions: Vec<NativeFunction>,
+    functions: Vec<NativeFunction>,
     data: Vec<NativeData>,
     target: &quench_runtime::vm::native_code::NativeTarget,
 ) -> Result<Vec<u8>, String> {
     let isa = quench_emit::jit_backend::relocatable_isa(target)?;
-    leaves::inline_leaves(&mut functions, &*isa)?;
     emit_native_module_with_sites(module_name, functions, data, isa, None)
 }
 
@@ -121,6 +120,7 @@ pub fn emit_native_module_with_sites(
     )
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
+    leaves::inline_leaves(&mut functions, &*isa)?;
     let representatives = fold::fold(&mut functions);
     let symbols = declare_native_functions(&mut module, &functions, &representatives)?;
     let data_symbols = declare_native_data(&mut module, &data)?;

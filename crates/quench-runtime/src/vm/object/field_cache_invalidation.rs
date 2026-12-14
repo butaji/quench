@@ -27,8 +27,7 @@ impl Vm {
         self.field.accessors.clear();
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.in_presences = [None; super::super::in_presence::IN_PRESENCES];
-        self.shape.closure = [None; _];
-        self.shape.resolver_function = None;
+        self.shape.closure = Default::default();
         self.shape.bound_function = None;
         self.shape.function_name.clear();
         self.call.closure_templates.clear();

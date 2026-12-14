@@ -4,32 +4,8 @@ use super::*;
 
 #[quench_macros::ext(LaneStackOps2)]
 impl LaneStack {
-    /// Records a target of the running program's callee (`script_targets`), the cache
-    /// growing up to what `policy` allows.
-    fn remember_script_target(
-        &mut self,
-        target: ScriptCallTarget,
-        policy: quench_runtime::MemoryPolicy,
-    ) {
-        self.resolved
-            .script_targets
-            .remember(target, script_call_targets(policy));
-    }
-
-    /// `remember_script_target` of another program's callee (`cross_targets`).
-    fn remember_cross_target(
-        &mut self,
-        target: ScriptCallTarget,
-        policy: quench_runtime::MemoryPolicy,
-    ) {
-        self.resolved
-            .cross_targets
-            .remember(target, script_call_targets(policy));
-    }
-
-    /// The target `function_targets` holds for a closure of `function` of `program` in this
-    /// generation, or `cross_function_targets` for calls from another program, whose closure
-    /// fields the caller rebinds.
+    /// A closure of this function already resolved in the appropriate program's table.
+    /// The caller rebinds the closure fields before installing its own entry.
     fn function_target(
         &self,
         program: ProgramId,
@@ -37,36 +13,17 @@ impl LaneStack {
         cross: bool,
     ) -> Option<ScriptCallTarget> {
         let targets = if cross {
-            &self.resolved.cross_function_targets
+            &self.resolved.cross_targets
         } else {
-            &self.resolved.function_targets
+            &self.resolved.script_targets
         };
-        let known = targets[function as usize & (FUNCTION_TARGETS - 1)];
+        let known = targets.for_function(function)?;
         // A target made under other diagnostics (`Admission::DIAGNOSED`) is admitted by no link
         // test (`Admission::admits`): resolving it again would loop, so it is made anew.
         (known.generation() == self.generation
             && known.program() == program
-            && known.function == function
             && (known.admission.0 ^ self.admission.0) & Admission::DIAGNOSED == 0)
-            .then_some(known)
-    }
-
-    /// Record `target` in its set and as its function's (`function_targets`), or a `cross`
-    /// one in the other programs' tables.
-    fn remember_function_target(
-        &mut self,
-        target: ScriptCallTarget,
-        cross: bool,
-        policy: quench_runtime::MemoryPolicy,
-    ) {
-        let index = target.function as usize & (FUNCTION_TARGETS - 1);
-        if cross {
-            self.resolved.cross_function_targets[index] = target;
-            self.remember_cross_target(target, policy);
-        } else {
-            self.resolved.function_targets[index] = target;
-            self.remember_script_target(target, policy);
-        }
+            .then_some(*known)
     }
 
     /// The index of `method` in `forwarded_methods`, recording it when new, or

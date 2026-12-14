@@ -11,7 +11,7 @@ impl Vm {
     ) -> u32 {
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
         let child = self.grown_shape(parent, transition, storage_len);
-        push_child(&mut self.shapes, child);
+        self.shapes.push(child);
         let parent_length = self.shapes[parent as usize].storage_len();
         self.heap
             .register_property_shape(next, storage_len, Some((parent, parent_length)));
@@ -56,7 +56,7 @@ impl Vm {
         child
     }
     /// The capacity an add that moves an object's arena run to `shape` reserves for a run of
-    /// `length` values (the new length): the size the shape tree predicts. It follows the only
+    /// `length` values (the new length): the size the shape tree predicts. It follows the only shared
     /// child of each shape while that child is an `Add` of one more slot, and takes the length
     /// the chain reaches, clamped to `length..=PREDICTED_RUN_CAP_FACTOR * length`, as a size
     /// class. Walked only on a move, which already copies the run, never on an add that stays.

@@ -61,6 +61,13 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// Apply `array` to `site`, owning its result write as for `call_helper`.
+    /// Declining leaves the VM to gather the arguments.
+    #[inline]
+    fn call_array(&mut self, _stage: &mut S, _site: &crate::staged::Invocation, _array: Register) -> Option<S::Word> {
+        None
+    }
+
     /// The call `call` whose arguments the VM gathers (a spread call, a `super(...)` construction): the
     /// value it returns with the fact the frame keeps of it. `None` where the frame has no host, or the call
     /// raised, leaving the instruction to the interpreter.

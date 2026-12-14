@@ -13,8 +13,8 @@ pub(super) struct OperatorFrame<const ACC: u8> {
     accumulated: u16,
     /// The constants and plain locals the record's operands name (`operand_reads`).
     pub(super) reads: Reads,
-    /// The record whose feedback byte an arithmetic row notes where it leaves int32 (`notes_number_operands`).
-    feedback: Option<(*mut LaneContext, super::super::Ip)>,
+    /// The arithmetic or comparison record for which the row observes operand kinds.
+    pub(super) feedback: Option<(*mut LaneContext, super::super::Ip)>,
     /// Every register operand the record reads is an int32 its view proved (a proven comparison's form).
     pub(super) operands_int: bool,
     /// The lane's pure operators answer what the words refuse (`operators`); a steady form that widens to its
@@ -223,9 +223,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorF
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
     #[inline(always)]
     fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        let address = quench_runtime::tier_surface::index_free_chain_link_address();
-        // SAFETY: the address is the running thread's own word, live for the thread.
-        Some(unsafe { *(address as *const u64) })
+        Some(quench_runtime::tier_surface::index_free_chain_link())
     }
 
     /// The live object record table of the lane's heap, where a direct object's elements live.

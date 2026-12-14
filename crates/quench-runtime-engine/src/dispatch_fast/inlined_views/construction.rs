@@ -251,13 +251,7 @@ pub(super) fn install(
     // SAFETY: the running lane's context.
     let (vm, program) = unsafe { (super::vm(cx), (*cx).program) };
     let stack = &mut vm.lane_stack;
-    for target in stack
-        .resolved
-        .script_targets
-        .entries
-        .iter_mut()
-        .chain(stack.resolved.function_targets.iter_mut())
-    {
+    for target in &mut stack.resolved.script_targets.entries {
         if target.function == function
             && target.program() == program
             && !target.view.is_null()

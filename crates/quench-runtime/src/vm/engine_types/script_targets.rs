@@ -41,7 +41,7 @@ pub struct CallTarget {
     pub function: u32,
 }
 
-/// Entries of the function target memo (`LaneStack::resolved.function_targets`), one per function
+/// Entries of the function target memo (`ScriptTargets::by_function`), one per function
 /// id modulo the count: a closure first called finds its function's target derived when a
 /// closure of the same function was resolved before, as each call of a closure-making
 /// function makes a new one. A conflict overwrites the entry, which only costs the next
@@ -140,6 +140,8 @@ pub type ScriptGeneration = u32;
 /// where it grows.
 pub struct ScriptTargets {
     pub entries: Box<[ScriptCallTarget]>,
+    /// Links into entries, never copies of a closure's view, environment or captures.
+    by_function: [u16; FUNCTION_TARGETS],
     /// Live targets displaced from their set since it last grew.
     pub displaced: usize,
     /// The hash shift of its sets (`shape_memo::direct_mapped_shift`), derived with its size.
@@ -267,6 +269,7 @@ impl ScriptTargets {
     pub fn with_len(len: usize) -> Self {
         Self {
             entries: vec![EMPTY_SCRIPT_CALL_TARGET; len].into_boxed_slice(),
+            by_function: [NO_CALL_LINK; FUNCTION_TARGETS],
             displaced: 0,
             set_shift: crate::vm::shape_memo::direct_mapped_shift(len / SCRIPT_TARGET_WAYS),
         }
@@ -331,9 +334,50 @@ impl CallTarget {
 }
 
 impl ScriptTargets {
+    /// A function link names a reusable closure. Program and generation belong to
+    /// the admission check in the caller.
+    #[inline]
+    pub fn for_function(&self, function: u32) -> Option<&ScriptCallTarget> {
+        let link = self.by_function[function_slot(function)];
+        self.entries
+            .get(usize::from(link))
+            .filter(|entry| entry.function == function)
+    }
+
+    /// Maintain the secondary index as a set rotates. A newer closure at another
+    /// set may have claimed either link already.
+    #[inline]
+    pub fn displace(&mut self, set: usize) {
+        let second = set | 1;
+        let evicted = &mut self.by_function[function_slot(self.entries[second].function)];
+        if usize::from(*evicted) == second {
+            *evicted = NO_CALL_LINK;
+        }
+        let moved = &mut self.by_function[function_slot(self.entries[set].function)];
+        if usize::from(*moved) == set {
+            *moved = second as u16;
+        }
+        self.entries[second] = self.entries[set];
+    }
+
+    /// Numeric bodies specialize to the individual closure. Only a plain body
+    /// supplies an entry whose closure fields the next caller can rebind.
+    #[inline]
+    pub fn record(&mut self, set: usize, target: ScriptCallTarget, numeric: bool) {
+        let link = &mut self.by_function[function_slot(target.function)];
+        if !numeric {
+            *link = set as u16;
+        } else if usize::from(*link) == set {
+            // A heap index reused after collection may replace the first way in place.
+            *link = NO_CALL_LINK;
+        }
+        self.entries[set] = target;
+    }
+
     #[inline]
     pub fn clear(&mut self) {
         self.entries.fill(EMPTY_SCRIPT_CALL_TARGET);
+        self.by_function.fill(NO_CALL_LINK);
         self.displaced = 0;
     }
 }
@@ -383,3 +427,46 @@ impl std::ops::Index<usize> for ScriptTargets {
 
 /// `Side::native` of a side that names no native frame.
 pub const NO_NATIVE: usize = usize::MAX;
+
+#[inline]
+fn function_slot(function: u32) -> usize {
+    const { assert!(FUNCTION_TARGETS.is_power_of_two()) };
+    function as usize & (FUNCTION_TARGETS - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn function_links_follow_the_view_through_rotation_and_eviction() {
+        let mut targets = ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL);
+        let mut target = EMPTY_SCRIPT_CALL_TARGET;
+        target.function = 7;
+        targets.record(0, target, false);
+        targets.entries[0].registers = 12;
+        assert_eq!(targets.for_function(7).unwrap().registers, 12);
+        targets.displace(0);
+        target.function = 8;
+        targets.record(0, target, false);
+        assert_eq!(targets.for_function(7).unwrap().registers, 12);
+        targets.displace(0);
+        assert!(targets.for_function(7).is_none());
+        targets.clear();
+        assert!(targets.for_function(8).is_none());
+    }
+
+    #[test]
+    fn moving_an_older_closure_preserves_a_newer_link_and_numeric_reuse_retires_it() {
+        let mut targets = ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL);
+        let mut target = EMPTY_SCRIPT_CALL_TARGET;
+        targets.record(0, target, false);
+        target.registers = 9;
+        targets.record(2, target, false);
+        targets.displace(0);
+        assert_eq!(targets.for_function(0).unwrap().registers, 9);
+        assert!(targets.for_function(FUNCTION_TARGETS as u32).is_none());
+        targets.record(2, target, true);
+        assert!(targets.for_function(0).is_none());
+    }
+}

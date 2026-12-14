@@ -348,3 +348,32 @@ pub(super) fn native_define_mixed(
     let defined = context.define_property_fields_rooted(*target, *key, fields)?;
     Ok(context.boolean(defined))
 }
+
+#[test]
+fn native_callbacks_and_promise_resolvers_keep_independent_descriptors() {
+    let source = r#"
+        function check(fn, name, length) {
+            if (Object.getPrototypeOf(fn) !== Function.prototype) throw Error("prototype");
+            if (Reflect.ownKeys(fn).join() !== "length,name") throw Error("order");
+            for (const [key, value] of [["name", name], ["length", length]]) {
+                const d = Object.getOwnPropertyDescriptor(fn, key);
+                if (d.value !== value || d.writable || d.enumerable || !d.configurable)
+                    throw Error(key);
+            }
+        }
+        check(nativeNumber, "nativeNumber", 1);
+        const {resolve, reject} = Promise.withResolvers();
+        check(resolve, "", 1);
+        Object.defineProperty(resolve, "name", {value: "changed"});
+        delete nativeNumber.length;
+        nativeNumber(42);
+        check(reject, "", 1);
+        check(Promise.withResolvers().resolve, "", 1);
+        if (resolve.name !== "changed" || Object.hasOwn(nativeNumber, "length"))
+            throw Error("mutation");
+    "#;
+    let program = Engine::specialize(source, "native-info.js").unwrap();
+    Runtime::new(number_coercion_host())
+        .execute(&program)
+        .unwrap();
+}

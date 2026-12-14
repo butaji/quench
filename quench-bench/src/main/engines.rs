@@ -1,5 +1,9 @@
 use crate::*;
 
+#[path = "interpreter_probe.rs"]
+mod interpreter_probe;
+pub(crate) use interpreter_probe::INTERPRETER_PROOF;
+
 impl EngineSpec {
     pub(crate) fn record(&self) -> EngineRecord {
         EngineRecord {
@@ -181,10 +185,10 @@ pub(crate) fn quickjs_engine(options: &Options) -> EngineSpec {
 }
 
 pub(crate) fn quench_engine(options: &Options) -> EngineSpec {
-    quench_spec(options, "quench", &options.quench)
+    quench_at(options, "quench", &options.quench)
 }
 
-fn quench_spec(options: &Options, name: &'static str, path: &Path) -> EngineSpec {
+fn quench_at(options: &Options, name: &'static str, path: &Path) -> EngineSpec {
     let jit_enabled = options.jit_mode == JitMode::Jit;
     let argv = if jit_enabled {
         Vec::new()
@@ -198,15 +202,12 @@ fn quench_spec(options: &Options, name: &'static str, path: &Path) -> EngineSpec
         "Quench shared-VM {execution_tier} build; package {}",
         env!("CARGO_PKG_VERSION")
     );
-    quench.jit_proof_command = vec![quench.executable.display().to_string()];
-    quench.jit_proof_command.extend_from_slice(&quench.argv);
     if jit_enabled {
+        quench.jit_proof_command = vec![quench.executable.display().to_string()];
         quench.jit_mode = "enabled-by-default";
         quench.jit_proof = default_jit_proof(options);
     } else {
-        quench.jit_proof =
-            "the measured shared VM executes interpreter bytecode; no guest JIT path is enabled"
-                .into();
+        interpreter_probe::prove(&mut quench);
     }
     quench
 }
@@ -279,10 +280,10 @@ pub(crate) fn with_experiment_notes(options: &Options, proof: String) -> String 
 }
 
 pub(crate) fn prepare_quench_pair(options: &Options) -> Vec<EngineSpec> {
-    let peer = options.quench_peer.as_deref().expect("pair mode has a peer");
+    let peer = options.quench_peer.as_ref().expect("pair mode has a peer");
     vec![
-        quench_spec(options, "quench_baseline", &options.quench),
-        quench_spec(options, "quench_candidate", peer),
+        quench_at(options, "quench_baseline", &options.quench),
+        quench_at(options, "quench_candidate", peer),
     ]
 }
 

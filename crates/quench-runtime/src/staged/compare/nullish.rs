@@ -91,30 +91,35 @@ fn nullish<S: NumericStage, F: ArithFrame<S>>(
 /// (`register_type`) reads the operands: in one that keeps none this folds away.
 #[inline(always)]
 pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],
     (strict, negated): (bool, bool),
     negate: bool,
-) {
+) -> Option<S::Cond> {
     for (tested, constant) in [(left, right), (right, left)] {
         let Some(register) = tested.register_index() else {
             continue;
         };
-        let Some(known) = frame.register_type(register) else {
-            return;
-        };
+        let known = frame.register_type(register)?;
         let Some(expected) = frame.constant_operand(constant).and_then(nullish_of) else {
             continue;
         };
+        if let Some(equal) = known_equal(known, expected, strict) {
+            let word = stage.constant(u64::from(equal != negated));
+            return Some(stage.ne_imm(word, 0u64));
+        }
         let equal_edge = if negated == negate {
             Edge::Target
         } else {
             Edge::Following
         };
-        let nullable_object = known.is_subtype(Type::NULLABLE_DIRECT_OBJECT);
+        let nullable_object = (!strict || matches!(expected, ValueType::Null))
+            && known.is_subtype(Type::NULLABLE_DIRECT_OBJECT);
         refine_nullish::<S, F>(frame, register, (expected, strict, nullable_object), equal_edge);
-        return;
+        break;
     }
+    None
 }
 
 /// Refines the tested `register` on its equal edge to the nullish type the test makes it, and where it is a direct
@@ -178,11 +183,8 @@ fn known_equal(ty: Type, expected: ValueType, strict: bool) -> Option<bool> {
         Some(!strict || matches!(expected, ValueType::Null))
     } else if ty.within_languages(Type::language(ValueType::Undefined)) {
         Some(!strict || matches!(expected, ValueType::Undefined))
-    } else if strict
-        && matches!(expected, ValueType::Undefined)
-        && ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT)
-    {
-        // A direct object or `null` is never `undefined`.
+    } else if strict && ty.within_languages(Type::language(expected).complement_languages()) {
+        // Strict equality cannot cross language kinds, including a function versus nil.
         Some(false)
     } else {
         // Number or Boolean, as `Type::NUMBER.join(Type::language(ValueType::Boolean))`, as a constant a

@@ -19,12 +19,10 @@
 //! first and the dense family. `--dense PATTERN` places every function whose symbol contains PATTERN
 //! (the interpreter's per-instruction lane handlers, `13dispatch_fast`): a run
 //! reaches whichever handlers its code needs, so the whole family stays packed.
-//! Profiles after `--sets` lead the order instead: every function they execute, by how many
-//! of them execute it, then by exactly which (so code a few programs share sits together),
-//! then first appearance. Profiled once with an empty compile cache and once warm, a corpus
-//! then lays the code every run needs in one block and the compiler's and each feature's
-//! code in blocks of their own (`tools/link-order.sh`; JS3 no-JIT peak text pages -15..-20%
-//! against the first-touch order).
+//! Each `--sets` group leads the groups that follow it. Within each, order functions by
+//! how many profiles use them, then exactly which ones, then first appearance. A function
+//! shared across groups lives with its earliest users. This keeps the entry paths together
+//! even when many more profiles exercise the rest of the runtime.
 //! `--foreign-first` moves the code not generated from Rust ahead, keeping its order: in a
 //! link that `llvm-bolt` rewrites, BOLT moves the Rust functions into its own hot text and
 //! leaves that code in place (`bolt-profile`), packed instead of scattered through the gaps.
@@ -37,10 +35,6 @@ const LTO_LOCAL_SUFFIX: &str = ".llvm.";
 
 /// The exit status of a usage error.
 const USAGE_ERROR_EXIT: u8 = 2;
-/// The `--sets` group of profiles, and the `--run` group of a run tier (`main`'s grouping of
-/// arguments; the start-up group is 0).
-const SETS_GROUP: u8 = 1;
-const RUN_GROUP: u8 = 2;
 
 /// A symbol's name without its LTO module hash.
 fn stable_name(name: &str) -> &str {
@@ -192,6 +186,19 @@ impl<'a> Order<'a> {
         }
     }
 
+    fn place_sets(&mut self, sets: &[Vec<String>]) -> Result<(), String> {
+        if !sets.is_empty() {
+            self.place(PROCESS_RUNTIME);
+        }
+        for group in sets {
+            if group.is_empty() {
+                return Err("--sets requires at least one profile".into());
+            }
+            self.place(by_sets(group)?);
+        }
+        Ok(())
+    }
+
     /// The first run tier precedes dense families, then later tiers follow.
     fn tiers(&mut self, run: &[Vec<String>], dense: &[String]) -> Result<(), String> {
         let mut tiers = run.iter();
@@ -218,21 +225,18 @@ impl<'a> Order<'a> {
 fn run(
     binary: &str,
     out: &str,
-    profiles: &[String],
-    sets: &[String],
-    run: &[Vec<String>],
+    profiles: &Profiles,
     dense: &[String],
     foreign_first: bool,
 ) -> Result<(), String> {
     let table = CodeTable::read(binary)?;
     let mut order = Order::new(table.code().map(|symbol| symbol.name));
-    if !sets.is_empty() {
+    order.place_sets(&profiles.sets)?;
+    order.tiers(&profiles.run, dense)?;
+    if !profiles.startup.is_empty() {
         order.place(PROCESS_RUNTIME);
-        order.place(by_sets(sets)?);
     }
-    order.tiers(run, dense)?;
-    for profile in profiles {
-        order.place(PROCESS_RUNTIME);
+    for profile in &profiles.startup {
         order.place(executed(profile)?);
     }
     if foreign_first {
@@ -252,28 +256,24 @@ fn write_order(out: &str, order: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-/// Groups the profiles after the binary and the output by the flag that opens them: the start-up
-/// profiles, the `--sets` profiles, and each `--run` tier's profiles.
-fn group_profiles(rest: Vec<String>) -> (Vec<String>, Vec<String>, Vec<Vec<String>>) {
-    let mut profiles = Vec::new();
-    let mut sets = Vec::new();
-    let mut run_profiles: Vec<Vec<String>> = Vec::new();
-    let mut group: u8 = 0; // 0 start-up, SETS_GROUP, RUN_GROUP
+#[derive(Default)]
+struct Profiles {
+    startup: Vec<String>,
+    sets: Vec<Vec<String>>,
+    run: Vec<Vec<String>>,
+}
+
+fn group_profiles(rest: Vec<String>) -> Profiles {
+    let mut profiles = Profiles::default();
+    let mut group = &mut profiles.startup;
     for argument in rest {
         match argument.as_str() {
-            "--sets" => group = SETS_GROUP,
-            "--run" => {
-                group = RUN_GROUP;
-                run_profiles.push(Vec::new());
-            }
-            _ => match group {
-                0 => profiles.push(argument),
-                SETS_GROUP => sets.push(argument),
-                _ => run_profiles.last_mut().expect("a run tier").push(argument),
-            },
+            "--sets" => group = profiles.sets.push_mut(Vec::new()),
+            "--run" => group = profiles.run.push_mut(Vec::new()),
+            _ => group.push(argument),
         }
     }
-    (profiles, sets, run_profiles)
+    profiles
 }
 
 /// Takes the `--foreign-first` flag and the `--dense` patterns out of the arguments; the rest
@@ -300,23 +300,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let [binary, out, profiles @ ..] = args.as_slice() else {
         eprintln!(
-            "usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...] [--run <callgrind.out>...]..."
+            "usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...]... [--run <callgrind.out>...]..."
         );
         return ExitCode::from(USAGE_ERROR_EXIT);
     };
     let (dense, foreign_first, rest) = split_flags(profiles);
-    // Each `--run` starts a run tier and `--sets` the leading set-ordered group; profiles
-    // before either are start-up profiles.
-    let (profiles, sets, run_profiles) = group_profiles(rest);
-    match run(
-        binary,
-        out,
-        &profiles,
-        &sets,
-        &run_profiles,
-        &dense,
-        foreign_first,
-    ) {
+    match run(binary, out, &group_profiles(rest), &dense, foreign_first) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
@@ -328,6 +317,17 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_sets_and_run_tiers_keep_their_boundaries() {
+        let args = [
+            "start", "--sets", "a", "b", "--sets", "c", "--run", "d", "--run", "e",
+        ];
+        let groups = group_profiles(args.map(String::from).into());
+        assert_eq!(groups.startup, ["start"]);
+        assert_eq!(groups.sets, [vec!["a", "b"], vec!["c"]]);
+        assert_eq!(groups.run, [vec!["d"], vec!["e"]]);
+    }
 
     #[test]
     fn copies_follow_the_first_profile_hit_once_in_name_order() {

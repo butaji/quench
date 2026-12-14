@@ -21,6 +21,32 @@ impl HostEnvironmentSlot {
 const HOST_CALL_INLINE_ARGUMENTS: usize = 6;
 
 impl Vm {
+    fn host_descriptor(
+        &self,
+        id: HostFunctionId,
+    ) -> Result<crate::HostFunctionDescriptor, JsError> {
+        self.host
+            .function_descriptor(id.0 as usize)
+            .ok_or_else(|| JsError("unknown host function index".into()))
+    }
+
+    /// A declared member or a global operation. The binding's key is independent
+    /// of the callback's original name.
+    pub(crate) fn install_host_function(
+        &mut self,
+        target: Value,
+        key: Option<&str>,
+        id: HostFunctionId,
+    ) -> Result<(), JsError> {
+        let descriptor = self.host_descriptor(id)?;
+        let Some(key) = key.or(descriptor.global) else {
+            return Ok(());
+        };
+        let function = self.host_callback(id, descriptor, None, false, None);
+        let atom = self.intern_atom(key);
+        self.set_property_with_attributes(target, atom, function, DEFAULT_PROPERTY_ATTRIBUTES)
+    }
+
     /// A native function's private environment: traced slots outside any scope chain.
     pub(super) fn native_environment(&mut self, slots: &[Value]) -> Value {
         self.heap
@@ -105,50 +131,35 @@ impl Vm {
         name_override: Option<&str>,
     ) -> Result<Value, JsError> {
         self.embedding_program()?;
-        let binding = self
-            .host
-            .function_descriptor(id.0 as usize)
-            .ok_or_else(|| JsError("unknown host function index".into()))?;
-        let environment = self.host_function_environment(id, data, constructible);
-        let function = self.native_with_env(Native::HostFunction, environment);
-        if !constructible
-            && name_override.is_none()
-            && self.execution.host_statics.callback_surface == crate::CallbackSurface::Opaque
-        {
-            return Ok(function);
-        }
-        self.install_host_metadata(
-            function,
-            name_override.unwrap_or(binding.name),
-            binding.length,
-        )?;
+        let descriptor = self.host_descriptor(id)?;
+        let function = self.host_callback(id, descriptor, data, constructible, name_override);
         if constructible {
             self.install_constructor_prototype(function)?;
         }
         Ok(function)
     }
 
-    fn install_host_metadata(
+    fn host_callback(
         &mut self,
-        function: Value,
-        name: &str,
-        length: u16,
-    ) -> Result<(), JsError> {
-        // A fresh function holds neither key and no cache can name it yet, so its `length`
-        // and `name` are plain shape additions.
-        let length_key = PropertyKey::string(self.atom.length);
-        self.create_shape_data_property(
-            function,
-            length_key,
-            Value::number(f64::from(length)),
-            FUNCTION_INFO_ATTRIBUTES,
-        )?;
-        let name_key = PropertyKey::string(self.intern_atom("name"));
-        let name_atom = self.intern_atom(name);
-        let name_value = self.heap.alloc_string(self.atom_value(name_atom));
-        self.create_shape_data_property(function, name_key, name_value, FUNCTION_INFO_ATTRIBUTES)?;
-        self.capture_function_name_for_atom(function, name_atom);
-        Ok(())
+        id: HostFunctionId,
+        descriptor: crate::HostFunctionDescriptor,
+        data: Option<Value>,
+        constructible: bool,
+        name_override: Option<&str>,
+    ) -> Value {
+        let environment = self.host_function_environment(id, data, constructible);
+        if !constructible
+            && name_override.is_none()
+            && self.execution.host_statics.callback_surface == crate::CallbackSurface::Opaque
+        {
+            return self.native_with_env(Native::HostFunction, environment);
+        }
+        self.named_native_function(
+            Native::HostFunction,
+            environment,
+            name_override.unwrap_or(descriptor.name),
+            f64::from(descriptor.length),
+        )
     }
 
     /// The environment of a host function that runs operation `id`: the operation number alone for a
@@ -161,8 +172,9 @@ impl Vm {
     ) -> Value {
         // Plain callbacks need only the exact numeric operation index. A captured
         // callback adds ordinary traced environment slots, not a side registry.
+        let operation = Value::number(f64::from(id.0));
         match (data, constructible) {
-            (None, false) => Value::number(f64::from(id.0)),
+            (None, false) => operation,
             (data, constructible) => {
                 let count = if constructible {
                     HostEnvironmentSlot::CONSTRUCTOR_COUNT
@@ -170,7 +182,7 @@ impl Vm {
                     HostEnvironmentSlot::COUNT
                 };
                 let mut slots = [Value::UNDEFINED; HostEnvironmentSlot::CONSTRUCTOR_COUNT];
-                slots[HostEnvironmentSlot::Operation as usize] = Value::number(f64::from(id.0));
+                slots[HostEnvironmentSlot::Operation as usize] = operation;
                 slots[HostEnvironmentSlot::Data as usize] = data.unwrap_or(Value::UNDEFINED);
                 if constructible {
                     slots[HostEnvironmentSlot::Constructible as usize] = Value::TRUE;
@@ -245,25 +257,7 @@ impl Vm {
 
     pub(super) fn initialize_host(&mut self) -> Result<(), JsError> {
         for id in self.host.global_functions() {
-            let Some(name) = self
-                .host
-                .function_descriptor(id.0 as usize)
-                .ok_or_else(|| JsError("unknown host function index".into()))?
-                .global
-            else {
-                continue;
-            };
-            let function = self.create_host_function(id)?;
-            // A host's globals are its platform's operations (timers, `fetch`,
-            // `structuredClone`), enumerable as WebIDL makes a global's operations and as
-            // Node defines them, unlike the language's own non-enumerable builtins.
-            let atom = self.intern_atom(name);
-            self.set_property_with_attributes(
-                self.realm.globals,
-                atom,
-                function,
-                PropertyAttributes::data(true, true, true),
-            )?;
+            self.install_host_function(self.realm.globals, None, id)?;
         }
         let mut context = NativeContext::new(self);
         (context.host_statics().initialize)(&mut context)
@@ -305,21 +299,18 @@ impl Vm {
 
     /// The host operation index a host function's `environment` names (`create_host_function`):
     /// the number itself, or its `HostEnvironmentSlot::Operation` slot.
+    #[inline]
     pub fn host_operation_index(&self, environment: Value) -> Option<u32> {
-        environment
-            .as_number()
-            .or_else(|| {
-                self.heap
-                    .environment_slot(environment, HostEnvironmentSlot::Operation as usize)
-                    .and_then(Value::as_number)
-            })
-            .filter(|value| {
-                value.is_finite()
-                    && value.fract() == 0.0
-                    && *value >= 0.0
-                    && *value <= f64::from(u32::MAX)
-            })
-            .map(|value| value as u32)
+        if let Some(index) = environment.as_int() {
+            return u32::try_from(index).ok();
+        }
+        let number = environment.as_number().or_else(|| {
+            self.heap
+                .environment_slot(environment, HostEnvironmentSlot::Operation as usize)
+                .and_then(Value::as_number)
+        })?;
+        let index = number as u32;
+        (f64::from(index) == number).then_some(index)
     }
 
     /// The host operations the heap's host functions run, ascending, each with the plain
