@@ -3,7 +3,7 @@
 use super::Mutation;
 use crate::ModuleSource;
 use crate::bytecode::Atom;
-use crate::heap::{ArrayElements, DescriptorHooks, Heap, NormalizedKey};
+use crate::heap::{Heap, NormalizedKey};
 use crate::value::Value;
 use crate::vm::program_store::ProgramId;
 

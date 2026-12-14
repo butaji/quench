@@ -6,7 +6,7 @@
 //! Stores take `&self`: a store writes only a fresh run (`SideArena::write_fresh`), so no borrowed
 //! run is written through, and the arenas need no exclusive borrow to flatten a rope.
 
-use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
+use super::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
 use crate::staged::string_layout::{KIND_ASCII, KIND_LATIN1, KIND_WIDE, NO_RUN, StringText};
 use crate::vm::wtf16::Units;
 
