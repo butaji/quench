@@ -35,45 +35,65 @@ pub(super) enum NameResolution {
     General,
 }
 
-script_handler! {
+/// The by-name load `kind` runs for (`LOAD_NAME`).
+#[inline(always)]
+fn name_load_of(kind: u8) -> quench_runtime::staged::NameLoad {
+    match kind {
+        LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
+        LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,
+        _ => quench_runtime::staged::NameLoad::Read,
+    }
+}
+
+/// The row a name resolved to one of the table cases runs from; `None` for a general name, which
+/// takes `load_name_general_miss`.
+#[inline(always)]
+fn name_table_row(resolution: NameResolution, load: quench_runtime::staged::NameLoad) -> Option<LaneRow> {
+    match resolution {
+        NameResolution::Native => Some(name_row::<FLAG_NAME_NATIVE>(load)),
+        NameResolution::Undefined => Some(name_row::<FLAG_NAME_UNDEFINED>(load)),
+        NameResolution::Global => Some(name_row::<FLAG_NAME_GLOBAL>(load)),
+        NameResolution::Intrinsic => Some(name_row::<FLAG_NAME_INTRINSIC>(load)),
+        NameResolution::General => None,
+    }
+}
+
+miss_projection! {
     /// A by-name load's first run, the miss its generated row takes (`name_load_miss`): the VM's
     /// resolution of its name (`name_resolution`) fills the record, whose handler from then on
     /// is the row instance (`name_row`) holding the binding, or leaves every run to the general
-    /// path. `KIND` is the load's (`LOAD_NAME`).
+    /// path. `KIND` is the load's (`LOAD_NAME`). A table case requickens to its row and takes the
+    /// general step; a general name takes `load_name_general_miss`.
     #[inline(never)]
-    pub(super) fn load_name_resolve_miss<KIND: u8>(cx, r, ip, i, view) {
-        let load = match KIND {
-            LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
-            LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,
-            _ => quench_runtime::staged::NameLoad::Read,
-        };
-        let bound: LaneRow = match name_resolution(cx, i.imm()) {
-            NameResolution::Native => name_row::<FLAG_NAME_NATIVE>(load),
-            NameResolution::Undefined => name_row::<FLAG_NAME_UNDEFINED>(load),
-            NameResolution::Global => name_row::<FLAG_NAME_GLOBAL>(load),
-            NameResolution::Intrinsic => name_row::<FLAG_NAME_INTRINSIC>(load),
-            NameResolution::General => {
-                // SAFETY: the context's program outlives the lane run.
-                let code = unsafe { &*(*cx).code };
-                if code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
-                    let scoped = name_row::<FLAG_SCOPE>(load);
-                    requicken(cx, ip, scoped, rewrite::Rule::Quicken);
-                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-                }
-                // Any other name's scope is a runtime fact, which the general path's read settles
-                // (`name_probe_miss`).
-                if !unsafe { vm(cx) }.atom_class(i.imm()).contains(AtomClass::INTERNAL) {
-                    // The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which settles the record after.
-                    let probing = name_row::<{ lane_frame::FLAG_PROBE }>(load);
-                    requicken(cx, ip, probing, rewrite::Rule::Widen);
-                    resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-                }
-                requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
-                return exit(ip);
-            }
-        };
-        requicken(cx, ip, bound, rewrite::Rule::Quicken);
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+    pub(super) fn load_name_resolve_miss<KIND: u8>(cx, r, ip, i, view)
+    let load = name_load_of(KIND);
+    => refresh Some(bound) = name_table_row(name_resolution(cx, i.imm()), load), hold requicken(cx, ip, bound, rewrite::Rule::Quicken), else sibling!(load_name_general_miss::<KIND>)
+}
+
+script_handler! {
+    /// The general case of `load_name_resolve_miss`: a name no table case resolves. A name whose
+    /// function keeps a window scope takes the scoped row; any other non-internal name takes the
+    /// probe row, which settles the record after its first run. Any other name leaves the lane.
+    #[inline(never)]
+    pub(super) fn load_name_general_miss<KIND: u8>(cx, r, ip, i, view) {
+        // SAFETY: the context's program outlives the lane run.
+        let code = unsafe { &*(*cx).code };
+        let load = name_load_of(KIND);
+        if code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
+            let scoped = name_row::<FLAG_SCOPE>(load);
+            requicken(cx, ip, scoped, rewrite::Rule::Quicken);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        }
+        // Any other name's scope is a runtime fact, which the general path's read settles
+        // (`name_probe_miss`).
+        if !unsafe { vm(cx) }.atom_class(i.imm()).contains(AtomClass::INTERNAL) {
+            // The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which settles the record after.
+            let probing = name_row::<{ lane_frame::FLAG_PROBE }>(load);
+            requicken(cx, ip, probing, rewrite::Rule::Widen);
+            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        }
+        requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
+        return exit(ip);
     }
 }
 
@@ -168,11 +188,7 @@ script_handler! {
                     // A declared name's read names its binding by index (`FLAG_NAME_LEXICAL`'s row),
                     // which the global lexical bindings never move.
                     set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(atom, index));
-                    let load = match KIND {
-                        LOAD_NAME_CALL => quench_runtime::staged::NameLoad::Call,
-                        LOAD_NAME_TYPEOF => quench_runtime::staged::NameLoad::Typeof,
-                        _ => quench_runtime::staged::NameLoad::Read,
-                    };
+                    let load = name_load_of(KIND);
                     requicken(cx, ip, name_row::<FLAG_NAME_LEXICAL>(load), rewrite::Rule::Quicken);
                 }
             }
