@@ -5,7 +5,7 @@
 
 use super::admission::Tier;
 use super::tier_policy::{Priors, Tiers};
-use quench_rows::cost::{CostKind, CostTable, PER_MILLE, Prices, next_depth};
+use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, next_depth};
 use quench_rows::depth::{Depth, DepthCap};
 use quench_runtime::vm::cost_facts;
 
@@ -44,11 +44,12 @@ pub fn future_count(priors: &Priors, count: u64) -> u64 {
     count / priors.remaining_divisor
 }
 
-/// Whether a body compiled quick moves to an optimizing compile after `entries` entries in all: the
-/// entries to come (`future_count`) reach the threshold from the stencil depth the quick body stands at to
-/// full facts. A quick body has no depth of its own; it is priced as the depth below the optimizing compile.
-pub fn optimizes(tiers: &Tiers, entries: u32) -> bool {
+/// Whether a body of `ops` ops compiled quick moves to an optimizing compile after `entries` entries in all: the
+/// entries to come (`future_count`) reach the threshold from the stencil depth the quick body stands at to full
+/// facts. A quick body has no depth of its own; it is priced as the depth below the optimizing compile.
+pub fn optimizes(tiers: &Tiers, ops: u64, entries: u32) -> bool {
     let (table, prices) = pricing(&tiers.priors);
     let runs = future_count(&tiers.priors, u64::from(entries));
-    next_depth(&table, &prices, Depth::Stencil, runs, DepthCap(Depth::Full)) == Depth::Full
+    let unit = Unit::body(ops, DependencyClass::Shape);
+    next_depth(&table, &prices, unit, Depth::Stencil, runs, DepthCap(Depth::Full)) == Depth::Full
 }

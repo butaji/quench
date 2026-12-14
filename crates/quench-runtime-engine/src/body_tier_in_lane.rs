@@ -91,7 +91,6 @@ impl LaneView {
         exit: LaneExit,
         completed_region: bool,
         left_new: impl FnOnce((Option<u32>, usize)),
-        memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> bool {
         // SAFETY: as `lane_body`; the run that ended has finished, and nothing reads its body.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
@@ -105,7 +104,7 @@ impl LaneView {
             return false;
         };
         if completed_region || exit.completes() {
-            return self.note_completed_run(completed, method, memo);
+            return self.note_completed_run(completed, method);
         }
         name_leave(leaves_at, exit, method, left_new);
         false

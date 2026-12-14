@@ -142,6 +142,7 @@ impl Heap {
         self.live_after_full = live;
         self.live_weight_after_full = live_weight;
         self.resident_after_full = self.occupied_resident_bytes();
+        crate::vm::cost_facts::note_epoch(self.resident_after_full as u64);
     }
 
     /// The resident and weight figures of the plan's full collection: zero for a minor one.

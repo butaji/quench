@@ -106,6 +106,7 @@ impl Specializations {
                 .ok()
                 .map(|entry| *entry.residual())
         })
+        .inspect(|_| crate::vm::cost_facts::note_specialization())
     }
 
     /// Publishes `specialization`'s fact as its site's entry of the facts memo, resting on its stamp and on the meta

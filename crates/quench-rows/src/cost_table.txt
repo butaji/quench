@@ -23,10 +23,10 @@
 #   BytesPerOpStencil    the resident bytes one op's stencil code takes (Depth::Stencil).
 #   BytesPerOpFull       the resident bytes one op's Cranelift code takes (Depth::Full).
 #
-# The promotion rule (cost::threshold) prices an op's promotion from depth d to k as
-# R*_{d->k} = ((1+p) c_k + lambda m_k) / (e_d - e_k), with c_k = CompilePerOp at k times CompileWallShare, m_k =
-# BytesPerOp at k, and e_d the per-bytecode row at d. Per op: the op's size cancels, so the runs it takes
-# to pay do not depend on the unit's length.
+# The promotion rule (cost::threshold) prices a unit of n ops, run `trips` times per entry, promoted from depth d to k:
+# R*_{d->k} = mu ((1+p) c_k + lambda m_k) n / ((e_d - e_k) n trips - entry), with c_k = CompilePerOp at k times
+# CompileWallShare, m_k = BytesPerOp at k, e_d the per-bytecode row at d, and entry the unit's entry row (BodyEntry
+# for a lane body, RegionEntry for a loop region). A unit whose saving does not exceed its entry never promotes.
 #
 # Seeds: the ns priors the tier models read before this table, at 4 Ir per ns (a 0.25 ns instruction, the
 # rate the priors' 0.3 ns notes put near). Every cost is linear in the unit, so the rate changes no pick, and

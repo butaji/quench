@@ -6,6 +6,9 @@ use crate::ext_traits::*;
 /// How much a refused re-ask's wait doubles per refusal under one epoch (`refuse_warming`).
 const REASK_GROWTH: u32 = 2;
 use crate::compiled::loop_model;
+use quench_rows::cost::{CostKind, executed_ir};
+use quench_rows::depth::Depth;
+use quench_runtime::vm::cost_facts::note_executed;
 
 use crate::compiled::tier_policy::MAX_ENTRY_BACKOFF;
 /// The entries passed untried after `declines` declined entries in a row.
@@ -29,9 +32,16 @@ impl super::LoopSite {
     /// Weighs a native run that took `backedges` backward jumps against the entry it paid (`LoopTier::weigh_run`).
     pub(crate) fn note_run(&self, backedges: u64) {
         self.declines_in_row.set(0);
+        self.note_span_trips(Depth::Stencil, backedges);
+        note_executed(self.tiers.priors.costs.get(CostKind::RegionEntry));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_run(backedges);
         self.settle(&mut tier);
+    }
+
+    /// Counts the Ir that `trips` trips of this site's span execute at `depth` (`cost_facts`'s executed total).
+    fn note_span_trips(&self, depth: Depth, trips: u64) {
+        note_executed(executed_ir(&self.tiers.priors.costs, depth, self.span(), trips));
     }
 
     /// Weighs an entry the guards declined: an entry paid for no iteration. The `k`th decline in
@@ -129,6 +139,7 @@ impl super::LoopSite {
             return false;
         }
         self.taken.set(taken + 1);
+        self.note_span_trips(Depth::Zero, 1);
         true
     }
 
@@ -139,6 +150,7 @@ impl super::LoopSite {
         let (taken, needed) = (self.taken.get(), self.needed.get());
         if taken < needed {
             self.taken.set(taken + 1);
+            self.note_span_trips(Depth::Zero, 1);
             return true;
         }
         taken == needed && self.decide()

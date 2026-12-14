@@ -2,6 +2,9 @@
 //! run decides.
 
 use super::*;
+use quench_rows::cost::{CostKind, executed_ir};
+use quench_rows::depth::Depth;
+use quench_runtime::vm::cost_facts::note_executed;
 use quench_runtime::vm::tier_policy::NATIVE_CREDIT_RUNS;
 
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions
@@ -66,9 +69,12 @@ impl LaneView {
         &self,
         completed: &std::cell::Cell<bool>,
         method: &quench_runtime::vm::engine_types::PublishedLaneMethod,
-        memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> bool {
         completed.set(true);
+        // A native run executes the body's ops at the stencil depth, and pays its entry.
+        let costs = &self.tiers.priors.costs;
+        let ops = self.records.len() as u64;
+        note_executed(executed_ir(costs, Depth::Stencil, ops, 1).saturating_add(costs.get(CostKind::BodyEntry)));
         let completions = self.entry.note_completions(1);
         if completions.is_multiple_of(NATIVE_CREDIT_RUNS) {
             credit_native_callees(method);
@@ -79,11 +85,8 @@ impl LaneView {
             && completions.is_power_of_two()
             && crate::compiled::lane_facts::optimizes_quick_body(
                 self.tiers,
-                self,
-                self.records.len() as u64,
+                ops,
                 u32::try_from(completions).unwrap_or(u32::MAX),
-                quick_ir as usize,
-                memo,
             )
         {
             self.optimize_body();

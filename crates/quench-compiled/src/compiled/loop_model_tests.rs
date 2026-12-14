@@ -6,9 +6,9 @@ use crate::compiled::tier_policy::{Loops, Priors};
 
 use crate::compiled::loop_model::*;
 use crate::compiled::tier_model::pricing;
-use quench_rows::cost::{CostKind, threshold};
+use quench_rows::cost::{CostKind, DependencyClass, Unit, threshold};
 use quench_rows::depth::Depth;
-use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
+use quench_runtime::vm::tier_policy::{ASSUMED_LOOP_TRIP, TEST_PRIORS as PRIORS};
 
 const LOOPS: Loops = Loops {
     warmup_taken: 64,
@@ -17,19 +17,19 @@ const LOOPS: Loops = Loops {
     max_compilations: 8,
 };
 
-/// The region's threshold at the priced table of `priors` (the machine's compile share, the process's prices).
-fn region_runs(priors: &Priors) -> u64 {
+/// The entries a region of `span` ops must run at `trips` iterations each (the threshold, `cost::threshold`).
+fn region_runs(priors: &Priors, span: u64, trips: u64) -> u64 {
     let (table, prices) = pricing(priors);
-    threshold(&table, &prices, Depth::Zero, Depth::Stencil)
+    threshold(&table, &prices, Unit::region(span, trips), Depth::Zero, Depth::Stencil)
 }
 
 #[test]
 fn a_region_pays_once_its_iterations_repay_the_threshold() {
-    // Each backward jump is `remaining_divisor` runs' worth of future uses: the threshold times 4 jumps.
-    let runs = region_runs(&PRIORS);
-    assert_eq!(required_taken(&PRIORS, &LOOPS), (runs * 4).max(64) as u32);
-    assert!(keeps_entering(&PRIORS, runs, 0));
-    assert!(!keeps_entering(&PRIORS, runs - 1, 0));
+    // Entries at the assumed trip, each 8 iterations: required = R* x 8 x 4 remaining-divisor jumps, at least 64.
+    let entries = region_runs(&PRIORS, 10, ASSUMED_LOOP_TRIP);
+    assert_eq!(required_taken(&PRIORS, &LOOPS, 10), (entries * ASSUMED_LOOP_TRIP * 4).max(64) as u32);
+    assert!(keeps_entering(&PRIORS, 10, entries, entries * ASSUMED_LOOP_TRIP));
+    assert!(!keeps_entering(&PRIORS, 10, entries - 1, (entries - 1) * ASSUMED_LOOP_TRIP));
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn a_cheap_compile_asks_the_warm_up_alone() {
             .with(CostKind::BytesPerOpStencil, 0),
         ..PRIORS
     };
-    assert_eq!(required_taken(&cheap, &LOOPS), LOOPS.warmup_taken);
+    assert_eq!(required_taken(&cheap, &LOOPS, 10), LOOPS.warmup_taken);
 }
 
 #[test]
@@ -51,31 +51,34 @@ fn a_loop_that_saves_nothing_is_never_compiled() {
         costs: PRIORS.costs.with(CostKind::BasePerBytecode, interpreted),
         ..PRIORS
     };
-    assert_eq!(required_taken(&free, &LOOPS), u32::MAX);
+    assert_eq!(required_taken(&free, &LOOPS, 10), u32::MAX);
 }
 
 #[test]
-fn a_site_keeps_its_region_while_entries_and_iterations_reach_the_threshold() {
+fn a_site_keeps_its_region_while_entries_reach_the_threshold_at_its_trip() {
     let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-    let runs = region_runs(&tiers.priors);
-    assert_eq!(repaid_entries(tiers, 10, 0, runs - 1), None);
-    assert_eq!(repaid_entries(tiers, 10, 1, runs - 1), Some(u64::MAX));
-    assert_eq!(repaid_entries(tiers, 10, 0, runs), Some(u64::MAX));
+    let entries = region_runs(&tiers.priors, 10, ASSUMED_LOOP_TRIP);
+    let iterations = entries * ASSUMED_LOOP_TRIP;
+    assert_eq!(repaid_entries(tiers, 10, entries - 1, iterations - ASSUMED_LOOP_TRIP), None);
+    assert_eq!(repaid_entries(tiers, 10, entries, iterations), Some(u64::MAX));
+    assert_eq!(repaid_entries(tiers, 10, 0, iterations), None);
 }
 
 #[test]
-fn a_run_of_iterations_pays_its_entry_at_the_threshold() {
+fn a_run_of_iterations_repays_its_entry_once_its_saving_exceeds_it() {
+    // At the seeds one iteration of a 10-op span saves 20 x 10 = 200 Ir, and RegionEntry is 560 Ir:
+    // two trips save 400 < 560, three save 600 > 560.
     let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-    let runs = region_runs(&tiers.priors);
-    assert!(trip_repays_entry(tiers, 10, runs));
-    assert!(!trip_repays_entry(tiers, 10, runs - 1));
+    assert!(trip_repays_entry(tiers, 10, 3));
+    assert!(!trip_repays_entry(tiers, 10, 2));
 }
 
 #[test]
 fn a_body_pays_its_compile_at_the_threshold_from_the_tier_below() {
     let (table, prices) = pricing(&PRIORS);
-    let expected = threshold(&table, &prices, Depth::Zero, Depth::Full) * 4;
-    assert_eq!(body_required_taken(&PRIORS, false), expected);
+    let unit = Unit::body(100, DependencyClass::Callee);
+    let expected = threshold(&table, &prices, unit, Depth::Zero, Depth::Full) * 4;
+    assert_eq!(body_required_taken(&PRIORS, false, 100), expected);
 }
 
 /// A process read or mutable VM dependency in admission must fail compilation.

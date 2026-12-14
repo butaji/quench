@@ -255,17 +255,64 @@ const fn parse_number(text: &[u8], start: usize, end: usize) -> u64 {
     value
 }
 
-/// Parts per thousand: the unit of `CompileWallShare`, of `Prices::p_permille` and of the prices' scales.
+/// Parts per thousand: the unit of `CompileWallShare`, of `Prices::mu_milli` and of `Prices::p_permille`.
 pub const PER_MILLE: u64 = 1000;
 
-/// The online prices the promotion rule reads (`threshold`). Each is a scaled integer: `lambda_milli` is
-/// λ = T/M in Ir per resident byte, times 1000; `mu_milli` is μ = T/S, times 1000; `p_permille` is the
-/// chance a fact is invalidated after warm-up, times 1000. The process measures them (`vm::cost_facts`).
+/// The dependency a unit's code rests on. The change that retires it is counted in its class (`vm::cost_facts`),
+/// and each class has its own p.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DependencyClass {
+    /// A site's operand feedback.
+    Feedback,
+    /// An object's shape or layout.
+    Shape,
+    /// A callee's identity: a prototype, a global or a constant root.
+    Callee,
+}
+
+impl DependencyClass {
+    /// The number of classes: one `p` each in `Prices`.
+    pub const COUNT: usize = Self::Callee as usize + 1;
+}
+
+/// A promotable unit: `ops` ops, each run `trips` times per entry, and `entry` paid on every entry
+/// (`CostKind::BodyEntry` for a lane body, `CostKind::RegionEntry` for a loop region), resting on `class`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unit {
+    pub ops: u64,
+    pub trips: u64,
+    pub entry: CostKind,
+    pub class: DependencyClass,
+}
+
+impl Unit {
+    /// A lane body of `ops` ops: one trip per entry.
+    pub const fn body(ops: u64, class: DependencyClass) -> Self {
+        Self { ops, trips: 1, entry: CostKind::BodyEntry, class }
+    }
+
+    /// A loop region of `ops` ops whose entries run `trips` iterations each.
+    pub const fn region(ops: u64, trips: u64) -> Self {
+        Self { ops, trips, entry: CostKind::RegionEntry, class: DependencyClass::Feedback }
+    }
+}
+
+/// The online prices the promotion rule reads (`threshold`). `lambda_milli` is λ = T/M in Ir per resident byte, times
+/// 1000. `mu_milli` is the startup multiplier μ, times 1000: it scales the cost of a promotion while the program has not
+/// produced its first result (`vm::cost_facts`). `p_permille[class]` is the chance a unit of `class` is invalidated
+/// after warm-up, times 1000. The process measures them (`vm::cost_facts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prices {
     pub lambda_milli: u64,
     pub mu_milli: u64,
-    pub p_permille: u64,
+    pub p_permille: [u64; DependencyClass::COUNT],
+}
+
+impl Prices {
+    /// `p` of `class`, per mille.
+    fn p(&self, class: DependencyClass) -> u64 {
+        self.p_permille[class as usize]
+    }
 }
 
 /// The executed Ir per op at each depth, `e_d`, by depth index (`Zero`, `Stencil`, `Full`). `Closed` runs at
@@ -292,25 +339,47 @@ fn exec_per_op(table: &CostTable, depth: Depth) -> u64 {
     table.get(EXEC_KINDS[index])
 }
 
-/// The runs after which promoting one op from `from` to `to` pays (deterministic ski rental, 2-competitive):
-/// `R*_{from->to} = ((1+p) c_to + lambda m_to) / (e_from - e_to)`, with `c_to` the compile share
-/// (`CompileWallShare` of `c_to`), in exact integer arithmetic rounded up. `0` where `to` is not deeper,
-/// `u64::MAX` where the promotion saves nothing per run.
-pub fn threshold(table: &CostTable, prices: &Prices, from: Depth, to: Depth) -> u64 {
+/// The Ir `ops` ops at `depth` execute over `trips` trips: `e_depth ops trips`.
+pub fn executed_ir(table: &CostTable, depth: Depth, ops: u64, trips: u64) -> u64 {
+    exec_per_op(table, depth).saturating_mul(ops).saturating_mul(trips)
+}
+
+/// The Ir one entry of `unit` saves going from `from` to `to`, net of its entry: `(e_from - e_to) ops trips - entry`.
+fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> i128 {
+    let per_op = i128::from(exec_per_op(table, from)) - i128::from(exec_per_op(table, to));
+    per_op
+        .saturating_mul(i128::from(unit.ops))
+        .saturating_mul(i128::from(unit.trips))
+        - i128::from(table.get(unit.entry))
+}
+
+/// Whether one entry of `unit` repays its entry going from `from` to `to`: the Ir it saves exceed its entry's cost.
+/// A unit that does not repay its entry stays where it is (`threshold` is `u64::MAX`).
+pub fn repays_entry(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> bool {
+    entry_saving(table, unit, from, to) > 0
+}
+
+/// The entries after which promoting `unit` from `from` to `to` pays (deterministic ski rental, 2-competitive):
+/// `R* = mu ((1+p) c_to + lambda m_to) ops / saving`, with `c_to` the compile share (`CompileWallShare` of the compile
+/// row) and `saving` the Ir an entry saves (`entry_saving`), in exact integer arithmetic rounded up. `0` where `to` is
+/// not deeper, `u64::MAX` where the unit does not repay its entry.
+pub fn threshold(table: &CostTable, prices: &Prices, unit: Unit, from: Depth, to: Depth) -> u64 {
     if to <= from {
         return 0;
     }
-    let saved = exec_per_op(table, from).saturating_sub(exec_per_op(table, to));
-    if saved == 0 {
+    let saving = entry_saving(table, unit, from, to);
+    if saving <= 0 {
         return u64::MAX;
     }
     let (compile, bytes) = promotion_kinds(to);
-    // Scaled by PER_MILLE^2: the compile's (1+p) and wall share, and lambda's per-mille scale.
+    // Per op, scaled by PER_MILLE^2: the compile's (1+p) and wall share, and lambda's per-mille scale.
     let compile_ir = u128::from(table.get(compile)) * u128::from(table.get(CostKind::CompileWallShare));
-    let outlay = u128::from(PER_MILLE + prices.p_permille) * compile_ir
+    let per_op = u128::from(PER_MILLE + prices.p(unit.class)) * compile_ir
         + u128::from(PER_MILLE) * u128::from(prices.lambda_milli) * u128::from(table.get(bytes));
-    let per_run = u128::from(PER_MILLE) * u128::from(PER_MILLE) * u128::from(saved);
-    u64::try_from(outlay.div_ceil(per_run)).unwrap_or(u64::MAX)
+    // mu's per-mille scale completes PER_MILLE^3, the scale of the saving's denominator.
+    let outlay = per_op * u128::from(unit.ops) * u128::from(prices.mu_milli);
+    let scale = u128::from(PER_MILLE).pow(3) * saving.unsigned_abs();
+    u64::try_from(outlay.div_ceil(scale)).unwrap_or(u64::MAX)
 }
 
 /// Depth `from` may skip: a promotion to `Stencil` from `Zero` is skipped when `R*_{0->1} >= R*_{0->2} / 2`
@@ -318,19 +387,20 @@ pub fn threshold(table: &CostTable, prices: &Prices, from: Depth, to: Depth) -> 
 const SKIP_FACTOR: u64 = 2;
 
 /// Whether the promotion of `from` to `Stencil` is skipped under `cap`: see `SKIP_FACTOR`.
-fn stencil_skipped(table: &CostTable, prices: &Prices, from: Depth, cap: DepthCap) -> bool {
+fn stencil_skipped(table: &CostTable, prices: &Prices, unit: Unit, from: Depth, cap: DepthCap) -> bool {
     from == Depth::Zero
         && cap.allows(Depth::Full)
-        && threshold(table, prices, from, Depth::Stencil).saturating_mul(SKIP_FACTOR)
-            >= threshold(table, prices, from, Depth::Full)
+        && threshold(table, prices, unit, from, Depth::Stencil).saturating_mul(SKIP_FACTOR)
+            >= threshold(table, prices, unit, from, Depth::Full)
 }
 
-/// The depth a function at `at` moves to with `runs` runs, at most `cap`: the deepest of its deeper targets
+/// The depth a `unit` at `at` moves to with `runs` entries, at most `cap`: the deepest of its deeper targets
 /// (`Stencil`, then `Full`) whose `threshold` the runs reach, skipping `Stencil` where `stencil_skipped`.
 /// `at` where none is reached.
 pub fn next_depth(
     table: &CostTable,
     prices: &Prices,
+    unit: Unit,
     at: Depth,
     runs: u64,
     cap: DepthCap,
@@ -338,8 +408,8 @@ pub fn next_depth(
     [Depth::Stencil, Depth::Full]
         .into_iter()
         .filter(|&to| to > at && cap.allows(to))
-        .filter(|&to| !(to == Depth::Stencil && stencil_skipped(table, prices, at, cap)))
-        .filter(|&to| runs >= threshold(table, prices, at, to))
+        .filter(|&to| !(to == Depth::Stencil && stencil_skipped(table, prices, unit, at, cap)))
+        .filter(|&to| runs >= threshold(table, prices, unit, at, to))
         .last()
         .unwrap_or(at)
 }
@@ -357,61 +427,4 @@ pub const fn first_violation(table: &[Measured]) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The seeds at one core (`CompileWallShare` a whole compile), no invalidations, λ at its prior.
-    fn seeds() -> (CostTable, Prices) {
-        let table = CALIBRATED.with(CostKind::CompileWallShare, PER_MILLE);
-        let prices = Prices {
-            lambda_milli: 43 * PER_MILLE,
-            mu_milli: 0,
-            p_permille: 0,
-        };
-        (table, prices)
-    }
-
-    #[test]
-    fn the_seed_thresholds_are_the_formula_at_the_seeds() {
-        // R01 = (1000 x 48000 + 1000 x 43 x 1024) / (1000 x (40 - 20)) = 4601.6, rounded up.
-        // R02 = (1000 x 64000 + 1000 x 43 x 1024) / (1000 x (40 - 12)) = 3858.3, rounded up.
-        // R12 = (1000 x 64000 + 1000 x 43 x 1024) / (1000 x (20 - 12)) = 13504.
-        let (table, prices) = seeds();
-        assert_eq!(threshold(&table, &prices, Depth::Zero, Depth::Stencil), 4602);
-        assert_eq!(threshold(&table, &prices, Depth::Zero, Depth::Full), 3859);
-        assert_eq!(threshold(&table, &prices, Depth::Stencil, Depth::Full), 13504);
-        assert_eq!(threshold(&table, &prices, Depth::Full, Depth::Zero), 0);
-    }
-
-    #[test]
-    fn the_seeds_skip_the_stencil_when_the_full_depth_is_allowed() {
-        // 2 x 4602 >= 3859: a function with 3859 runs goes straight to full facts.
-        let (table, prices) = seeds();
-        assert_eq!(next_depth(&table, &prices, Depth::Zero, 3858, DepthCap(Depth::Full)), Depth::Zero);
-        assert_eq!(next_depth(&table, &prices, Depth::Zero, 3859, DepthCap(Depth::Full)), Depth::Full);
-    }
-
-    #[test]
-    fn a_cap_below_full_keeps_the_stencil_step() {
-        let (table, prices) = seeds();
-        assert_eq!(next_depth(&table, &prices, Depth::Zero, 4601, DepthCap::B_JIT), Depth::Zero);
-        assert_eq!(next_depth(&table, &prices, Depth::Zero, 4602, DepthCap::B_JIT), Depth::Stencil);
-    }
-
-    #[test]
-    fn a_stencil_moves_to_full_at_its_own_threshold() {
-        let (table, prices) = seeds();
-        assert_eq!(next_depth(&table, &prices, Depth::Stencil, 13503, DepthCap::DEFAULT), Depth::Stencil);
-        assert_eq!(next_depth(&table, &prices, Depth::Stencil, 13504, DepthCap::DEFAULT), Depth::Full);
-    }
-
-    #[test]
-    fn invalidations_raise_the_threshold() {
-        let (table, prices) = seeds();
-        let invalidated = Prices { p_permille: PER_MILLE, ..prices };
-        assert!(
-            threshold(&table, &invalidated, Depth::Zero, Depth::Full)
-                > threshold(&table, &prices, Depth::Zero, Depth::Full)
-        );
-    }
-}
+mod tests;

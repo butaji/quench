@@ -179,7 +179,7 @@ fn body_due(vm: &Vm, site: &LoopSite) -> u64 {
         .unwrap_or_else(|| {
             crate::compiled::lane_facts::unplanned_ir(&vm.programs.tiers().loops, site.span())
         });
-    crate::compiled::loop_model::body_taken(vm.programs.tiers(), site.span(), ir, true)
+    crate::compiled::loop_model::body_taken(vm.programs.tiers(), ir)
 }
 
 /// The header dispatch rule, at a loop's backward jump and at its held header: a `Ready` body

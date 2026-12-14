@@ -1,5 +1,6 @@
 //! Cold field-add and store fallbacks: prototype guards, class-field adds, keyed adds, and the through-proxy, primitive, and accessor store paths.
 
+use super::field_cache_steps::retire_field_step;
 use super::*;
 use crate::vm::private_slots::refusals::PrivateAccess;
 
@@ -210,6 +211,12 @@ impl Vm {
     }
 
     pub(in crate::vm) fn record_field_add_cache(&mut self, site: usize, cache: FieldAddCache) {
+        let before = self.field_add_rung(site);
+        self.write_field_add_cache(site, cache);
+        retire_field_step(site, before, self.field_add_rung(site));
+    }
+
+    fn write_field_add_cache(&mut self, site: usize, cache: FieldAddCache) {
         if !self.field_cache_records(site) {
             return;
         }

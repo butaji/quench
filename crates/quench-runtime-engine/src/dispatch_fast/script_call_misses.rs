@@ -84,7 +84,8 @@ script_handler! {
         }
         entry.admission.0 &= !Admission::UNPROVEN;
         debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");
-        i.call_link.set(i.call_link.get() | PLAIN_LINK);
+        // SAFETY: `ip` is this call record of the running region.
+        unsafe { prove_plain_link(cx, ip, i) };
         let row = script_call_row(ARGC, PLAIN, returns);
         sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
     }

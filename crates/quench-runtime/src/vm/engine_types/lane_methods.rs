@@ -180,6 +180,8 @@ pub struct LaneTier {
 pub struct LaneDependencies {
     pub slots: Vec<crate::code_dependencies::SlotDependency>,
     pub departure_shapes: Vec<u32>,
+    /// The field cache sites whose shape sets the loads read (`NativeFieldLoad::cache`): a step of one retires the code.
+    pub field_caches: Vec<u32>,
     /// The direct callees' bodies, whose entries the code calls: a change of a Stable fact one of
     /// them folded retires it, and so the code that would still enter it.
     pub callees: Vec<Rc<LaneMethod>>,

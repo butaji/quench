@@ -1,6 +1,7 @@
 //! A job's window: the activation over its suspended frame's register file that a job's lane enters,
 //! at its resume point or raising the error a throwing resume delivers there.
 use super::*;
+use crate::dispatch_fast::body_calls::{Entering, enter_suspended_in_lane, resumed_start_in_lane};
 use quench_runtime::vm::activation::FrameRecord;
 
 /// A job's activation over its frame's register file, ready to enter (`Vm::admit_job`): the
@@ -20,9 +21,9 @@ pub(super) struct JobWindow {
 impl JobWindow {
     /// Enters the window in `cx`, the context made for it: the activation is the lane stack's
     /// first, the frame's loops and scope chain resume as its own (`LaneStack::iterators`,
-    /// `LaneStack::with_objects`), and the lane
-    /// continues at the record of `pc`, where the frame resumes in its function's view.
-    pub(super) fn enter(&self, cx: *mut LaneContext) -> Ip {
+    /// `LaneStack::with_objects`), and the lane continues where the frame resumes in its
+    /// function's view (`enter_suspended_in_lane`, as `entering` says).
+    pub(super) fn enter(&self, cx: *mut LaneContext, entering: Entering) -> Ip {
         // SAFETY: the lane stack's limit admits its first activation, which resumes over the
         // frame's registers, nothing else writing them.
         unsafe {
@@ -32,7 +33,10 @@ impl JobWindow {
             stack.restore_iterators(0, &mut (*self.frame).active_iterators);
             stack.restore_with_objects(0, &mut *self.frame);
             vm(cx).record_window_owner(&*(*cx).code, 0);
-            enter_suspended_in_lane(cx, &self.entry, self.registers, self.pc)
+            resumed_start_in_lane(
+                cx,
+                enter_suspended_in_lane(cx, &self.entry, self.registers, self.pc, entering),
+            )
         }
     }
 
@@ -41,7 +45,7 @@ impl JobWindow {
     /// record catches the error, else the activation ends in its owner (`raised_exit_in_lane`).
     /// The record the lane exits at.
     pub(super) fn enter_raising(&self, cx: *mut LaneContext, error: JsError) -> Ip {
-        self.enter(cx);
+        self.enter(cx, Entering::Raises);
         let suspended = self.pc.saturating_sub(1);
         // SAFETY: the running lane's context.
         let vm = unsafe { vm(cx) };

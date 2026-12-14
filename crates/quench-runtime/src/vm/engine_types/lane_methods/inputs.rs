@@ -17,6 +17,7 @@ enum Input {
     Global(GlobalFact),
     Layout(GlobalLayoutFact),
     Site(u32),
+    FieldCache(u32),
     Views,
     ThisTrust,
 }
@@ -59,6 +60,7 @@ impl Input {
             Self::Global(global) => heap::subscribe_global_value(global, code),
             Self::Layout(layout) => heap::subscribe_global_layout(layout, code),
             Self::Site(site) => crate::code_dependencies::subscribe_site_feedback(site, code),
+            Self::FieldCache(site) => crate::code_dependencies::subscribe_field_cache(site, code),
             Self::Views => heap::subscribe_typed_views(code),
             Self::ThisTrust => heap::subscribe_this_trust(code),
         }
@@ -93,6 +95,7 @@ impl LaneDependencies {
             .copied()
             .map(Input::Slot)
             .chain(self.departure_shapes.iter().copied().map(Input::Shape))
+            .chain(self.field_caches.iter().copied().map(Input::FieldCache))
             .all(&mut subscribe)
             && self.visit_stable(stable, &mut |body| body.inputs().all(&mut subscribe))
     }

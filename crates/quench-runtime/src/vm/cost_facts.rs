@@ -1,24 +1,29 @@
-//! The online prices of the promotion rule (`quench_rows::cost::threshold`): λ = T/M, μ = T/S and p, from this
-//! thread's process totals. T is the executed Ir proxy, M the resident bytes at the last GC epoch, S the startup
-//! Ir, and p the share of specializations whose facts were invalidated. The totals are per thread, as the VM is.
+//! The online prices of the promotion rule (`quench_rows::cost::threshold`): λ = T/M, μ and p, from this thread's
+//! process totals. T is the executed Ir (each run's ops at their depth's `e`), M the resident bytes at the last GC
+//! epoch, and p the share of specializations invalidated, per dependency class. The totals are per thread, as the VM is.
 
-use quench_rows::cost::{PER_MILLE, Prices};
+use quench_rows::cost::{DependencyClass, PER_MILLE, Prices};
 use std::cell::RefCell;
 
 /// λ before the first GC epoch, in Ir per resident byte: the prior the rule starts from.
 pub const LAMBDA_PRIOR: u64 = 43;
+
+/// μ before the first result, as a multiple: the prior the startup work is priced at. Compiling before the first
+/// result delays it, so the compile costs this many times its execution cost. Once the first result is in, μ is 1.
+pub const STARTUP_PRIOR_MU: u64 = 2;
 
 /// The process totals the prices are ratios of.
 #[derive(Default)]
 struct Totals {
     /// T: executed Ir, each run's op at its depth's `e` (the runs the tiers count, times `e`).
     executed_ir: u64,
-    /// S: Ir before the first result (or the module load's end).
-    startup_ir: u64,
+    /// Whether the program has produced its first result (`note_startup`).
+    first_result: bool,
     /// M: live heap bytes at the last GC epoch, `None` before the first.
     resident_bytes: Option<u64>,
     specializations: u64,
-    invalidations: u64,
+    /// The invalidations of each dependency class: the numerators of its p.
+    invalidations: [u64; DependencyClass::COUNT],
 }
 
 thread_local! {
@@ -34,9 +39,9 @@ pub fn note_executed(ir: u64) {
     with(|totals| totals.executed_ir = totals.executed_ir.saturating_add(ir));
 }
 
-/// Adds `ir` startup instructions to S.
-pub fn note_startup(ir: u64) {
-    with(|totals| totals.startup_ir = totals.startup_ir.saturating_add(ir));
+/// The program produced its first result: its startup work is over, and μ is 1 from here on.
+pub fn note_startup() {
+    with(|totals| totals.first_result = true);
 }
 
 /// A GC epoch ended with `resident_bytes` live: M is now that, and λ = T/M from here on.
@@ -49,9 +54,12 @@ pub fn note_specialization() {
     with(|totals| totals.specializations = totals.specializations.saturating_add(1));
 }
 
-/// A fact a specialization rested on was invalidated: a count of p's numerator.
-pub fn count_invalidation() {
-    with(|totals| totals.invalidations = totals.invalidations.saturating_add(1));
+/// A unit of `class` was invalidated: a count of its p's numerator.
+pub fn count_invalidation(class: DependencyClass) {
+    with(|totals| {
+        let count = &mut totals.invalidations[class as usize];
+        *count = count.saturating_add(1);
+    });
 }
 
 /// `numerator / denominator` in per mille, 0 where the denominator is 0.
@@ -63,15 +71,20 @@ fn ratio_milli(numerator: u64, denominator: u64) -> u64 {
     }
 }
 
-/// The prices now: λ = T/M (the prior before the first epoch), μ = T/S, and p as the invalidated share of the
-/// specializations, capped at one.
+/// The prices now: λ = T/M (the prior before the first epoch), μ (the prior before the first result, else 1), and
+/// p per class as its invalidated share of the specializations, capped at one.
 pub fn prices() -> Prices {
     with(|totals| Prices {
         lambda_milli: match totals.resident_bytes.filter(|&bytes| bytes > 0) {
             Some(bytes) => ratio_milli(totals.executed_ir, bytes),
             None => LAMBDA_PRIOR * PER_MILLE,
         },
-        mu_milli: ratio_milli(totals.executed_ir, totals.startup_ir),
-        p_permille: ratio_milli(totals.invalidations, totals.specializations).min(PER_MILLE),
+        mu_milli: match totals.first_result {
+            true => PER_MILLE,
+            false => STARTUP_PRIOR_MU * PER_MILLE,
+        },
+        p_permille: totals
+            .invalidations
+            .map(|count| ratio_milli(count, totals.specializations).min(PER_MILLE)),
     })
 }

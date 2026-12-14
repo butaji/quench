@@ -10,6 +10,7 @@ mod window_plans;
 pub(crate) use plans::window_plan;
 use quench_runtime::vm::activation::{FrameRecord, GeneratorRecord};
 use quench_runtime::vm::engine_types::frame_lens::Resume;
+use super::body_calls::{Entering, enter_suspended_in_lane};
 pub(crate) use step_results::{
     delegate_in_place_in_lane, generator_returned_in_lane, suspend_generator_in_lane,
 };
@@ -114,7 +115,7 @@ pub(crate) fn resume_called_generator(
     ip: Ip,
     i: &LaneInstruction,
     native: Native,
-) -> Option<(Registers, Ip)> {
+) -> Option<Resumed> {
     let (method, generator) = (r.get(i.b), r.get(i.c));
     if native != Native::GeneratorNext
         || !quench_runtime::staged::call_iteration::resumes_at_site(i.a)
@@ -135,7 +136,7 @@ pub(crate) fn resume_called_generator(
         generator,
         method,
         sent,
-        (Completion::Steps, super::lane_frames::SidePayload::None),
+        (Completion::Steps, super::lane_frames::SidePayload::None, Entering::Resumes),
     )
 }
 
@@ -191,7 +192,8 @@ pub(crate) use quench_runtime::vm::engine_types::SHARED_PLANS;
 /// them, are the record's own, bound as a call binds a fresh one; the frame's receiver and
 /// captures run with it. The registers and record the lane continues at, or `None`, before any
 /// effect, where the lane has no room or no view for it. Inlined into each caller, a for-of
-/// step's above all (the general step), so a step makes one call.
+/// step's above all (the general step), so a step makes one call. `entering` says whether the
+/// frame resumes (its resume stub runs) or raises at its suspension (`Entering::Raises`).
 #[inline(always)]
 pub(crate) fn resume_generator_in_lane(
     cx: *mut LaneContext,
@@ -200,8 +202,8 @@ pub(crate) fn resume_generator_in_lane(
     generator: Value,
     method: Value,
     sent: Value,
-    (completion, payload): (Completion, super::lane_frames::SidePayload),
-) -> Option<(Registers, Ip)> {
+    (completion, payload, entering): (Completion, super::lane_frames::SidePayload, Entering),
+) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -221,11 +223,12 @@ pub(crate) fn resume_generator_in_lane(
         (generator, completion, payload),
         plan,
         frame,
+        entering,
     ))
 }
 
 /// The window of the suspended `frame` that `plan` lays out, entered as the lane's activation at
-/// `depth` (`push_generator_window`): its locals open first, and the frame resumes at its pc.
+/// `depth` (`push_generator_window`): its locals open first, and the frame enters as `entering` says.
 #[inline]
 fn enter_generator_window(
     cx: *mut LaneContext,
@@ -234,7 +237,8 @@ fn enter_generator_window(
     (generator, completion, payload): (Value, Completion, super::lane_frames::SidePayload),
     plan: WindowPlan,
     frame: *mut FrameRecord,
-) -> (Registers, Ip) {
+    entering: Entering,
+) -> Resumed {
     if let Some(locals) = plan.locals() {
         open_window_locals(vm, frame, locals);
     }
@@ -260,8 +264,7 @@ fn enter_generator_window(
     );
     // SAFETY: the window holds the suspended registers, which nothing else writes while it runs,
     // and `pc` is where the frame resumes in its function's view.
-    let start = unsafe { enter_suspended_in_lane(cx, &entry, window, pc) };
-    (Registers(window), start)
+    unsafe { enter_suspended_in_lane(cx, &entry, window, pc, entering) }
 }
 
 /// The entry of `plan`'s window over the suspended `frame`: its receiver, registers, function and
