@@ -50,7 +50,7 @@ fn compile_in_workers(
                         let object = fs::read(compile(jobs[shard], shard)).unwrap();
                         done.push(stencil_rows(
                             arch,
-                            shards::unpack(&object).into_iter().flat_map(read).collect(),
+                            shards::unpack(&object).into_iter().flat_map(read),
                         ));
                     }
                 })

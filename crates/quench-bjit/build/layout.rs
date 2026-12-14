@@ -16,7 +16,7 @@ use iced_x86::{
     BlockEncoder, BlockEncoderOptions, Decoder, DecoderOptions, FlowControl, Instruction,
     InstructionBlock, Mnemonic,
 };
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 /// A relocation as `build.rs` reads it: (offset, class, hole index, addend).
 pub(crate) type Reloc = (u16, u8, u8, i32);
@@ -58,16 +58,16 @@ enum Flow {
     Branch(Option<u64>),
 }
 
-struct Op {
+struct Op<'a> {
     ip: u64,
-    bytes: Vec<u8>,
+    bytes: Cow<'a, [u8]>,
     /// The relocations inside this instruction, as offsets from its start.
     relocs: Vec<Reloc>,
     instr: Instruction,
     flow: Flow,
 }
 
-impl Op {
+impl Op<'_> {
     fn target(&self) -> Option<u64> {
         match self.flow {
             Flow::Jump(target) | Flow::Branch(target) => target,
@@ -115,26 +115,34 @@ fn leaves_row(instr: &Instruction) -> bool {
     instr.flow_control() != FlowControl::Next || instr.mnemonic() == Mnemonic::Hlt
 }
 
-/// The row's instructions, in address order, or `None` where it does not decode.
-fn decode(code: &[u8], relocs: &[Reloc]) -> Option<Vec<Op>> {
-    let mut decoder = Decoder::with_ip(BITNESS, code, ORIGINAL_BASE, DecoderOptions::NONE);
-    let mut ops = Vec::new();
-    while decoder.can_decode() {
-        let instr = decoder.decode();
+/// Use one address space for validation, branch targets and block encoding.
+pub(crate) fn decode(code: &[u8]) -> Vec<Instruction> {
+    Decoder::with_ip(BITNESS, code, ORIGINAL_BASE, DecoderOptions::NONE)
+        .into_iter()
+        .collect()
+}
+
+fn operations<'a>(
+    code: &'a [u8],
+    decoded: Vec<Instruction>,
+    relocs: &[Reloc],
+) -> Option<Vec<Op<'a>>> {
+    let mut ops = Vec::with_capacity(decoded.len());
+    for instr in decoded {
         if instr.is_invalid() {
             return None;
         }
         let start = usize::try_from(instr.ip() - ORIGINAL_BASE).ok()?;
-        let bytes = code[start..start + instr.len()].to_vec();
+        let bytes = &code[start..start + instr.len()];
         let inside: Vec<Reloc> = relocs
             .iter()
             .filter(|r| (start..start + bytes.len()).contains(&(r.0 as usize)))
             .map(|r| (r.0 - start as u16, r.1, r.2, r.3))
             .collect();
-        let flow = flow_of(&instr, &bytes, !inside.is_empty())?;
+        let flow = flow_of(&instr, bytes, !inside.is_empty())?;
         ops.push(Op {
             ip: instr.ip(),
-            bytes,
+            bytes: Cow::Borrowed(bytes),
             relocs: inside,
             instr,
             flow,
@@ -155,7 +163,7 @@ fn trampoline_hole(ops: &[Op], at: usize) -> Option<(u8, i32)> {
 }
 
 /// `op`'s branch, going through `hole` itself.
-fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op {
+fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op<'static> {
     let (bytes, flow) = match op.flow {
         Flow::Branch(_) => {
             let condition = if op.bytes[0] == JCC_ESCAPE {
@@ -174,7 +182,7 @@ fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op {
     Op {
         ip: op.ip,
         relocs: vec![(field, SUCCESSOR, index, addend)],
-        bytes,
+        bytes: Cow::Owned(bytes),
         flow,
         instr: op.instr,
     }
@@ -290,14 +298,14 @@ fn encode(ops: &[Op], placement: [Vec<usize>; 2]) -> Option<Vec<Region>> {
 
 /// The encoded row: addresses of every op in the new code, and which part holds it.
 struct Placed<'a> {
-    ops: &'a [Op],
+    ops: &'a [Op<'a>],
     address: Vec<usize>,
     region_of: Vec<usize>,
     code: Vec<u8>,
 }
 
 impl<'a> Placed<'a> {
-    fn new(ops: &'a [Op], regions: &[Region]) -> Option<Self> {
+    fn new(ops: &'a [Op<'a>], regions: &[Region]) -> Option<Self> {
         let mut placed = Placed {
             ops,
             address: vec![0; ops.len()],
@@ -384,8 +392,8 @@ fn assemble(ops: &[Op], regions: &[Region]) -> Option<Layout> {
 
 /// The row with its cold exits folded and its code laid out hot part then cold part, or `None`
 /// where it is not of the shape this handles (it then keeps its built bytes).
-pub(crate) fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<Layout> {
-    let mut ops = decode(code, relocs)?;
+pub(crate) fn reorder(code: &[u8], decoded: Vec<Instruction>, relocs: &[Reloc]) -> Option<Layout> {
+    let mut ops = operations(code, decoded, relocs)?;
     fold_trampolines(&mut ops);
     let run_list = runs(&ops)?;
     let parts = placement(&ops, &run_list)?;
@@ -395,6 +403,10 @@ pub(crate) fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<Layout> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reorder(code: &[u8], relocs: &[Reloc]) -> Option<Layout> {
+        super::reorder(code, decode(code), relocs)
+    }
 
     const EXIT0: u8 = 2;
     const TAKEN: u8 = 1;

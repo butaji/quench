@@ -4,14 +4,13 @@ use super::*;
 
 /// The rows of one shard's object as (name, table entry), each checked, laid out hot part first where the
 /// target's layout pass handles the row (`layout`), with what `checks` counted.
-pub(super) fn stencil_rows(arch: Arch, rows: Vec<ObjectRow>) -> (Rows, Counts) {
+pub(super) fn stencil_rows(arch: Arch, rows: impl Iterator<Item = ObjectRow>) -> (Rows, Counts) {
     let mut counts = Counts::default();
     let rows = rows
-        .iter()
-        .filter_map(|row| {
+        .filter_map(|mut row| {
             // A row that fails a check is recorded (`FAILED_ROWS`) and the shard goes on with the next.
             let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                checked_row(arch, row, &mut counts)
+                checked_row(arch, &mut row, &mut counts)
             }));
             checked
                 .map_err(|failure| {
@@ -27,6 +26,7 @@ pub(super) fn stencil_rows(arch: Arch, rows: Vec<ObjectRow>) -> (Rows, Counts) {
                     FAILED_ROWS.lock().unwrap().push(message);
                 })
                 .ok()
+                .map(|entry| (row.name, entry))
         })
         .collect();
     (rows, counts)
@@ -35,32 +35,33 @@ pub(super) fn stencil_rows(arch: Arch, rows: Vec<ObjectRow>) -> (Rows, Counts) {
 /// The rows that failed a check, across every shard (`stencil_rows`).
 pub(super) static FAILED_ROWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// One row as (name, table entry), checked; adds to `counts` what `checks` counted.
-pub(super) fn checked_row(arch: Arch, row: &ObjectRow, counts: &mut Counts) -> (String, TableRow) {
-    check_no_return(arch, &row.name, &row.code);
-    check_call(arch, &row.name, &row.code);
-    let relocs = relocations(arch, row);
+/// Transfer the original code buffer unless layout produces a replacement.
+fn checked_row(arch: Arch, row: &mut ObjectRow, counts: &mut Counts) -> TableRow {
+    let decoded = transfer::Instructions::read(arch, &row.code);
+    let relocs = relocations(&decoded, row);
     let is_row = arch == Arch::X86_64 && checks::is_row(&row.name);
-    let laid = if is_row {
-        layout::reorder(&row.code, &relocs)
-    } else {
-        None
+    let laid = match decoded {
+        transfer::Instructions::X86(instructions) if is_row => {
+            layout::reorder(&row.code, instructions, &relocs)
+        }
+        _ => None,
     };
     let (code, relocs, hot_len) = laid.map_or_else(
-        || (row.code.clone(), relocs, row.code.len()),
+        || {
+            let code = std::mem::take(&mut row.code);
+            let hot_len = code.len();
+            (code, relocs, hot_len)
+        },
         |l| (l.code, l.relocs, l.hot_len),
     );
     counts.framed += usize::from(is_row && checks::has_stack_frame(&code));
     counts.unchained +=
         usize::from(is_row && !checks::ends_in_continuation(&code[..hot_len], &relocs));
-    (
-        row.name.clone(),
-        TableRow {
-            code,
-            hot_len,
-            relocs,
-        },
-    )
+    TableRow {
+        code,
+        hot_len,
+        relocs,
+    }
 }
 
 /// The rows packed into the byte tables `library_source` writes, in order: the index, the names,
@@ -84,20 +85,15 @@ fn pack_rows(rows: &[(String, TableRow)]) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>
             relocs.len() / RELOC_ENTRY_BYTES,
             row.relocs.len(),
         ];
-        index.extend(fields.into_iter().flat_map(|field| {
-            u32::try_from(field)
-                .expect("a stencil table field past u32")
-                .to_le_bytes()
-        }));
+        for field in fields {
+            let value = u32::try_from(field).expect("a stencil table field past u32");
+            index.extend_from_slice(&value.to_le_bytes());
+        }
         names.extend_from_slice(name.as_bytes());
         for &(offset, class, at, addend) in &row.relocs {
-            relocs.extend(
-                offset
-                    .to_le_bytes()
-                    .into_iter()
-                    .chain([class, at])
-                    .chain(addend.to_le_bytes()),
-            );
+            relocs.extend_from_slice(&offset.to_le_bytes());
+            relocs.extend_from_slice(&[class, at]);
+            relocs.extend_from_slice(&addend.to_le_bytes());
         }
     }
     (index, names, code, relocs)
@@ -133,16 +129,18 @@ pub(super) fn library_source(
 }
 
 /// The relocations of one row as (offset, class, index, addend).
-pub(super) fn relocations(arch: Arch, row: &ObjectRow) -> Vec<(u16, u8, u8, i32)> {
+fn relocations(decoded: &transfer::Instructions, row: &ObjectRow) -> Vec<(u16, u8, u8, i32)> {
+    check_no_return(decoded, &row.name);
+    check_call(decoded, &row.name);
     check_movw_groups(row);
     row.relocs
         .iter()
         .map(|reloc| {
             let (encoding, index) = hole(&row.name, &reloc.symbol, reloc.class);
             if is_successor(reloc.class) {
-                check_transfer(arch, &row.name, &row.code, reloc.offset, reloc.class);
+                check_transfer(decoded, row, reloc.offset, reloc.class);
             }
-            check_value_field(arch, &row.name, &row.code, reloc.offset, reloc.class);
+            check_value_field(decoded, &row.name, reloc.offset, reloc.class);
             (
                 u16::try_from(reloc.offset).expect("a stencil under 64 KiB"),
                 encoding,
