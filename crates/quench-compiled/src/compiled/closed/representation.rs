@@ -12,7 +12,10 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     if slot == Slot::UNSET {
         return Ok(None);
     }
-    if closure(stage, slot).is_some() || stage.host_value(slot).is_some() || stage.realm_held(slot)
+    if closure(stage, slot).is_some()
+        || stage.host_value(slot).is_some()
+        || stage.realm_held(slot)
+        || methods_alone(stage, slot)
     {
         return Ok(Some(Rep::Static));
     }
@@ -36,6 +39,20 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
         return Ok(Some(Rep::Word));
     }
     Err(format!("a value of type {:?} no one word holds", slot.ty))
+}
+
+/// Whether `slot` is a function's prototype object whose every field holds a value the build holds whole (its
+/// methods, constants): no word keeps it, its reads fold by fact and its stores fold. A field holding the object
+/// itself, or any other word, keeps it a record.
+fn methods_alone(stage: &Abstract, slot: Slot) -> bool {
+    let sites = stage.sites(slot.value);
+    stage.prototype_object(slot)
+        && sites.iter().all(|&site| {
+            stage.cells_of(site).all(|(_, value)| {
+                let own = stage.sites(value.value).iter().any(|named| sites.contains(named));
+                !own && matches!(rep_of(stage, value), Ok(None | Some(Rep::Static)))
+            })
+        })
 }
 
 /// A dynamic number or absence. Its number side must separately fit i32.

@@ -229,6 +229,19 @@ impl Abstract {
             })
     }
 
+    /// Whether every site `slot` names is the prototype object a closure site's functions carry
+    /// (`closure_prototype`) until a store replaces it.
+    pub fn prototype_object(&self, slot: Slot) -> bool {
+        let sites = self.sites(slot.value);
+        !sites.is_empty() && sites.iter().all(|&site| matches!(self.sites[site as usize].0, Position::Prototype(_)))
+    }
+
+    /// The fields the records of `site` hold, each with the join of every value stored there, the
+    /// stores of keys the solve does not know (`ANY_KEY`) included.
+    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
+        self.objects.cells.range((site, 0)..=(site, u32::MAX)).map(|(&(_, atom), &value)| (atom, value))
+    }
+
     /// The realm natives every site `callee` names is, where each is one.
     #[cold]
     pub fn natives(&self, callee: Slot) -> Option<Vec<Native>> {
