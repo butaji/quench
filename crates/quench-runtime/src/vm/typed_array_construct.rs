@@ -188,13 +188,12 @@ impl Vm {
         backing: &mut Option<RootId>,
         target: &mut Option<RootId>,
     ) -> Result<Value, JsError> {
-        let width = kind.width();
         if initialization.is_none() {
             *initialization = Some(self.typed_array_initialization(p, source_root)?);
         }
         let length = initialization_length(initialization.as_ref().unwrap());
-        let byte_length = length
-            .checked_mul(width)
+        let byte_length = kind
+            .byte_length(length)
             .ok_or_else(|| self.range_error(p, "typed array byte length is out of range".into()))?;
         let copied = self.same_kind_source_bytes(source_root, kind, byte_length, initialization);
         let source_copied = copied.is_some();

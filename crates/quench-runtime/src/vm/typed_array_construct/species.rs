@@ -92,7 +92,7 @@ impl Vm {
                 self.type_error(p, "typed array species result is not a typed array".into())
             );
         };
-        if kind.is_bigint() != target_kind.is_bigint() {
+        if !kind.same_content_type(target_kind) {
             return Err(self.type_error(p, "typed array species content type differs".into()));
         }
         self.validate_typed_array_result(p, target, minimum_length, false)?;

@@ -114,3 +114,32 @@ fn releasing_a_window_invalidates_siblings_and_root() {
         assert_eq!(common::solved(&source, "f").returned.value.word.as_constant(), None);
     }
 }
+
+#[test]
+fn copies_take_element_count_from_the_source_window() {
+    for (expression, expected) in [
+        ("b.length", 3),
+        ("b.byteOffset", 0),
+        ("b.byteLength", 24),
+        ("new Uint8Array(b.buffer).length", 24),
+    ] {
+        let source = format!("function f() {{
+            const a = new Uint16Array(new Uint8Array(32).buffer, 4, 3);
+            const b = new Float64Array(a, -1, -1);
+            return {expression};
+        }}");
+        common::returns(&source, "f", expected);
+    }
+}
+
+#[test]
+fn copies_require_matching_numeric_content_even_when_empty() {
+    for expression in [
+        "new Float32Array(new BigInt64Array(0))",
+        "new BigUint64Array(new Uint8Array(4))",
+    ] {
+        let source = format!("function f() {{ return {expression}.length; }}");
+        assert_eq!(common::solved(&source, "f").returned.value.word.as_constant(), None);
+    }
+    common::returns("function f() { return new BigUint64Array(new BigInt64Array(3)).length; }", "f", 3);
+}

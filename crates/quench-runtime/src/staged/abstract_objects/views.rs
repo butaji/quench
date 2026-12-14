@@ -46,15 +46,14 @@ impl Abstract {
         let kind = self.view_constructor(callee)?;
         let (source, offset, length) = match args {
             [] => (None, 0, Some(0)),
-            [size] if size.ty.is_subtype(Type::NUMBER) => {
-                let length = index(*size).filter(|n| {
-                    n.checked_mul(kind.width())
-                        .is_some_and(|b| i32::try_from(b).is_ok())
-                });
-                (None, 0, length)
-            }
-            [buffer, rest @ ..] => self.window(kind.width(), *buffer, rest)?,
+            [size] if size.ty.is_subtype(Type::NUMBER) => (None, 0, index(*size)),
+            [source, rest @ ..] => self.object_view(kind, *source, rest)?,
         };
+        // Virtual allocations stay within the signed index domain.
+        let length = length.filter(|&n| {
+            kind.byte_length(n)
+                .is_some_and(|b| i32::try_from(b).is_ok())
+        });
         let position = Position::View(at.0, at.1, kind.native(), source);
         let site = self.site_at(position, Allocation::Empty);
         let backing =
@@ -74,19 +73,31 @@ impl Abstract {
         Some((effect, self.view_record(site)))
     }
 
-    fn window(
+    fn object_view(
         &mut self,
-        width: usize,
-        buffer: Slot,
+        kind: TypedArrayKind,
+        source: Slot,
         rest: &[Slot],
     ) -> Option<(Option<Site>, usize, Option<usize>)> {
-        if buffer.ty != Type::language(ValueType::Object) {
+        if source.ty != Type::language(ValueType::Object) {
             return None;
         }
-        let &[backing] = self.sites(buffer.value) else {
+        let &[site] = self.sites(source.value) else {
             return None;
         };
-        let bytes = self.backing_bytes(backing)?;
+        if let Position::View(_, _, native, _) = self.sites[site as usize].0 {
+            // A typed source copies its internal elements into a new backing.
+            // Its public length, iterator and any extra arguments are ignored.
+            self.watch(Location::Structure(site));
+            let view = *self.objects.views.get(&site)?;
+            self.backing_bytes(view.backing)?;
+            if !kind.same_content_type(TypedArrayKind::of_constructor(native)?) {
+                return None;
+            }
+            return Some((None, 0, Some(view.length?)));
+        }
+        let width = kind.width();
+        let bytes = self.backing_bytes(site)?;
         let (offset, requested) = match rest {
             [] => (0, None),
             [offset] => (index(*offset)?, None),
@@ -95,7 +106,7 @@ impl Abstract {
         };
         let offset = aligned_offset(width, offset).ok()?;
         let length = view_length(width, offset, bytes, requested, false).ok()?;
-        Some((Some(backing), offset, Some(length)))
+        Some((Some(site), offset, Some(length)))
     }
 
     fn backing_bytes(&mut self, backing: Site) -> Option<usize> {
@@ -111,11 +122,7 @@ impl Abstract {
             return None;
         }
         let kind = TypedArrayKind::of_constructor(native)?;
-        self.objects
-            .views
-            .get(&root)?
-            .length?
-            .checked_mul(kind.width())
+        kind.byte_length(self.objects.views.get(&root)?.length?)
     }
 
     fn view_record(&mut self, site: Site) -> Slot {
