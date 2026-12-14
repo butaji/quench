@@ -31,6 +31,8 @@ mod locals;
 pub use locals::Locals;
 mod numeric;
 mod plans;
+#[cfg(test)]
+mod encoding;
 mod representation;
 pub use representation::{closure, convert, int32_slot, join, optional, parameter_homes, rep_of};
 mod storage;
@@ -257,7 +259,7 @@ fn int32_word(
             quench_runtime::staged::int32::truncated_int32(stage.machine(), word)
         }
         (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage.machine(), word),
-        // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
+        // ToInt32 of `undefined` and `null` is 0, the low half of their word (`ValueLayout::ABSENT_INT32`).
         (word, Rep::Optional) => staged::closed_access::narrow_int32(stage.machine(), word),
         (word, Rep::MaybeNumber) => {
             let number = closed_code::maybe_number(stage.builder, word);

@@ -5,12 +5,13 @@
 use super::number_text::{DECIMAL_BASE, FRACTION_BITS, FRACTION_MASK, INFINITE_EXPONENT};
 use super::float_layout::BINARY64;
 use super::readline_rules;
+use super::value_encoding::ValueLayout;
 
 /// The text a message or a string is built in (`quench_text_*`).
 #[path = "text.rs"]
 mod text;
 pub(super) use text::TEXT;
-use text::{UNDEFINED_WORD, quench_text_bytes, string_text, text_append, text_string};
+use text::{quench_text_bytes, string_text, text_append, text_string};
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
 const BYTE_CARRIAGE_RETURN: u8 = b'\r';
@@ -80,7 +81,7 @@ pub extern "C" fn quench_argument_string(index: f64) -> *const u8 {
     // SAFETY: `length` is writable; the entry's bytes live as long as the image.
     let bytes = unsafe { quench_argument(index, &mut length, entry.as_ptr(), entry.len()) };
     if bytes.is_null() {
-        return UNDEFINED_WORD as *const u8;
+        return ValueLayout::UNDEFINED_WORD as *const u8;
     }
     text::quench_text_begin();
     // SAFETY: `quench_argument` gave `length` readable bytes at `bytes`.
@@ -94,9 +95,9 @@ pub extern "C" fn quench_argument_string(index: f64) -> *const u8 {
 /// `string_text`'s contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quench_string_value_number(string: *const u8) -> f64 {
-    match string as usize {
+    match string.addr() as i64 {
         0 => 0.0,
-        UNDEFINED_WORD => f64::NAN,
+        ValueLayout::UNDEFINED_WORD => f64::NAN,
         // SAFETY: the caller's contract.
         _ => super::number_text::parse(unsafe { string_text(string) }),
     }
