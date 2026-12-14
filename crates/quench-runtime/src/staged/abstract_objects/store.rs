@@ -48,10 +48,21 @@ impl Objects {
             length,
             nullish,
             value_of,
-            string_keys: crate::staged::abstract_keys::string_keys(program, &mut names),
+            string_keys: crate::staged::abstract_keys::string_keys(set.texts(), program.key_rule, &mut names),
+            texts: set.texts().to_vec(),
             names,
             ..Self::default()
         }
+    }
+
+    /// The text of global text id `text`, where the id names a string.
+    pub fn text_of(&self, text: u32) -> Option<&str> {
+        self.texts.get(text as usize)?.as_deref()
+    }
+
+    /// The atom of the property a string key of global text id `text` names, where the key names one.
+    pub fn string_key(&self, text: u32) -> Option<u32> {
+        self.string_keys.get(text as usize).copied().flatten()
     }
 }
 

@@ -60,7 +60,7 @@ pub(super) fn realize(
         let args = positional.then_some(passed.listed.as_slice());
         let effect = calls.resolve(stage, &mut call.known, call.callee, args)
             .or_else(|| external_effect(stage, call.callee))
-            .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, program, direct));
+            .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, direct));
         (effect, invoke((stage, calls), set, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);

@@ -168,9 +168,7 @@ impl Abstract {
         }
         bare.literals.clear();
         for &(name, text) in bare.strings {
-            let found = set.entry().constants.iter().position(|entry| {
-                matches!(entry, crate::bytecode::Constant::String(s) if &**s == text)
-            });
+            let found = set.texts().iter().position(|entry| entry.as_deref() == Some(text));
             if let Some(index) = found {
                 bare.literals.insert(name, index as u32);
             }
@@ -238,14 +236,8 @@ impl Abstract {
     }
 
     /// Keep the resolved callee unless the exact host operation is known.
-    pub(super) fn call_effect(
-        &self,
-        callee: Slot,
-        args: &[Slot],
-        program: &crate::ResidualProgram,
-        direct: bool,
-    ) -> Effect {
-        if direct && self.line_call(callee, args, program) {
+    pub(super) fn call_effect(&self, callee: Slot, args: &[Slot], direct: bool) -> Effect {
+        if direct && self.line_call(callee, args) {
             Effect::Line
         } else {
             Effect::Callee(callee)
@@ -254,7 +246,7 @@ impl Abstract {
 
     /// Which calls reduce to writing a line without further host steps.
     #[cold]
-    fn line_call(&self, callee: Slot, args: &[Slot], program: &crate::ResidualProgram) -> bool {
+    fn line_call(&self, callee: Slot, args: &[Slot]) -> bool {
         match self.host_value(callee) {
             Some(HostObject::ConsoleLog) => true,
             Some(HostObject::Operation(_, HostRow::AsciiOrIntegerLine))
@@ -264,10 +256,7 @@ impl Abstract {
                     && self.string_indices(&slot.value).is_some_and(|indices| {
                         !indices.is_empty()
                             && indices.iter().all(|&i| {
-                                matches!(
-                                    program.constants.get(i as usize),
-                                    Some(crate::bytecode::Constant::String(text)) if text.is_ascii()
-                                )
+                                self.objects.text_of(i).is_some_and(|text| text.is_ascii())
                             })
                     })
             }),

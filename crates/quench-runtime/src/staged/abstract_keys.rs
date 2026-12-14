@@ -24,28 +24,29 @@ fn index() -> Type {
 
 /// Intern literal keys alongside the program atoms so a named and a keyed
 /// access to the same property share a cell. Numeric spellings alias an
-/// element only under string coercion.
+/// element only under string coercion. Keys are by global text id (`texts`,
+/// the set's table), so a string of any file of the set names its atom.
 #[cold]
 pub(super) fn string_keys(
-    program: &crate::ResidualProgram,
+    texts: &[Option<std::rc::Rc<str>>],
+    key_rule: crate::bytecode::KeyRule,
     names: &mut Vec<std::rc::Rc<str>>,
 ) -> Vec<Option<u32>> {
     use std::collections::HashMap;
     let mut atoms: HashMap<_, _> = names.iter().cloned().zip(0u32..).collect();
-    let mut keys = Vec::new();
-    for (index, constant) in program.constants.iter().enumerate() {
-        let crate::bytecode::Constant::String(text) = constant else {
+    let mut keys = vec![None; texts.len()];
+    for (id, text) in texts.iter().enumerate() {
+        let Some(text) = text else {
             continue;
         };
-        if program.key_rule == crate::bytecode::KeyRule::CoerceToString && text.parse::<f64>().is_ok() {
+        if key_rule == crate::bytecode::KeyRule::CoerceToString && text.parse::<f64>().is_ok() {
             continue;
         }
         let atom = atoms.entry(text.clone()).or_insert_with(|| {
             names.push(text.clone());
             (names.len() - 1) as u32
         });
-        keys.resize(index + 1, None);
-        keys[index] = Some(*atom);
+        keys[id] = Some(*atom);
     }
     keys
 }
@@ -60,12 +61,7 @@ impl Abstract {
         }
         let mut atoms = smallvec::SmallVec::new();
         for &index in self.string_indices(&key.value)? {
-            let atom = self
-                .objects
-                .string_keys
-                .get(index as usize)
-                .copied()
-                .flatten()?;
+            let atom = self.objects.string_key(index)?;
             if atoms.last() != Some(&atom) {
                 atoms.push(atom);
             }

@@ -123,9 +123,7 @@ impl AbstractFrame {
         let &[index] = stage.string_indices(&arg.value)? else {
             return None;
         };
-        let crate::bytecode::Constant::String(text) = program.constants.get(index as usize)? else {
-            return None;
-        };
+        let text = stage.objects.text_of(index)?;
         let function = crate::staged::host_rows::literal_chunk(program, text)?;
         let position = Position::Chunk(self.at.0, self.at.1, function);
         let site = stage.site_at(position, Allocation::Closure { function });

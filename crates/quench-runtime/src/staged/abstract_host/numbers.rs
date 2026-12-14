@@ -34,7 +34,7 @@ impl Abstract {
         if arg.ty == text
             && let Some(indices) = self.string_indices(&arg.value)
         {
-            let parse = |index| parse_literal(program, parser, index);
+            let parse = |index| self.objects.text_of(index).and_then(|text| parse_literal(parser, text));
             if let Some(fold) = fold_literals(indices, parse)
                 && let Some(result) = self.literal_result(source, fold)
             {
@@ -76,14 +76,7 @@ fn dynamic(
     (effect, Slot::of_type(ty))
 }
 
-fn parse_literal(
-    program: &ResidualProgram,
-    parser: &crate::staged::host_rows::NumberParser,
-    index: u32,
-) -> Option<Value> {
-    let crate::bytecode::Constant::String(text) = program.constants.get(index as usize)? else {
-        return None;
-    };
+fn parse_literal(parser: &crate::staged::host_rows::NumberParser, text: &str) -> Option<Value> {
     parser.immediate(text.is_ascii().then_some(text)?)
 }
 

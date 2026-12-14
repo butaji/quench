@@ -5,7 +5,9 @@ mod common;
 
 use common::{compile, named};
 use quench_runtime::ResidualProgram;
+use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+use quench_runtime::staged::abstract_objects::Objects;
 use quench_runtime::staged::abstract_program::{closure, solve_set};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::program_set::ProgramSet;
@@ -116,4 +118,32 @@ fn each_file_of_a_set_stores_a_field_on_one_global_atom() {
     assert_eq!(&*set.names()[x as usize], "x");
     assert!(stored_atoms(&set, set.global(0, 0)).contains(&x), "the first file stores x on the global atom");
     assert!(stored_atoms(&set, set.global(1, 0)).contains(&x), "the second file stores x on the global atom");
+}
+
+/// The first file keys `o` by `"k"`. The second names `"z"` first, so its pool index for `"k"` is not the first's.
+const KEY_FIRST: &str = "var o = {}; o[\"k\"] = 1;";
+const KEY_SECOND: &str = "var o = {}; o[\"z\"] = 0; o[\"k\"] = 1;";
+
+/// The pool index of the string `text` in `program`'s constants.
+fn local_text(program: &ResidualProgram, text: &str) -> usize {
+    let found = program
+        .constants
+        .iter()
+        .position(|constant| matches!(constant, Constant::String(s) if &**s == text));
+    found.expect("the program holds the string")
+}
+
+#[test]
+fn each_file_of_a_set_names_a_shared_string_by_one_text_id_and_key_atom() {
+    let (first, second) = (compile(KEY_FIRST), compile(KEY_SECOND));
+    assert_ne!(local_text(&first, "k"), local_text(&second, "k"), "the files number k apart");
+    let set = ProgramSet::new(vec![&first, &second]).expect("the files share a key rule");
+    let first_text = set.text(0, local_text(&first, "k")).expect("the first file's k is a string");
+    let second_text = set.text(1, local_text(&second, "k")).expect("the second file's k is a string");
+    assert_eq!(first_text, second_text, "both files name k by one global text id");
+    assert_eq!(set.text_of(first_text), Some("k"));
+    let objects = Objects::of(&set);
+    let atom = objects.string_key(first_text).expect("k keys a property");
+    assert_eq!(objects.string_key(second_text), Some(atom), "both files key k by one atom");
+    assert_eq!(&*set.names()[atom as usize], "k");
 }

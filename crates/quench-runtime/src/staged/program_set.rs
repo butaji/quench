@@ -29,11 +29,11 @@
 //! - `instructions(global)` numbers each atom immediate (`Op::immediate_names_atom`) globally, so every
 //!   decoded row yields global atoms: field and name atoms, and the `Effect::Store(atom)` of
 //!   `abstract_prefix.rs`. The method sites' atoms and receiver paths are numbered the same way.
-//! - NOT ROUTED: string constants. A string value is identified by its pool index (`Constant::text`)
-//!   alone, so a string of a non-entry file is not told apart from the entry's:
-//!   `abstract_keys.rs` `string_keys` (built from the entry in `Objects::of`, `abstract_objects/store.rs`),
-//!   `abstract_arith.rs:115`, and the host reads of `program.constants` in `abstract_host.rs`,
-//!   `abstract_host/numbers.rs` and `abstract_objects/host_calls.rs`.
+//! - String constants: `text(file, local)` gives a string constant its global text id. The ids are
+//!   unified by content across files, and file 0 keeps its pool indices, so a single program's ids are
+//!   its pool indices. `text_of(id)` reads the text, and `texts()` is the table the solver's readers
+//!   use: `Objects::of` builds `string_keys` over it, and `abstract_arith.rs`, `abstract_host.rs`,
+//!   `abstract_host/numbers.rs` and `abstract_objects/host_calls.rs` read texts through `Objects`.
 //!
 //! ### C. Atom table (program-global names; records carry atom ids)
 //! - `program.atoms.iter()`, `abstract_objects/store.rs` (`Objects::of`, the name table): ROUTED,
@@ -77,14 +77,14 @@
 //!
 //! ### Counts
 //! Routed through the set: 19 of the 20 function-table reads (the twentieth, `abstract_modules.rs`,
-//! reads one file's own root for its module records), the 6 `method_arguments` windows, and the decode
-//! tables and atoms of every row. Not routed: the string constants (B) and the module records (F).
+//! reads one file's own root for its module records), the 6 `method_arguments` windows, the decode
+//! tables, the string texts and atoms of every row. Not routed: the module records (F).
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::{Constant, DecodeContext};
 use crate::ResidualProgram;
-use crate::bytecode::{Function, FunctionHeader, MethodSite, ReceiverPath, WideInstruction};
+use crate::bytecode::{Constant as Pool, Function, FunctionHeader, MethodSite, ReceiverPath, WideInstruction};
 
 /// Why several programs cannot be solved as one closed world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,11 +112,17 @@ pub struct ProgramSet<'a> {
     method_sites: Vec<Vec<MethodSite>>,
     /// Per file, the constant each pool index types.
     constants: Vec<ConstantAt<'a>>,
+    /// The global text table, by global text id: the text a string id names, or `None` for an id that
+    /// names no text (a `StringUnits` or a non-string constant's slot).
+    texts: Vec<Option<Rc<str>>>,
+    /// Per file, each pool index's global text id, where the constant is a string.
+    text_ids: Vec<Vec<Option<u32>>>,
 }
 
 impl<'a> ProgramSet<'a> {
     /// The set of `files`, in order. One key rule serves the whole solve, so every file must share
-    /// the entry file's. Each file's constants are its own pool's (`Constant::from_pool`).
+    /// the entry file's. Each file's constants are its own pool's (`Constant::from_pool`), with their
+    /// strings given the set's text ids.
     #[cfg(not(stencil_build))]
     pub fn new(files: Vec<&'a ResidualProgram>) -> Result<Self, SetError> {
         let rule = files.first().map(|program| program.key_rule);
@@ -124,23 +130,27 @@ impl<'a> ProgramSet<'a> {
             return Err(SetError::KeyRule { file });
         }
         let sites = files.iter().map(|&program| DecodeContext::of(program).method_sites).collect();
-        let constants = files.iter().map(|&program| pool(program)).collect();
-        Ok(Self::build(files, sites, constants))
+        let (texts, text_ids) = unify_texts(&files);
+        let constants = files.iter().zip(&text_ids).map(|(&program, ids)| pool(program, ids.clone())).collect();
+        Ok(Self::build(files, sites, constants, texts, text_ids))
     }
 
     /// A set of one program, whose global ids and atoms are its own. Its rows decode under `context`,
-    /// the caller's tables unchanged.
+    /// the caller's tables unchanged: its string ids are its pool indices, as `unify_texts` numbers them.
     pub fn single(program: &'a ResidualProgram, context: DecodeContext<'a>) -> Self {
         let constants: ConstantAt<'a> = Box::new(move |index| context.constant(index));
-        Self::build(vec![program], vec![context.method_sites], vec![constants])
+        let (texts, text_ids) = unify_texts(&[program]);
+        Self::build(vec![program], vec![context.method_sites], vec![constants], texts, text_ids)
     }
 
-    /// The numbering of `files`, which the constructors have checked. `sites` and `constants` hold
-    /// each file's method sites and constants, in file order.
+    /// The numbering of `files`, which the constructors have checked. `sites`, `constants` and `text_ids`
+    /// hold each file's method sites, constants and text ids, in file order; `texts` is the text table.
     fn build(
         files: Vec<&'a ResidualProgram>,
         sites: Vec<&'a [MethodSite]>,
         constants: Vec<ConstantAt<'a>>,
+        texts: Vec<Option<Rc<str>>>,
+        text_ids: Vec<Vec<Option<u32>>>,
     ) -> Self {
         let mut bases = Vec::with_capacity(files.len());
         let mut object_bases = Vec::with_capacity(files.len());
@@ -165,6 +175,8 @@ impl<'a> ProgramSet<'a> {
             atoms,
             method_sites,
             constants,
+            texts,
+            text_ids,
         }
     }
 
@@ -263,12 +275,76 @@ impl<'a> ProgramSet<'a> {
     pub fn names(&self) -> &[Rc<str>] {
         &self.names
     }
+
+    /// The global text id of local constant `local` of file `file`, where the constant is a string.
+    pub fn text(&self, file: usize, local: usize) -> Option<u32> {
+        self.text_ids[file].get(local).copied().flatten()
+    }
+
+    /// The text of global text id `global`, where the id names a string (not a `StringUnits`).
+    pub fn text_of(&self, global: u32) -> Option<&str> {
+        self.texts.get(global as usize)?.as_deref()
+    }
+
+    /// The global text table, by global text id (`text_of`).
+    pub fn texts(&self) -> &[Option<Rc<str>>] {
+        &self.texts
+    }
 }
 
-/// The constants of `program`, each pool index typed as `Constant::from_pool` types it.
+/// The constants of `program`, each pool index typed as `Constant::from_pool` types it, a string
+/// given its global text id (`ids`: each pool index's, as `unify_texts` numbers them).
 #[cfg(not(stencil_build))]
-fn pool(program: &ResidualProgram) -> ConstantAt<'_> {
-    Box::new(move |index| Constant::from_pool(program, index))
+fn pool(program: &ResidualProgram, ids: Vec<Option<u32>>) -> ConstantAt<'_> {
+    Box::new(move |index| {
+        let constant = Constant::from_pool(program, index)?;
+        let text = ids.get(index).copied().flatten().filter(|_| constant.string_index.is_some());
+        Some(text.map_or(constant, Constant::text))
+    })
+}
+
+/// The text table under construction: each id's text, and the id a text's content first took.
+#[derive(Default)]
+struct Texts {
+    texts: Vec<Option<Rc<str>>>,
+    ids: HashMap<Rc<str>, u32>,
+}
+
+impl Texts {
+    /// A new id holding `text`, unless `unify` and an earlier id holds the same text, which it then takes.
+    fn add(&mut self, text: Option<&Rc<str>>, unify: bool) -> u32 {
+        let known = text.and_then(|text| self.ids.get(&**text).copied()).filter(|_| unify);
+        known.unwrap_or_else(|| {
+            let id = self.texts.len() as u32;
+            if let Some(text) = text {
+                self.ids.entry(Rc::clone(text)).or_insert(id);
+            }
+            self.texts.push(text.map(Rc::clone));
+            id
+        })
+    }
+}
+
+/// The global text table of `files`, and each file's pool index to text id map. Every pool index takes
+/// its own id, so file 0's ids are its pool indices (and a single program's). A later file's string takes
+/// the id of an earlier file's string with the same content.
+fn unify_texts(files: &[&ResidualProgram]) -> (Vec<Option<Rc<str>>>, Vec<Vec<Option<u32>>>) {
+    let mut table = Texts::default();
+    let mut maps = Vec::with_capacity(files.len());
+    for (file, program) in files.iter().enumerate() {
+        let mut map = Vec::with_capacity(program.constants.len());
+        for constant in program.constants.iter() {
+            let (text, string) = match constant {
+                Pool::String(text) => (Some(text), true),
+                Pool::StringUnits(_) => (None, true),
+                _ => (None, false),
+            };
+            let id = table.add(text, file > 0);
+            map.push(string.then_some(id));
+        }
+        maps.push(map);
+    }
+    (table.texts, maps)
 }
 
 /// `site` with the atoms it names (its own, and its receiver path's) as the set numbers them, through

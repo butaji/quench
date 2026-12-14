@@ -85,8 +85,10 @@ pub struct Objects {
     pub(super) leaked: crate::bitset::BitSet,
     /// Each literal site's atoms, in the order its registers hold their values.
     literals: Vec<Vec<u32>>,
-    /// Pool index to named property, excluding keys that may alias elements.
+    /// Global text id to named property, excluding keys that may alias elements.
     pub(super) string_keys: Vec<Option<u32>>,
+    /// The set's global text table, by global text id (`ProgramSet::text_of`).
+    pub(super) texts: Vec<Option<std::rc::Rc<str>>>,
     pub(super) prototype: u32,
     /// The atom `__proto__`: a store of it replaces a record's chain (`redirected`).
     pub(super) proto_atom: u32,
