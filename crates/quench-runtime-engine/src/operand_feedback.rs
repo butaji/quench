@@ -16,6 +16,7 @@ use super::quickening::OPERAND_FEEDBACK;
 use super::*;
 use oxc_ast::ast::BinaryOperator;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
+use quench_runtime::code_dependencies::retire_site_feedback;
 use quench_runtime::vm::specializations::Specializations;
 
 #[path = "operand_feedback/kinds.rs"]
@@ -31,9 +32,10 @@ pub(crate) fn has_operand_feedback(op: Op) -> bool {
 }
 
 /// The same monotone transition admits declared, arithmetic and element facts.
-/// A site whose classification has settled never inspects another operand.
+/// A site whose classification has settled never inspects another operand. A byte that gains a
+/// bit retires the code that read site `site` (`retire_site_feedback`); a steady site writes nothing.
 #[inline]
-fn observe(cell: &std::cell::Cell<OperandKinds>, fact: impl FnOnce() -> OperandKinds) {
+fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() -> OperandKinds) {
     let seen = cell.get();
     if seen.settled() {
         return;
@@ -41,7 +43,19 @@ fn observe(cell: &std::cell::Cell<OperandKinds>, fact: impl FnOnce() -> OperandK
     let next = seen.union(fact());
     if next != seen {
         cell.set(next);
+        retire_site_feedback(site);
     }
+}
+
+/// The feedback site of the record at `ip` in the active region: its pc, which indexes the region's feedback bytes.
+///
+/// # Safety
+/// The active region collects feedback for the row at `ip`.
+#[inline(always)]
+unsafe fn feedback_site(cx: *mut LaneContext, ip: Ip) -> u32 {
+    // SAFETY: the current record belongs to the active region.
+    let base = unsafe { (*cx).base };
+    ip.offset_from_unsigned(base) as u32
 }
 
 /// # Safety
@@ -65,7 +79,8 @@ unsafe fn feedback_cell<'a>(cx: *mut LaneContext, ip: Ip) -> &'a std::cell::Cell
 pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) {
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
-    observe(cell, || {
+    let site = unsafe { feedback_site(cx, ip) };
+    observe(cell, site, || {
         // SAFETY: the lane owns the VM and the feedback byte is in the region.
         OperandKinds::of_pair(unsafe { vm(cx) }.heap_reads(), left, right)
     });
@@ -191,7 +206,7 @@ impl Vm {
             .and_then(quench_runtime::vm::program_store::derived_lane_view)
             .and_then(|view| view.records.operands(pc))
         {
-            observe(cell, || kind);
+            observe(cell, pc as u32, || kind);
         }
     }
 
@@ -365,6 +380,7 @@ pub(crate) fn seed_declared_feedback(
         // SAFETY: the loop is bounded by the region's feedback column.
         observe(
             unsafe { SpecializedRegion::operand_cell(records.base(), pc) },
+            pc as u32,
             || kinds,
         );
     }

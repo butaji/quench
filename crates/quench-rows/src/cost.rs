@@ -58,8 +58,9 @@ pub const fn order_holds(m: &Measured) -> bool {
 }
 
 /// What a `CostTable` value prices. Per-bytecode kinds are the work one bytecode of a lane body
-/// costs in the tier that runs it; the rest are entries, compiles and plans. `PlanPerIr` is the last
-/// kind: `CostKind::COUNT` follows from it.
+/// costs in the tier that runs it; the rest are entries, compiles, plans and speculated reads. The
+/// meaning of each row is in `cost_table.txt`. `ExitReplay` is the last kind: `CostKind::COUNT`
+/// follows from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CostKind {
     /// One bytecode run by the interpreter.
@@ -81,40 +82,64 @@ pub enum CostKind {
     CompileWallShare,
     /// The plan of a lane body per IR instruction, on the program's own thread.
     PlanPerIr,
+    /// One speculated read's guard when its fact holds: a load and a compare.
+    GuardRead,
+    /// The in-place generic read through the VM cache's hit path (`field_probe`), either way.
+    ProbeRead,
+    /// A speculation's leave: the replayed instructions, on top of `RegionEntry`.
+    ExitReplay,
 }
 
 impl CostKind {
     /// The number of kinds, one value each in a `CostTable`.
-    pub const COUNT: usize = Self::PlanPerIr as usize + 1;
+    pub const COUNT: usize = Self::ExitReplay as usize + 1;
 }
 
-/// One kind's value in a table's authored form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CostRow {
-    pub kind: CostKind,
-    pub value: u64,
-}
+/// Each kind's name in `cost_table.txt`: the enum's variant name.
+const KIND_NAMES: [(&str, CostKind); CostKind::COUNT] = [
+    ("InterpPerBytecode", CostKind::InterpPerBytecode),
+    ("BasePerBytecode", CostKind::BasePerBytecode),
+    ("AheadPerBytecode", CostKind::AheadPerBytecode),
+    ("QuickPerBytecode", CostKind::QuickPerBytecode),
+    ("BodyEntry", CostKind::BodyEntry),
+    ("RegionEntry", CostKind::RegionEntry),
+    ("CompilePerIr", CostKind::CompilePerIr),
+    ("CompileWallShare", CostKind::CompileWallShare),
+    ("PlanPerIr", CostKind::PlanPerIr),
+    ("GuardRead", CostKind::GuardRead),
+    ("ProbeRead", CostKind::ProbeRead),
+    ("ExitReplay", CostKind::ExitReplay),
+];
 
-/// One value per `CostKind`: the costs the tier models read. A table is data: a recalibration builds
-/// another from `CALIBRATED`, and the models read it by kind, never by a constant of their own.
+/// One value per `CostKind`: the costs the tier models read. A table is data: a recalibration edits
+/// `cost_table.txt`, and the models read it by kind, never by a constant of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CostTable {
     values: [u64; CostKind::COUNT],
 }
 
 impl CostTable {
-    /// The table of `rows`, which must name every kind exactly once.
-    pub const fn new(rows: &[CostRow]) -> Self {
-        assert!(rows.len() == CostKind::COUNT, "one row per cost kind");
+    /// The table of `text`: one `Kind value` line per kind, with `#` comments and blank lines
+    /// skipped. Every kind must have exactly one line. A const parser, so `CALIBRATED` is built at
+    /// compile time.
+    pub const fn parse(text: &[u8]) -> Self {
         let mut values = [0; CostKind::COUNT];
         let mut seen = [false; CostKind::COUNT];
-        let mut i = 0;
-        while i < rows.len() {
-            let slot = rows[i].kind as usize;
-            assert!(!seen[slot], "each cost kind is one row");
-            seen[slot] = true;
-            values[slot] = rows[i].value;
-            i += 1;
+        let mut start = 0;
+        while start < text.len() {
+            let end = line_end(text, start);
+            if let Some((kind, value)) = parse_line(text, start, end) {
+                let slot = kind as usize;
+                assert!(!seen[slot], "each cost kind is one row");
+                seen[slot] = true;
+                values[slot] = value;
+            }
+            start = end + 1;
+        }
+        let mut slot = 0;
+        while slot < CostKind::COUNT {
+            assert!(seen[slot], "one row per cost kind");
+            slot += 1;
         }
         Self { values }
     }
@@ -131,32 +156,91 @@ impl CostTable {
     }
 }
 
-/// The calibrated costs. Values are in Ir, except `CompileWallShare`, a per-mille share.
-///
-/// Seeded from the ns priors the tier models read before this table, at 4 Ir per ns (a 0.25 ns
-/// instruction, the rate the priors' 0.3 ns notes put near):
-/// - `InterpPerBytecode`: 10 ns is 40 Ir.
-/// - `BasePerBytecode`: 40 x 500 / 1000 = 20 (the b-jit body's share of the interpreter's time).
-/// - `AheadPerBytecode`: 40 x 300 / 1000 = 12. `QuickPerBytecode`: 40 x 400 / 1000 = 16.
-/// - `BodyEntry`: 330 ns is 1,320 Ir. `RegionEntry`: 140 ns is 560 Ir.
-/// - `CompilePerIr`: 2000 ns is 8,000 Ir. `PlanPerIr`: 1500 ns is 6,000 Ir.
-/// - `CompileWallShare`: 100 per mille, a share and so kept as it was.
-///
-/// Every cost is linear in the unit, so the rate changes no pick: each tier's total scales by it alike,
-/// and the admission break-evens (the tests that pin them) hold at any rate. 4 keeps every share's
-/// division exact, so no rounding moves a break-even either. Calibration (`QUENCH_DEV=ir-mark`, callgrind)
-/// replaces these seeds row by row, and recalibration edits this table only.
-pub const CALIBRATED: CostTable = CostTable::new(&[
-    CostRow { kind: CostKind::InterpPerBytecode, value: 40 },
-    CostRow { kind: CostKind::BasePerBytecode, value: 20 },
-    CostRow { kind: CostKind::AheadPerBytecode, value: 12 },
-    CostRow { kind: CostKind::QuickPerBytecode, value: 16 },
-    CostRow { kind: CostKind::BodyEntry, value: 1_320 },
-    CostRow { kind: CostKind::RegionEntry, value: 560 },
-    CostRow { kind: CostKind::CompilePerIr, value: 8_000 },
-    CostRow { kind: CostKind::CompileWallShare, value: 100 },
-    CostRow { kind: CostKind::PlanPerIr, value: 6_000 },
-]);
+/// The calibrated costs, in Ir (`CompileWallShare` a per-mille share), parsed at compile time from
+/// `cost_table.txt`, which documents each row and its seed.
+pub const CALIBRATED: CostTable = CostTable::parse(include_str!("cost_table.txt").as_bytes());
+
+const fn is_blank(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r')
+}
+
+/// The index of the newline ending the line that starts at `at`, or the text's length.
+const fn line_end(text: &[u8], mut at: usize) -> usize {
+    while at < text.len() && text[at] != b'\n' {
+        at += 1;
+    }
+    at
+}
+
+/// The first index at or after `at`, before `end`, that is not a blank.
+const fn skip_blank(text: &[u8], mut at: usize, end: usize) -> usize {
+    while at < end && is_blank(text[at]) {
+        at += 1;
+    }
+    at
+}
+
+/// The first index at or after `at`, before `end`, that is a blank (or `end`).
+const fn skip_word(text: &[u8], mut at: usize, end: usize) -> usize {
+    while at < end && !is_blank(text[at]) {
+        at += 1;
+    }
+    at
+}
+
+/// The kind and value of the line `text[start..end]`, or `None` for a comment or a blank line.
+const fn parse_line(text: &[u8], start: usize, end: usize) -> Option<(CostKind, u64)> {
+    let name_start = skip_blank(text, start, end);
+    if name_start == end || text[name_start] == b'#' {
+        return None;
+    }
+    let name_end = skip_word(text, name_start, end);
+    let value_start = skip_blank(text, name_end, end);
+    let value_end = skip_word(text, value_start, end);
+    let kind = kind_named(text, name_start, name_end);
+    Some((kind, parse_number(text, value_start, value_end)))
+}
+
+/// The kind whose name is `text[start..end]`.
+const fn kind_named(text: &[u8], start: usize, end: usize) -> CostKind {
+    let mut i = 0;
+    while i < KIND_NAMES.len() {
+        if bytes_eq(text, start, end, KIND_NAMES[i].0.as_bytes()) {
+            return KIND_NAMES[i].1;
+        }
+        i += 1;
+    }
+    panic!("unknown cost kind in cost_table.txt")
+}
+
+/// Whether `text[start..end]` is the bytes of `name`.
+const fn bytes_eq(text: &[u8], start: usize, end: usize, name: &[u8]) -> bool {
+    if end - start != name.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < name.len() {
+        if text[start + i] != name[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The decimal value of `text[start..end]`, which must be one or more digits.
+const fn parse_number(text: &[u8], start: usize, end: usize) -> u64 {
+    assert!(start < end, "each kind has a value");
+    let mut value = 0;
+    let mut at = start;
+    while at < end {
+        let digit = text[at];
+        assert!(digit.is_ascii_digit(), "a value is decimal digits");
+        value = value * 10 + (digit - b'0') as u64;
+        at += 1;
+    }
+    value
+}
 
 /// One tier's predicted cost of running a body, in Ir.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

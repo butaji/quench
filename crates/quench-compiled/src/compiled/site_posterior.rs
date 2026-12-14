@@ -46,7 +46,7 @@ impl SiteEvidence {
 
 /// The rate above which a guard and exit beat the in-place read (`tier_policy::Speculation`).
 pub fn break_even() -> f64 {
-    let exit_over_probe = f64::from(SPECULATION.guard_exit_ns - SPECULATION.probe_read_ns);
-    exit_over_probe / f64::from(SPECULATION.guard_exit_ns - SPECULATION.guard_read_ns)
+    let exit_over_probe = (SPECULATION.guard_exit_ir - SPECULATION.probe_read_ir) as f64;
+    exit_over_probe / (SPECULATION.guard_exit_ir - SPECULATION.guard_read_ir) as f64
 }
 

@@ -185,9 +185,8 @@ pub struct LaneDependencies {
 /// A lane view's frameless body (`LaneView::tier_lane`). Shape compaction
 /// moves a body that names shape IDs back to `Unspecialized`.
 pub enum LaneBody {
-    /// Counting its entries toward specialization; `recompiles` bodies before it left too
-    /// often for their feedback (`LaneView::note_lane_body_end`), the last of them, where
-    /// `stuck`, at those few leaves only.
+    /// Counting its entries toward specialization; `recompiles` bodies before it were retired
+    /// for their feedback, and `stuck` the places their leaves named, which it plans generically.
     Unspecialized {
         entries: u32,
         recompiles: u8,
@@ -200,9 +199,7 @@ pub enum LaneBody {
     Specialized {
         method: std::rc::Rc<PublishedLaneMethod>,
         tier_prologue: *const (),
-        /// Its leaves' places (`LaneLeaves`); the counts of its leaves and completed runs since
-        /// it specialized live in its entry cell (`EntryCell::evidence`), toward
-        /// `TIERS.lane_body.reoptimize_exits` and `TIERS.lane_body.reoptimize_share`.
+        /// Its leaves' places (`LaneLeaves`), the feedback its next body plans around.
         leaves_at: std::cell::Cell<LaneLeaves>,
         /// Whether a run of it completed, natively called ones included.
         completed: std::cell::Cell<bool>,

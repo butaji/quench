@@ -111,20 +111,6 @@ pub struct LaneBody {
     /// no register allocator or code generator thread to pay for: a few entries show a function's
     /// parameters their types (the int32s its entry rows assume).
     pub(crate) base_entries: u16,
-    /// The share of a body's runs, in percent, its leaves may reach, from `reoptimize_exits`
-    /// leaves on, before it specializes again.
-    pub reoptimize_share: u8,
-    /// The runs after which a body that no more recompile may change, and that left more than
-    /// `retire_share` percent of them, stops being entered: it pays its entry and its exit for
-    /// work the lane does anyway.
-    pub retire_after_runs: u16,
-    pub retire_share: u8,
-    /// The leaves after which a body specializes again from the feedback its sites hold then:
-    /// a region compiled while its call graph warmed keeps leaving at sites whose targets came
-    /// later, the deoptimization that reoptimizes. Each recompile doubles it, as JSC's exit
-    /// threshold backs off, and `max_recompiles` bounds it.
-    pub reoptimize_exits: u16,
-    pub max_recompiles: u8,
     /// The most bodies of one function lifecycle edges may discard before it runs in the lane
     /// for good: past them a compile costs more than its runs regain.
     pub max_lifetimes: u8,
@@ -361,15 +347,6 @@ pub const LANE_ENTRY_MIN_CALL_RUN: usize = 8;
 pub(crate) const LEARNED_RECEIVER_SAMPLES: u8 = 4;
 
 // Loop sites (dispatch_fast/loop_body, loop_runs): body planning, entry backoff
-/// The bodies a loop site plans, each from its predecessors' leaves.
-pub const LOOP_BODY_ATTEMPTS: u8 = 4;
-
-/// The runs of a loop's body that leave inside the loop before the next body plans around them.
-pub const LOOP_BODY_REOPTIMIZE: u16 = 16;
-
-/// The share of a loop body's runs, in percent, that may leave inside the loop for it to stay.
-pub const LOOP_BODY_KEEP_SHARE: u64 = 10;
-
 /// The widest backoff after declined entries: `2^16 - 1` entries pass untried between attempts.
 pub const MAX_ENTRY_BACKOFF: u32 = 16;
 

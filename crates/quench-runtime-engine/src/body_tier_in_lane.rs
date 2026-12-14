@@ -48,9 +48,8 @@ impl LaneView {
     }
 
     /// Whether a leave at `exit` resumed in a direct callee's own body, `ran`, which the frame ran rather than the
-    /// root body (`root`) and which is still its current one: that leave takes the verdict its own runs' leaves
-    /// take (`note_lane_body_end`), so a body that leaves at every native call recompiles, or falls back to the
-    /// tier below, as one the interpreter enters would.
+    /// root body (`root`) and which is still its current one: that leave is noted as its own runs' leaves are
+    /// (`note_lane_body_end`), so its place feeds the body's feedback.
     fn left_own_body(
         &self,
         root: Option<&crate::compiled::LaneMethod>,
@@ -84,10 +83,9 @@ impl LaneView {
         left
     }
 
-    /// Counts how a run of the specialized body ended, at `exit`; at
-    /// `self.tiers.lane_body.reoptimize_exits` leaves, doubled per recompile, it takes its
-    /// `verdict`. A body it compiles past keeps its code for the direct callers that name it.
-    /// Whether the run retired the body.
+    /// Notes how a run of the specialized body ended, at `exit`: a completed run counts toward its
+    /// optimization, and a leave names its place for the body's feedback (`name_leave`). Whether
+    /// the run retired the body.
     pub(crate) fn note_lane_body_end(
         &self,
         exit: LaneExit,
@@ -109,9 +107,8 @@ impl LaneView {
         if completed_region || exit.completes() {
             return self.note_completed_run(completed, method, memo);
         }
-        let exits = self.entry.note_leave();
         name_leave(leaves_at, exit, method, left_new);
-        self.settle_leave(body, exits)
+        false
     }
 
     /// Notes the level of the compile it plans now: quick, of about `ir` IR instructions, or optimizing.
@@ -130,12 +127,6 @@ impl LaneView {
     /// Whether its next compile is the optimizing one its quick body's runs repaid.
     pub(crate) fn optimize_due(&self) -> bool {
         self.tier().history.get().optimize
-    }
-
-    /// Counts a leave inside this function's body that a native caller's run made, which no
-    /// handler entry notes (`native_frames::advance_into_frames`): one add to the cell's word, on the leave.
-    pub(crate) fn note_native_leave(&self) {
-        self.entry.note_leave();
     }
 
     /// The entries before its next body specializes: the warm-up, doubled per dropped body.

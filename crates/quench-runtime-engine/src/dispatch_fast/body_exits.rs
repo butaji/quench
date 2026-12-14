@@ -3,8 +3,7 @@
 pub(crate) use crate::compiled::lane_words::region_payload_in_lane;
 use super::*;
 
-/// Whether a body's run that ended at `exit` counts toward its retirement and
-/// reoptimization: a leave into a callee that only lacked a body while warming toward one
+/// Whether a body's run that ended at `exit` counts toward its feedback: a leave into a callee that only lacked a body while warming toward one
 /// (`LaneContext::callee_warming`) does not, as the next run may find the callee's body. Only
 /// a `Callee` leave reads the flag: the callee's own code may run nested bodies before the
 /// leave resolves, whose other ends must not take it.

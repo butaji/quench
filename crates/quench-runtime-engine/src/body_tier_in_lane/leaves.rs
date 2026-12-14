@@ -1,38 +1,8 @@
-//! How a lane body's runs end: the verdict its leaves reach, and the retirement, promotion and
-//! optimization that a completed or leaving run decides.
+//! How a lane body's runs end: the feedback its leaves name, and the optimization that a completed
+//! run decides.
 
-use super::super::Tiers;
 use super::*;
-use quench_runtime::vm::tier_policy::{NATIVE_CREDIT_RUNS, PERCENT};
-
-/// What a body whose leaves reached the reoptimization threshold does next: it specializes
-/// again, these places generically, until `max_recompiles` bodies have; the last of them has
-/// every place any body left at generic, and is permanent. A body never retires to the lane.
-fn verdict(
-    tiers: &Tiers,
-    completed: bool,
-    recompiles: u8,
-    leaves: LaneLeaves,
-    stuck: LaneLeaves,
-) -> Option<LaneLeaves> {
-    // Leaves only where the predecessors' bodies left, and those places already generic,
-    // would plan the same body again: it stays.
-    let nothing_new = leaves != LaneLeaves::Scattered
-        && stuck != LaneLeaves::Scattered
-        && leaves
-            .exits()
-            .all(|exit| stuck.exits().any(|known| known == exit));
-    // A body no run of which completed learns only the places it left at, which its recompile
-    // reads generically: a site that had not run when it was compiled (its first leave is new to
-    // every body) is such a place. One that left at scattered places, or only where its
-    // predecessors left, would leave as it does.
-    let learns = if completed {
-        !(recompiles > 0 && nothing_new)
-    } else {
-        leaves != LaneLeaves::Scattered && !nothing_new
-    };
-    (recompiles < tiers.lane_body.max_recompiles && learns).then(|| stuck.union(leaves))
-}
+use quench_runtime::vm::tier_policy::NATIVE_CREDIT_RUNS;
 
 /// Credits the callees `method`'s body calls natively with `NATIVE_CREDIT_RUNS` completions
 /// (a bound, as the caller's completed runs need not reach each call).
@@ -90,69 +60,6 @@ pub(super) fn name_leave(
 
 #[quench_macros::ext(LaneViewLeaveOps)]
 impl LaneView {
-    /// Settles a run that left `exits` times in all: past `reoptimize_exits` leaves, doubled per
-    /// recompile, that exceed `reoptimize_share` percent of the runs, the body takes its verdict,
-    /// which recompiles it, or the body retires. Whether the body was retired.
-    fn settle_leave(&self, body: &mut LaneBody, exits: u64) -> bool {
-        let LaneBody::Specialized {
-            leaves_at,
-            completed,
-            recompiles,
-            stuck,
-            ..
-        } = body
-        else {
-            return false;
-        };
-        // An ahead image's body is the ladder's first body: it reoptimizes on its leaves as a JIT body does.
-        // Leaves past the first `reoptimize_exits` that exceed `reoptimize_share` percent of the runs.
-        let (completions, _) = self.entry.evidence();
-        let (leaves, runs) = (exits, exits + completions);
-        if exits < u64::from(self.tiers.lane_body.reoptimize_exits)
-            || leaves * PERCENT <= runs * u64::from(self.tiers.lane_body.reoptimize_share)
-        {
-            return false;
-        }
-        let Some(stuck) = verdict(
-            self.tiers,
-            completed.get(),
-            *recompiles,
-            leaves_at.get(),
-            *stuck,
-        ) else {
-            return self.retire_unfit_body(body, leaves, runs);
-        };
-        let next = LaneBody::Unspecialized {
-            entries: 0,
-            recompiles: *recompiles + 1,
-            stuck,
-        };
-        self.retire_body(body, next);
-        true
-    }
-
-    /// The body whose verdict finds no place to learn retires when it never completed or leaves
-    /// on more than `retire_share` percent of its runs; otherwise it keeps running. Whether the
-    /// body was retired.
-    fn retire_unfit_body(&self, body: &mut LaneBody, leaves: u64, runs: u64) -> bool {
-        let LaneBody::Specialized { completed, .. } = body else {
-            return false;
-        };
-        // A body that keeps leaving where no other body would, and has never completed a
-        // run, gains nothing from its entry: its function runs in the lane again.
-        let costly = runs >= u64::from(self.tiers.lane_body.retire_after_runs)
-            && leaves * PERCENT > runs * u64::from(self.tiers.lane_body.retire_share);
-        if !completed.get() || costly {
-            // A body that leaves on more than `retire_share` of its runs costs its entry and
-            // exit on each: it retires even where some runs complete (richards' TaskControlBlock.run
-            // left on 85% of its calls and was kept because the rest completed).
-            self.retire_body(body, LaneBody::Declined);
-            self.release_from_tier();
-            return true;
-        }
-        false
-    }
-
     /// A run that completed: counts it, credits the native callees on each credit period, and
     /// optimizes the body at a doubling of its completions. Whether the body was retired.
     fn note_completed_run(

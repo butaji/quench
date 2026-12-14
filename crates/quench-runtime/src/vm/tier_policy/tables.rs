@@ -11,7 +11,6 @@ pub(super) const FLOOR: Tiers = Tiers {
     },
     lane_body: LaneBody {
         warmup_entries: 2,
-        reoptimize_exits: 2,
         compile_poll_interval: 0,
         ..MEASURED.lane_body
     },
@@ -38,11 +37,6 @@ pub(super) const MEASURED: Tiers = Tiers {
     lane_body: LaneBody {
         warmup_entries: 400,
         base_entries: 8,
-        reoptimize_share: 1,
-        retire_after_runs: 1000,
-        retire_share: 10,
-        reoptimize_exits: 64,
-        max_recompiles: 1,
         max_lifetimes: 8,
         max_callee_recompiles: 1,
         late_call_calls: 4096,
