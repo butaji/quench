@@ -11,8 +11,8 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<Value, JsError> {
-        if let Some(text) = self.heap.string(value) {
-            return Ok(self.exact_int64(text.len() as i64));
+        if self.heap.is_string(value) {
+            return Ok(self.exact_int64(self.raw_sequence_border(value)));
         }
         if self.meta_hook_reachable(MetaHook::Len, value)
             && let Some(method) = self.raw_meta_hook(value, MetaHook::Len)
