@@ -161,11 +161,11 @@ impl ArrayElements {
 
     /// A wide copy of this backing, of one owner.
     pub(super) fn widened(&self) -> Self {
-        let origin = self.header().len & ORIGIN_ONE_LEN;
+        let origin = Origin::of_header(self.header().len);
         if self.is_encoded() {
             // An empty double backing (`double_with_room`) widens to no allocation.
             if self.is_empty() {
-                return if origin != 0 {
+                return if origin == Origin::One {
                     Self::new_one_based()
                 } else {
                     Self::new()
@@ -179,7 +179,7 @@ impl ArrayElements {
             unsafe {
                 let header = copy.header.as_ptr();
                 (*header).head.capacity |= KEEP_WIDE;
-                (*header).head.len |= origin;
+                (*header).head.len |= origin.header_bits();
             }
             return copy;
         }
@@ -188,9 +188,9 @@ impl ArrayElements {
             unsafe { std::slice::from_raw_parts(self.values(), self.len()) },
             self.header().others,
         );
-        if origin != 0 && copy.capacity() != 0 {
+        if origin == Origin::One && copy.capacity() != 0 {
             // SAFETY: fresh allocation owned alone.
-            unsafe { (*copy.header.as_ptr()).head.len |= origin };
+            unsafe { (*copy.header.as_ptr()).head.len |= origin.header_bits() };
         }
         copy
     }

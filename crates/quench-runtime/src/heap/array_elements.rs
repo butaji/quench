@@ -150,13 +150,13 @@ pub(crate) use crate::staged::encodings::NARROW_LEN;
 pub use crate::staged::encodings::DOUBLE_LEN;
 
 /// Either flag of a backing whose values are not 8-byte `Value`s in place.
-pub use crate::staged::encodings::{ENCODED_LEN, LEN_FLAGS_MASK, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT};
+pub use crate::staged::encodings::{ENCODED_LEN, LEN_FLAGS_MASK, Origin};
 
 /// The shared empty header for 1-based dense arrays: never written, never freed.
 static EMPTY_ONE_BASED: Header = Header {
     head: ArrayHeaderHead {
         owners: 0,
-        len: ORIGIN_ONE_LEN,
+        len: Origin::One.header_bits(),
         capacity: 0,
         others: 0,
     },
@@ -281,7 +281,7 @@ impl ArrayElements {
 
     #[inline]
     pub(crate) fn is_one_based(&self) -> bool {
-        self.header().len & ORIGIN_ONE_LEN != 0
+        Origin::of_header(self.header().len) == Origin::One
     }
 
     #[inline(always)]

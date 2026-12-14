@@ -33,8 +33,8 @@ pub(crate) const CONSTANT_FORM: u32 = 1 << 25;
 const SHAPE_MASK: u32 =
     !(DICTIONARY_STORAGE | EXOTIC_ACCESS | STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS);
 /// The auxiliary bit above `CONSTANT_FORM` no storage form uses (26): no shape reaches it. An
-/// array's is `DENSE_ORIGIN_ONE`; a plain object leaves it clear.
-const SHAPE_LIMIT_BITS: u32 = crate::staged::object_encoding::DENSE_ORIGIN_ONE;
+/// array's is `Origin::One`'s; a plain object leaves it clear.
+const SHAPE_LIMIT_BITS: u32 = crate::staged::encodings::Origin::One.aux_bits();
 /// Shapes are numbered below `CONSTANT_FORM`.
 const SHAPE_LIMIT: u32 = CONSTANT_FORM - 1;
 const _: () = assert!(

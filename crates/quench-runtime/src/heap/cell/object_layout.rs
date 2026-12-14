@@ -237,7 +237,7 @@ impl Object {
             ),
             bits if bits == (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) => (
                 EMPTY_POSITION,
-                self.aux() & !(crate::value_vec::INLINE_FORM | DENSE_ORIGIN_ONE),
+                self.aux() & !(crate::value_vec::INLINE_FORM | Origin::One.aux_bits()),
             ),
             _ => (self.storage_position(), self.aux()),
         };

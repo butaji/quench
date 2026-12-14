@@ -71,7 +71,7 @@ impl ArrayElements {
         // SAFETY: a fresh allocation of one owner, empty.
         unsafe {
             (*elements.header.as_ptr()).head.len =
-                DOUBLE_LEN | if one_based { ORIGIN_ONE_LEN } else { 0 }
+                DOUBLE_LEN | if one_based { Origin::One.header_bits() } else { 0 }
         };
         elements
     }
@@ -159,7 +159,7 @@ impl ArrayElements {
         let (len, capacity, origin) = (
             self.len(),
             self.capacity(),
-            self.header().len & ORIGIN_ONE_LEN,
+            Origin::of_header(self.header().len),
         );
         let copy = Self::allocate(capacity, len);
         let words = self.double_words();
@@ -171,7 +171,7 @@ impl ArrayElements {
         // SAFETY: a fresh allocation of one owner, its `len` words doubles.
         unsafe {
             let header = copy.header.as_ptr();
-            (*header).head.len |= DOUBLE_LEN | origin;
+            (*header).head.len |= DOUBLE_LEN | origin.header_bits();
             (*header).head.others = self.header().others;
         }
         *self = copy;

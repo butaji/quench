@@ -58,7 +58,8 @@ impl ArrayObject {
     ) -> Option<Self> {
         let payload = Object::pack_inline(elements)?;
         let meta = Object::encode_array_proto(prototype) | OBJECT_ARRAY | OBJECT_INLINE_STORAGE;
-        let aux = crate::value_vec::INLINE_FORM | if one_based { DENSE_ORIGIN_ONE } else { 0 };
+        let aux =
+            crate::value_vec::INLINE_FORM | if one_based { Origin::One.aux_bits() } else { 0 };
         let object = Object::from_header(meta, aux, payload);
         Some(Self { object })
     }
@@ -335,11 +336,11 @@ impl Object {
             == (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
     }
 
-    /// Whether this object is a 1-based array (`ORIGIN_ONE_LEN` / `DENSE_ORIGIN_ONE`).
+    /// Whether this object is a 1-based array (`Origin::One`).
     #[inline(always)]
     pub(crate) fn is_one_based_array(&self) -> bool {
         if self.is_inline_array_elements() {
-            self.aux() & DENSE_ORIGIN_ONE != 0
+            Origin::of_aux(self.aux()) == Origin::One
         } else {
             self.is_array() && self.elements_where(true).is_one_based()
         }
@@ -404,7 +405,7 @@ impl Object {
             return;
         }
         let values = Self::unpack_inline(self.payload);
-        let one_based = self.aux() & DENSE_ORIGIN_ONE != 0;
+        let one_based = Origin::of_aux(self.aux()) == Origin::One;
         let len = values
             .iter()
             .rposition(|value| !value.is_deleted())
@@ -416,7 +417,7 @@ impl Object {
         };
         self.payload = elements.into_raw();
         let meta = self.meta() & !OBJECT_INLINE_STORAGE;
-        let aux = self.aux() & !(crate::value_vec::INLINE_FORM | DENSE_ORIGIN_ONE);
+        let aux = self.aux() & !(crate::value_vec::INLINE_FORM | Origin::One.aux_bits());
         self.set_header(meta, aux);
     }
 }
