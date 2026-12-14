@@ -244,7 +244,7 @@ impl Vm {
 
     /// The callees `candidates` (the callees each call site of `code`, the function's, reached, by
     /// PC) a stitch calls by their entries or inlines, and the Stable fact that holds each one's
-    /// callee register (`Vm::stable_callees`).
+    /// callee register (`Vm::callee_facts`).
     pub fn stitch_callees(
         &mut self,
         program: &ResidualProgram,
@@ -252,13 +252,7 @@ impl Vm {
         code: &[WideInstruction],
         candidates: &[DirectCandidates],
     ) -> Callees {
-        let stable = self.stable_callees(
-            program,
-            function,
-            code,
-            &Callees::recorded(code, candidates),
-        );
-        let natives = self.native_callees(program, function, code);
+        let (stable, natives) = self.callee_facts(program, function, code, candidates);
         // An arrow inlines as any callee does, unless it reads `this`: its lexical `this` is no receiver a site binds
         // (`inline::Refused::Receiver`), and a leave inside it makes its activation with its lexical `this` (`call_this_in_lane`).
         let inline_body = |callee: &DirectCallee| {

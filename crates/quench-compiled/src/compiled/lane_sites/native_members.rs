@@ -14,19 +14,10 @@ impl Vm {
         program: &ResidualProgram,
         function: u32,
         code: &[quench_runtime::bytecode::WideInstruction],
-    ) -> Vec<
-        Option<(
-            quench_runtime::value::Value,
-            quench_runtime::tier_surface::Native,
-            u32,
-        )>,
-    > {
-        let entered = branch_targets(code);
+    ) -> Vec<Option<NativeMember>> {
+        let entered = branch_targets(&program.function(function as usize).handlers, code);
         (0..code.len())
             .map(|call| {
-                if !quench_runtime::staged::row_facts::RowFacts::of(code[call]).plain_call {
-                    return None;
-                }
                 let member = straight_definition(code, &entered, call)?;
                 self.native_member_callee(program, function, code, &entered, member)
             })

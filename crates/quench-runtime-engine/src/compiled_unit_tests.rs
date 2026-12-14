@@ -32,6 +32,9 @@ pub(crate) mod native_object_tests;
 #[path = "../../quench-compiled/src/regexp_native/tests.rs"]
 pub(crate) mod regexp_native_tests;
 
+#[path = "../../quench-compiled/src/compiled/lane_sites/code_flow_tests.rs"]
+pub(crate) mod compiled_code_flow_tests;
+
 #[path = "../../quench-compiled/src/compiled/stable_fact_tests.rs"]
 pub(crate) mod compiled_stable_fact_tests;
 
