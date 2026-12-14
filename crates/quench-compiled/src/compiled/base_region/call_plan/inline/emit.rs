@@ -207,7 +207,7 @@ impl Emitter<'_> {
         for (index, (instruction, origin)) in unfolded.code.iter().zip(&unfolded.origin).enumerate()
         {
             let Some(pc) = *origin else {
-                self.push_copy(instruction, &mut copied);
+                self.push_copy(instruction, &mut copied)?;
                 continue;
             };
             let source = self.callee.code[pc as usize];
