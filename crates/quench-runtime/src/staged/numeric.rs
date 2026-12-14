@@ -183,8 +183,8 @@ fn constant_number(_value: crate::Value) -> Option<f64> {
 /// The `++`/`--` step: one, negated for a decrement.
 #[cfg(not(stencil_build))]
 #[inline]
-fn increment_delta(is_decrement: bool) -> f64 {
-    if is_decrement { -1.0 } else { 1.0 }
+pub(super) const fn increment_delta(is_decrement: bool) -> i32 {
+    if is_decrement { -1 } else { 1 }
 }
 
 /// `++`/`--` of a Number operand, staying an integer while the result fits; `None` for any
@@ -192,23 +192,20 @@ fn increment_delta(is_decrement: bool) -> f64 {
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub fn number_increment(input: crate::Value, is_decrement: bool) -> Option<crate::Value> {
+    let delta = increment_delta(is_decrement);
     if let Some(integer) = input.as_int() {
-        let next = if is_decrement {
-            integer.checked_sub(1)
-        } else {
-            integer.checked_add(1)
-        };
+        let next = integer.checked_add(delta);
         return Some(match next {
             Some(next) => crate::Value::integer(next),
             None => {
                 std::hint::cold_path();
-                crate::Value::overflowed_integer(f64::from(integer) + increment_delta(is_decrement))
+                crate::Value::overflowed_integer(f64::from(integer) + f64::from(delta))
             }
         });
     }
     input
         .as_number()
-        .map(|number| crate::Value::number(number + increment_delta(is_decrement)))
+        .map(|number| crate::Value::number(number + f64::from(delta)))
 }
 
 /// Run the Number `operation` on `frame`; its word, or `Unresolved` where it left.

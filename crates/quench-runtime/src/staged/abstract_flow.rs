@@ -20,7 +20,9 @@ use crate::bytecode::{
 use crate::compile::aot_facts::Blocks;
 use crate::dataflow;
 
+mod induction;
 mod propagation;
+use propagation::refined;
 mod results;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
 pub use results::{Count, Extra};
@@ -59,6 +61,7 @@ pub(super) struct Body<'code> {
     blocks: Blocks,
     constants: Constants,
     masks: LiveMasks,
+    induction: induction::Induction,
 }
 
 impl<'code> Body<'code> {
@@ -70,7 +73,8 @@ impl<'code> Body<'code> {
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
         let constants = constants(&code, context);
-        Self { code, blocks, constants, masks: LiveMasks::new() }
+        let induction = induction::Induction::discover(&blocks, &code, context);
+        Self { code, blocks, constants, masks: LiveMasks::new(), induction }
     }
 
     /// The same fixpoint as `solve`, with no program to realize calls in: it keeps the int32 facts
@@ -163,6 +167,7 @@ struct Flow<'a> {
     /// Only its current targets and their refined frames need storage.
     edges: Vec<usize>,
     sent: Vec<AbstractFrame>,
+    induction: induction::Induction,
     returned: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
@@ -182,7 +187,7 @@ impl<'a> Flow<'a> {
         stage: &'a mut Abstract,
         (index, entry): (u32, AbstractFrame),
     ) -> Self {
-        let Body { code, blocks, masks, .. } = body;
+        let Body { code, blocks, masks, induction, .. } = body;
         stage.allocation_prefix(index, blocks);
         Self {
             code,
@@ -196,6 +201,7 @@ impl<'a> Flow<'a> {
             },
             edges: Vec::new(),
             sent: Vec::new(),
+            induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
             count: Count::Pending,
@@ -307,6 +313,7 @@ impl<'a> Flow<'a> {
             _ => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
+        self.induction.send(block, &edges, &mut sent);
         self.edges = edges;
         self.sent = sent;
     }
@@ -393,20 +400,6 @@ impl<'a> Flow<'a> {
             push(target, raised);
         }
     }
-}
-
-/// `out` sent along `edge`: the registers its row proved a narrower type of there.
-fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
-    let mut frame = out.clone();
-    let proved = std::mem::take(&mut frame.refinements);
-    for (register, ty, _) in proved.into_iter().filter(|refinement| refinement.2 == edge) {
-        frame.narrow(register, ty);
-    }
-    let bounded = std::mem::take(&mut frame.bounds);
-    for (register, reals, _) in bounded.into_iter().filter(|bound| bound.2 == edge) {
-        frame.bound(register, reals);
-    }
-    frame
 }
 
 /// Runs the staged row of `instruction` on `frame`: the control it ends in, if any. An instruction

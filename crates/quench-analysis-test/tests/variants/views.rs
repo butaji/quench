@@ -196,3 +196,49 @@ fn a_single_view_site_still_joins_distinct_bounds() {
     assert_eq!(calls[0], calls[1]);
     assert_eq!(body(&bodies, calls[0]).returned.number_held(), None);
 }
+
+#[test]
+fn paired_steps_preserve_the_offset_only_on_every_back_edge() {
+    for (size, start, test, step, folded) in [
+        (64, "i*8", "j=0;j<8;j++", "p++", true),
+        (64, "i*8+7", "j=7;j>=0;j--", "p--", true),
+        (63, "i*8", "j=0;j<8;j++", "p++", false),
+        (64, "i*8", "j=0;j<8;j++", "p++; p++", false),
+        (64, "i*8", "j=0;j<8;j++", "if(j<5)p++; p++", false),
+        (64, "i*8", "j=0;j<8;j++", "p++; p=70", false),
+        (64, "i*8", "j=0;j<8;j++", "p--", false),
+        (64, "i*8+0.5", "j=0;j<8;j++", "p++", false),
+    ] {
+        let bodies = project(&format!("function f() {{
+            const a = new Uint16Array({size});
+            let value = 0;
+            for(let i=0; i<8; i++) {{
+                let p={start};
+                for(let {test}) {{ value=a[p]; {step}; }}
+            }}
+            return value;
+        }} f();"));
+        let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        let retained = body.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::FreshView(_))));
+        assert_eq!(retained, !folded, "{size} {start} {test} {step}");
+    }
+}
+
+#[test]
+fn exit_uses_the_final_counter_and_includes_zero_iterations() {
+    for (bound, read, folded) in [(8, "p-1", true), (8, "p", false), (0, "p-1", false)] {
+        let bodies = project(&format!("function f() {{
+            const a = new Uint16Array(64);
+            let value = 0;
+            for (let i=0; i<8; i++) {{
+                let p=i*8;
+                for (let j=0; j<{bound}; j++) p++;
+                value=a[{read}];
+            }}
+            return value;
+        }} f();"));
+        let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        let retained = body.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::FreshView(_))));
+        assert_eq!(retained, !folded, "{bound} {read}");
+    }
+}
