@@ -117,14 +117,16 @@ pub(super) fn join_object_slot_values(
     object: &Object,
     properties: &mut ValueArena,
     records: &ObjectRecordSpace,
+    extras: &ExtrasArena,
 ) {
     let shape = object.exact_shape();
     if shape != object.shape() {
         return;
     }
+    let tables = PropertyTables::of(properties, extras);
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
-        let value = unsafe { read_exact_slot(object, properties, slot) };
+        let value = unsafe { read_exact_slot(object, tables, slot) };
         properties.note_shape_value(shape, slot, value, direct_referent(records, value));
     }
 }
@@ -134,9 +136,9 @@ pub(super) fn join_object_slot_values(
 /// # Safety
 /// The slot exists and the object is not in dictionary storage.
 #[inline(always)]
-pub(super) unsafe fn read_exact_slot(object: &Object, properties: &ValueArena, slot: usize) -> Value {
-    // SAFETY: the caller proves the exact slot exists; the arena holds the object's run.
-    unsafe { crate::staged::concrete_own_read(object, properties.values_base(), slot) }
+pub(super) unsafe fn read_exact_slot(object: &Object, tables: PropertyTables, slot: usize) -> Value {
+    // SAFETY: the caller proves the exact slot exists; the tables are the arenas' bases.
+    unsafe { crate::staged::concrete_own_read(object, tables, slot) }
 }
 
 /// Whether a store that `widened` its slot's owner is left to the caller: a native-preserving
@@ -204,7 +206,7 @@ pub(super) fn store_by_storage(
         // A prototype's store of the value it holds changes nothing its readers took. SAFETY: as above.
         ExactStorage::Extended { .. }
             if data.was_used_as_prototype(extras)
-                && unsafe { read_exact_slot(data, properties, slot) } == value => {}
+                && unsafe { read_exact_slot(data, PropertyTables::of(properties, extras), slot) } == value => {}
         ExactStorage::Extended { inline } => {
             data.note_value_write(extras, slot);
             // SAFETY: as above.

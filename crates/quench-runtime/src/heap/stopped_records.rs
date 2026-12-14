@@ -90,7 +90,8 @@ impl StoppedRecordSweep<'_> {
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
         let dispose = |_record_id: RecordId, object: &Object| {
-            object.release_storage(self.properties, self.extras, self.elements)
+            object.release_storage(self.properties, self.extras, self.elements);
+            true
         };
         self.object_records.sweep_disposing(
             flags.full,

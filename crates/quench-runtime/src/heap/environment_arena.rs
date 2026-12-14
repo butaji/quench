@@ -163,16 +163,6 @@ impl EnvironmentRuns {
 
 }
 
-impl EnvironmentRead for EnvironmentRuns {
-    fn run_header(&self, run: EnvironmentRun) -> EnvironmentRunHeader {
-        self.header(run)
-    }
-
-    fn run_body(&self, run: EnvironmentRun) -> &[u64] {
-        self.body(run)
-    }
-}
-
 /// A read-only snapshot of the environment runs for one round (`EnvironmentRuns::reader`).
 #[derive(Clone, Copy)]
 pub(crate) struct EnvironmentReader {

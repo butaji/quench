@@ -69,6 +69,15 @@ impl Native {
         Some(unsafe { std::mem::transmute::<u16, Native>(index) })
     }
 
+    pub(crate) fn write_snapshot(self, writer: &mut Writer) {
+        writer.u16(self as u16);
+    }
+
+    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+        let index = reader.u16()?;
+        Self::from_discriminant(index).ok_or_else(|| SnapshotError("invalid snapshot native".into()))
+    }
+
 }
 
 /// The tag a Latin-1 string takes in a snapshot (ASCII takes 0 and wide units 1).

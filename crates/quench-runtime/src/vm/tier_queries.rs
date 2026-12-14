@@ -291,14 +291,14 @@ impl Vm {
     }
 
     /// The constants of the array literal `start..start + count` of program `id`, as a new handle
-    /// on the element arena (`ProgramStore::const_array`).
+    /// on the element arena (`Vm::const_array_elements`).
     pub fn program_const_array(
         &mut self,
         id: crate::vm::program_store::ProgramId,
         start: usize,
         count: usize,
     ) -> Option<crate::heap::ArrayElements> {
-        self.programs.const_array(id, start, count, self.heap.element_arena_mut())
+        self.const_array_elements(id, start, count)
     }
 
     /// A new array of record `prototype` holding `elements` (`Heap::alloc_fresh_array`).

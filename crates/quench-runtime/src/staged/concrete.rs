@@ -67,6 +67,26 @@ impl Concrete {
         }
     }
 
+    /// A stage over the property arena and extras records of `tables` (`Table::PropertyValues`,
+    /// `Table::ExtrasRecords`), for the reads of an object's own fields.
+    #[inline(always)]
+    pub(crate) fn for_properties(tables: crate::heap::PropertyTables) -> Self {
+        Self {
+            tables: [tables.values as u64, tables.extras as u64, 0, 0],
+            heap: std::ptr::null(),
+        }
+    }
+
+    /// A stage over the element arena's runs (`Table::ElementRuns`), for the reads of an array's
+    /// backing. No store barrier: a caller takes its own.
+    #[inline(always)]
+    pub(crate) fn for_elements(arena: &crate::heap::ElementArena) -> Self {
+        Self {
+            tables: [0, 0, arena.element_run_base() as u64, 0],
+            heap: std::ptr::null(),
+        }
+    }
+
     /// `storing` over the running VM's heap.
     #[cfg(not(stencil_build))]
     #[inline(always)]
@@ -262,7 +282,7 @@ impl Stage for Concrete {
         match table {
             Table::PropertyValues => self.tables[0],
             Table::ExtrasRecords => self.tables[1],
-            Table::ElementRuns => self.tables[2],
+            Table::ElementRuns | Table::ElementWords => self.tables[2],
             Table::EnvironmentRuns => self.tables[3],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,

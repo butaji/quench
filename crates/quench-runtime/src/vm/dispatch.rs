@@ -148,7 +148,7 @@ impl Vm {
     /// An owner of the run of the constant array of `count` constants from `start`. The
     /// program's holder array owns the run once it is made; each literal retains it (O(1)), and
     /// a write copies it on write (`owner_count > 1`).
-    fn const_array_elements(
+    pub(in crate::vm) fn const_array_elements(
         &mut self,
         program: ProgramId,
         start: usize,

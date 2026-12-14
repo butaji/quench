@@ -132,6 +132,13 @@ impl Heap {
         };
     }
 
+    /// The storage length of the property owner `object`: the slot an add to it appends at.
+    #[inline(always)]
+    fn storage_len(&self, object: Value) -> usize {
+        let data = self.object(object).expect("property owner is an object");
+        self.properties.len(data.properties(&self.extras_arena))
+    }
+
     /// `property_add` to a direct object's record at `slot`, which the caller proved its
     /// storage length (a cached add's recorded slot), without deriving it again.
     #[inline(always)]
