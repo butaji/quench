@@ -106,12 +106,18 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     if quench_runtime::compile::estimated_instructions(bytes) > JS_COMPILED_MAX_INSTRUCTIONS as u64 {
         return None;
     }
-    let image = Cached::of(entry)?.resolve(entry)?;
+    let cached = Cached::of(entry)?;
+    let image = cached.resolve(entry)?;
+    if quench_runtime::trace::Channel::Jones.on() {
+        if let Ok(census) = std::fs::read_to_string(&cached.census) {
+            eprint!("{census}");
+        }
+    }
     if quench_runtime::trace::Channel::JsJit.on() {
         // The differential's engagement line: this run is the image's, not an engine's.
         eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
     }
-    let failed = std::process::Command::new(&image).args(arguments).exec();
+    let failed = std::process::Command::new(image).args(arguments).exec();
     eprintln!("quench: the image {} could not start: {failed}", image.display());
     None
 }
@@ -122,6 +128,8 @@ struct Cached {
     directory: std::path::PathBuf,
     image: std::path::PathBuf,
     refused: std::path::PathBuf,
+    /// The image's Jones residual census (`residual_report::census`), read back each run under the `jones` trace.
+    census: std::path::PathBuf,
 }
 
 impl Cached {
@@ -141,24 +149,25 @@ impl Cached {
         Some(Self {
             image: directory.join(&key),
             refused: directory.join(format!("{key}.refused")),
+            census: directory.join(format!("{key}.census")),
             directory,
         })
     }
 
     /// Only a miss needs a worker. Remember a refusal even on the first run in an empty cache.
-    fn resolve(self, entry: &Path) -> Option<std::path::PathBuf> {
+    fn resolve(&self, entry: &Path) -> Option<&Path> {
         if self.refused.is_file() {
             return None;
         }
         if self.image.is_file() {
-            return Some(self.image);
+            return Some(&self.image);
         }
         let target = quench_runtime::vm::native_code::NativeTarget::host();
         let built = project(entry, &target, ProjectionScope::Online).ok()?.join().ok()?;
         match built {
             Ok(plan) => {
                 self.link(&plan).ok()?;
-                Some(self.image)
+                Some(&self.image)
             }
             Err(reason) => {
                 std::fs::create_dir_all(&self.directory).ok()?;
@@ -176,7 +185,9 @@ impl Cached {
         let linked = super::image_link::link_object(object, &staged, &work)
             .and_then(|()| std::fs::rename(&staged, &self.image).map_err(|error| error.to_string()));
         let _ = std::fs::remove_dir_all(&work);
-        linked
+        linked.and_then(|()| {
+            std::fs::write(&self.census, super::jones::residual_report::census(object.residual())).map_err(|error| error.to_string())
+        })
     }
 }
 
