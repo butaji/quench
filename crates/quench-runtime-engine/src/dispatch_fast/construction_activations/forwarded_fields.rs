@@ -54,11 +54,13 @@ pub(crate) fn record_forwarded_fields_in_lane(
     let Some(shape) = vm.object_data(this).map(|object| object.shape()) else {
         return;
     };
-    let plan = &mut vm.lane_stack.construct_plans[index];
+    let plan = vm.lane_stack.construct_plans[index];
     let Some(resolution) = plan.forwarded.filter(|_| plan.fields == 0) else {
         return;
     };
-    *plan = plan.with_recorded(
+    // Preserve the dependency watching the callee and prototype when refining its plan.
+    vm.lane_stack.construct_plans[index] = plan.with_recorded(
+        vm,
         fields,
         shape,
         ForwardedResolution {
