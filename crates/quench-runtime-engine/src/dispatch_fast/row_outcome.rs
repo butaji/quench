@@ -1,4 +1,4 @@
-//! The typed outcome of a call resolution, and `finish_call!`, the one place that acts on it.
+//! The typed outcome of a call resolution, and `finish_row!`, the one place that acts on it.
 //!
 //! Each call-miss handler (`script_call_prove_miss`, `script_call_full_miss`,
 //! `script_call_settles_miss`, `script_call_leaf_prove_miss`, `script_call_cross_miss`,
@@ -6,15 +6,15 @@
 //!
 //! ```text
 //! script_handler! { fn script_call_full_miss<>(cx, r, ip, i, view) {
-//!     finish_call!(cx, r, ip, i, Carried::script_in(cx, view),
+//!     finish_row!(cx, r, ip, i, Carried::script_in(cx, view),
 //!                  resolve_script_call_full_miss(cx, r, ip, i, view));
 //! } }
 //! ```
 //!
 //! A resolution performs, in the handler's own order, the effects that precede the transfer it
 //! decides: target links, entry proofs, the `requicken` of an activation path that enters in place,
-//! and that activation itself. It transfers no control. Every transfer is a `CallOutcome`, which
-//! `finish_call!` performs as the handler's last step.
+//! and that activation itself. It transfers no control. Every transfer is a `RowOutcome`, which
+//! `finish_row!` performs as the handler's last step.
 
 use super::*;
 
@@ -35,8 +35,8 @@ pub(crate) enum Then {
     Sibling(LaneRow),
 }
 
-/// What a call resolution decided. `finish_call!` performs it.
-pub(crate) enum CallOutcome {
+/// What a call resolution decided. `finish_row!` performs it.
+pub(crate) enum RowOutcome {
     /// Dispatch `LaneRow` as a sibling, carrying the view the handler names.
     Sibling(LaneRow),
     /// Set the record to the row by the rule, then continue as `Then` says.
@@ -51,32 +51,38 @@ pub(crate) enum CallOutcome {
     Next(Value),
     /// The resumption an activation or a native's completion made (`resume!`).
     Resume(Resumed),
+    /// Continue at this record of these registers with this carried state (`next!`).
+    Continue(Registers, Ip, Carried),
 }
 
 /// The handler's final step: performs `$outcome` for the record `$ip` of registers `$r`, instruction
-/// `$i`. `$carried` is the view a sibling or a `Next` carries, as the handler names it
+/// `$i`, completing a returning record as leaf form `$leaf` (`NOT_LEAF` when left out). `$carried` is the view a sibling or a `Next` carries, as the handler names it
 /// (`Carried::script_in(cx, view)` or `Carried::script(cx)`). Expands to a `return`, so it ends the handler.
-macro_rules! finish_call {
+macro_rules! finish_row {
     ($cx:ident, $r:ident, $ip:ident, $i:ident, $carried:expr, $outcome:expr) => {
+        finish_row!($cx, $r, $ip, $i, $carried, $outcome, NOT_LEAF)
+    };
+    ($cx:ident, $r:ident, $ip:ident, $i:ident, $carried:expr, $outcome:expr, $leaf:expr) => {
         match $outcome {
-            CallOutcome::Sibling(row) => sibling!(row.dispatch(), $r, $ip, $carried),
-            CallOutcome::Requicken(row, rule, then) => {
+            RowOutcome::Sibling(row) => sibling!(row.dispatch(), $r, $ip, $carried),
+            RowOutcome::Requicken(row, rule, then) => {
                 requicken($cx, $ip, row, rule);
                 match then {
                     Then::Sibling(after) => sibling!(after.dispatch(), $r, $ip, $carried),
                 }
             }
-            CallOutcome::Frame(frame) => return frame,
-            CallOutcome::Exit(reason) => return exit($cx, reason),
-            CallOutcome::Next(value) => {
+            RowOutcome::Frame(frame) => return frame,
+            RowOutcome::Exit(reason) => return exit($cx, reason),
+            RowOutcome::Next(value) => {
                 if !$i.returns_from_frame() {
                     $r.set($i.a, value);
                     next!($cx, $r, following($ip), $carried);
                 }
-                lane_return_value!($cx, $ip, value)
+                lane_return_value!($cx, $ip, value, $leaf)
             }
-            CallOutcome::Resume(resumed) => resume!($cx, resumed),
+            RowOutcome::Resume(resumed) => resume!($cx, resumed),
+            RowOutcome::Continue(registers, at, carried) => next!($cx, registers, at, carried),
         }
     };
 }
-pub(crate) use finish_call;
+pub(crate) use finish_row;

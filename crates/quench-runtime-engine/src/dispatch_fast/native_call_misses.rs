@@ -2,7 +2,7 @@
 
 use super::native_calls::{MathLane, in_place_site};
 use super::*;
-use super::call_outcome::resolve_script_construct_miss;
+use super::row_outcome::resolve_script_construct_miss;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_construct::step_planned_construct_of;
@@ -143,7 +143,7 @@ script_handler! {
     /// completion substitutes the receiver for a non-object result. Any other
     /// construction takes the general path.
     pub(super) fn script_construct_miss<>(cx, r, ip, i, view) {
-        finish_call!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_construct_miss(cx, r, ip, i, view));
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_construct_miss(cx, r, ip, i, view));
     }
 }
 

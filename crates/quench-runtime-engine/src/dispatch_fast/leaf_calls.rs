@@ -5,7 +5,7 @@
 const REG_SLOT_BYTES: u64 = 8;
 use super::*;
 use quench_runtime::staged::Concrete;
-use super::call_outcome::resolve_script_call_leaf_prove_miss;
+use super::row_outcome::resolve_script_call_leaf_prove_miss;
 use quench_runtime::staged::call_leaf::LeafWindow;
 
 #[path = "leaf_calls/cross.rs"]
@@ -21,7 +21,7 @@ script_handler! {
     #[cold]
     #[inline(never)]
     pub(crate) fn script_call_leaf_prove_miss<LEAF: u8, ARGC: u16>(cx, r, ip, i, view) {
-        finish_call!(cx, r, ip, i, Carried::script(cx), resolve_script_call_leaf_prove_miss::<LEAF, ARGC>(cx, r, ip, i));
+        finish_row!(cx, r, ip, i, Carried::script(cx), resolve_script_call_leaf_prove_miss::<LEAF, ARGC>(cx, r, ip, i));
     }
 }
 

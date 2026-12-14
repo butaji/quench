@@ -12,19 +12,19 @@ pub(crate) fn resolve_script_call_cross_miss(
     ip: Ip,
     i: &LaneInstruction,
     view: Carried,
-) -> CallOutcome {
+) -> RowOutcome {
     if !unsafe { (*cx).script_calls } {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     if constructing_in_lane(vm, callee) {
-        return CallOutcome::Sibling(lane_row!(native_call_miss));
+        return RowOutcome::Sibling(lane_row!(native_call_miss));
     }
     let Some(target) = vm.linked_cross_call_entry(callee, &i.call_link) else {
         let row = script_call_handler(i.imm());
         let after = lane_row!(script_call_prove_miss::<ANY_ARGC, false>);
-        return CallOutcome::Requicken(row, rewrite::Rule::Widen, Then::Sibling(after));
+        return RowOutcome::Requicken(row, rewrite::Rule::Widen, Then::Sibling(after));
     };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
     let target = unsafe { &*target };
@@ -32,7 +32,7 @@ pub(crate) fn resolve_script_call_cross_miss(
         return outcome;
     }
     let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     };
     let argc = ImmediateLayout::argument_count(i.imm());
     let plain = target.entry == CallEntry::Activates
@@ -53,15 +53,15 @@ fn frame_or_leaf_cross(
     ip: Ip,
     i: &LaneInstruction,
     target: &ScriptCallTarget,
-) -> Option<CallOutcome> {
+) -> Option<RowOutcome> {
     if target.entry.takes_frame_across() {
         return Some(match frame_call_form(cx, ip, i) {
-            Some(row) => CallOutcome::Sibling(row),
-            None => CallOutcome::Exit(LaneExit::At((ip) as usize)),
+            Some(row) => RowOutcome::Sibling(row),
+            None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
         });
     }
     let (registers, base) = leaf_calls::cross_leaf_call_in_lane(cx, r, ip, i, target)?;
-    Some(CallOutcome::Resume(Resumed::At(registers, base, Carried::script(cx))))
+    Some(RowOutcome::Resume(Resumed::At(registers, base, Carried::script(cx))))
 }
 
 /// A plain activation of a window the fixed copies take, not completing its caller: the site proves the
@@ -74,7 +74,7 @@ fn cross_plain_activation(
     target: &ScriptCallTarget,
     this: Value,
     argc: u16,
-) -> CallOutcome {
+) -> RowOutcome {
     // SAFETY: `ip` is this call record of the running region.
     unsafe { prove_plain_link(cx, ip, i) };
     requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
@@ -83,7 +83,7 @@ fn cross_plain_activation(
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
     let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false))
         .enter(argc);
-    CallOutcome::Resume(Resumed::At(registers, base, Carried::script(cx)))
+    RowOutcome::Resume(Resumed::At(registers, base, Carried::script(cx)))
 }
 
 /// The general cross activation: an environment target, a keeping target, or a plain activation.
@@ -95,7 +95,7 @@ fn cross_general_activation(
     view: Carried,
     target: &ScriptCallTarget,
     this: Value,
-) -> CallOutcome {
+) -> RowOutcome {
     let arguments = ImmediateLayout::call_window_base(i.imm());
     let activated = if target.entry == CallEntry::Environment {
         // SAFETY: the call's window is registers of the running function.
@@ -109,36 +109,36 @@ fn cross_general_activation(
         let mut call = LanePlainActivation::new(cx, r, ip, target, arguments, (this, false));
         step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ())
     };
-    CallOutcome::Resume(Resumed::of_activation(activated, Carried::script_in(cx, view)))
+    RowOutcome::Resume(Resumed::of_activation(activated, Carried::script_in(cx, view)))
 }
 
 /// `native_call_miss`: the decision of a call of a native the running frame calls in place, or of a
 /// script callee the frame call row takes.
-pub(crate) fn resolve_native_call_miss(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> CallOutcome {
+pub(crate) fn resolve_native_call_miss(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     let native = match vm.function_record(r.get(i.b)).map(FunctionRecord::kind) {
         Some(FunctionKind::Native(native)) => native,
         _ => {
             return match frame_call_row(cx, i) {
-                Some(row) => CallOutcome::Sibling(row),
-                None => CallOutcome::Exit(LaneExit::At((ip) as usize)),
+                Some(row) => RowOutcome::Sibling(row),
+                None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
             };
         }
     };
     if matches!(native, Native::FunctionCall | Native::FunctionBoundCall) {
-        return CallOutcome::Sibling(lane_row!(function_call_miss));
+        return RowOutcome::Sibling(lane_row!(function_call_miss));
     }
     if matches!(native, Native::FunctionApply | Native::ReflectApply) {
-        return CallOutcome::Sibling(lane_row!(apply_call_miss));
+        return RowOutcome::Sibling(lane_row!(apply_call_miss));
     }
     if native == Native::ReflectGet {
-        return CallOutcome::Sibling(reflect_get_call_handler());
+        return RowOutcome::Sibling(reflect_get_call_handler());
     }
     native_resumed(cx, r, ip, i, native)
 }
 
 /// The natives whose call resumes in their own handler, else the native's value completes in place.
-fn native_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, native: Native) -> CallOutcome {
+fn native_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, native: Native) -> RowOutcome {
     let own = if native == Native::AsyncGeneratorNext {
         async_requests::async_generator_next_in_lane(cx, r, ip, i)
     } else if native == Native::AsyncGeneratorThrow {
@@ -149,9 +149,9 @@ fn native_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructio
         None
     };
     if let Some(resumed) = own {
-        return CallOutcome::Resume(resumed);
+        return RowOutcome::Resume(resumed);
     }
     let completed = native_call_value_in_lane(cx, r, ip, i, native)
         .map_or_else(|resumed| resumed, |value| native_complete_in_lane(cx, ip, i, value));
-    CallOutcome::Resume(completed)
+    RowOutcome::Resume(completed)
 }

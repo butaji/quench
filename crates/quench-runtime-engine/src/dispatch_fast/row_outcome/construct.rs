@@ -12,7 +12,7 @@ pub(crate) fn resolve_script_construct_miss(
     ip: Ip,
     i: &LaneInstruction,
     view: Carried,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     // Under a pending construction no cached target admits the construction (`LaneStack::set_refused`).
@@ -22,7 +22,7 @@ pub(crate) fn resolve_script_construct_miss(
         vm.lane_stack.refuses(),
     );
     if !admits {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     // A construction inside a leaf is the activation its call would have pushed.
     materialize_running_leaf_in_lane(cx);
@@ -38,7 +38,7 @@ pub(crate) fn resolve_script_construct_miss(
     // path copies the target first.
     let target = unsafe { &*entry };
     if !target.constructs() {
-        return CallOutcome::Sibling(lane_row!(native_construct_miss));
+        return RowOutcome::Sibling(lane_row!(native_construct_miss));
     }
     construct_of(cx, r, ip, i, view, callee, target)
 }
@@ -53,7 +53,7 @@ fn construct_of(
     view: Carried,
     callee: Value,
     target: &ScriptCallTarget,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     if target.initializes() && finishes_construction_in_lane(cx, i) {
         if let Some(this) = planned_construction_in_lane(vm, callee, r, i) {
@@ -65,7 +65,7 @@ fn construct_of(
         return keeping_construction();
     }
     let Some((this, initialized)) = built_receiver(cx, r, i, callee, &target) else {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     };
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
@@ -87,7 +87,7 @@ fn planned_construction(
     callee: Value,
     target: &ScriptCallTarget,
     this: Value,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
@@ -103,7 +103,7 @@ fn planned_construction(
             { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT as u16 },
         >();
         requicken(cx, ip, row, rewrite::Rule::Quicken);
-        return CallOutcome::Next(this);
+        return RowOutcome::Next(this);
     }
     let row = protocol_handler::<
         { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
@@ -112,48 +112,48 @@ fn planned_construction(
     >();
     requicken(cx, ip, row, rewrite::Rule::Quicken);
     match complete_activation_in_lane(cx, ip, this) {
-        Some(resumed) => CallOutcome::Resume(resumed),
-        None => CallOutcome::Frame(frame_return(vm, ip, this)),
+        Some(resumed) => RowOutcome::Resume(resumed),
+        None => RowOutcome::Frame(frame_return(vm, ip, this)),
     }
 }
 
 /// `script_construct_miss` of a callee with no cached target: the construction retries as
 /// `script_construct_miss` where the callee constructs, else as `native_construct_miss`.
-fn uncached_construct(cx: *mut LaneContext, callee: Value) -> CallOutcome {
+fn uncached_construct(cx: *mut LaneContext, callee: Value) -> RowOutcome {
     let constructs = script_target_in_lane(cx, callee).is_some_and(|target| target.constructs());
     if constructs {
-        CallOutcome::Sibling(lane_row!(script_construct_miss))
+        RowOutcome::Sibling(lane_row!(script_construct_miss))
     } else {
-        CallOutcome::Sibling(lane_row!(native_construct_miss))
+        RowOutcome::Sibling(lane_row!(native_construct_miss))
     }
 }
 
 /// `script_construct_miss` of a forwarding target: the keeping construction, which the record moves to.
-fn keeping_construction() -> CallOutcome {
+fn keeping_construction() -> RowOutcome {
     let row = protocol_handler::<
         { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
         ACC_NONE,
         { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT_KEEPING as u16 },
     >();
     let after = lane_row!(script_construct_keeping_miss);
-    CallOutcome::Requicken(row, rewrite::Rule::Quicken, Then::Sibling(after))
+    RowOutcome::Requicken(row, rewrite::Rule::Quicken, Then::Sibling(after))
 }
 
 /// The completion of a construction whose body initialized its receiver, which [[Construct]] yields:
 /// the record's value, or the frame's return. `None` where the frame's own construct is not admitted,
 /// and the construction's activation goes on.
-fn initialized_completion(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, this: Value) -> Option<CallOutcome> {
+fn initialized_completion(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, this: Value) -> Option<RowOutcome> {
     if !i.returns_from_frame() {
-        return Some(CallOutcome::Next(this));
+        return Some(RowOutcome::Next(this));
     }
     if let Some(resumed) = complete_activation_in_lane(cx, ip, this) {
-        return Some(CallOutcome::Resume(resumed));
+        return Some(RowOutcome::Resume(resumed));
     }
     if !returning_call_admitted(cx) {
         return None;
     }
     let vm = unsafe { vm(cx) };
-    Some(CallOutcome::Frame(frame_return(vm, ip, this)))
+    Some(RowOutcome::Frame(frame_return(vm, ip, this)))
 }
 
 /// The receiver a construction allocates, and whether its body already initialized it.
@@ -188,7 +188,7 @@ fn construct_activation(
     view: Carried,
     target: &ScriptCallTarget,
     this: Value,
-) -> CallOutcome {
+) -> RowOutcome {
     let activated = if target.constructs_in_environment() {
         // SAFETY: the construction's arguments are a window of the running function's registers.
         let passed = unsafe { window_in_lane(r, i.c, i) };
@@ -198,5 +198,5 @@ fn construct_activation(
         let mut call = LanePlainActivation::new(cx, r, ip, target, i.c, (this, true));
         step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ())
     };
-    CallOutcome::Resume(Resumed::of_activation(activated, Carried::script_in(cx, view)))
+    RowOutcome::Resume(Resumed::of_activation(activated, Carried::script_in(cx, view)))
 }

@@ -1,7 +1,7 @@
 //! Cross-program call misses: the slow paths of calls into another program.
 
 use super::*;
-use super::call_outcome::resolve_script_call_cross_miss;
+use super::row_outcome::resolve_script_call_cross_miss;
 
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::resolved.cross_targets`):
@@ -10,7 +10,7 @@ script_handler! {
     /// again.
     #[inline(never)]
     pub(super) fn script_call_cross_miss<>(cx, r, ip, i, view) {
-        finish_call!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_cross_miss(cx, r, ip, i, view));
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_cross_miss(cx, r, ip, i, view));
     }
 }
 

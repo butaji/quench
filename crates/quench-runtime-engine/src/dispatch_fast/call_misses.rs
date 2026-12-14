@@ -2,7 +2,7 @@
 
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
-use super::call_outcome::resolve_native_call_miss;
+use super::row_outcome::resolve_native_call_miss;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{step_activation_of, step_entry_of};
 
@@ -229,7 +229,7 @@ script_handler! {
     /// calls keep their code. Any other call takes the general path.
     #[inline(never)]
     pub(super) fn native_call_miss<>(cx, r, ip, i, view) {
-        finish_call!(cx, r, ip, i, Carried::script_in(cx, view), resolve_native_call_miss(cx, r, ip, i));
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_native_call_miss(cx, r, ip, i));
     }
 }
 

@@ -3,7 +3,7 @@
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
-use super::call_outcome::{
+use super::row_outcome::{
     resolve_script_call_full_miss, resolve_script_call_prove_miss, resolve_script_call_settles_miss,
 };
 
@@ -43,7 +43,7 @@ script_handler! {
     #[cold]
     #[inline(never)]
     pub(crate) fn script_call_prove_miss<ARGC: u16, PLAIN: bool>(cx, r, ip, i, view) {
-        finish_call!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_prove_miss::<ARGC, PLAIN>(cx, r, ip, i));
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_prove_miss::<ARGC, PLAIN>(cx, r, ip, i));
     }
 }
 
@@ -84,7 +84,7 @@ script_handler! {
     /// makes the row's own entry tests.
     #[inline(never)]
     pub(super) fn script_call_full_miss<>(cx, r, ip, i, view) {
-        finish_call!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_full_miss(cx, r, ip, i, view));
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_full_miss(cx, r, ip, i, view));
     }
 }
 
@@ -150,7 +150,7 @@ script_handler! {
     /// (`script_call_frame_in_lane`). Any other callee takes the full form.
     #[inline(never)]
     pub(super) fn script_call_settles_miss<>(cx, r, ip, i, view) {
-        finish_call!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_settles_miss(cx, r, ip, i, view));
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_settles_miss(cx, r, ip, i, view));
     }
 }
 

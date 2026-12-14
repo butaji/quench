@@ -10,15 +10,15 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     r: Registers,
     ip: Ip,
     i: &LaneInstruction,
-) -> CallOutcome {
+) -> RowOutcome {
     if !unsafe { (*cx).script_calls } {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };
     let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
         return match resolved_call_form(cx, ip, i, r.get(i.b)) {
-            Some(form) => CallOutcome::Sibling(form),
-            None => CallOutcome::Exit(LaneExit::At((ip) as usize)),
+            Some(form) => RowOutcome::Sibling(form),
+            None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
         };
     };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
@@ -26,14 +26,14 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     let argc = call_argument_count::<ARGC>(i);
     let returns = i.returns_from_frame();
     if let Some(form) = script_call_misses::entry_call_form(target.entry, argc, returns) {
-        return CallOutcome::Requicken(form, rewrite::Rule::Quicken, Then::Sibling(form));
+        return RowOutcome::Requicken(form, rewrite::Rule::Quicken, Then::Sibling(form));
     }
     if returns && !returning_call_admitted(cx) {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let fits = quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc));
     if argc > FIXED_ARGUMENT_COPIES || !fits {
-        return CallOutcome::Sibling(lane_row!(script_call_full_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_full_miss));
     }
     prove_target::<ARGC, PLAIN>(cx, r, ip, i, target)
 }
@@ -46,22 +46,22 @@ fn prove_target<const ARGC: u16, const PLAIN: bool>(
     ip: Ip,
     i: &LaneInstruction,
     target: &ScriptCallTarget,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     let (index, resolved) = (link_index(i.call_link.get()), std::ptr::from_ref(target));
     let entry = &mut vm.lane_stack.resolved.script_targets.entries[index];
     debug_assert!(std::ptr::eq(entry, resolved), "the link names the entry it resolved");
     if entry.admission.0 & Admission::UNPROVEN == 0 {
         return match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
-            Some(resumed) => CallOutcome::Resume(resumed),
-            None => CallOutcome::Sibling(lane_row!(script_call_full_miss)),
+            Some(resumed) => RowOutcome::Resume(resumed),
+            None => RowOutcome::Sibling(lane_row!(script_call_full_miss)),
         };
     }
     entry.admission.0 &= !Admission::UNPROVEN;
     debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");
     // SAFETY: `ip` is this call record of the running region.
     unsafe { prove_plain_link(cx, ip, i) };
-    CallOutcome::Sibling(script_call_row(ARGC, PLAIN, i.returns_from_frame()))
+    RowOutcome::Sibling(script_call_row(ARGC, PLAIN, i.returns_from_frame()))
 }
 
 /// `script_call_full_miss`: the decision of a call the forms decline.
@@ -71,19 +71,19 @@ pub(crate) fn resolve_script_call_full_miss(
     ip: Ip,
     i: &LaneInstruction,
     view: Carried,
-) -> CallOutcome {
+) -> RowOutcome {
     if !unsafe { (*cx).script_calls } {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     if constructing_in_lane(vm, callee) {
-        return CallOutcome::Sibling(lane_row!(native_call_miss));
+        return RowOutcome::Sibling(lane_row!(native_call_miss));
     }
     let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
         return match resolved_call_form(cx, ip, i, callee) {
-            Some(form) => CallOutcome::Sibling(form),
-            None => CallOutcome::Exit(LaneExit::At((ip) as usize)),
+            Some(form) => RowOutcome::Sibling(form),
+            None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
         };
     };
     // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
@@ -99,27 +99,27 @@ fn full_form_of(
     i: &LaneInstruction,
     view: Carried,
     target: &ScriptCallTarget,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     if target.entry == CallEntry::Frame {
         return match frame_call_form(cx, ip, i) {
-            Some(row) => CallOutcome::Sibling(row),
-            None => CallOutcome::Exit(LaneExit::At((ip) as usize)),
+            Some(row) => RowOutcome::Sibling(row),
+            None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
         };
     }
     if target.entry == CallEntry::Environment {
         // The site calls its environment target's form directly from now on.
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>();
-        return CallOutcome::Requicken(row, rewrite::Rule::Quicken, Then::Sibling(lane_row!(script_call_environment_miss)));
+        return RowOutcome::Requicken(row, rewrite::Rule::Quicken, Then::Sibling(lane_row!(script_call_environment_miss)));
     }
     if target.settles() {
-        return CallOutcome::Sibling(lane_row!(script_call_settles_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_settles_miss));
     }
     if target.forwards() {
-        return CallOutcome::Sibling(lane_row!(script_call_keeping_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_keeping_miss));
     }
     let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
-        return CallOutcome::Sibling(lane_row!(script_call_general_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_general_miss));
     };
     value_or_activation(cx, r, ip, i, view, target, this)
 }
@@ -133,11 +133,11 @@ fn value_or_activation(
     view: Carried,
     target: &ScriptCallTarget,
     this: Value,
-) -> CallOutcome {
+) -> RowOutcome {
     let arguments = ImmediateLayout::call_window_base(i.imm());
     let argc = ImmediateLayout::argument_count(i.imm());
     if i.returns_from_frame() && !returning_call_admitted(cx) {
-        return CallOutcome::Sibling(lane_row!(script_call_general_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_general_miss));
     }
     let value = if body_calls::activation_form(target, argc).is_some() {
         None
@@ -147,7 +147,7 @@ fn value_or_activation(
         unsafe { answered_call_in_lane(cx, ip, target, passed, this) }
     };
     match value {
-        Some(value) => CallOutcome::Next(value),
+        Some(value) => RowOutcome::Next(value),
         None => activation_in_place(cx, r, ip, i, view, target, this),
     }
 }
@@ -162,14 +162,14 @@ fn activation_in_place(
     view: Carried,
     target: &ScriptCallTarget,
     this: Value,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     let arguments = ImmediateLayout::call_window_base(i.imm());
     let argc = ImmediateLayout::argument_count(i.imm());
     let returns = i.returns_from_frame();
     let spills = argc > target.params && !target.drops_extra_arguments();
     if spills || !activation_room_in_lane(vm, target) || vm.scope.with_entered {
-        return CallOutcome::Sibling(lane_row!(script_call_general_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_general_miss));
     }
     if target.entry == CallEntry::ForwardsRead
         && let Some(row) = simplify_forwarding_call(vm, target, i, argc, returns)
@@ -180,7 +180,7 @@ fn activation_in_place(
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
     let (registers, base) = LanePlainEntry::<false, false>::new(cx, (r, ip), target, passed, (this, false))
         .enter(argc.min(target.params));
-    CallOutcome::Resume(Resumed::At(registers, base, Carried::script_in(cx, view)))
+    RowOutcome::Resume(Resumed::At(registers, base, Carried::script_in(cx, view)))
 }
 
 /// `script_call_settles_miss`: the decision of a non-suspending async target; the activation's return
@@ -191,7 +191,7 @@ pub(crate) fn resolve_script_call_settles_miss(
     ip: Ip,
     i: &LaneInstruction,
     view: Carried,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     let target = vm
@@ -201,7 +201,7 @@ pub(crate) fn resolve_script_call_settles_miss(
     // SAFETY: as `Vm::script_call_entry`; the target is copied before anything allocates.
     let Some(target) = target.map(|target| unsafe { *target }).filter(ScriptCallTarget::settles) else {
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>();
-        return CallOutcome::Requicken(row, rewrite::Rule::Widen, Then::Sibling(lane_row!(script_call_full_miss)));
+        return RowOutcome::Requicken(row, rewrite::Rule::Widen, Then::Sibling(lane_row!(script_call_full_miss)));
     };
     let returns = i.returns_from_frame();
     if ImmediateLayout::argument_count(i.imm()) > target.params
@@ -209,13 +209,13 @@ pub(crate) fn resolve_script_call_settles_miss(
         || vm.scope.with_entered
         || vm.host.observes_promise_lifecycle()
     {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     if !activation_room_in_lane(vm, &target) {
-        return CallOutcome::Frame(script_call_frame_in_lane(ip, usize::from(target.room)));
+        return RowOutcome::Frame(script_call_frame_in_lane(ip, usize::from(target.room)));
     }
     let Some(this) = call_this_in_lane(vm, &target, r.get(i.c)) else {
-        return CallOutcome::Exit(LaneExit::At((ip) as usize));
+        return RowOutcome::Exit(LaneExit::At((ip) as usize));
     };
     settling_activation(cx, r, ip, i, view, &target, this)
 }
@@ -230,14 +230,14 @@ fn settling_activation(
     view: Carried,
     target: &ScriptCallTarget,
     this: Value,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     // Without lifecycle hooks the promise's allocation runs no guest code and collects nothing.
     let root = if ImmediateLayout::call_result_awaited_in_lane(i.imm()) {
         None
     } else {
         let Ok(promise) = vm.promise_object() else {
-            return CallOutcome::Exit(LaneExit::At((ip) as usize));
+            return RowOutcome::Exit(LaneExit::At((ip) as usize));
         };
         note_allocation(vm);
         Some(vm.hold_root(promise))
@@ -252,7 +252,7 @@ fn settling_activation(
                 if let Some(root) = root {
                     vm.drop_root(root);
                 }
-                return CallOutcome::Frame(next);
+                return RowOutcome::Frame(next);
             }
         }
     } else {
@@ -260,7 +260,7 @@ fn settling_activation(
         push_activation_in_lane::<false, true>(cx, r, ip, target, arguments, this, false)
     };
     vm.lane_stack.attach_payload(SidePayload::Settles(root));
-    CallOutcome::Resume(Resumed::At(registers, base, Carried::script_in(cx, view)))
+    RowOutcome::Resume(Resumed::At(registers, base, Carried::script_in(cx, view)))
 }
 
 /// `script_call_leaf_prove_miss`: the decision of a leaf site whose link is not proved.
@@ -269,14 +269,14 @@ pub(crate) fn resolve_script_call_leaf_prove_miss<const LEAF: u8, const ARGC: u1
     r: Registers,
     ip: Ip,
     i: &LaneInstruction,
-) -> CallOutcome {
+) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     let target = vm.linked_script_call_entry(callee, &i.call_link);
     debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
     // SAFETY: as `Vm::script_call_entry`; nothing in the leaf resolves a target or collects.
     let Some(target) = target.map(|target| unsafe { &*target }) else {
-        return CallOutcome::Sibling(lane_row!(script_call_full_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_full_miss));
     };
     if target.entry != CallEntry::leaf(LEAF) {
         return leaf_other_form::<ARGC>(cx, r, ip, i, target);
@@ -285,17 +285,17 @@ pub(crate) fn resolve_script_call_leaf_prove_miss<const LEAF: u8, const ARGC: u1
     // A proved leaf site is one its function's inlined view may splice in (N7a).
     crate::dispatch_fast::inlined_views::note_leaf_site(cx, ip);
     let Some(this) = leaf_this_in_lane(vm, target, LEAF, r.get(i.c)) else {
-        return CallOutcome::Sibling(lane_row!(script_call_full_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_full_miss));
     };
     debug_assert!(!crosses_in_lane::<true>(cx, target));
     let Some(argc) = leaf_window_argc(vm, target, ARGC) else {
-        return CallOutcome::Sibling(lane_row!(script_call_full_miss));
+        return RowOutcome::Sibling(lane_row!(script_call_full_miss));
     };
     vm.programs.record_js_jit_lane_entry(target.program(), target.function);
     // SAFETY: the target is the running program's admitted leaf of form `LEAF`, whose window takes
     // `argc` values and the stack holds.
     let (registers, base) = unsafe { lane_run_leaf::<LEAF>(cx, r, ip, i, target, this, argc) };
-    CallOutcome::Resume(Resumed::At(registers, base, Carried::script(cx)))
+    RowOutcome::Resume(Resumed::At(registers, base, Carried::script(cx)))
 }
 
 /// `script_call_leaf_prove_miss` at a site meeting another callee: a plain activation enters in place,
@@ -306,14 +306,14 @@ fn leaf_other_form<const ARGC: u16>(
     ip: Ip,
     i: &LaneInstruction,
     target: &ScriptCallTarget,
-) -> CallOutcome {
+) -> RowOutcome {
     if target.entry == CallEntry::Activates {
         return match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
-            Some(resumed) => CallOutcome::Resume(resumed),
-            None => CallOutcome::Sibling(lane_row!(script_call_full_miss)),
+            Some(resumed) => RowOutcome::Resume(resumed),
+            None => RowOutcome::Sibling(lane_row!(script_call_full_miss)),
         };
     }
-    CallOutcome::Sibling(other_leaf_form::<ARGC>(target.entry))
+    RowOutcome::Sibling(other_leaf_form::<ARGC>(target.entry))
 }
 
 /// The proof of a leaf site's entry: its `Admission::UNPROVEN` clears.
