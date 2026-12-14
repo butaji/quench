@@ -130,10 +130,11 @@ struct ProgramEntry {
     /// Its materialized constants, with room for those its first-call chunks append, which
     /// never move them (`AppendVec`).
     constants: crate::bytecode::append_vec::AppendVec<Value>,
-    /// The elements of the constant array literals that ran, by their first constant: few
-    /// programs run any, so a table dense over every constant touched a page per 256 of them
-    /// for nothing (an indirect eval of a 2 MB bundle, every load).
-    const_arrays: FxHashMap<u32, Box<[Value]>>,
+    /// The holder array of each constant array literal that ran, by its first constant and its
+    /// count: the holder owns the run the literals share (`Vm::const_array_elements`), and the
+    /// program roots it. Few programs run any, so a table dense over every constant touched a
+    /// page per 256 of them for nothing (an indirect eval of a 2 MB bundle, every load).
+    const_arrays: FxHashMap<(u32, u32), Value>,
     /// The source texts `Function.prototype.toString` made, by function; the table ends at the
     /// highest function printed.
     function_sources: Vec<Option<Value>>,

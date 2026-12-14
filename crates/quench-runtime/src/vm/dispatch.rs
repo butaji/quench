@@ -127,8 +127,7 @@ impl Vm {
         start: usize,
         count: usize,
     ) -> Option<Value> {
-        let values = self.programs.const_array(program, start, count)?;
-        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &values);
+        let elements = self.const_array_elements(program, start, count)?;
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         Some(self.heap.alloc_fresh_array(prototype, elements))
     }
@@ -141,10 +140,29 @@ impl Vm {
         start: usize,
         count: usize,
     ) -> Option<Value> {
-        let values = self.programs.const_array(program, start, count)?;
-        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &values);
+        let elements = self.const_array_elements(program, start, count)?;
         let object = Self::empty_object(self.proto.array);
         Some(self.heap.alloc_new_array(object, elements))
+    }
+
+    /// An owner of the run of the constant array of `count` constants from `start`. The
+    /// program's holder array owns the run once it is made; each literal retains it (O(1)), and
+    /// a write copies it on write (`owner_count > 1`).
+    fn const_array_elements(
+        &mut self,
+        program: ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<crate::heap::ArrayElements> {
+        if let Some(holder) = self.programs.cached_const_array(program, start, count) {
+            return self.heap.retained_array_elements(holder);
+        }
+        let values = self.programs.constant_range(program, start, count)?;
+        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, values);
+        let object = Self::empty_object(self.proto.array);
+        let holder = self.heap.alloc_new_array(object, elements);
+        self.programs.cache_const_array(program, start, count, holder);
+        self.heap.retained_array_elements(holder)
     }
 }
 

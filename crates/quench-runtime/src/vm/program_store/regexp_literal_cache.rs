@@ -26,23 +26,40 @@ impl ProgramStore {
         self.entry(id).map_or(&[], |entry| &entry.constants[..])
     }
 
-    /// The values of the constant array of `count` constants from `start`: a template the caller
-    /// materializes as a run of its own (`ArrayElements::from_slice`), never a run held here.
-    pub fn const_array(
+    /// The constants from `start` through `count` of them: the values a constant array copies
+    /// into its run (`Vm::const_array_elements`).
+    pub fn constant_range(&self, id: ProgramId, start: usize, count: usize) -> Option<&[Value]> {
+        let end = start.checked_add(count)?;
+        self.constants(id).get(start..end)
+    }
+
+    /// The holder array of the constant array of `count` constants from `start`, if one was made:
+    /// the array whose run the program's literals of that range retain.
+    pub(crate) fn cached_const_array(
+        &self,
+        id: ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<Value> {
+        let key = const_array_key(start, count)?;
+        self.entry(id)?.const_arrays.get(&key).copied()
+    }
+
+    /// Keeps `holder`, the array owning the run of the constant array of `count` constants from
+    /// `start`, as the program's root for it: its values are traced while the program is.
+    pub(crate) fn cache_const_array(
         &mut self,
         id: ProgramId,
         start: usize,
         count: usize,
-    ) -> Option<Box<[Value]>> {
-        let entry = self.entry_mut(id)?;
-        let end = start.checked_add(count)?;
-        let key = u32::try_from(start).ok()?;
-        if let Some(cached) = entry.const_arrays.get(&key) {
-            return Some(cached.clone());
+        holder: Value,
+    ) {
+        let Some(key) = const_array_key(start, count) else {
+            return;
+        };
+        if let Some(entry) = self.entry_mut(id) {
+            entry.const_arrays.insert(key, holder);
         }
-        let values: Box<[Value]> = entry.constants.get(start..end)?.into();
-        entry.const_arrays.insert(key, values.clone());
-        Some(values)
     }
 
     pub(crate) fn function_source(&self, id: ProgramId, function: u32) -> Option<Value> {
@@ -175,6 +192,7 @@ impl ProgramStore {
                 entry.minor_root_traces = entry.minor_root_traces.min(age.minors()) - 1;
             }
             roots.extend_from_slice(&entry.constants);
+            roots.extend(entry.const_arrays.values().copied());
             roots.extend(entry.function_sources.iter().flatten().copied());
             roots.extend(entry.regexp_receivers.iter().flatten().copied());
             roots.extend(
@@ -193,4 +211,10 @@ impl ProgramStore {
             }));
         }
     }
+}
+
+/// The key of a constant array: its first constant and its count, each a `u32` in the program's
+/// constant table; `None` for a range no table holds.
+fn const_array_key(start: usize, count: usize) -> Option<(u32, u32)> {
+    Some((u32::try_from(start).ok()?, u32::try_from(count).ok()?))
 }
