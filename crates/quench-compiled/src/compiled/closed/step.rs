@@ -7,11 +7,13 @@ use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
 use std::cell::RefCell;
 
-/// What a register or flow step did: defined its registers, ended in control the caller realizes, or
-/// decoded a call site the caller realizes (its callee is a closed function or host edge of its facts).
+/// What a register or flow step did: defined its registers, realized its own jump or branch on its plan's successor
+/// blocks, ended in control the caller realizes (a return, raise or branch table), or decoded a call site the caller
+/// realizes (its callee is a closed function or host edge of its facts).
 #[derive(Debug, Clone, Copy)]
 pub enum Stepped {
     Value,
+    Realized,
     Control(Flow),
     Call(staged::Invocation),
 }
@@ -218,7 +220,29 @@ fn settle(
             }
             Ok(Some(Stepped::Value))
         }
-        staged::Step::Control(flow) => Ok(Some(Stepped::Control(flow))),
+        staged::Step::Control(flow) => control(builder, plans.successors, flow),
         _ => Err(Residue),
+    }
+}
+
+/// A flow row's control: a jump or branch is realized on the successor blocks (`successors`, a conditional jump's
+/// fall-through first, then its taken target), where a successor with no block is residue; a return, raise or
+/// branch table is the caller's to realize.
+fn control(
+    builder: &mut Builder<'_>,
+    successors: [Option<ir::Block>; 2],
+    flow: Flow,
+) -> Result<Option<Stepped>, Residue> {
+    match flow {
+        Flow::Jump => {
+            closed_code::jump(builder, successors[0].ok_or(Residue)?, &[]);
+            Ok(Some(Stepped::Realized))
+        }
+        Flow::Branch(condition) => {
+            let (on, taken) = (successors[0].ok_or(Residue)?, successors[1].ok_or(Residue)?);
+            branch(builder, condition, taken, on);
+            Ok(Some(Stepped::Realized))
+        }
+        flow => Ok(Some(Stepped::Control(flow))),
     }
 }

@@ -40,7 +40,7 @@ impl LaneMethod {
 
     /// Whether an entry, which costs a few hundred instructions the lane's own run of a
     /// short leaf never pays, has work to amortize it: a loop, an inlined call, or length
-    /// (`Tiers::amortizing_instructions`). A short leaf runs in the lane, or inlined.
+    /// (`EntryWork::amortizes`). A short leaf runs in the lane, or inlined.
     pub fn amortizes_entry(&self) -> bool {
         self.amortizes
     }

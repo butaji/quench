@@ -23,6 +23,8 @@ use quench_runtime::bitset::BitSet;
 /// specialized (`guard::stores`), and no row since has run code that could rewrite that word (`runs_code`): a store the
 /// proofs admit needs no test of its own. `released`: a call on some path cleared `stores`, and no store re-read the word
 /// since (`Decoded::recheck`).
+/// `layouts`: the direct objects whose layout a typed read of a slot whose every value has one proved (keyed by the
+/// register that holds the value, read through `layout`), which a site's expected layout (`Decoded::formed`) can match.
 #[derive(Clone, Default, PartialEq)]
 struct Proved {
     objects: Vec<Register>,
@@ -31,6 +33,7 @@ struct Proved {
     shapes: Vec<Register>,
     flats: Vec<Register>,
     loop_held: Vec<Register>,
+    layouts: Vec<(Register, u32)>,
     stores: bool,
     released: bool,
 }
@@ -48,6 +51,15 @@ impl Proved {
         self.objects.contains(&self.root(register))
     }
 
+    /// The layout of the direct object `register` holds, where a typed read proved one.
+    fn layout(&self, register: Register) -> Option<u32> {
+        let root = self.root(register);
+        self.layouts
+            .iter()
+            .find(|(held, _)| *held == root)
+            .map(|(_, layout)| *layout)
+    }
+
     /// `register` written: its proof, its copy and the copies of its old value go.
     fn write(&mut self, register: Register) {
         self.objects.retain(|held| *held != register);
@@ -55,6 +67,7 @@ impl Proved {
         self.shapes.retain(|held| *held != register);
         self.flats.retain(|held| *held != register);
         self.loop_held.retain(|held| *held != register);
+        self.layouts.retain(|(held, _)| *held != register);
         self.copies
             .retain(|(copy, source)| *copy != register && *source != register);
     }
@@ -168,6 +181,7 @@ fn reshape(row: &Decoded, before: &Proved, proved: &mut Proved) {
         proved.shapes.clear();
         proved.flats.clear();
         proved.loop_held.clear();
+        proved.layouts.clear();
     } else if matches!(row.heap, Some(Heap::SiteStore)) {
         proved.shapes.clear();
     }
@@ -212,6 +226,9 @@ fn typed_object(proved: &mut Proved, row: &Decoded) {
     if !proved.established.contains(&dst) {
         proved.established.push(dst);
     }
+    if let Some(layout) = row.typed.and_then(|dependency| dependency.layout) {
+        proved.layouts.push((dst, layout));
+    }
 }
 
 /// The proof an allocation row leaves: the object it defines is a direct object, as the record `Step::Allocate` makes is,
@@ -233,6 +250,7 @@ fn meet(a: &Proved, b: &Proved) -> Proved {
         shapes: held_in_both(&a.shapes, &b.shapes),
         flats: held_in_both(&a.flats, &b.flats),
         loop_held: held_in_both(&a.loop_held, &b.loop_held),
+        layouts: held_in_both(&a.layouts, &b.layouts),
         stores: a.stores && b.stores,
         released: a.released || b.released,
     }
@@ -379,8 +397,11 @@ fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Optio
         }
         row.relies = !held.established.is_empty();
         row.proven = receiver(row).is_some_and(|register| held.holds(register));
-        row.flat =
-            row.proven && receiver(row).is_some_and(|register| held.flats.contains(&register));
+        row.flat = row.proven
+            && receiver(row).is_some_and(|register| {
+                held.flats.contains(&register)
+                    || row.formed.is_some_and(|formed| held.layout(register) == Some(formed))
+            });
         row.recheck = rechecked.contains(k);
         row.admitted =
             row.proven && matches!(row.heap, Some(Heap::SiteStore)) && (held.stores || row.recheck);

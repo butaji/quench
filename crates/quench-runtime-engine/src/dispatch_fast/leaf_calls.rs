@@ -249,13 +249,7 @@ impl LeafWindow<Concrete> for AdmittedWindow {
     }
 }
 
-/// The window of a leaf call its tier filled already (a cell body's, `fill_window_in_lane`).
-pub(crate) struct FilledWindow;
 
-impl LeafWindow<Concrete> for FilledWindow {
-    #[inline(always)]
-    fn fill(&mut self, _: &mut Concrete, _: u64) {}
-}
 /// Makes the call record `call` of `caller`'s registers the running leaf of `target` in `form` with
 /// `argc` values on `window` (`LaneContext::leaf`): `step_leaf_call_of` fills the window and writes
 /// the leaf record and context words; `caller_program` is the program a crossing leaf's return enters.

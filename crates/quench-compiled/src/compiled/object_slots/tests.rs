@@ -156,6 +156,7 @@ fn shape_field_load(shape: u32) -> Option<NativeFieldLoad> {
         storage_len: 1,
         storage: None,
         ty: quench_runtime::typed_ir::Type::ANY,
+        slot_layout: None,
         inherited: None,
         function_shape: false,
         formed: None,

@@ -12,6 +12,8 @@ pub(in crate::vm) struct ExceptionStage<'a> {
 
 impl Machine for ExceptionStage<'_> {
     type Word = u64;
+
+    crate::staged::wasm_concrete::machine_operators! {}
 }
 
 crate::projection!(ExceptionStage<'_> => Concrete);

@@ -57,6 +57,41 @@ pub const fn order_holds(m: &Measured) -> bool {
         && default <= ujit
 }
 
+/// One tier's predicted cost of running a body, in the unit of its fields (the caller's: ns, or Ir).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TierCost {
+    pub tier: crate::projection::Tier,
+    /// Predicted cost of one execution's work in the tier.
+    pub per_run: u64,
+    /// Cost each execution pays to enter the tier's body.
+    pub entry: u64,
+    /// One-time cost of making the tier's code.
+    pub compile: u64,
+    /// Predicted executions the cost is spread over.
+    pub runs: u64,
+}
+
+impl TierCost {
+    /// The whole cost over the predicted runs: the compile, then each run's entry and work.
+    pub const fn total(self) -> u64 {
+        self.compile.saturating_add(
+            self.runs
+                .saturating_mul(self.entry.saturating_add(self.per_run)),
+        )
+    }
+}
+
+/// The tier that runs the body cheapest: the least `TierCost::total`. A tie goes to the earlier
+/// entry, so `costs` lists the lower tier first (no-jit, b-jit, u-jit, aot). An empty `costs` picks the
+/// interpreter, which needs no compile and no entry.
+pub fn pick(costs: &[TierCost]) -> crate::projection::Tier {
+    costs
+        .iter()
+        .enumerate()
+        .min_by_key(|(order, cost)| (cost.total(), *order))
+        .map_or(crate::projection::Tier::Interp, |(_, cost)| cost.tier)
+}
+
 /// The index of the first bench that breaks the tier order, if any.
 pub const fn first_violation(table: &[Measured]) -> Option<usize> {
     let mut i = 0;

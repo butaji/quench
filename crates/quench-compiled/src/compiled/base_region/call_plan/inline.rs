@@ -185,7 +185,7 @@ fn admit(
     }
     // The opcode a callee body may hold: the numeric rows of the stencil library, its jumps (the
     // site's own rows), and the `Return` that becomes a move and a jump to the continuation.
-    // A receiver read is a move of the call's `this` or a site read on it (`Emitter::receiver_row`).
+    // A receiver read is a move of the call's `this` or a site read on it (`unfold`, `Emitter::field_row`).
     match callee.code.iter().find(|instruction| {
         !quench_runtime::staged::meaning::stitchable(**instruction)
             && !reads_plain_receiver(**instruction)
@@ -288,7 +288,7 @@ fn reads_plain_element(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `instruction` is a plain named field read of a register (`next.link`), not returning: the emitter makes it the
-/// site read with no facts (`Emitter::receiver_row`), which leaves where the cache entry does not answer.
+/// site read with no facts (`Emitter::field_row`), which leaves where the cache entry does not answer.
 fn reads_plain_field(instruction: WideInstruction) -> bool {
     instruction.result_flags() == 0
         && matches!(
@@ -310,7 +310,7 @@ fn stores_plain_receiver(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `instruction` is a receiver read the emitter takes as it is: a `LoadThis`, or a field read through
-/// `this` of a named atom, neither returning (`Emitter::receiver_row`).
+/// `this` of a named atom, neither returning (`Emitter::field_row`).
 fn reads_plain_receiver(instruction: WideInstruction) -> bool {
     reads_receiver(instruction)
         && instruction.result_flags() == 0

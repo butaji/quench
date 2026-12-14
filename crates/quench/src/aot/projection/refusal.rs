@@ -14,8 +14,6 @@ pub enum Missing {
     CalleeNotReached,
     /// A reached function with no declaration to call or define.
     Undeclared,
-    /// No block starts at `pc`, the target of a jump or the fall-through of a branch.
-    NoBlock { pc: usize },
     /// No closed row realizes an instruction of this opcode family.
     NoClosedRow { family: Option<Decoder> },
     /// A row's guard is open: the facts leave it undecided.
@@ -78,7 +76,6 @@ impl fmt::Display for Missing {
             Self::NotReached { function } => write!(f, "function {function} is not reached"),
             Self::CalleeNotReached => f.write_str("a callee the solve does not reach"),
             Self::Undeclared => f.write_str("a function without its declaration"),
-            Self::NoBlock { pc } => write!(f, "no block at pc {pc}"),
             Self::NoClosedRow { family } => write!(f, "no closed row ({family:?})"),
             Self::OpenGuard => f.write_str("its row leaves a guard the facts do not decide"),
             Self::Forwarding => f.write_str("a call forwarding a dynamic argument list"),
@@ -175,6 +172,8 @@ pub enum Rule {
     Isa(String),
     /// The emitter's object, as it reports the failure.
     Emit(String),
+    /// The residual keeps `guards` guard exits, so it is no Jones-optimal image.
+    GuardExits { guards: u64 },
     /// The front end's read or compile of the entry, as it reports it.
     Frontend(String),
     /// The program's storage layout, as the closed layer reports it.
@@ -193,6 +192,7 @@ impl fmt::Display for Rule {
             Self::DynamicCode(construct) => {
                 write!(f, "{construct} constructs code at run time: outside the image contract")
             }
+            Self::GuardExits { guards } => write!(f, "{guards} guard exits: not Jones-optimal"),
             Self::Isa(text) | Self::Emit(text) | Self::Frontend(text) | Self::Storage(text) => f.write_str(text),
         }
     }

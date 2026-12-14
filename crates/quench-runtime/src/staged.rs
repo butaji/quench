@@ -231,6 +231,7 @@ pub mod array_search;
 pub(crate) mod bigint_small;
 pub mod call;
 pub mod call_activation;
+pub mod body_entry;
 pub mod call_body;
 pub mod call_callback;
 pub mod call_complete;

@@ -211,6 +211,11 @@ impl Vm {
             }
             let vm = self as *mut Self;
             (*dispatch).bind_lane_storage(vm);
+            // The addresses a body entry's room reads at every use (`lane_room_in_lane`): the lane's activation
+            // limit and the running lane context's script-call flag.
+            (*dispatch).head.activation_limit = (&raw const self.lane_stack.activation_limit).expose_provenance();
+            let cx = run.lane_context as *mut quench_runtime::vm::engine_types::LaneContext;
+            (*dispatch).head.script_calls = (&raw mut (*cx).script_calls).expose_provenance();
             // A run's direct calls push their callees' windows and frames onto the lane stack's own
             // tops, which the dispatch points at: the shadow frames of `shadow_frames`.
             let entry = crate::compiled::lane_interface::stack_entry_in_lane(self, shadow_frames(run));

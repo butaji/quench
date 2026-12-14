@@ -16,6 +16,8 @@ pub struct HeapStage<'a> {
 
 impl Machine for HeapStage<'_> {
     type Word = u64;
+
+    crate::staged::wasm_concrete::machine_operators! {}
 }
 
 crate::projection!(HeapStage<'_> => Concrete);

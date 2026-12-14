@@ -49,12 +49,7 @@ impl Vm {
         if let Some(slot) = own
             && let Some(value) = self.heap.property_get(receiver, slot)
         {
-            let entry = FieldCache {
-                receiver: receiver.shape(),
-                holder: NO_FIELD_HOLDER,
-                slot: slot as u16,
-                holder_id: NO_FIELD_HOLDER_LAYOUT,
-            };
+            let entry = FieldCache::own_formed(receiver, slot as u16);
             return Some((entry, slot, value));
         }
         let (holder_shape, holder_id, slot, value) =

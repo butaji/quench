@@ -227,6 +227,10 @@ pub(crate) const JS_STEP_POP_OBSERVED_HEADER: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, pop_observed_header);
 pub(crate) const JS_STEP_ACTIVATION_COUNT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_count);
+pub(crate) const JS_STEP_ACTIVATION_LIMIT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_limit);
+pub(crate) const JS_STEP_SCRIPT_CALLS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, script_calls);
 /// The entry cell's run counters, and the unit a raised run adds (`entry_cell::RAISED_RUN`). The entry cell's
 /// offsets come from `staged::call`, which the Wasm rows' family does not compile (`stencil_family`).
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]

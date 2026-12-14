@@ -3,11 +3,7 @@
 
 use super::Emit;
 use cranelift_codegen::ir;
-use quench_runtime::staged::machine::{Binary, Lane, Machine, MachineScalar, Relation, Staged, Unary};
-
-impl Machine for Emit<'_, '_> {
-    type Word = ir::Value;
-}
+use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Staged, Unary};
 
 impl MachineScalar for Emit<'_, '_> {
     fn raw_lane(&mut self, staged: Staged, value: ir::Value) -> Lane {

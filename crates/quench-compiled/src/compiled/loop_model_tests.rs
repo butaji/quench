@@ -2,7 +2,7 @@ use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
-use crate::compiled::tier_model::{compile_wall_permille, interpreted_ns};
+use crate::compiled::tier_model::compile_wall_permille;
 use crate::compiled::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
 
 use crate::compiled::loop_model::*;
@@ -28,7 +28,7 @@ fn repays_entries(
     entries: u64,
     iterations: u64,
 ) -> bool {
-    spare_ns(priors, loops, span, entries, iterations) >= 0
+    keeps_entering(priors, loops, span, entries, iterations)
 }
 
 #[test]
@@ -90,11 +90,7 @@ fn a_body_that_inlines_its_calls_asks_iterations_for_its_own_size() {
     // bytecodes an iteration, 7 us saved: some 20,000 iterations, though the span is 10.
     let outlay =
         crate::compiled::tier_model::outlay_ns(8_000, PRIORS.plan_ns_per_ir, COST, PER_MILLE);
-    let taken = body_required_taken(
-        &PRIORS,
-        saved_per_iteration(&PRIORS, body_work(&LOOPS, 10, 8_000)),
-        outlay,
-    );
+    let taken = body_required_taken(&PRIORS, body_work(&LOOPS, 10, 8_000), outlay, false);
     assert!(taken > 19_000 && taken < 22_000, "{taken}");
     assert_eq!(body_work(&LOOPS, 10, 40), 10);
 }
@@ -135,7 +131,10 @@ fn a_site_whose_runs_pay_keeps_entering_however_many_entries_it_makes() {
 fn stencil_admission_and_retirement_ignore_other_backends() {
     let other = Priors { body_share: PER_MILLE, ..PRIORS };
     assert_eq!(required_taken(&other, &LOOPS, 10, COST, PER_MILLE), required(10, PER_MILLE));
-    assert_eq!(spare_ns(&other, &LOOPS, 10, 500, 800), spare_ns(&PRIORS, &LOOPS, 10, 500, 800));
+    assert_eq!(
+        keeps_entering(&other, &LOOPS, 10, 500, 800),
+        keeps_entering(&PRIORS, &LOOPS, 10, 500, 800)
+    );
 }
 
 /// A process read or mutable VM dependency in admission must fail compilation.

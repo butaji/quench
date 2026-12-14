@@ -24,6 +24,8 @@ pub struct InstanceBindings<'a> {
 
 impl Machine for InstanceBindings<'_> {
     type Word = u64;
+
+    crate::staged::wasm_concrete::machine_operators! {}
 }
 
 crate::projection!(InstanceBindings<'_> => Concrete);

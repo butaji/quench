@@ -34,9 +34,10 @@ impl Vm {
             storage_len,
             storage,
             ty,
+            slot_layout: self.heap.slot_layout(cache.receiver, usize::from(cache.slot)),
             inherited: None,
             function_shape: false,
-            formed: None,
+            formed: Self::entry_layout_id(cache),
             holder_id: None,
             absent: false,
         })
@@ -175,6 +176,7 @@ impl Vm {
             storage_len: usize::from(slot) + 1,
             storage: None,
             ty: crate::typed_ir::Type::ANY,
+            slot_layout: None,
             inherited: crate::vm::engine_types::InheritedConstant::of([(
                 cache.proved_prototype.bits(),
                 value,
@@ -244,6 +246,12 @@ impl Vm {
         crate::vm::engine_types::InheritedConstant::of(holders)
     }
 
+    /// The layout id an entry keeps in `FieldCache::holder_id`, `None` where it keeps none.
+    /// For an own entry it is the receiver's layout (`formed`), for a holder entry the holder's.
+    fn entry_layout_id(entry: FieldCache) -> Option<u32> {
+        (entry.holder_id != NO_FIELD_HOLDER_LAYOUT).then_some(entry.holder_id)
+    }
+
     /// The descriptor of one cache entry of `site`: its receiver's shape, its holder's where it names
     /// one, and the slot, which the shape that holds it must cover.
     fn native_field_entry(
@@ -264,10 +272,14 @@ impl Vm {
         }
         let specialization = self.field_shape_specialization(site, entry.receiver)?;
         let ty = self.native_slot_rep(entry.receiver, holder, entry.slot);
-        // The holder's layout id, where the entry kept one (`FieldCache::holder_id`); the plan
-        // checks it names the holder's shape before a read guards by it.
-        let holder_id = (holder.is_some() && entry.holder_id != NO_FIELD_HOLDER_LAYOUT)
-            .then_some(entry.holder_id);
+        // The entry's layout id (`FieldCache::holder_id`) is the holder's for a holder read, which
+        // the plan checks names the holder's shape before a read guards by it, and the receiver's
+        // for an own read (`formed`).
+        let (holder_id, formed) = if holder.is_some() {
+            (Self::entry_layout_id(entry), None)
+        } else {
+            (None, Self::entry_layout_id(entry))
+        };
         Some(crate::vm::engine_types::NativeFieldLoad {
             specialization,
             holder,
@@ -275,9 +287,13 @@ impl Vm {
             storage_len,
             storage: None,
             ty,
+            slot_layout: holder
+                .is_none()
+                .then(|| self.heap.slot_layout(entry.receiver, usize::from(entry.slot)))
+                .flatten(),
             inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.slot)),
             function_shape: false,
-            formed: None,
+            formed,
             holder_id,
             absent: false,
         })

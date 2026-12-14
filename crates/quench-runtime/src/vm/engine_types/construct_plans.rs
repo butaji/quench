@@ -215,6 +215,10 @@ pub struct NativeFieldLoad {
     /// an online body subscribes to it (`LaneDependencies`) and reads the slot at it with no tag
     /// test; code that does not subscribe tests the tag and leaves where it fails.
     pub ty: crate::typed_ir::Type,
+    /// For an own read of a direct-object slot, the layout id every object the slot held had when
+    /// the plan was made (`Heap::slot_layout`): a read of it proves the loaded object's whole
+    /// header, while its `SlotDependency` holds.
+    pub slot_layout: Option<u32>,
     /// For a holder read, the value its proved holder holds when the code was compiled
     /// (`Vm::inherited_constant`), with the chain from the receiver's prototype it was read
     /// through: a Stable fact. A read takes it while the receiver's prototype is that one; a

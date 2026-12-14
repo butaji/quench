@@ -1,7 +1,7 @@
 //! The instructions a lookbehind body runs (the spec's `direction` of -1), each the forward
 //! instruction's meaning read backward over the same `Machine`, and backreferences, read
 //! either way. The interpreter and a native compiler run these functions, as the parent's.
-use super::{set_capture, start_register, At, Cursor, Machine, Next, Step};
+use super::{run_start, same_units, set_capture, start_register, At, Cursor, Machine, Next, Step};
 
 /// `unit` read backward: one unit before the position that passes `test`, which the position
 /// moves onto.
@@ -51,7 +51,7 @@ pub fn unit_repeat_back<M: Machine>(
     }
     let floor = machine.offset(at.position, -(min as isize));
     let deepest = machine.reach_back(at.position, max);
-    let end = machine.run_start(test, at.position, if greedy { deepest } else { floor });
+    let end = run_start(machine, test, at.position, if greedy { deepest } else { floor });
     let over = machine.before(floor, end);
     let enough = machine.not(over);
     if !machine.require(enough) {
@@ -203,7 +203,7 @@ fn captured_units<M: Machine>(
         }
         (at.position, end)
     };
-    let same = machine.same_units((from, to), begin, (ignore_case, unicode));
+    let same = same_units(machine, (from, to), begin, (ignore_case, unicode));
     if !machine.require(same) {
         return Step::Fail;
     }

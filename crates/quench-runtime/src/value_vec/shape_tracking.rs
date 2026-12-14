@@ -224,6 +224,8 @@ impl ValueArena {
                 self.departed_shapes.insert_growing(previous as usize);
             }
             deps::retire(space::SHAPE, previous);
+            // Objects leave `previous`, so a referent naming it no longer names their layout.
+            crate::heap::Object::note_layout_unstable(previous);
         }
     }
 

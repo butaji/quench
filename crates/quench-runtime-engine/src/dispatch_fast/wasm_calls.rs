@@ -116,6 +116,8 @@ impl LaneCall<'_> {
 
 impl Machine for LaneCall<'_> {
     type Word = u64;
+
+    quench_runtime::machine_operators! {}
 }
 
 quench_runtime::projection!(LaneCall<'_> => Concrete);

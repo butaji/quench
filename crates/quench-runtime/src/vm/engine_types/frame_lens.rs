@@ -24,6 +24,16 @@ pub enum Resume {
     Exit(u32),
 }
 
+impl Resume {
+    /// The pc the frame runs next.
+    pub fn pc(self) -> usize {
+        match self {
+            Self::After(call) => call as usize + 1,
+            Self::At(pc) | Self::Exit(pc) => pc as usize,
+        }
+    }
+}
+
 /// The interpreter frame a leave rebuilds, register by register: each live interpreter register
 /// with the home its value is in when the leave happens. A register not listed is dead there and
 /// keeps the value it has.

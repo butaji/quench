@@ -141,12 +141,15 @@ pub struct Calls {
     prefix: Vec<Option<Vec<u32>>>,
     /// Original indices name general summaries. Extra indices name versions.
     origins: Vec<u32>,
+    /// Whether calls enter a version keyed by their literal argument (`project`). Without it,
+    /// every call of a source enters the source's one summary (`solve`).
+    versioned: bool,
     versions: Vec<Vec<(Argument, u32)>>,
 }
 
 impl Calls {
     #[cold]
-    fn new(functions: usize) -> Self {
+    fn new(functions: usize, versioned: bool) -> Self {
         Self {
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
@@ -158,7 +161,8 @@ impl Calls {
             dirty: crate::bitset::BitSet::new(functions),
             prefix: vec![None; functions],
             origins: (0..functions as u32).collect(),
-            versions: Vec::new(),
+            versioned,
+            versions: vec![Vec::new(); functions],
         }
     }
 
@@ -167,8 +171,9 @@ impl Calls {
     }
 
     /// Direct edges need an exact script target. A forwarded argument list
-    /// or a construction keeps the general summary for that function. Only
-    /// `project` sizes `versions`; `solve` keeps one summary per source.
+    /// or a construction keeps the general summary for that function. The
+    /// edge names the summary the call enters in either mode, so readers of
+    /// `solved` and of the counts find the callee's facts there.
     #[cold]
     pub(super) fn resolve(
         &mut self,
@@ -177,16 +182,19 @@ impl Calls {
         callee: Slot,
         args: Option<&[Slot]>,
     ) -> Option<Effect> {
-        if self.versions.is_empty() {
-            return None;
-        }
         let source = known.or_else(|| closure(stage, callee))?;
-        let body = match args.and_then(|args| Argument::of(stage, args)) {
-            Some(key) => self.target(stage, source, key),
-            None => source,
-        };
+        let body = self.summary(stage, source, args);
         *known = Some(body);
         Some(Effect::Direct(body))
+    }
+
+    /// The summary a call of `source` with `args` enters: a version keyed by
+    /// the literal argument when versioned, else the source's own summary.
+    fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<&[Slot]>) -> u32 {
+        match args.filter(|_| self.versioned).and_then(|args| Argument::of(stage, args)) {
+            Some(key) => self.target(stage, source, key),
+            None => source,
+        }
     }
 
     /// Memoize before following the edge so recursive calls see the same
@@ -331,6 +339,7 @@ impl Calls {
 }
 
 /// One summary per source function for consumers of whole-function facts.
+/// A Direct effect names the source's summary, which holds its return facts.
 #[cold]
 pub fn solve(
     stage: &mut Abstract,
@@ -343,7 +352,7 @@ pub fn solve(
         program,
         context,
         entry,
-        Calls::new(program.functions.len()),
+        Calls::new(program.functions.len(), false),
     )
 }
 
@@ -356,10 +365,7 @@ pub fn project(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
-    let mut calls = Calls::new(program.functions.len());
-    calls
-        .versions
-        .resize_with(program.functions.len(), Vec::new);
+    let calls = Calls::new(program.functions.len(), true);
     let mut solved = propagate(stage, program, context, entry, calls);
     scalarize::time_values(stage, program, &mut solved);
     stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);

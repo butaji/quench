@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
+use quench_runtime::staged::body_entry as entry_row;
+use quench_runtime::staged::call_leaf::{CONTEXT_LEAF, LeafContext, LeafEntry};
+use quench_runtime::staged::body_entry::BodyEntry;
+use quench_runtime::staged::call::EntryRoom;
 
 /// Whether the lane stack takes `target`'s activation: capacity, the guest-call budget and
 /// a due collection (`LaneStack::activation_limit`).
@@ -289,4 +293,108 @@ fn js_tier_enter_in_lane(
         own.release_from_tier();
     }
     None
+}
+
+/// The room `room` names past `pending` activations, as the lane stack's words (`room_admits_in_lane`).
+#[inline(always)]
+pub(super) fn lane_room_in_lane(
+    cx: *mut LaneContext,
+    room: LaneRecoverySpace,
+    pending: usize,
+) -> EntryRoom<u64, bool> {
+    let vm = unsafe { vm(cx) };
+    EntryRoom {
+        values: vm.lane_stack.values.room() as u64,
+        activations: vm
+            .lane_stack
+            .activation_limit
+            .get()
+            .saturating_sub(vm.lane_stack.activation_count() + pending) as u64,
+        need_values: room.values as u64,
+        need_activations: room.activations as u64,
+        script_calls: unsafe { (*cx).script_calls },
+    }
+}
+
+/// The words of the entry of `target`'s published body `method` over the lane stack's top, passed the
+/// `argc` values at `passed` and called from `ip` in the caller's registers `r` with receiver `this`.
+#[inline(always)]
+fn body_entry_words(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    method: &crate::compiled::LaneMethod,
+    passed: *const Value,
+    argc: u16,
+    this: Value,
+) -> BodyEntry<u64, bool> {
+    // SAFETY: the program store keeps a derived view alive with its program.
+    let own = unsafe { &*target.view };
+    let room = lane_room_in_lane(cx, method.recovery_space(), CALLEE_ACTIVATION_PENDING);
+    BodyEntry {
+        room,
+        top: unsafe { vm(cx) }.lane_stack.values.top().expose_provenance() as u64,
+        registers: target.registers,
+        arguments: passed.expose_provenance() as u64,
+        argc,
+        leaf: unsafe { std::ptr::addr_of_mut!((*cx).leaf) }.expose_provenance() as u64,
+        entry: LeafEntry {
+            call: ip.expose_provenance() as u64,
+            caller_registers: r.0.expose_provenance() as u64,
+            caller_base: unsafe { (*cx).base }.expose_provenance() as u64,
+            target: std::ptr::from_ref(target).expose_provenance() as u64,
+            argc: u64::from(argc),
+            form: CONTEXT_LEAF,
+        },
+        context: LeafContext {
+            this: this.to_bits(),
+            env: target.env.to_bits(),
+            capture: target.capture.expose_provenance() as u64,
+        },
+        lexical: !own.binds_this(),
+    }
+}
+
+/// Enters `target`'s published body `method` on the lane stack's top (`enter_cell_body_in_lane`) by the
+/// staged row `body_entry` on the lane's words: the window's registers and arguments, the leaf call's
+/// words, and the stack's top past the window. Returns the window and the receiver's bits, as the row
+/// computes them; `None`, changing nothing, where the stack's room does not admit the body.
+#[inline(always)]
+pub(super) fn enter_body_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    method: &crate::compiled::LaneMethod,
+    passed: *const Value,
+    argc: u16,
+    this: Value,
+) -> Option<(Registers, u64)> {
+    let words = body_entry_words(cx, r, ip, target, method, passed, argc, this);
+    let window = Registers(unsafe { vm(cx) }.lane_stack.values.top());
+    let entered = entry_row::body_entry(&mut Concrete::new(std::ptr::null()), words, ())?;
+    // SAFETY: the row's top is the window's registers and context past the stack's top, which the
+    // admitted room covers (`EntryRoom`).
+    unsafe {
+        vm(cx)
+            .lane_stack
+            .values
+            .set_top(std::ptr::with_exposed_provenance_mut(entered.top as usize));
+    }
+    Some((window, entered.receiver))
+}
+
+/// The receiver a body entered with the row's `receiver` bits runs with: the row's `body_this`, except
+/// that a marked receiver a body binding `this` reads from the frame (`this_in_lane`), as
+/// `entry_receiver_in_lane` reads it. Requires the context to run in the window (`cx.registers`).
+#[inline(always)]
+pub(super) fn entered_receiver_in_lane(cx: *mut LaneContext, binds_this: bool, receiver: u64) -> Value {
+    let receiver = Value::from_bits(receiver);
+    if binds_this && receiver.is_deleted() {
+        // SAFETY: the running context's registers are the entered window.
+        unsafe { this_in_lane(cx, (*cx).registers) }.unwrap_or(Value::DELETED)
+    } else {
+        receiver
+    }
 }

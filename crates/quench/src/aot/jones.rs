@@ -73,7 +73,7 @@ fn residual_verdict(
         }
     };
     super::image_link::link_object(&object, staged, work)?;
-    report["residual"] = json!({"status": "image", "compiled": residual_report::of(object.residual())});
+    report["residual"] = json!({"status": "image", "compiled": residual_report::of(object.residual().as_ref())});
     report["engine_linked"] = json!(false);
     report["execution_mode"] = json!("residual");
     report["support_variant"] = json!("residual");

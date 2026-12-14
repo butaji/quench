@@ -5,7 +5,7 @@ use cranelift_codegen::ir;
 use super::of_in_lane;
 use crate::builder::Builder;
 use crate::types::scalar_ir;
-use quench_runtime::staged::machine::{Binary, Lane, MachineStage, Relation, Unary};
+use quench_runtime::staged::machine::{Binary, Lane, Machine, MachineStage, Relation, Unary};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_float::{Float, Truncation};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
@@ -15,12 +15,8 @@ use std::convert::Infallible;
 use quench_runtime::staged::{emitted_words as words, scalar_stage_rules as rules};
 
 
-impl MachineStage for Builder<'_> {
-    type Exit = Infallible;
-
-    fn constant(&mut self, width: Width, value: i64) -> ir::Value {
-        words::constant(self, width.into(), value)
-    }
+impl Machine for Builder<'_> {
+    type Word = ir::Value;
 
     fn operate(
         &mut self,
@@ -30,6 +26,19 @@ impl MachineStage for Builder<'_> {
         right: ir::Value,
     ) -> ir::Value {
         rules::operate(self, operator, left, right)
+    }
+
+    fn convert(&mut self, operator: Conversion, value: ir::Value) -> ir::Value {
+        let result = of_in_lane(scalar_ir(operator.result_type()));
+        words::unary(self, conversion_row(operator, result), value)
+    }
+}
+
+impl MachineStage for Builder<'_> {
+    type Exit = Infallible;
+
+    fn constant(&mut self, width: Width, value: i64) -> ir::Value {
+        words::constant(self, width.into(), value)
     }
 
     fn operate_unary(
@@ -81,11 +90,6 @@ impl MachineStage for Builder<'_> {
 
     fn truncation_overflows(&mut self, truncation: Truncation, value: ir::Value) -> ir::Value {
         rules::truncation_overflows(self, truncation, value)
-    }
-
-    fn convert(&mut self, operator: Conversion, value: ir::Value) -> ir::Value {
-        let result = of_in_lane(scalar_ir(operator.result_type()));
-        words::unary(self, conversion_row(operator, result), value)
     }
 
     fn trap_when(
