@@ -4,8 +4,10 @@
 mod common;
 
 use common::{compile, named};
-use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::Constant;
+use quench_runtime::staged::abstract_bindings::{Binding, Scopes};
+use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
+use quench_runtime::{Engine, ResidualProgram};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_objects::Objects;
 use quench_runtime::staged::abstract_program::{closure, solve_set};
@@ -146,4 +148,48 @@ fn each_file_of_a_set_names_a_shared_string_by_one_text_id_and_key_atom() {
     let atom = objects.string_key(first_text).expect("k keys a property");
     assert_eq!(objects.string_key(second_text), Some(atom), "both files key k by one atom");
     assert_eq!(&*set.names()[atom as usize], "k");
+}
+
+/// The module `source`, compiled as a file of its own.
+fn compile_module(source: &str) -> ResidualProgram {
+    Engine::specialize_module(source, "module.mjs").unwrap_or_else(|errors| panic!("{errors:?}"))
+}
+
+/// The root slot of the local `name` of the module `program`: the slot its root function holds it in.
+fn root_slot(program: &ResidualProgram, name: &str) -> u16 {
+    let root = program.function(0);
+    let position = root
+        .local_atoms
+        .iter()
+        .position(|&atom| program.atoms.get(atom as usize) == Some(name));
+    u16::try_from(position.expect("the module's root holds the local")).expect("the slot fits a u16")
+}
+
+/// File 0 exports `n`. File 1 imports it and reads it.
+const EXPORTER: &str = "export let n = 41;";
+const IMPORTER: &str = "import { n } from './0'; var m = n + 1;";
+
+#[test]
+fn an_import_and_its_exporter_share_one_binding() {
+    let (exporter, importer) = (compile_module(EXPORTER), compile_module(IMPORTER));
+    let files = [
+        LinkedFile::of(&exporter, Vec::new()).expect("the exporter links"),
+        LinkedFile::of(&importer, vec![0]).expect("the importer links"),
+    ];
+    let links = ModuleLinks::of(&files).expect("the import resolves to the exporter's cell");
+    let set = ProgramSet::new(vec![&exporter, &importer]).expect("the files share a key rule").with_links(links);
+    let (exported_slot, imported_slot) = (root_slot(&exporter, "n"), root_slot(&importer, "n"));
+    let store = Scopes::of(&set).slot(set.global(0, 0), exported_slot);
+    let read = Scopes::of(&set).slot(set.global(1, 0), imported_slot);
+    assert_eq!(read, store, "the import's read and the exporter's store name one binding");
+    assert_eq!(store, Binding::Slot { owner: set.global(0, 0), slot: exported_slot });
+}
+
+#[test]
+fn an_unlinked_import_is_its_own_binding() {
+    let (exporter, importer) = (compile_module(EXPORTER), compile_module(IMPORTER));
+    let set = ProgramSet::new(vec![&exporter, &importer]).expect("the files share a key rule");
+    let store = Scopes::of(&set).slot(set.global(0, 0), root_slot(&exporter, "n"));
+    let read = Scopes::of(&set).slot(set.global(1, 0), root_slot(&importer, "n"));
+    assert_ne!(read, store, "without links the import is not the exporter's cell");
 }

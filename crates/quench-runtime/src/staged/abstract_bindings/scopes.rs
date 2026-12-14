@@ -4,6 +4,7 @@
 use super::Binding;
 use crate::bytecode::{Atom, Function, RootSlotRule};
 use crate::staged::program_set::ProgramSet;
+use rustc_hash::FxHashSet;
 
 /// What holds a binding before the program's first store to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,17 +41,41 @@ fn declare(set: &ProgramSet<'_>, file: usize, root: &Function, initial: &mut [In
     }
 }
 
-/// Per function, the projection of each of its slots where it is parentless: the root slot rules of
-/// the function's own file.
-fn root_rules(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlotRule>> {
+/// What a parentless function's slot is: its root slot rule (from its own file), and for a module's import slot,
+/// the exporter's cell it reads, as (exporter's root global, exporter's slot).
+#[derive(Clone, Copy)]
+struct RootSlot {
+    rule: RootSlotRule,
+    cell: Option<(u32, u16)>,
+}
+
+/// The exporter cell of slot `slot` of local function `local` of file `file`, where the slot imports one. Only a
+/// module's root holds import slots, so every other function keeps its own cells.
+fn import_cell(set: &ProgramSet<'_>, file: usize, local: u32, slot: usize) -> Option<(u32, u16)> {
+    if local != 0 {
+        return None;
+    }
+    let slot = u16::try_from(slot).ok()?;
+    let (exporter, exported) = set.links().cell(file as u32, slot);
+    let exporter_root = set.global(exporter as usize, 0);
+    ((exporter, exported) != (file as u32, slot)).then_some((exporter_root, exported))
+}
+
+/// Per function, the slots it holds where it is parentless: each slot's root slot rule and import cell, from the
+/// function's own file.
+fn root_slots(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot>> {
     (0..parents.len() as u32)
         .map(|global| {
             if parents[global as usize].is_some() {
                 return Vec::new();
             }
-            let (program, _) = set.function(global);
+            let (program, local) = set.function(global);
+            let file = set.file(global);
             (0..set.record(global).local_atoms.len())
-                .map(|slot| program.root_slot_rule(slot))
+                .map(|slot| RootSlot {
+                    rule: program.root_slot_rule(slot),
+                    cell: import_cell(set, file, local, slot),
+                })
                 .collect()
         })
         .collect()
@@ -61,8 +86,11 @@ fn root_rules(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot
 pub struct Scopes {
     parents: Vec<Option<u32>>,
     prepared: Vec<Option<Scope>>,
-    /// Per function, the projection of each of its slots where it is parentless (a root).
-    root_rules: Vec<Vec<RootSlotRule>>,
+    /// Per function, each of its slots where it is parentless (a root), `RootSlot`.
+    root_slots: Vec<Vec<RootSlot>>,
+    /// The exporter cells some module import reads (`RootSlot::cell`). Their start is undefined-joined: an
+    /// import may read its exporter before the exporter stores.
+    imported: FxHashSet<(u32, u16)>,
     pub(super) lexical: Vec<Atom>,
     /// How each atom's global starts, by atom.
     initial: Vec<Initial>,
@@ -88,10 +116,13 @@ impl Scopes {
             declare(set, file, root, &mut initial);
             lexical.extend(root.global_lexical_atoms().iter().map(|&atom| set.atom(file, atom)));
         }
+        let root_slots = root_slots(set, &parents);
+        let imported: FxHashSet<(u32, u16)> = root_slots.iter().flatten().filter_map(|slot| slot.cell).collect();
         Self {
-            root_rules: root_rules(set, &parents),
+            root_slots,
             prepared: vec![None; count],
             parents,
+            imported,
             lexical,
             initial,
         }
@@ -117,20 +148,22 @@ impl Scopes {
     }
 
     /// The binding of `slot` in the environment of `owner`: a root slot's projection where the
-    /// declaration makes it a global.
-    pub(super) fn slot(&self, owner: u32, slot: u16) -> Binding {
-        let rule = match self.parents.get(owner as usize) {
+    /// declaration makes it a global, and the exporter's cell where the slot is a module import.
+    pub fn slot(&self, owner: u32, slot: u16) -> Binding {
+        let root = match self.parents.get(owner as usize) {
             Some(Some(_)) => None,
             _ => self
-                .root_rules
+                .root_slots
                 .get(owner as usize)
-                .and_then(|rules| rules.get(usize::from(slot)))
+                .and_then(|slots| slots.get(usize::from(slot)))
                 .copied(),
         };
-        match rule {
-            Some(RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom)) => {
-                Binding::Name(atom)
-            }
+        match root {
+            Some(RootSlot { cell: Some((owner, slot)), .. }) => Binding::Slot { owner, slot },
+            Some(RootSlot {
+                rule: RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom),
+                ..
+            }) => Binding::Name(atom),
             _ => Binding::Slot { owner, slot },
         }
     }
@@ -156,7 +189,8 @@ impl Scopes {
                         Initial::Parameter
                     };
                 }
-                if scope.dead_zones.contains(usize::from(slot)) {
+                let imported = self.imported.contains(&(owner, slot));
+                if scope.dead_zones.contains(usize::from(slot)) && !imported {
                     Initial::Nothing
                 } else {
                     Initial::Undefined

@@ -6,12 +6,13 @@
 //! context-insensitive view joins the same transfers into one summary per source.
 
 mod module_cells;
+mod module_roots;
 mod scalarize;
+mod worklist;
 
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
-use super::abstract_calls::{Passed, entered};
-use super::abstract_flow::{Body, Count, Solved};
+use super::abstract_flow::{Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_modules::{ExportedCell, ModuleSeed};
 use super::abstract_stage::Abstract;
@@ -21,8 +22,10 @@ use crate::bytecode::ResidualProgram;
 use std::collections::HashMap;
 
 pub use module_cells::{project_exporting, project_exporting_set};
+pub use module_roots::solve_modules;
+use worklist::solve_worklist;
 pub use super::abstract_calls::external_function;
-use module_cells::{exported_cells, release_exports, seed_entry};
+use module_cells::{exported_cells, seed_entry};
 
 use crate::typed_ir::Type;
 
@@ -443,51 +446,11 @@ fn propagate(
     stage.enter_once(entry);
     seed_entry(stage, &mut frame, entry, seeds);
     stage.readers.pending = BitSet::new(functions);
-    let mut bodies: Vec<_> = (0..functions).map(|_| None).collect();
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
     calls.enter(stage, set, entry, frame);
-    while let Some(index) = calls.next() {
-        let Some(entry) = calls.entries[index].clone() else {
-            continue;
-        };
-        stage.readers.current = Some(index);
-        let source = calls.source(index as u32);
-        let body = bodies[source as usize].get_or_insert_with(|| {
-            stage.prepare_scope(set, source as usize);
-            let function = set.record(source);
-            Box::new(Body::new(function, set.context(source), set.instructions(source).into()))
-        });
-        let function = body.solve(
-            stage,
-            set.context(source),
-            (source, entry),
-            Some((set, index as u32, &mut calls)),
-        );
-        calls.returns(stage, index, &function);
-        calls.throws(stage, index, function.exits.abrupt);
-        solved.resize_with(calls.entries.len(), || None);
-        solved[index] = Some(function);
-        release_exports(stage, module, exports);
-        enter_released(stage, set, &mut calls);
-        stage.schedule(&mut calls.dirty, &solved);
-    }
+    solve_worklist(stage, set, &mut calls, &mut solved, (module, exports));
     stage.readers = Readers::default();
     let cells = exported_cells(stage, &calls, module, exports);
     (solved, cells)
 }
 
-/// A function whose closure was released may be called by anything with anything.
-#[cold]
-fn enter_released(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls) {
-    let anything = Passed {
-        listed: Vec::new(),
-        rest: Slot::ANY,
-    };
-    for released in stage.take_released() {
-        stage.observe_call(released, None);
-        let mut any = entered(stage, set, (Slot::ANY, &anything), released);
-        stage.callback_entry(released, &mut any);
-        calls.enter(stage, set, released, any);
-        calls.pass_extras(stage, set, released, &anything);
-    }
-}

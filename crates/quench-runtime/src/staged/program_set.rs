@@ -82,6 +82,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::abstract_modules::ModuleLinks;
 use super::{Constant, DecodeContext};
 use crate::ResidualProgram;
 use crate::bytecode::{Constant as Pool, Function, FunctionHeader, MethodSite, ReceiverPath, WideInstruction};
@@ -117,6 +118,8 @@ pub struct ProgramSet<'a> {
     texts: Vec<Option<Rc<str>>>,
     /// Per file, each pool index's global text id, where the constant is a string.
     text_ids: Vec<Vec<Option<u32>>>,
+    /// The module cells of the files: each import slot reads its exporter's cell. Empty until `with_links`.
+    links: ModuleLinks,
 }
 
 impl<'a> ProgramSet<'a> {
@@ -177,7 +180,25 @@ impl<'a> ProgramSet<'a> {
             constants,
             texts,
             text_ids,
+            links: ModuleLinks::default(),
         }
+    }
+
+    /// The set with `links`: each file's import slots read their exporters' cells (`ModuleLinks::cell`), where
+    /// the files are modules. Without links every slot is its own cell.
+    pub fn with_links(mut self, links: ModuleLinks) -> Self {
+        self.links = links;
+        self
+    }
+
+    /// The module links of the set (`with_links`).
+    pub fn links(&self) -> &ModuleLinks {
+        &self.links
+    }
+
+    /// The global id of each file's root function (its local function 0), in file order.
+    pub fn roots(&self) -> impl Iterator<Item = u32> + '_ {
+        self.bases.iter().copied()
     }
 
     /// The first file. Its atoms keep their ids, and its function 0 is the set's root.
