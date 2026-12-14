@@ -275,91 +275,104 @@ miss_projection! {
     ]
 }
 
-script_handler! {
+miss_projection! {
     /// `planned_construct_miss` at a site whose construction is returned (`RETURN_REGISTER`),
     /// which `script_construct_miss` moves it to: the planned receiver completes the
     /// activation that returns it, or the frame's own returning construct where
     /// `finishes_construction_in_lane` admits it. Any other construction moves the record back
     /// to `script_construct_miss`.
-    pub(super) fn planned_construct_returned_miss<>(cx, r, ip, i, view) {
-        match step_planned_construct_of(&mut Concrete::new(std::ptr::null()), &mut LaneReturnedConstruct { cx, r, ip }, ()) {
-            Ok(resumed) => resume!(cx, resumed),
-            Err(Some(())) => {
-                requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen);
-                sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
-            }
-            Err(None) => exit(cx, LaneExit::At((ip) as usize)),
-        }
-    }
+    pub(super) fn planned_construct_returned_miss<>(cx, r, ip, i, view) chain [
+        let outcome = step_planned_construct_of(&mut Concrete::new(std::ptr::null()), &mut LaneReturnedConstruct { cx, r, ip }, ());
+        when matches!(outcome, Err(Some(()))) => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen then sibling!(script_construct_miss);
+        let Ok(resumed) = outcome, else exit;
+        resume resumed
+    ]
 }
 
-script_handler! {
+miss_projection! {
     /// `script_call_prove_miss` of a target that keeps its passed values
     /// (`ScriptCallTarget::forwards`): the forwarding activation (`keeping_binding_in_lane`).
     /// Out of line, so ordinary calls keep their code.
     #[inline(never)]
-    pub(super) fn script_call_keeping_miss<>(cx, r, ip, i, view) {
-        let mut slot = None;
-        let call = match keeping_binding_in_lane(cx, (r, ip), i, &mut slot) {
-            Ok(call) => call,
-            Err(Some(next)) => return next,
-            // A site this form serves since `script_call_prove_miss` saw a keeping target calls
-            // the full form once its callee keeps nothing.
-            Err(None) => {
-                requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
-                sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
-            }
-        };
-        let stage = &mut Concrete::new(std::ptr::null());
-        let activated = match call {
-            ForwardingCall::Window(mut call) => step_activation_of(stage, &mut call, ()),
-            ForwardingCall::Keeping(mut call) => step_activation_of(stage, &mut call, ()),
-        };
-        match activated {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
-    }
+    pub(super) fn script_call_keeping_miss<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = keeping_call_resumed(cx, r, ip, i, view), else sibling!(script_call_full_miss);
+        resume resumed
+    ]
 }
 
-script_handler! {
+/// `script_call_keeping_miss` past its binding: the forwarding activation. `None` where the callee keeps
+/// nothing, after the site requickens to the full form.
+fn keeping_call_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let mut slot = None;
+    let call = match keeping_binding_in_lane(cx, (r, ip), i, &mut slot) {
+        Ok(call) => call,
+        Err(Some(next)) => return Some(Resumed::Exit(next)),
+        // A site this form serves since `script_call_prove_miss` saw a keeping target calls
+        // the full form once its callee keeps nothing.
+        Err(None) => {
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
+            return None;
+        }
+    };
+    let stage = &mut Concrete::new(std::ptr::null());
+    let activated = match call {
+        ForwardingCall::Window(mut call) => step_activation_of(stage, &mut call, ()),
+        ForwardingCall::Keeping(mut call) => step_activation_of(stage, &mut call, ()),
+    };
+    Some(Resumed::of_activation(activated, Carried::script_in(cx, view)))
+}
+
+miss_projection! {
     /// `script_construct_miss` of a target that keeps its passed values
     /// (`ScriptCallTarget::forwards`), which `script_construct_miss` moves a site to: the
     /// keeping activation (`construct_keeping_binding_in_lane`). Any other construction moves
     /// the record back to `script_construct_miss`. Out of line, so ordinary constructions
     /// keep their code.
     #[inline(never)]
-    pub(super) fn script_construct_keeping_miss<>(cx, r, ip, i, view) {
-        // As `script_construct_miss`: a leaf's construction materializes the leaf's activation
-        // before anything completes, which a site reaches directly once it is keeping.
-        materialize_running_leaf_in_lane(cx);
-        let (mut own, mut forwarded) = (None, None);
-        let finished = match construct_planned_fields_in_lane(cx, r, i) {
-            Some(this) => Ok(KeepingConstruction::Finished(this)),
-            None => construct_keeping_binding_in_lane(cx, (r, ip), i, (&mut own, &mut forwarded)),
-        };
-        match finished {
-            Ok(KeepingConstruction::Activate(mut call)) => match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ()) {
-                Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-                Err(next) => next,
-            },
-            Ok(KeepingConstruction::Finished(this)) => {
-                if !i.returns_from_frame() {
-                    r.set(i.a, this);
-                    next!(cx, r, following(ip), Carried::script_in(cx, view))
-                }
-                if let Some(resumed) = complete_activation_in_lane(cx, ip, this) {
-                    resume!(cx, resumed)
-                }
-                // The frame's own construct, which `finishes_construction_in_lane` admitted: the
-                // general loop returns the receiver from it.
-                frame_return(unsafe { vm(cx) }, ip, this)
-            }
-            Err(Some(next)) => next,
-            Err(None) => {
-                requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen);
-                sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
-            }
+    pub(super) fn script_construct_keeping_miss<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = keeping_construct_resumed(cx, r, ip, i, view), else sibling!(script_construct_miss);
+        resume resumed
+    ]
+}
+
+/// `script_construct_keeping_miss` past its binding: the keeping or planned construction's activation
+/// or receiver. `None` where the construction is a non-keeping one, after the record moves back to
+/// `script_construct_miss`.
+fn keeping_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    // As `script_construct_miss`: a leaf's construction materializes the leaf's activation
+    // before anything completes, which a site reaches directly once it is keeping.
+    materialize_running_leaf_in_lane(cx);
+    let (mut own, mut forwarded) = (None, None);
+    let finished = match construct_planned_fields_in_lane(cx, r, i) {
+        Some(this) => Ok(KeepingConstruction::Finished(this)),
+        None => construct_keeping_binding_in_lane(cx, (r, ip), i, (&mut own, &mut forwarded)),
+    };
+    let this = match finished {
+        Ok(KeepingConstruction::Activate(mut call)) => {
+            let activated = step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ());
+            return Some(Resumed::of_activation(activated, Carried::script_in(cx, view)));
         }
+        Ok(KeepingConstruction::Finished(this)) => this,
+        Err(Some(next)) => return Some(Resumed::Exit(next)),
+        Err(None) => {
+            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen);
+            return None;
+        }
+    };
+    Some(finished_construction_resumed(cx, r, ip, i, view, this))
+}
+
+/// The receiver a keeping construction finished with: the record's register, or the frame's return
+/// where the construction returns from its frame.
+fn finished_construction_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, this: Value) -> Resumed {
+    if !i.returns_from_frame() {
+        r.set(i.a, this);
+        return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
+    if let Some(resumed) = complete_activation_in_lane(cx, ip, this) {
+        return resumed;
+    }
+    // The frame's own construct, which `finishes_construction_in_lane` admitted: the
+    // general loop returns the receiver from it.
+    Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, this))
 }

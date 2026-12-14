@@ -16,58 +16,67 @@ fn linked_step(call: LinkedCall<'_>) -> Option<(Registers, Ip)> {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// `new Array(...values)` of an intrinsic `Array`, which allocates without running guest
     /// code: the array of the values passed, or for one Number argument the array of that
     /// length (`Vm::array_of_length`), with the callee's own `prototype`. An invalid length,
     /// and any other construction, take the general path.
     #[inline(never)]
-    pub(super) fn native_construct_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
-        let returns = i.returns_from_frame();
-        match vm.function_record(callee).map(FunctionRecord::kind) {
-            Some(FunctionKind::User(..)) => {
-                if let Some(parent) = super_forwarded_parent_in_lane(vm, callee) {
-                    resume!(cx, construct_forwarded_parent_in_lane(cx, r, ip, i, callee, parent));
-                }
-                if let Some(this) = super_construction(cx, r, i, callee) {
-                    // Allocating the receiver can make a collection due.
-                    note_allocation(vm);
-                    if returns {
-                        resume!(cx, return_constructed_in_lane(cx, ip, this))
-                    }
-                    r.set(i.a, this);
-                    next!(cx, r, following(ip), Carried::script_in(cx, view))
-                }
-                return frame_construct_in_lane(cx, r, ip, i);
-            }
-            Some(FunctionKind::Native(native))
-                if native.constructs_from_lane() && !returns =>
-            {
-                let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
-                // SAFETY: the construction's window is registers of the running function.
-                let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
-                // The construction ran from the innermost frame, whose registers are the lane's.
-                resume!(cx, native_complete_in_lane(cx, ip, i, construct_native_in_lane(cx, ip, callee, callee, args)))
-            }
-            _ => {}
-        }
-        if returns && !vm.lane_stack.has_frames() {
-            return exit(cx, LaneExit::At((ip) as usize));
-        }
-        let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
-        // SAFETY: the construction's window is registers of the running function.
-        let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
-        let Some(array) = vm.intrinsic_array_construction(callee, args) else {
-            return exit(cx, LaneExit::At((ip) as usize));
-        };
-        note_allocation(vm);
-        resume!(cx, native_complete_in_lane(cx, ip, i, Some(array)))
-    }
+    pub(super) fn native_construct_miss<>(cx, r, ip, i, view) chain [
+        resume native_construct_resumed(cx, r, ip, i, view)
+    ]
 }
 
-script_handler! {
+/// `native_construct_miss` of a user function: the forwarded parent's construction, or the receiver
+/// a super construction allocates, else the frame's own construct.
+fn user_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, callee: Value, view: Carried) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    if let Some(parent) = super_forwarded_parent_in_lane(vm, callee) {
+        return construct_forwarded_parent_in_lane(cx, r, ip, i, callee, parent);
+    }
+    if let Some(this) = super_construction(cx, r, i, callee) {
+        // Allocating the receiver can make a collection due.
+        note_allocation(vm);
+        if i.returns_from_frame() {
+            return return_constructed_in_lane(cx, ip, this);
+        }
+        r.set(i.a, this);
+        return Resumed::At(r, following(ip), Carried::script_in(cx, view));
+    }
+    Resumed::Exit(frame_construct_in_lane(cx, r, ip, i))
+}
+
+/// `native_construct_miss` past the user function case: the native construction in the lane, or the
+/// intrinsic `Array` construction, else the general path's exit.
+fn native_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    let callee = r.get(i.b);
+    let returns = i.returns_from_frame();
+    match vm.function_record(callee).map(FunctionRecord::kind) {
+        Some(FunctionKind::User(..)) => return user_construct_resumed(cx, r, ip, i, callee, view),
+        Some(FunctionKind::Native(native)) if native.constructs_from_lane() && !returns => {
+            let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
+            // SAFETY: the construction's window is registers of the running function.
+            let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
+            // The construction ran from the innermost frame, whose registers are the lane's.
+            return native_complete_in_lane(cx, ip, i, construct_native_in_lane(cx, ip, callee, callee, args));
+        }
+        _ => {}
+    }
+    if returns && !vm.lane_stack.has_frames() {
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
+    }
+    let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
+    // SAFETY: the construction's window is registers of the running function.
+    let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
+    let Some(array) = vm.intrinsic_array_construction(callee, args) else {
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
+    };
+    note_allocation(vm);
+    native_complete_in_lane(cx, ip, i, Some(array))
+}
+
+miss_projection! {
     /// A call that forwards without an observable step of its own (`Vm::forwarded_call`):
     /// `f.call(thisArg, ...args)`, a bound function without bound arguments, or an
     /// uncurried builtin (`uncurryThis(f)(thisArg, ...args)`). A frameless target's
@@ -75,24 +84,27 @@ script_handler! {
     /// `native_call_miss` runs it, with the forwarded receiver and arguments. Any other
     /// takes the general path.
     #[inline(never)]
-    pub(super) fn function_call_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the call's window is registers of the running function, which the
-        // activation or native call copies before anything can move them.
-        let window = unsafe { call_window_in_lane(r, i) };
-        let (callee, receiver, args) = match forwarded_callee_in_lane(cx, r, ip, i, window) {
-            Ok(forwarded) => forwarded,
-            Err(resumed) => resume!(cx, resumed),
-        };
-        let mut resolved = None;
-        let (target, this) = match forwarded_binding_in_lane(cx, (r, ip), i, (callee, receiver), args, &mut resolved) {
-            Ok(bound) => bound,
-            Err(resumed) => resume!(cx, resumed),
-        };
-        match activate_passed_in_lane(cx, r, ip, target, args, this) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script(cx)),
-            Err(next) => next,
-        }
-    }
+    pub(super) fn function_call_miss<>(cx, r, ip, i, view) chain [
+        resume function_call_resumed(cx, r, ip, i)
+    ]
+}
+
+/// `function_call_miss` past its record: the forwarded callee's activation, or the outcome of the
+/// call made instead.
+fn function_call_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Resumed {
+    // SAFETY: the call's window is registers of the running function, which the
+    // activation or native call copies before anything can move them.
+    let window = unsafe { call_window_in_lane(r, i) };
+    let (callee, receiver, args) = match forwarded_callee_in_lane(cx, r, ip, i, window) {
+        Ok(forwarded) => forwarded,
+        Err(resumed) => return resumed,
+    };
+    let mut resolved = None;
+    let (target, this) = match forwarded_binding_in_lane(cx, (r, ip), i, (callee, receiver), args, &mut resolved) {
+        Ok(bound) => bound,
+        Err(resumed) => return resumed,
+    };
+    Resumed::of_activation(activate_passed_in_lane(cx, r, ip, target, args, this), Carried::script(cx))
 }
 
 /// A forwarded call's frameless callee, receiver and arguments, or the outcome of a call made
@@ -254,26 +266,29 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// `native_call_miss` of `Function.prototype.apply` or `Reflect.apply`: the applied
     /// function's activation where its list allows one (`apply_binding_in_lane` and `activate_passed_in_lane`), else the
     /// native's call. Apart, since the activation's result is a stack temporary of the
     /// handler that makes it, whose dispatch then is a call, not a sibling jump.
     #[inline(never)]
-    pub(super) fn apply_call_miss<>(cx, r, ip, i, view) {
-        let Some(FunctionKind::Native(native)) =
-            (unsafe { vm(cx) }).function_record(r.get(i.b)).map(FunctionRecord::kind)
-        else {
-            unreachable!("native_call_miss routes only a native apply here");
-        };
-        if let Some(bound) = apply_binding_in_lane(cx, (r, ip), i, native) {
-            return match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
-                Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-                Err(next) => next,
-            };
-        }
-        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native).map_or_else(|resumed| resumed, |value| native_complete_in_lane(cx, ip, i, value)))
+    pub(super) fn apply_call_miss<>(cx, r, ip, i, view) chain [
+        resume apply_call_resumed(cx, r, ip, i, view)
+    ]
+}
+
+/// `apply_call_miss` past its checks: the applied function's activation, else the native's call.
+fn apply_call_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    let Some(FunctionKind::Native(native)) =
+        (unsafe { vm(cx) }).function_record(r.get(i.b)).map(FunctionRecord::kind)
+    else {
+        unreachable!("native_call_miss routes only a native apply here");
+    };
+    if let Some(bound) = apply_binding_in_lane(cx, (r, ip), i, native) {
+        let activated = bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this));
+        return Resumed::of_activation(activated, Carried::script_in(cx, view));
     }
+    native_call_value_in_lane(cx, r, ip, i, native).map_or_else(|resumed| resumed, |value| native_complete_in_lane(cx, ip, i, value))
 }
 
 miss_projection! {
@@ -289,68 +304,80 @@ miss_projection! {
     ]
 }
 
-script_handler! {
+miss_projection! {
     /// A call of one spread (`CallSpread`), whose window holds the iterable: an intact array
     /// (`Vm::array_iteration_intact`) of present own data elements (`present_dense_elements`)
     /// passes them, which iterating it would yield and the activation copies, as a spread call's argument array
     /// (`list_binding_in_lane`); any other iterable takes the general path, which builds it.
     #[inline(never)]
-    pub(crate) fn call_spread_miss<>(cx, r, ip, i, view) {
-        let list = r.get(ImmediateLayout::call_window_base(i.imm()));
-        let Some(length) = (unsafe { vm(cx) }).intact_spread_length(list) else {
-            if let Some(resumed) = list_calls::spread_set_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
-                resume!(cx, resumed)
-            }
-            return exit(cx, LaneExit::At((ip) as usize));
-        };
-        let (mut decoded, mut slot) = ([Value::UNDEFINED; INLINE_ARGUMENTS], None);
-        if let Some(call) = spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
-            && let Some((registers, base)) = linked_step(call)
-        {
-            next!(cx, registers, base, Carried::script_in(cx, view))
+    pub(crate) fn call_spread_miss<>(cx, r, ip, i, view) chain [
+        resume call_spread_resumed(cx, r, ip, i, view)
+    ]
+}
+
+/// `call_spread_miss` past its iterable: the elements passed in place where the linked callee takes
+/// them, else the native's call, else the activation of the spread's array.
+fn call_spread_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    let list = r.get(ImmediateLayout::call_window_base(i.imm()));
+    let Some(length) = (unsafe { vm(cx) }).intact_spread_length(list) else {
+        if let Some(resumed) = list_calls::spread_set_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
+            return resumed;
         }
-        if let Some(resumed) = spread_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
-            resume!(cx, resumed)
-        }
-        let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)) else {
-            return exit(cx, LaneExit::At((ip) as usize));
-        };
-        match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
+    };
+    let (mut decoded, mut slot) = ([Value::UNDEFINED; INLINE_ARGUMENTS], None);
+    if let Some(call) = spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
+        && let Some((registers, base)) = linked_step(call)
+    {
+        return Resumed::At(registers, base, Carried::script_in(cx, view));
     }
+    if let Some(resumed) = spread_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
+        return resumed;
+    }
+    let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)) else {
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
+    };
+    Resumed::of_activation(bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)), Carried::script_in(cx, view))
 }
 
 
-script_handler! {
+miss_projection! {
+    @raw
     /// `CallRest`: the spread of a rest parameter kept as a view. Its window holds the rest
     /// register; `undefined` there means the keeping activation's entry kept the values passed,
     /// which, while array iteration is intact, a linked callee takes in place
     /// (`passed_linked_binding_in_lane`) with no array made. Otherwise the rest array they make is
     /// put in the window and the call is `call_spread_miss`'s, an array spread as any.
     #[inline(never)]
-    pub(super) fn call_rest_miss<>(cx, r, ip, i, view) {
-        let window = ImmediateLayout::call_window_base(i.imm());
-        if r.get(window) == Value::UNDEFINED
-            && let Some((argc, function)) = unsafe { keeping_activation_in_lane(cx) }
-        {
-            let vm = unsafe { vm(cx) };
-            let body = unsafe { &*(*cx).code }.function(function as usize);
-            let fixed = body.params - 1;
-            let count = argc.saturating_sub(fixed);
-            // SAFETY: the keeping activation keeps its `argc` values after its registers.
-            let kept = unsafe { r.0.add(usize::from(body.registers) + usize::from(fixed)).cast_const() };
-            let mut slot = None;
-            if vm.fresh_array_iteration_intact()
-                && let Some(call) = passed_linked_binding_in_lane(cx, (r, ip), i, (kept, count, count), &mut slot)
-                && let Some((registers, base)) = linked_step(call)
-            {
-                next!(cx, registers, base, Carried::script_in(cx, view))
-            }
-            let rest = vm.rest_parameter_array(unsafe { std::slice::from_raw_parts(kept, usize::from(count)) });
-            r.set(window, rest);
-        }
-        sibling!(call_spread_miss, r, ip, view)
+    pub(super) fn call_rest_miss<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = call_rest_resumed(cx, r, ip, i, view), else sibling!(call_spread_miss);
+        resume resumed
+    ]
+}
+
+/// `call_rest_miss` past its window's rest register: the linked callee's activation over the values
+/// the keeping activation kept, where array iteration is intact, else the rest array put in the window
+/// (`None`, so the spread call takes it).
+fn call_rest_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let window = ImmediateLayout::call_window_base(i.imm());
+    if r.get(window) != Value::UNDEFINED {
+        return None;
     }
+    let (argc, function) = unsafe { keeping_activation_in_lane(cx) }?;
+    let vm = unsafe { vm(cx) };
+    let body = unsafe { &*(*cx).code }.function(function as usize);
+    let fixed = body.params - 1;
+    let count = argc.saturating_sub(fixed);
+    // SAFETY: the keeping activation keeps its `argc` values after its registers.
+    let kept = unsafe { r.0.add(usize::from(body.registers) + usize::from(fixed)).cast_const() };
+    let mut slot = None;
+    if vm.fresh_array_iteration_intact()
+        && let Some(call) = passed_linked_binding_in_lane(cx, (r, ip), i, (kept, count, count), &mut slot)
+        && let Some((registers, base)) = linked_step(call)
+    {
+        return Some(Resumed::At(registers, base, Carried::script_in(cx, view)));
+    }
+    let rest = vm.rest_parameter_array(unsafe { std::slice::from_raw_parts(kept, usize::from(count)) });
+    r.set(window, rest);
+    None
 }
