@@ -23,7 +23,7 @@ fn read(heap: &Heap, value: Value, index: Value) -> Option<(Option<u64>, Option<
 fn rows_read_every_flat_form_through_the_record() {
     let mut heap = Heap::new();
     let long = "k".repeat(SHORT_ASCII_CAPACITY + 5);
-    let wide = [0x61, 0x20ac];
+    let wide = [0x61, 0x20ac, 0xd83d, 0xde00, 0xd800];
     let parent = JsString::from_text(&format!("x{}y", "s".repeat(SHORT_ASCII_CAPACITY * 3)));
     let forms = [
         (
