@@ -230,6 +230,7 @@ natives! {
     MathInitialize: unshared,
     /// Initializers of the lazily installed namespaces and groups (`install_lazy_builtin_namespace`).
     AtomicsInitialize: unshared, WebAssemblyInitialize: unshared, IntlInitialize: unshared, ReflectInitialize: unshared,
+    JsonInitialize: unshared,
     ProxyInitialize: unshared, WeakRefInitialize: unshared, FinalizationRegistryInitialize: unshared,
     DataViewInitialize: unshared,
     /// The `console` family's stderr writer (`warn`/`error`).
