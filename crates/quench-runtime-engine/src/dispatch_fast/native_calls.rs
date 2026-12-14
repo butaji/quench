@@ -73,7 +73,7 @@ const IN_PLACE_ROW_NATIVES: ([u16; MAX_IN_PLACE_ROWS], usize) = {
 const IN_PLACE_ROWS: usize = IN_PLACE_ROW_NATIVES.1;
 const _: () = assert!(
     IN_PLACE_ROWS <= MAX_IN_PLACE_ROWS,
-    "raise MAX_IN_PLACE_ROWS and the handler arms"
+    "native row index must fit in a byte"
 );
 
 /// Each native's lean row, `NO_IN_PLACE_ROW` for one that runs guest code.
@@ -87,26 +87,17 @@ const IN_PLACE_ROW_OF: [u16; Native::COUNT as usize] = {
     rows
 };
 
-/// The native of lean row `row`. A row past the derived ones names a native with no in-place
-/// family, whose handler is never installed and folds to its miss.
+/// Only handlers in the populated prefix can request a native.
 const fn in_place_row_native(row: u8) -> Native {
-    if (row as usize) < IN_PLACE_ROWS {
-        match Native::from_discriminant(IN_PLACE_ROW_NATIVES.0[row as usize]) {
-            Some(native) => native,
-            None => Native::MathInitialize,
-        }
-    } else {
-        Native::MathInitialize
-    }
+    assert!((row as usize) < IN_PLACE_ROWS);
+    Native::from_discriminant(IN_PLACE_ROW_NATIVES.0[row as usize]).unwrap()
 }
 
 /// The lean row handler of `native`, where it runs no guest code.
 fn in_place_handler(native: Native) -> Option<LaneRow> {
-    let row = IN_PLACE_ROW_OF[native as usize];
-    if row == NO_IN_PLACE_ROW {
-        return None;
-    }
-    Some(IN_PLACE_HANDLERS[row as usize])
+    IN_PLACE_HANDLERS
+        .get(IN_PLACE_ROW_OF[native as usize] as usize)
+        .copied()
 }
 
 use quench_runtime::vm::engine_types::IDENTITY_SLOTS;
@@ -115,14 +106,9 @@ const _: () = assert!(
     "set engine_types::IDENTITY_SLOTS to the rows"
 );
 
-/// The identity slot of lean row `row`. A row past the derived ones (`in_place_row_native`),
-/// never installed, reads the first slot, so its handler stays in bounds.
+/// The identity slot of an admitted lean row.
 const fn in_place_slot(row: u8) -> usize {
-    if (row as usize) < IN_PLACE_ROWS {
-        BUILTIN_ROWS + MATH_ROWS + row as usize
-    } else {
-        0
-    }
+    BUILTIN_ROWS + MATH_ROWS + row as usize
 }
 
 /// The identity slot of Math row `row`.
