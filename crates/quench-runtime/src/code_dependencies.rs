@@ -234,7 +234,7 @@ impl InstanceofFact {
 #[path = "code_dependencies/fuses.rs"]
 mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
-mod readers;
+pub(crate) mod readers;
 pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
 
 /// The owner spaces of the thread's readers. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of
