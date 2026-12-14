@@ -256,13 +256,14 @@ fn declared_parameter_languages(
 fn site_operator(instruction: WideInstruction) -> Option<u32> {
     let op = instruction.op();
     match op.immediate_role() {
-        quench_runtime::bytecode::ImmediateRole::AdditionOperator => {
-            return Some(BinaryOperator::Addition as u32);
-        }
         quench_runtime::bytecode::ImmediateRole::BinaryOperator => {
             return Some(instruction.binary_operator());
         }
-        _ => {}
+        role => {
+            if let Some(operator) = quench_runtime::bytecode::role_operator(role) {
+                return Some(operator);
+            }
+        }
     }
     quench_runtime::bytecode::InstructionField::ALL
         .iter()

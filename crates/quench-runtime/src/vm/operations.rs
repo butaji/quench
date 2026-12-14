@@ -71,7 +71,7 @@ pub(super) enum ArrayLikeElementKind {
 pub const LAST_COMPARISON_OPERATOR: u32 = BinaryOperator::GreaterEqualThan as u32;
 
 macro_rules! number_arithmetic_operators {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
+    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         impl NumberArithmetic {
             /// The Number arithmetic operation the decoded instruction denotes: the arithmetic row of the
             /// staged Number operation, which `Binary` decodes its arithmetic operators to

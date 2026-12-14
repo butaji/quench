@@ -91,7 +91,7 @@ number_relation_rows!(number_relation_codes);
 
 /// The arithmetic operations' operator codes, both ways.
 macro_rules! number_arithmetic_codes {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
+    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         impl NumberArithmetic {
             /// The binary operator this arithmetic operation denotes (`from_operator`'s inverse).
             #[inline]
