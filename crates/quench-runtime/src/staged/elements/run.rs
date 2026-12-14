@@ -1,7 +1,8 @@
 //! An element run as staged code reaches it. An array's payload word (plain) or its extras record
 //! names the run by id; the run's header is `element_run` (the ElementRuns base plus id times the
-//! stride), and its values start `ELEMENT_RUN_HEADER_BYTES` past it. Every header field is read
-//! through the layout of `staged::element_run_layout`.
+//! stride). The values always follow the header: `ELEMENT_RUN_HEADER_BYTES` past it, whatever front
+//! room the allocation keeps before the header (`RunHeader::front`, before the id, never after it).
+//! Every header field is read through the layout of `staged::element_run_layout`.
 
 use super::super::region::Region;
 use super::super::{Stage, Table};

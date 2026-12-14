@@ -15,11 +15,11 @@ pub(crate) struct RunHeaderWords {
     pub(crate) owners: u32,
     /// The values the run holds, with the `NARROW_LEN`, `DOUBLE_LEN` and origin flags.
     pub(crate) len: u32,
-    /// The values the run has room for after its front room, with the allocator's flags.
+    /// The values the run has room for after its header, with the allocator's flags.
     pub(crate) capacity: u32,
     /// How many values below `len` are not int32s (`OTHERS_UNKNOWN` when uncounted).
     pub(crate) others: u32,
-    /// The values of front room before the run's first value.
+    /// The words of front room before the header; the allocation starts that many words before the id.
     pub(crate) front: u32,
 }
 
