@@ -98,31 +98,19 @@ impl Machine for Stencil {
         }
     }
 
-    /// The lookahead's mark (the stack's top, in its slot) under a frame that a backtrack to it
-    /// resumes as the body's failure; the body runs next.
+    /// The lookahead's body runs above its mark (`matcher::begin_look`), keyed by its slot.
     #[inline(always)]
     fn lookaround(&mut self, _: (bool, u32), at: Cursor<usize>) -> Step<usize> {
         let (slot, ..) = self.look;
-        let top = self.s.p[1];
-        self.set_context(CONTEXT_MARKS + slot, top);
-        let id = self.resume_id(RESUME_LOOK_FAIL, at.pc);
-        self.push_frame(id, at.position, 0);
-        Step::Continue(at.next())
+        matcher::begin_look(self, slot as u32, at)
     }
 
-    /// The body matched: a positive lookahead keeps its restores and goes on from where it
-    /// began; a negative one undoes the body and fails.
+    /// The body matched (`matcher::end_look`): a positive lookahead keeps its restores and goes on
+    /// at its end; a negative one undoes the body and fails.
     #[inline(always)]
     fn look_succeed(&mut self, _: Cursor<usize>) -> Step<usize> {
         let (slot, negative, end) = self.look;
-        let mark = self.context(CONTEXT_MARKS + slot);
-        let [_, position, _] = Self::frame(mark);
-        if negative {
-            self.undo_to(mark);
-            return Step::Fail;
-        }
-        self.keep_restores(mark);
-        Step::Continue(Cursor::at(end, position))
+        matcher::end_look(self, slot as u32, (negative, end))
     }
 
     /// The interval of the table that holds `unit`, its ASCII part, runs its arm.

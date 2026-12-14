@@ -98,7 +98,7 @@ impl Heap {
             .object(owner)
             .expect("property owner is an object")
             .is_array();
-        let referents = self.stored_referents(values);
+        let referents = self.stored_referents(shape, values);
         self.properties.note_shape_values(shape, values, &referents);
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {

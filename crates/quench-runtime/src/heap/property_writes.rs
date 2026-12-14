@@ -11,34 +11,60 @@ impl Heap {
         if !self.properties.tracks() {
             return;
         }
-        let referent = self.stored_referent(value);
         if let Some(data) = self.object(object) {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < self.properties.shape_length(shape) {
+                let referent = self.stored_referent_at(shape, slot, value);
                 self.properties.note_slot_value(shape, slot, value, referent);
             }
         }
     }
 
-    /// The referent a store of `value` joins (`direct_referent`).
+    /// The referent a store of `value` joins (`direct_referent`); a store's slot reads it through
+    /// `stored_referent_at`, which skips the read where the join cannot change.
     #[inline]
     pub(super) fn stored_referent(&self, value: Value) -> Referent {
         direct_referent(&self.object_records, value)
     }
 
-    /// The referents the values of `values` join, one per value, read before any arena borrow.
-    /// Empty where the arena does not track or no value is a direct object: `referent_at` then
-    /// reads every referent as `Unseen`.
+    /// The referent a store of `value` at `slot` of `shape` joins (`joined_referent`).
+    #[inline(always)]
+    pub(super) fn stored_referent_at(&self, shape: u32, slot: usize, value: Value) -> Referent {
+        joined_referent(&self.object_records, &self.properties, shape, slot, value)
+    }
+
+    /// `stored_referent_at` for a store into the object record `record_id` at `slot`, whose
+    /// referent gate reads the record's shape. The caller proves `record_id` live.
+    #[inline(always)]
+    pub(super) fn record_stored_referent(
+        &self,
+        record_id: u32,
+        slot: usize,
+        value: Value,
+    ) -> Referent {
+        // SAFETY: the caller proves `record_id` names a live object record.
+        let shape = unsafe { self.object_records.get_live(record_id) }.shape();
+        self.stored_referent_at(shape, slot, value)
+    }
+
+    /// The referents the values of `values` join into the slots of `shape`, one per value,
+    /// read before any arena borrow. Empty where the arena does not track or no value is a
+    /// direct object: `referent_at` then reads every referent as `Unseen`, which joins alike.
     #[inline]
     pub(super) fn stored_referents(
         &self,
+        shape: u32,
         values: &[Value],
     ) -> SmallVec<[Referent; INLINE_PROPERTY_COUNT]> {
         let direct = values.iter().any(|value| value.direct_object_index().is_some());
         if !self.properties.tracks() || !direct {
             return SmallVec::new();
         }
-        values.iter().map(|&value| self.stored_referent(value)).collect()
+        values
+            .iter()
+            .enumerate()
+            .map(|(slot, &value)| self.stored_referent_at(shape, slot, value))
+            .collect()
     }
 
     /// `property_set` of a primitive `value` over a primitive in `slot` of a cell object
@@ -177,7 +203,7 @@ impl Heap {
             return unsafe { self.record_property_set_unlogged(record_id, slot, value, layout) };
         }
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
-        let referent = self.stored_referent(value);
+        let referent = self.record_stored_referent(record_id, slot, value);
         let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
         store_exact_slot(data, &mut self.properties, slot, value, layout, referent)
     }
@@ -205,7 +231,7 @@ impl Heap {
         layout: PropertyStoreLayout,
     ) -> bool {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
-        let referent = self.stored_referent(value);
+        let referent = self.record_stored_referent(record_id, slot, value);
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
         store_exact_slot(data, &mut self.properties, slot, value, layout, referent)
     }
@@ -273,7 +299,11 @@ impl Heap {
                     crate::staged::ic::layout_shape(hint),
                     usize::from(slot),
                     value,
-                    self.stored_referent(value),
+                    self.stored_referent_at(
+                        crate::staged::ic::layout_shape(hint),
+                        usize::from(slot),
+                        value,
+                    ),
                 )
             }
             && let Some(narrow) = value.to_narrow()
@@ -313,7 +343,12 @@ impl Heap {
         // SAFETY: the caller's contract.
         if !unsafe {
             self.properties
-                .held_slot_word(shape, usize::from(slot), value, self.stored_referent(value))
+                .held_slot_word(
+                    shape,
+                    usize::from(slot),
+                    value,
+                    self.stored_referent_at(shape, usize::from(slot), value),
+                )
         } {
             return false;
         }
@@ -328,6 +363,24 @@ impl Heap {
         unsafe { self.properties.set_flat_at(start, usize::from(slot), value) };
         true
     }
+}
+
+/// The referent a store of `value` at `slot` of `shape` joins, read from the object records
+/// `records` only where the join can change: `Mixed` where the arena does not track (nothing is
+/// joined) or the slot's owner already holds `Mixed` (the join keeps it whatever `value` is),
+/// else `direct_referent`. Both answers join alike, so the stored state is the same.
+#[inline(always)]
+pub(super) fn joined_referent(
+    records: &ObjectRecordSpace,
+    arena: &ValueArena,
+    shape: u32,
+    slot: usize,
+    value: Value,
+) -> Referent {
+    if !arena.tracks() || arena.owner_mixed(shape, slot) {
+        return Referent::Mixed;
+    }
+    direct_referent(records, value)
 }
 
 /// The referent a store of `value` joins, read from the object records `records`: the layout and

@@ -1,7 +1,7 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
 use super::*;
-use super::property_writes::direct_referent;
+use super::property_writes::joined_referent;
 use crate::typed_ir::Referent;
 
 /// Bits per radix pass when ordering property owners by arena offset. Each
@@ -115,7 +115,8 @@ pub(super) fn join_object_slot_values(
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
         let value = unsafe { read_exact_slot(object, properties, slot) };
-        properties.note_shape_value(shape, slot, value, direct_referent(records, value));
+        let referent = joined_referent(records, properties, shape, slot, value);
+        properties.note_shape_value(shape, slot, value, referent);
     }
 }
 

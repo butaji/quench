@@ -9,7 +9,7 @@ use crate::staged::machine::{Binary, Relation};
 use quench_regexp::backtrack::machine::{
     self as m, CAPTURE_REGISTERS, Cursor, Machine, Step, UNBOUNDED,
 };
-use quench_regexp::backtrack::matcher::Admission;
+use quench_regexp::backtrack::matcher::{Admission, begin_look};
 use quench_regexp::backtrack::native::NATIVE_ASCII_UNITS;
 use quench_regexp::backtrack::native::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 use quench_regexp::backtrack::{Inst, UnitTest};
@@ -171,7 +171,8 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
     }
 
     fn lookaround(&mut self, _: (bool, u32), at: Cursor<M::Word>) -> Step<M::Word> {
-        self.look(at.pc);
+        let step = begin_look(self, at.pc, at);
+        self.finish_step(step);
         Step::Branched
     }
 
