@@ -174,21 +174,28 @@ impl Compiler {
     }
 
     fn compile_vararg_first(&mut self, dst: Register) {
-        let Some(slot) = self.fn_mut().rest_slot else {
-            let c = self.prog.const_undefined();
-            self.fn_mut().code.emit_load_const(dst, c);
-            return;
-        };
         let saved = self.fn_mut().next_reg;
-        let arr = self.fn_mut().alloc_reg();
         let idx = self.fn_mut().alloc_reg();
-        self.fn_mut()
-            .code
-            .emit_load_local(arr, 0, 0, u32::from(slot));
         let c0 = self.prog.const_exact_int(0);
         self.fn_mut().code.emit_load_const(idx, c0);
-        self.fn_mut().code.emit_get_index(dst, arr, idx);
+        self.emit_vararg_element(dst, idx);
         self.fn_mut().next_reg = saved;
+    }
+
+    /// Element `index` of the varargs into `dst`: `ArgumentGet` reads the rest slot's value
+    /// at the key as `GetIndex` would. A function without varargs has none, so it is `undefined`.
+    pub(super) fn emit_vararg_element(&mut self, dst: Register, index: Register) {
+        match self.fn_mut().rest_slot {
+            Some(slot) => {
+                self.fn_mut()
+                    .code
+                    .emit_argument_get(dst, index, u32::from(slot));
+            }
+            None => {
+                let c = self.prog.const_undefined();
+                self.fn_mut().code.emit_load_const(dst, c);
+            }
+        }
     }
 
     pub(super) fn compile_load_var(&mut self, name: &str, dst: Register) {
