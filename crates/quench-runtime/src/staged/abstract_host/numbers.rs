@@ -2,6 +2,7 @@
 //! only the grammar when the consumer observes conversion success.
 use super::{Abstract, Effect, Slot, Type, ValueType};
 use crate::staged::abstract_frame::{LiteralChoice, constant_word};
+use crate::staged::program_set::TextId;
 use crate::staged::{Constant, Invocation};
 use crate::{ResidualProgram, Value};
 
@@ -60,7 +61,7 @@ impl Abstract {
 
 enum Fold {
     Constant(Value),
-    Choice(u32, [Value; 2]),
+    Choice(TextId, [Value; 2]),
 }
 
 fn dynamic(
@@ -93,8 +94,8 @@ fn immediate(value: Value) -> Slot {
 /// Compare the result bits to preserve signed zero and subtype distinctions.
 #[cold]
 fn fold_literals(
-    indices: &[u32],
-    parse: impl Fn(u32) -> Option<Value>,
+    indices: &[TextId],
+    parse: impl Fn(TextId) -> Option<Value>,
 ) -> Option<Fold> {
     let (&first, rest) = indices.split_first()?;
     let a = parse(first)?;

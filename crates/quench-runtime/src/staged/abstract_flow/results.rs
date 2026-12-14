@@ -6,6 +6,7 @@ use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
+use crate::staged::program_set::TextId;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
@@ -44,7 +45,7 @@ pub enum Count {
 pub enum Extra {
     Integer(i32),
     Boolean(bool),
-    Text(u32),
+    Text(TextId),
     Nil,
 }
 

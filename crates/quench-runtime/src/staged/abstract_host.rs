@@ -11,7 +11,7 @@ use super::abstract_objects::{ELEMENTS, Position};
 use super::abstract_stage::Abstract;
 use super::abstract_word::AbstractWord;
 use super::host_rows::HostRow;
-use super::program_set::ProgramSet;
+use super::program_set::{ProgramSet, TextId};
 use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 
@@ -58,7 +58,7 @@ pub(super) struct Bare {
     bodies: &'static [crate::bytecode::GlobalBody],
     installed: std::collections::HashMap<&'static str, u32>,
     strings: &'static [(&'static str, &'static str)],
-    literals: std::collections::HashMap<&'static str, u32>,
+    literals: std::collections::HashMap<&'static str, TextId>,
     methods: std::collections::HashMap<&'static str, HostBindings>,
     globals: HostBindings,
 }
@@ -168,9 +168,8 @@ impl Abstract {
         }
         bare.literals.clear();
         for &(name, text) in bare.strings {
-            let found = set.texts().iter().position(|entry| entry.as_deref() == Some(text));
-            if let Some(index) = found {
-                bare.literals.insert(name, index as u32);
+            if let Some(index) = set.find_text(text) {
+                bare.literals.insert(name, index);
             }
         }
     }
