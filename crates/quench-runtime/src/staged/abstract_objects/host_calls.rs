@@ -20,6 +20,7 @@ impl AbstractFrame {
             return None;
         };
         match row {
+            HostRow::Extremum(order) => extremum(order, program, site, args),
             HostRow::SetDescriptor { index } => {
                 self.set_descriptor(stage, program, site, args, (callee, index))
             }
@@ -38,6 +39,30 @@ impl AbstractFrame {
             _ => None,
         }
     }
+}
+
+/// Only exact integer comparisons can disappear here. Other comparisons
+/// may need coercion or a user-defined ordering and keep their call.
+fn extremum(
+    order: crate::staged::host_rows::Extremum,
+    program: &ResidualProgram,
+    site: &Invocation,
+    args: &[Slot],
+) -> Option<(Effect, Slot)> {
+    args.first()?;
+    let best = order.winner(args.len(), |a, b| {
+        let left = args[a].ty.int_range().ok_or(())?;
+        let right = args[b].ty.int_range().ok_or(())?;
+        if left.min > right.max {
+            Ok(true)
+        } else if left.max <= right.min {
+            Ok(false)
+        } else {
+            Err(())
+        }
+    }).ok()?;
+    let register = site.arguments.registers(&program.method_arguments).nth(best)?;
+    Some((Effect::Alias(register), args[best]))
 }
 
 /// A fixed prefix can survive a dynamic tail. Release all extra

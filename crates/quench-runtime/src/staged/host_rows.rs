@@ -82,9 +82,39 @@ pub fn trailing_returns<'a, T>(
     Some((&args[..width], if returns == 0 { &[] } else { extra }))
 }
 
+/// A binding as installed by the host, including its owning global table.
+pub type MethodVisitor<'a> = dyn FnMut(&'static str, &'static str, crate::HostFunctionId) + 'a;
+
+/// Select an original argument using the host's strict comparison.
+/// Ties keep the earlier argument, including its representation.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Extremum {
+    Min,
+    Max,
+}
+
+impl Extremum {
+    /// The caller establishes that the first argument exists. A comparison
+    /// may raise at runtime or lack sufficient proof during specialization.
+    pub fn winner<E>(self, count: usize, mut greater: impl FnMut(usize, usize) -> Result<bool, E>) -> Result<usize, E> {
+        let mut best = 0;
+        for candidate in 1..count {
+            let take = match self {
+                Self::Min => greater(best, candidate)?,
+                Self::Max => greater(candidate, best)?,
+            };
+            if take {
+                best = candidate;
+            }
+        }
+        Ok(best)
+    }
+}
+
 /// A row a host operation may declare.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum HostRow {
+    Extremum(Extremum),
     /// The prefix followed by all results of the previous call, as an
     /// argument array (HostIntrinsic::PackTrailingReturns).
     PackTrailingReturns,
@@ -109,6 +139,9 @@ pub enum HostRow {
     /// A single ASCII string writes its bytes and a newline and returns
     /// undefined. Other arities and conversions remain the callback's.
     AsciiLine,
+    /// Also accepts a single signed integer in decimal form. Multiple
+    /// arguments retain the host's own separator and conversion rules.
+    AsciiOrIntegerLine,
     /// A text writer: a call whose arguments past the first `bound` (the ones a bound method
     /// passes) are all strings is first a call of host operation `plain`, with the same
     /// arguments, which writes them as text and answers `undefined`, or answers `false` for a
@@ -133,7 +166,8 @@ impl HostRow {
 
     /// The plain line case shared by host callbacks and specialization.
     pub fn ascii_line<T>(self, args: &[T], ascii: impl FnOnce(&T) -> bool) -> bool {
-        matches!((self, args), (Self::AsciiLine, [text]) if ascii(text))
+        matches!(self, Self::AsciiLine | Self::AsciiOrIntegerLine)
+            && matches!(args, [text] if ascii(text))
     }
 }
 
