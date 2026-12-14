@@ -8,8 +8,11 @@
 //! runs (`EMPTY_RUN`, `EMPTY_ONE_BASED_RUN`): they count no owner and are never freed, as the
 //! static empty headers are not.
 //!
-//! Not yet: the `BIASED` front room (its bias word sits before the header in today's allocation,
-//! which a run has no word for) and any caller. A narrow run packs two `u32` values to a word.
+//! A run's front room: `front` values the run holds before its first value, which a front
+//! removal leaves (the header stays put, so the run id never moves). `capacity` counts the
+//! values after that room. A narrow run packs two `u32` values to a word.
+//!
+//! Not yet: any caller. The array backings still hold their own allocations.
 
 #![allow(dead_code)] // Step 1: no caller until the array backings move onto arena runs.
 
@@ -18,18 +21,21 @@ use crate::staged::encodings::{DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_L
 use crate::staged::object_encoding::HEADER_CAPACITY_MASK;
 
 /// A run's header, at its first word. Its fields are read and written by offset, so the consts
-/// below name each field's place for generated code.
-#[repr(C)]
+/// below name each field's place for generated code. `align(8)` rounds the five `u32` fields
+/// to three words, so the header is whole words with no hidden padding in its fields.
+#[repr(C, align(8))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RunHeader {
     /// Owners of this run; zero where no owner counts it.
     owners: u32,
     /// The values the run holds, with the `NARROW_LEN`, `DOUBLE_LEN` and origin flags.
     len: u32,
-    /// The values the run has room for, with the allocator's flags.
+    /// The values the run has room for after its front room, with the allocator's flags.
     capacity: u32,
     /// How many values below `len` are not int32s (`OTHERS_UNKNOWN` when uncounted).
     others: u32,
+    /// The values of front room before the run's first value (a front removal's gain).
+    front: u32,
 }
 
 /// Words a run's header takes, ahead of its elements.
@@ -44,6 +50,8 @@ pub(crate) const RUN_LEN_WORD: usize = std::mem::offset_of!(RunHeader, len) / 8;
 pub(crate) const RUN_CAPACITY_WORD: usize = std::mem::offset_of!(RunHeader, capacity) / 8;
 /// The word of the `others` field.
 pub(crate) const RUN_OTHERS_WORD: usize = std::mem::offset_of!(RunHeader, others) / 8;
+/// The word of the `front` field.
+pub(crate) const RUN_FRONT_WORD: usize = std::mem::offset_of!(RunHeader, front) / 8;
 /// The byte offset of the `owners` field within its run.
 pub(crate) const RUN_OWNERS_BYTE: usize = std::mem::offset_of!(RunHeader, owners);
 /// The byte offset of the `len` field within its run.
@@ -52,6 +60,8 @@ pub(crate) const RUN_LEN_BYTE: usize = std::mem::offset_of!(RunHeader, len);
 pub(crate) const RUN_CAPACITY_BYTE: usize = std::mem::offset_of!(RunHeader, capacity);
 /// The byte offset of the `others` field within its run.
 pub(crate) const RUN_OTHERS_BYTE: usize = std::mem::offset_of!(RunHeader, others);
+/// The byte offset of the `front` field within its run.
+pub(crate) const RUN_FRONT_BYTE: usize = std::mem::offset_of!(RunHeader, front);
 
 /// How a run stores its values: a `Value` word each, a narrow `u32` each (two to a word), or a
 /// raw double word each (`DOUBLE_LEN`).
@@ -134,6 +144,11 @@ impl HeaderView {
         self.0.others
     }
 
+    /// The values of front room before the run's first value.
+    pub(crate) fn front(self) -> usize {
+        self.0.front as usize
+    }
+
     /// Whether the run is 0-based or 1-based.
     pub(crate) fn origin(self) -> Origin {
         Origin::of_header(self.0.len)
@@ -149,9 +164,9 @@ impl HeaderView {
         }
     }
 
-    /// The words the whole run takes, its header included.
+    /// The words the whole run takes, its header and front room included.
     fn run_words(self) -> usize {
-        ELEMENT_RUN_HEADER_WORDS + self.encoding().words(self.capacity())
+        ELEMENT_RUN_HEADER_WORDS + self.encoding().words(self.front() + self.capacity())
     }
 }
 
@@ -168,7 +183,7 @@ impl ElementArena {
         let one_based = words.alloc(ELEMENT_RUN_HEADER_WORDS as u32)?;
         debug_assert!(empty == EMPTY_RUN.id() && one_based == EMPTY_ONE_BASED_RUN.id());
         let mut arena = Self { words };
-        let zero = RunHeader { owners: 0, len: 0, capacity: 0, others: 0 };
+        let zero = RunHeader { owners: 0, len: 0, capacity: 0, others: 0, front: 0 };
         *arena.header_mut(EMPTY_RUN) = zero;
         let one = Origin::One.header_bits();
         *arena.header_mut(EMPTY_ONE_BASED_RUN) = RunHeader { len: one, ..zero };
@@ -184,7 +199,7 @@ impl ElementArena {
         let id = self.words.alloc(words).expect("element arena is full");
         let run = ElementRun(id.raw());
         let len = kind.encoding.len_bits() | kind.origin.header_bits();
-        *self.header_mut(run) = RunHeader { owners: 1, len, capacity, others: 0 };
+        *self.header_mut(run) = RunHeader { owners: 1, len, capacity, others: 0, front: 0 };
         run
     }
 
@@ -254,16 +269,30 @@ impl ElementArena {
         let keep = old.len().min(new_capacity as usize);
         let others = old.others();
         let fresh = self.alloc(kind, new_capacity);
-        let words = kind.encoding.words(keep);
-        let source = self.elements(run)[..words].as_ptr();
-        let target = self.elements_mut(fresh)[..words].as_mut_ptr();
-        // SAFETY: `fresh` is a new run and `run` is still held, so the two word ranges do not
-        // overlap; `keep` values fit both capacities, so each range holds `words` words.
-        unsafe { std::ptr::copy_nonoverlapping(source, target, words) };
+        self.copy_values(run, fresh, keep, kind.encoding);
         self.header_mut(fresh).others = others;
         self.set_len(fresh, keep as u32);
         self.release(run);
         fresh
+    }
+
+    /// Copies the first `keep` values of `from`, past its front room, to the start of `to`.
+    /// Both runs share the encoding, so a value is the same width in each.
+    fn copy_values(&mut self, from: ElementRun, to: ElementRun, keep: usize, encoding: Encoding) {
+        let width = match encoding {
+            Encoding::Narrow => size_of::<u32>(),
+            Encoding::Wide | Encoding::Double => size_of::<u64>(),
+        };
+        let front = self.header(from).front();
+        let source = self.elements(from).as_ptr().cast::<u8>();
+        // SAFETY: `from` holds `front + keep` values after its header (`keep` is at most its
+        // length, which lies within its front room and capacity), so the source range is in
+        // its words.
+        let source = unsafe { source.add(front * width) };
+        let target = self.elements_mut(to).as_mut_ptr().cast::<u8>();
+        // SAFETY: `to` is a new run and `from` is still held, so the two ranges do not overlap;
+        // `to` has room for `keep` values, as `new_capacity` is at least `keep`.
+        unsafe { std::ptr::copy_nonoverlapping(source, target, keep * width) };
     }
 }
 
