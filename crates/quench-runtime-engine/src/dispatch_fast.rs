@@ -68,6 +68,7 @@ use quench_runtime::wasm::integer::I32BinaryOperator;
 use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
 use smallvec::SmallVec;
 pub(crate) mod closure_targets;
+mod proof;
 pub(crate) mod rewrite;
 use rewrite::{requicken, requicken_at};
 use closure_targets::target_entry;
