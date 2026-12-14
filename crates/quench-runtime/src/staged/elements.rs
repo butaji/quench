@@ -45,6 +45,15 @@ pub use write::{
 };
 pub(super) use write::{other, recount};
 
+/// The length and origin of every backed layout. The origin varies per array,
+/// but the position of its bit is known even across codegen units.
+#[inline(always)]
+fn length_and_origin<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
+    let count = stage.and_imm(header, u64::from(!crate::heap::LEN_FLAGS_MASK));
+    let shifted = stage.shr_imm(header, const { crate::heap::Origin::header_shift() });
+    (count, stage.and_imm(shifted, 1u32))
+}
+
 /// Element `index` of the dense backing of `length` values at `values`, with its address:
 /// `None` (leaving at `miss`) past the backing or at a hole (`Value::DELETED`), which the
 /// caller resolves the long way. `index` and `length` share one width; the address widens

@@ -20,7 +20,7 @@ fn closure_free_parameter_lists_binding_apart_drop_unobservable_environment_copi
     let f = &program.functions[1];
     assert!(
         f.instructions()
-            .all(|instruction| instruction.op() != crate::bytecode::Op::CloneEnv)
+            .all(|instruction| instruction.op() != quench_runtime::bytecode::Op::CloneEnv)
     );
     program.validate().unwrap();
     assert_eq!(output(source), ["2,1,4", "7,5", "7undefined,7number"]);
@@ -168,7 +168,7 @@ fn iteration_copies_run_in_environment_activations() {
     assert!(
         collect
             .instructions()
-            .any(|instruction| instruction.op() == crate::bytecode::Op::CloneEnv)
+            .any(|instruction| instruction.op() == quench_runtime::bytecode::Op::CloneEnv)
     );
     assert!(collect.call_plan(&program).environment_activation);
     program.validate().unwrap();
@@ -217,7 +217,7 @@ fn closure_making_functions_with_parameters_in_registers_run_as_environment_acti
     let scan = &program.functions[1];
     assert!(
         scan.instructions()
-            .any(|instruction| instruction.op() == crate::bytecode::Op::MakeClosure)
+            .any(|instruction| instruction.op() == quench_runtime::bytecode::Op::MakeClosure)
     );
     assert_eq!(scan.parameters_promoted_in_place(), 2);
     assert!(scan.call_plan(&program).environment_activation);
@@ -272,14 +272,14 @@ fn arguments_passed_last_inside_try_statements_keep_their_values() {
     assert!(!wrap.handlers.is_empty() && !early.handlers.is_empty());
     assert_eq!(
         wrap.kept_arguments(),
-        Some(crate::bytecode::KeptArguments::Passes)
+        Some(quench_runtime::bytecode::KeptArguments::Passes)
     );
     assert!(wrap.call_plan(&program).keeps_arguments);
     assert_eq!(late.kept_arguments(), None);
     assert!(!late.call_plan(&program).keeps_arguments);
     assert_eq!(
         early.kept_arguments(),
-        Some(crate::bytecode::KeptArguments::Passes)
+        Some(quench_runtime::bytecode::KeptArguments::Passes)
     );
     program.validate().unwrap();
     assert_eq!(output(source), ["90900|0|ok|3|late:2|boom|0"]);

@@ -2,7 +2,7 @@
 //! direct-eval cache's caller identity.
 
 use super::subset_tests::output;
-use crate::Engine;
+use quench_runtime::Engine;
 
 #[test]
 fn long_left_nested_chains_compile_and_run() {
@@ -31,7 +31,7 @@ print([new Once().m(), kept.map((k) => k.v + ":" + (new k().get() === k)).join()
     program.compile_released();
     let clones = program.functions[0]
         .instructions()
-        .filter(|instruction| instruction.op() == crate::bytecode::Op::CloneEnv)
+        .filter(|instruction| instruction.op() == quench_runtime::bytecode::Op::CloneEnv)
         .count();
     assert!(clones >= 1);
     program.validate().unwrap();

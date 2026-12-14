@@ -155,6 +155,8 @@ layer_hooks! {
     /// Forgets the lane's inlined views (N7) among `views`, as the program arena holding them drops:
     /// a later program's views may take their addresses.
     safe fn forget_lane_views => quench_engine_forget_lane_views(views: &[engine_types::LaneView]) -> ();
+    /// Refreshes the current lane's pointers after field storage moves, if a lane is bound.
+    safe fn rebind_lane_field_entries => quench_engine_vm_rebind_lane_field_entries(vm: &Vm) -> ();
     /// Ends the lane run this thread's lane frame is bound to, as a VM's programs drop: a later VM
     /// may take their addresses and the VM's own.
     safe fn end_lane_run => quench_engine_end_lane_run() -> ();

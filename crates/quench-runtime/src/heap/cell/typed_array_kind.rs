@@ -84,6 +84,15 @@ impl TypedArrayKind {
         matches!(self, Self::BigInt64 | Self::BigUint64)
     }
 
+    /// Element copies and species results must stay within one content type.
+    pub(crate) const fn same_content_type(self, other: Self) -> bool {
+        self.is_bigint() == other.is_bigint()
+    }
+
+    pub(crate) const fn byte_length(self, length: usize) -> Option<usize> {
+        length.checked_mul(self.width())
+    }
+
     /// For a kind of 8-, 16- or 32-bit integers, whether they are signed: a Number such a
     /// kind stores is reduced modulo its width (except Uint8Clamped's, which clamps), so an
     /// integer of another such kind converts to its low bytes. `None` for the others.

@@ -29,6 +29,7 @@ impl Heap {
     /// The length an object's sparse elements give it, if it has any: one past their highest
     /// index, or an array's length past its dense part.
     #[inline(always)]
+    #[quench_macros::test_visible]
     pub(crate) fn sparse_length(&self, object: Value) -> Option<usize> {
         self.object(object)?.sparse(&self.extras_arena).map(|sparse| sparse.length)
     }

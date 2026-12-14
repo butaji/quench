@@ -353,7 +353,7 @@ fn next_context_epoch_base() -> u64 {
 /// candidates past the payback model so guarded exits can be tested independently of profitability
 /// (diagnostic only).
 fn initial_wasm_module_compile() -> WasmModuleCompile {
-    if crate::vm::engine_calls::jit_wasm_selective_enabled() {
+    if crate::trace::Dev::WasmSelective.on() {
         WasmModuleCompile::NEVER
     } else {
         WasmModuleCompile::ADAPTIVE

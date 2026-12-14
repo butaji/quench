@@ -10,6 +10,9 @@ use std::{
     process::Command,
 };
 
+/// A file passed to rustc through the environment. The key binds both its name and its bytes.
+pub(super) struct EnvFile<'a>(pub(super) &'a str, pub(super) PathBuf);
+
 /// Width of a `\x` escape: the backslash and the byte it escapes.
 const ESCAPE_WIDTH: usize = 2;
 /// Width of a comment's opening or closing delimiter (`//`, `/*`, `*/`).
@@ -139,14 +142,14 @@ impl Sources {
         &mut self,
         rule: &str,
         files: &BTreeSet<PathBuf>,
-        generated: &[(&str, PathBuf)],
+        generated: &[EnvFile<'_>],
     ) -> Option<Inputs> {
         let mut inputs = Inputs::new();
         inputs.0.field(rule.as_bytes());
-        for (name, path) in generated {
+        for EnvFile(name, path) in generated {
             inputs.field(path, name.as_bytes());
         }
-        for path in files.iter().chain(generated.iter().map(|(_, path)| path)) {
+        for path in files.iter().chain(generated.iter().map(|file| &file.1)) {
             inputs.field(path, &self.read(path).ok()?.raw.0.to_le_bytes());
         }
         Some(inputs)
@@ -457,7 +460,7 @@ mod tests {
             let mut shard = Inputs::new();
             files.add(&mut shard, &path);
             let deps = files
-                .dependencies(rule, &BTreeSet::new(), &[(name, path.clone())])
+                .dependencies(rule, &BTreeSet::new(), &[EnvFile(name, path.clone())])
                 .unwrap();
             (shard.0.0, deps.0.0)
         };

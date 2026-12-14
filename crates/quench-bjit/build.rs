@@ -11,10 +11,13 @@
 //! the merge apply to both without further edits. A row that contains a `call` or a `ret` is a
 //! build error: rows chain by `become` only, and only the `leave_*` rows return. Other targets
 //! get an empty table.
+#[path = "../build_mode.rs"]
+mod build_mode;
 #[path = "build/bytes.rs"]
 mod bytes;
 #[path = "build/cache.rs"]
 mod cache;
+use cache::EnvFile;
 #[path = "build/call_rows.rs"]
 mod call_rows;
 #[path = "build/checks.rs"]
@@ -34,8 +37,6 @@ mod elf;
 mod ir_key;
 #[path = "build/layout.rs"]
 mod layout;
-#[path = "../build_mode.rs"]
-mod build_mode;
 #[allow(dead_code, unused_macros)]
 #[path = "../quench-stack/src/projection.rs"]
 mod projection;
@@ -274,7 +275,7 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
         } else {
             (String::new(), rows)
         };
-        let [(_, instances), (_, call_rows)] = generated_files(out, shard);
+        let [EnvFile(_, instances), EnvFile(_, call_rows)] = generated_files(out, shard);
         fs::write(instances, generated).unwrap();
         fs::write(call_rows, calls).unwrap();
     }
@@ -308,7 +309,7 @@ fn shard_inputs(
         .enumerate()
         .map(|(shard, (family, part))| {
             let mut digest = inputs[family];
-            for (_, path) in generated_files(out, shard) {
+            for EnvFile(_, path) in generated_files(out, shard) {
                 files.add(&mut digest, &path);
             }
             ShardPlan::new(*family, digest, part)
@@ -346,10 +347,16 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
 /// and the weights beside them), and its family.
 type Instance = (String, (usize, usize), Family);
 
-fn generated_files(out: &Path, shard: usize) -> [(&'static str, PathBuf); 2] {
+type GeneratedFiles = [EnvFile<'static>; 2];
+
+fn bindings(files: &GeneratedFiles) -> impl Iterator<Item = (&'static str, &PathBuf)> {
+    files.iter().map(|EnvFile(name, path)| (*name, path))
+}
+
+fn generated_files(out: &Path, shard: usize) -> GeneratedFiles {
     [
-        (INSTANCES_VAR, out.join(format!("instances_{shard}.rs"))),
-        (CALL_ROWS_VAR, out.join(format!("call_rows_{shard}.rs"))),
+        EnvFile(INSTANCES_VAR, out.join(format!("instances_{shard}.rs"))),
+        EnvFile(CALL_ROWS_VAR, out.join(format!("call_rows_{shard}.rs"))),
     ]
 }
 

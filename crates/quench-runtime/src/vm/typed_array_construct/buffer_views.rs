@@ -40,15 +40,8 @@ impl Vm {
         let requested_length = self.buffer_view_requested_length(p, requested_length)?;
         let source = self.heap.root_value(source_root).unwrap();
         let (buffer_length, resizable) = self.buffer_source_state(p, name, source)?;
-        let length = self.buffer_view_length(
-            p,
-            name,
-            width,
-            offset,
-            buffer_length,
-            requested_length,
-            resizable,
-        )?;
+        let length = view_length(width, offset, buffer_length, requested_length, resizable)
+            .map_err(|reason| self.range_error(p, format!("{name} {reason}")))?;
         Ok(self.heap.alloc(Cell::TypedArray {
             object: Box::new(crate::heap::BufferViewObject {
                 native: crate::heap::NativeView::typed(kind),
@@ -116,46 +109,36 @@ impl Vm {
             offset_value,
             super::array_buffer::BufferIndexUse::TypedArrayByteOffset,
         )?;
-        if !offset.is_multiple_of(width) {
-            return Err(self.range_error(p, format!("{name} byte offset is out of range")));
-        }
-        Ok(offset)
+        aligned_offset(width, offset)
+            .map_err(|reason| self.range_error(p, format!("{name} {reason}")))
     }
+}
 
-    /// The element count of a typed array over a buffer of `buffer_length` bytes at `offset`: the
-    /// requested length, or the rest of the buffer, which must fit.
-    fn buffer_view_length(
-        &mut self,
-        p: &ResidualProgram,
-        name: &str,
-        width: usize,
-        offset: usize,
-        buffer_length: usize,
-        requested_length: Option<usize>,
-        resizable: bool,
-    ) -> Result<usize, JsError> {
-        if offset > buffer_length {
-            return Err(self.range_error(p, format!("{name} byte offset is out of range")));
-        }
-        if requested_length.is_none()
-            && !resizable
-            && !(buffer_length - offset).is_multiple_of(width)
-        {
-            return Err(self.range_error(
-                p,
-                format!("{name} byte length is not divisible by element size"),
-            ));
-        }
-        let length = requested_length.unwrap_or((buffer_length - offset) / width);
-        let byte_length = length
-            .checked_mul(width)
-            .ok_or_else(|| self.range_error(p, format!("{name} length is out of range")))?;
-        if offset
-            .checked_add(byte_length)
-            .is_none_or(|end| end > buffer_length)
-        {
-            return Err(self.range_error(p, format!("{name} length is out of range")));
-        }
-        Ok(length)
+/// Alignment is checked before converting the length argument.
+pub(crate) fn aligned_offset(width: usize, offset: usize) -> Result<usize, &'static str> {
+    offset
+        .is_multiple_of(width)
+        .then_some(offset)
+        .ok_or("byte offset is out of range")
+}
+
+/// Validate the span after conversions and a fresh read of the backing.
+pub(crate) fn view_length(
+    width: usize,
+    offset: usize,
+    buffer_length: usize,
+    requested_length: Option<usize>,
+    resizable: bool,
+) -> Result<usize, &'static str> {
+    let remaining = buffer_length
+        .checked_sub(offset)
+        .ok_or("byte offset is out of range")?;
+    if requested_length.is_none() && !resizable && !remaining.is_multiple_of(width) {
+        return Err("byte length is not divisible by element size");
     }
+    let capacity = remaining / width;
+    let length = requested_length.unwrap_or(capacity);
+    (length <= capacity)
+        .then_some(length)
+        .ok_or("length is out of range")
 }

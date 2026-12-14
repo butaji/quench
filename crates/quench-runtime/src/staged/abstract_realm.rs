@@ -28,7 +28,7 @@ pub(super) enum Parent {
 
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
     match (allocation, position) {
-        (_, Position::View(..)) => Parent::Opaque,
+        (_, Position::View(..) | Position::Backing(_)) => Parent::Opaque,
         (_, Position::Intrinsic(Holder::ObjectPrototype)) => Parent::End,
         (_, Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype)) => {
             Parent::Opaque
@@ -70,7 +70,7 @@ fn function_holder(holder: Holder) -> bool {
     matches!(holder.global(), Some(Global::Constructor(..)))
 }
 
-fn constant_slot(number: Value) -> Slot {
+pub(super) fn constant_slot(number: Value) -> Slot {
     let (value, ty) = constant_word(Constant::untyped(number));
     Slot { value, ty }
 }
@@ -96,8 +96,8 @@ impl Abstract {
             .get(atom as usize)
             .cloned()
             .unwrap_or_default();
-        if let Position::View(_, _, native) = position {
-            return self.view_geometry(site, native, &name).map_or(Slot::ANY, constant_slot);
+        if let Position::View(_, _, native, _) = position {
+            return self.view_geometry(site, native, &name).unwrap_or(Slot::ANY);
         }
         if let Some(own) = self.realm_own(site, (position, allocation), (atom, &name)) {
             return own;

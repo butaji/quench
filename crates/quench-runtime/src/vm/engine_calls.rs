@@ -194,7 +194,6 @@ crate::vm::layer_hooks::engine_hooks! {
         pending: &mut Vec<PendingGeneralCall>,
     ) -> Result<JobEnd, JobResume>;
     safe fn quench_engine_vm_report_lane_plan(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_rebind_lane_field_entries(this: &Vm) -> ();
     safe fn quench_engine_vm_finish_lane_callback(
         this: &mut Vm,
         prepared: PreparedLaneCallback,
@@ -258,7 +257,6 @@ crate::vm::layer_hooks::engine_hooks! {
         direct: &[DirectCallee],
         live: &dyn Fn(Value) -> bool,
     ) -> bool;
-    safe fn quench_engine_fn_jit_wasm_selective_enabled() -> bool;
     safe fn quench_engine_fn_candidate_rejection_reason(
         program: &ResidualProgram,
         function_id: u32,
@@ -315,11 +313,6 @@ pub fn names_dead_callee(
     live: &dyn Fn(Value) -> bool,
 ) -> bool {
     quench_engine_fn_names_dead_callee(inlined, direct, live)
-}
-
-#[inline(always)]
-pub fn jit_wasm_selective_enabled() -> bool {
-    quench_engine_fn_jit_wasm_selective_enabled()
 }
 
 #[inline(always)]

@@ -17,7 +17,7 @@ pub(super) struct Shard {
     pub(super) args: Vec<String>,
     fingerprint: String,
     history: cache::History,
-    pub(super) envs: [(&'static str, PathBuf); 2],
+    pub(super) envs: GeneratedFiles,
     /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
     pub(super) weight: usize,
     /// `OUT_DIR/rows_<cpu>_<shard>`: the stem of its IR, its key and its rustc's peak memory.

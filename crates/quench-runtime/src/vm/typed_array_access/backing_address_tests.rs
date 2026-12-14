@@ -3,7 +3,7 @@ use super::*;
 fn observed_alignment_accounts_owned_bytes_once_and_preserves_original_store() {
     let mut vm = Vm::new(crate::SystemHost);
     let program = crate::Engine::specialize("0;", "alignment-owner.js").unwrap();
-    vm.execute(&program).unwrap();
+    vm.initialize(&program).unwrap();
     let buffer = vm.new_fixed_array_buffer(&program, 4096, false).unwrap();
     let root = vm.heap.root(buffer);
     let accounted = vm.heap.stats().5;

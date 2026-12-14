@@ -72,22 +72,28 @@ impl Vm {
             }) => length.within(offset, kind.width(), bytes.len()),
             _ => None,
         };
-        Some(match native {
-            Native::TypedArrayBufferGetter => buffer,
-            _ => geometry_value(native, kind, offset, view_length)?,
-        })
+        geometry_value(
+            native,
+            kind,
+            offset,
+            view_length,
+            || buffer,
+            std::convert::identity,
+        )
     }
 }
 
-/// A numeric accessor of a view. A detached or out-of-bounds view
-/// reports zero for each dimension. Buffer identity is a separate read.
-pub(crate) fn geometry_value(
+/// Detached and out-of-bounds views retain buffer identity and report zero dimensions.
+pub(crate) fn geometry_value<T>(
     native: Native,
     kind: TypedArrayKind,
     offset: usize,
     length: Option<usize>,
-) -> Option<Value> {
-    Some(match (native, length) {
+    buffer: impl FnOnce() -> T,
+    number: impl FnOnce(Value) -> T,
+) -> Option<T> {
+    Some(number(match (native, length) {
+        (Native::TypedArrayBufferGetter, _) => return Some(buffer()),
         (Native::TypedArrayByteOffsetGetter, Some(_)) => Value::number(offset as f64),
         (Native::TypedArrayLengthGetter, Some(n)) => Value::length(n),
         (Native::TypedArrayByteLengthGetter, Some(n)) => Value::number((n * kind.width()) as f64),
@@ -98,5 +104,5 @@ pub(crate) fn geometry_value(
             None,
         ) => Value::number(0.0),
         _ => return None,
-    })
+    }))
 }

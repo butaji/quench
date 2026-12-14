@@ -1,7 +1,7 @@
 //! Language-subset regressions, once an integration test binary that compiled its own VM.
 
-use crate::test_host::TestHost;
-use crate::{Engine, Runtime};
+use quench_runtime::test_host::TestHost;
+use quench_runtime::{Engine, Runtime};
 mod bindings_and_eval;
 mod closure_environments;
 mod compiled_functions;
@@ -14,7 +14,7 @@ mod typed_array_access;
 mod private_names;
 
 pub(crate) fn output(source: &str) -> Vec<String> {
-    crate::test_host::on_worker_stack(|| {
+    quench_runtime::test_host::on_worker_stack(|| {
         let (host, program) = (
             TestHost::default(),
             Engine::specialize(source, "test.js").unwrap(),

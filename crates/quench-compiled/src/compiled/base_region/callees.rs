@@ -212,29 +212,12 @@ pub fn is_method_call(instruction: WideInstruction) -> bool {
     RowFacts::of(instruction).method_call && CallForm::of(instruction) == Some(CallForm::Stepped)
 }
 
-/// The callee the call site `instruction` makes calls, if its body's call chain makes it: the
-/// latest its site reached.
-fn called(instruction: WideInstruction, site: &DirectCandidates) -> Option<&DirectCallee> {
-    site.first().filter(|_| chains(instruction))
-}
-
 /// Every callee the call site `instruction` reached, latest first, if its body's call chain makes it.
 fn reached(instruction: WideInstruction, site: &DirectCandidates) -> &[DirectCallee] {
     if chains(instruction) { site } else { &[] }
 }
 
 impl Callees {
-    /// The function each call site of `code` was recorded calling (`candidates`, by PC).
-    pub fn recorded(
-        code: &[WideInstruction],
-        candidates: &[DirectCandidates],
-    ) -> Vec<Option<quench_runtime::value::Value>> {
-        code.iter()
-            .zip(candidates)
-            .map(|(instruction, site)| called(*instruction, site).map(|callee| callee.callee))
-            .collect()
-    }
-
     /// The callee each call site of `code` calls (`candidates`, by PC), `body_of` the function it
     /// runs, and `stable` the Stable fact holding it by PC.
     pub fn of(

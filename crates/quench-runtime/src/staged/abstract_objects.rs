@@ -32,7 +32,8 @@ pub enum Position {
     Allocation(u32, u32),
     Construction(u32, u32),
     /// A length overload allocates its own backing at this construction site.
-    View(u32, u32, Native),
+    View(u32, u32, Native, Option<Site>),
+    Backing(Site),
     /// Different divisions of one loader call can instantiate different bodies.
     Chunk(u32, u32, u32),
     Prototype(Site),
@@ -57,7 +58,7 @@ pub const TIME_VALUE: u32 = u32::MAX - 2;
 #[derive(Default)]
 pub struct Objects {
     key_rule: crate::bytecode::KeyRule,
-    pub(super) views: HashMap<Site, Option<usize>>,
+    pub(super) views: HashMap<Site, views::View>,
     pub(super) virtual_views: crate::bitset::BitSet,
     pub(super) exposed_view_prototype: bool,
     rest: HashMap<Site, Vec<Slot>>,

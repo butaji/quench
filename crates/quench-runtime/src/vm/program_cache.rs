@@ -277,7 +277,7 @@ impl Vm {
     pub(in crate::vm) fn field_caches_moved(&mut self) {
         self.cache_epochs.bump_field_entries();
         self.refresh_active_field_entries();
-        self.rebind_lane_field_entries();
+        layer_hooks::rebind_lane_field_entries(self);
     }
 
     /// Constant `index` of the active program.

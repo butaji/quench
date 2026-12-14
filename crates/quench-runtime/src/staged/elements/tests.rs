@@ -7,6 +7,24 @@ use super::*;
 use crate::Value;
 use crate::heap::ElementArena;
 
+#[test]
+fn dense_headers_keep_origin_independent_of_length_and_encoding() {
+    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
+
+    let mut stage = Concrete::new(std::ptr::null());
+    for origin in [Origin::Zero, Origin::One] {
+        for encoding in [0, NARROW_LEN, DOUBLE_LEN] {
+            for length in [0, 1, !LEN_FLAGS_MASK] {
+                let header = length | encoding | origin.header_bits();
+                assert_eq!(
+                    length_and_origin(&mut stage, u64::from(header)),
+                    (u64::from(length), origin.base() as u64)
+                );
+            }
+        }
+    }
+}
+
 fn span_keys() -> [Value; 14] {
     [
         Value::integer(i32::MIN),

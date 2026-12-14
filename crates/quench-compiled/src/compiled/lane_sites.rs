@@ -1,5 +1,6 @@
 //! What a lane unit's by-name loads read at compile time: the global scope's bindings.
 use super::*;
+#[quench_macros::test_visible]
 #[path = "lane_sites/code_flow.rs"]
 mod code_flow;
 #[path = "lane_sites/global_stores.rs"]
@@ -17,6 +18,12 @@ use super::base_region::callees::Held;
 use quench_runtime::vm::global_facts::{
     GlobalRead, GlobalReads, GlobalSlot, GlobalTable, ReceiverLink, StableCell, scalar_native,
 };
+
+type NativeMember = (
+    quench_runtime::value::Value,
+    quench_runtime::tier_surface::Native,
+    u32,
+);
 
 #[quench_macros::ext(CompiledLaneSitesVm)]
 impl Vm {
@@ -94,23 +101,17 @@ impl Vm {
         table: GlobalTable,
     ) -> GlobalReads {
         let reads = self.global_reads_in_lane(program, function, unit);
-        let loads: Vec<(usize, GlobalRead)> = reads
-            .range(0..=usize::MAX)
-            .map(|(pc, read)| (pc, *read))
-            .collect();
+        let loads = reads.range(0..=usize::MAX).map(|(pc, read)| (pc, *read));
         match table {
             GlobalTable::Lane => loads
-                .into_iter()
                 .map(|(pc, read)| (pc, self.native_read_in_lane(unit, pc, read)))
                 .collect(),
             GlobalTable::Base => {
                 let stores = self.lexical_stores(program, function, unit);
                 let lexical = lexical_loads(self, program, function, unit);
-                let held = held_objects(&loads);
                 loads
-                    .into_iter()
                     .map(|(pc, read)| {
-                        let read = if held.contains(&pc) {
+                        let read = if held_object(&reads, pc, read) {
                             read
                         } else {
                             self.slot_load(unit, pc, read)
@@ -231,27 +232,31 @@ impl Vm {
                     .contains(&self.atom_name(atom)))
     }
 
-    /// What each call site's callee register holds, by PC: the Stable global cell its by-name read took, where that read
-    /// is the register's only definition reaching the call and the cell holds the function the site recorded (`recorded`,
-    /// by PC); or the body's own depth-0 capture of a declaration nothing writes, which the body's entry checks against
-    /// the recorded function (`Held::Captured`). Code that folds the callee holds the fact and tests nothing at the call.
-    pub fn stable_callees(
+    /// Resolve each plain call's source once for both held identities and guarded native members.
+    /// A captured declaration is checked on entry, a stable global is held by its cell dependency.
+    pub fn callee_facts(
         &mut self,
         program: &ResidualProgram,
         function: u32,
         code: &[quench_runtime::bytecode::WideInstruction],
-        recorded: &[Option<quench_runtime::value::Value>],
-    ) -> Vec<Option<Held>> {
-        let entered = branch_targets(code);
-        recorded
-            .iter()
-            .enumerate()
-            .map(|(call, callee)| {
-                let callee = (*callee)?;
-                let load = code[straight_definition(code, &entered, call)?];
-                self.callee_held_by(program, function, load, callee)
+        candidates: &[DirectCandidates],
+    ) -> (Vec<Option<Held>>, Vec<Option<NativeMember>>) {
+        let entered = branch_targets(&program.function(function as usize).handlers, code);
+        (0..code.len())
+            .map(|call| {
+                let Some(source) = straight_definition(code, &entered, call) else {
+                    return (None, None);
+                };
+                let held = candidates
+                    .get(call)
+                    .and_then(|site| site.first())
+                    .and_then(|target| {
+                        self.callee_held_by(program, function, code[source], target.callee)
+                    });
+                let member = self.native_member_callee(program, function, code, &entered, source);
+                (held, member)
             })
-            .collect()
+            .unzip()
     }
 
     /// What a call site's callee register holds, where `load` defines it and the site recorded `callee`: the
@@ -286,11 +291,7 @@ impl Vm {
         code: &[quench_runtime::bytecode::WideInstruction],
         entered: &quench_runtime::bitset::BitSet,
         member: usize,
-    ) -> Option<(
-        quench_runtime::value::Value,
-        quench_runtime::tier_surface::Native,
-        u32,
-    )> {
+    ) -> Option<NativeMember> {
         if let Some(GlobalRead::NativeMember {
             value,
             native,

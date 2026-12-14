@@ -202,24 +202,6 @@ pub use api::{
     SourceStackFrame, SynchronousModule, UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType, wrapper_origin,
 };
 
-#[cfg(test)]
-#[doc(hidden)]
-pub mod cross_program_call_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod eval_name_scope_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod host_stack_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod string_parts_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod subset_scope_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod subset_tests;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_host;

@@ -441,4 +441,4 @@ mod restored_codes;
 use restored_codes::validate_restored_codes;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -1,7 +1,7 @@
 use super::*;
 
 /// `heap` written as a snapshot and read back under the default policy.
-fn snapshot_round_trip(heap: &Heap) -> Heap {
+pub(in crate::heap) fn snapshot_round_trip(heap: &Heap) -> Heap {
     let mut writer = crate::snapshot::Writer::new();
     heap.write_snapshot(&mut writer).unwrap();
     let bytes = writer.finish();
@@ -140,4 +140,26 @@ fn small_strings_survive_a_snapshot_as_their_text() {
         text_of(&restored, outer),
         "-1.5a prefix long enough 25 and a suffix"
     );
+}
+
+#[test]
+fn rare_free_list_round_trips_without_consuming_the_next_field() {
+    let mut extras = ExtrasArena::default();
+    let first = extras.alloc().unwrap();
+    let second = extras.alloc().unwrap();
+    extras.rare_mut(first);
+    extras.rare_mut(second);
+    extras.release(second);
+    extras.release(first);
+
+    let mut writer = Writer::new();
+    write_rare_table(&mut writer, &extras).unwrap();
+    writer.u32(u32::MAX);
+    let bytes = writer.finish();
+    let mut reader = Reader::new(&bytes, None).unwrap();
+    let mut restored = ExtrasArena::default();
+    read_rare_table(&mut reader, &mut restored).unwrap();
+    assert_eq!(restored.rare_free(), extras.rare_free());
+    assert_eq!(reader.u32().unwrap(), u32::MAX);
+    reader.finish().unwrap();
 }

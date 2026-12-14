@@ -281,3 +281,45 @@ fn an_alias_only_carrying_a_view_to_a_getter_needs_no_storage() {
     assert!(effects().any(|e| matches!(e, Effect::Constant(n) if n.as_number() == Some(18.0))));
     assert!(!effects().any(|e| matches!(e, Effect::FreshView(_))));
 }
+
+#[test]
+fn window_elision_is_atomic_per_backing() {
+    for (observation, allocations) in [
+        ("return b.length;", 0),
+        ("return b;", 2),
+        ("throw b.buffer;", 2),
+        ("a[0] = 7; return b.length;", 2),
+        ("b[0] = 7; return a.length;", 2),
+    ] {
+        let bodies = project(&format!("function f() {{
+            const a = new Uint8Array(16);
+            const buffer = a.buffer;
+            const b = new Int32Array(buffer, 4, 2);
+            {observation}
+        }} f();"));
+        let rows = bodies.iter().flatten().flat_map(|body| body.before.iter().flatten());
+        assert_eq!(rows.filter(|row| matches!(row.effect, Some(Effect::FreshView(_)))).count(), allocations, "{observation}");
+    }
+}
+
+#[test]
+fn copy_demand_flows_only_toward_inputs() {
+    for (observation, allocations) in [
+        ("return c.byteLength;", 0),
+        ("return a;", 1),
+        ("return b;", 2),
+        ("return c;", 3),
+        ("c[0] = 2; return a.length;", 3),
+        ("b[0] = 2; return c.length;", 2),
+    ] {
+        let bodies = project(&format!("function f() {{
+            const a = new Uint8Array(16);
+            const b = new Float32Array(a);
+            const c = new Int16Array(b);
+            {observation}
+        }} f();"));
+        let rows = bodies.iter().flatten().flat_map(|body| body.before.iter().flatten());
+        let remaining = rows.filter(|row| matches!(row.effect, Some(Effect::FreshView(_))));
+        assert_eq!(remaining.count(), allocations, "{observation}");
+    }
+}

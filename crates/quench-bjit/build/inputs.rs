@@ -45,7 +45,7 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
 pub(super) struct Discovery {
     deps: PathBuf,
     args: Vec<String>,
-    generated: [(&'static str, PathBuf); 2],
+    generated: GeneratedFiles,
 }
 
 impl Discovery {
@@ -91,7 +91,7 @@ impl Discovery {
             .args(&self.args)
             .args(["--emit=dep-info", "-o"])
             .arg(&self.deps)
-            .envs(self.generated.iter().map(|(name, path)| (name, path)))
+            .envs(bindings(&self.generated))
             .status()
             .ok()?;
         if !status.success() {
