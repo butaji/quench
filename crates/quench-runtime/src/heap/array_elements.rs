@@ -318,6 +318,20 @@ impl ArrayElements {
         // SAFETY: as in `from_raw_ref`; the caller holds the word uniquely.
         unsafe { &mut *raw.cast::<Self>() }
     }
+
+    /// The backing an extras record's `elements` word names, borrowed in place.
+    #[inline(always)]
+    pub(in crate::heap) fn from_record(raw: &u32) -> &Self {
+        // SAFETY: `ArrayElements` is a transparent `u32` run id, as the record's word is.
+        unsafe { &*std::ptr::from_ref(raw).cast::<Self>() }
+    }
+
+    /// `from_record`, mutably.
+    #[inline(always)]
+    pub(in crate::heap) fn from_record_mut(raw: &mut u32) -> &mut Self {
+        // SAFETY: as in `from_record`; `&mut` makes the borrow unique.
+        unsafe { &mut *std::ptr::from_mut(raw).cast::<Self>() }
+    }
 }
 
 /// An array record keeps its elements' run id as a raw word where it has no extras

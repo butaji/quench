@@ -242,8 +242,8 @@ impl Object {
     }
 
     /// This prototype's subject in its heap's dependency table (`Heap::mark_prototype`).
-    pub(crate) fn watch_as(&mut self, extras: &mut ExtrasArena, watch: super::dependencies::Watch) {
-        self.rare_mut(extras).watch = watch;
+    pub(crate) fn watch_as(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, watch: super::dependencies::Watch) {
+        self.rare_mut(extras, elements).watch = watch;
     }
 
     #[quench_macros::test_visible]
@@ -303,8 +303,13 @@ impl Object {
 
     /// Construction before publication has no shape dependents.
     #[inline(always)]
-    pub(super) fn initialize_properties(&mut self, properties: ValueVec, extras: &mut ExtrasArena) {
-        self.materialize_inline_array_elements();
+    pub(super) fn initialize_properties(
+        &mut self,
+        properties: ValueVec,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) {
+        self.materialize_inline_array_elements(elements);
         let (start, auxiliary) = properties.into_parts();
         // Exotic access is a fact of the object, not of the storage that replaces its own.
         // A storage change ends the object's constancy (`note_constant_write`): its readers
@@ -504,11 +509,16 @@ impl Object {
     }
 
     #[inline]
-    pub(super) fn set_storage_position(&mut self, records: &mut ExtrasArena, position: u32) {
+    pub(super) fn set_storage_position(
+        &mut self,
+        records: &mut ExtrasArena,
+        elements: &mut ElementArena,
+        position: u32,
+    ) {
         if let Some(record) = self.extras_mut_existing(records) {
             record.arena_start = position;
         } else if self.meta() & OBJECT_ARRAY != 0 && self.array_store_needs_extras(position) {
-            self.extras_mut(records).arena_start = position;
+            self.extras_mut(records, elements).arena_start = position;
         } else {
             self.payload = u64::from(position);
         }

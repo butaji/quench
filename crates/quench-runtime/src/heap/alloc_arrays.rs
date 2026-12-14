@@ -34,21 +34,21 @@ impl Heap {
         self.alloc_array(array)
     }
 
-    /// `ArrayObject::new` of `object` and `elements`, with the extras arena this heap owns.
+    /// `ArrayObject::new` of `object` and `elements`, with the arenas this heap owns.
     pub(crate) fn new_array(&mut self, object: Object, elements: impl Into<ArrayElements>) -> ArrayObject {
-        ArrayObject::new(object, elements, &mut self.extras_arena)
+        ArrayObject::new(object, elements, &mut self.extras_arena, &mut self.element_arena)
     }
 
-    /// `ArrayObject::fresh` of `prototype` and `elements`, with the extras arena this heap owns.
+    /// `ArrayObject::fresh` of `prototype` and `elements`, with the arenas this heap owns.
     pub(crate) fn fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> ArrayObject {
-        ArrayObject::fresh(prototype, elements, &mut self.extras_arena)
+        ArrayObject::fresh(prototype, elements, &mut self.extras_arena, &mut self.element_arena)
     }
 
     /// `alloc_array` of a fresh array (`ArrayObject::fresh`) of `prototype` and `elements`,
     /// with the prototype as given rather than decoded back from the header.
     #[inline(always)]
     pub(crate) fn alloc_fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> Value {
-        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
+        let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
     }
 
@@ -69,7 +69,8 @@ impl Heap {
     #[inline(always)]
     pub(super) fn alloc_admitted_array(&mut self, object: ArrayObject, prototype: Value) -> Value {
         self.mark_prototype(prototype);
-        self.charge_array_payload(array_payload_bytes(&object, &self.extras_arena));
+        let bytes = array_payload_bytes(&object, &self.extras_arena, &self.element_arena);
+        self.charge_array_payload(bytes);
         let Some(record_id) = self.array_records.bump_id(&mut self.allocated) else {
             panic!("array records exhausted: the array space holds 2^30 records");
         };
@@ -78,15 +79,9 @@ impl Heap {
         Value::direct_array(record_id)
     }
 
-    /// A young run for the `len` elements of an array record the caller makes before any
-    /// collection (`ValueArena::young_elements`, `ArrayElements::young`).
-    #[inline(always)]
-    pub(crate) fn young_elements(&mut self, len: usize) -> Option<std::ptr::NonNull<Value>> {
-        self.properties.young_elements(len)
-    }
-
     /// A new array of `prototype`, with no properties, of the `len` elements `element` gives
-    /// for each index, which a young run holds where it can (`ValueArena::young_elements`).
+    /// for each index, as a young run (`ArrayElements::young`) until a write or a collection
+    /// makes it the array's own.
     #[inline(always)]
     pub(crate) fn alloc_literal_array(
         &mut self,
@@ -94,12 +89,8 @@ impl Heap {
         len: usize,
         element: impl FnMut(usize) -> Value,
     ) -> Value {
-        let elements = match self.properties.young_elements(len) {
-            // SAFETY: the run is the nursery's and nothing else's; the record follows at once.
-            Some(run) => unsafe { ArrayElements::young(run, len, element) },
-            None => ArrayElements::from_fn(len, element),
-        };
-        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
+        let elements = ArrayElements::young(&mut self.element_arena, len, element);
+        let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
     }
 
@@ -109,27 +100,21 @@ impl Heap {
     /// the backing once (`ArrayElements::make_mut`).
     #[inline(always)]
     pub(crate) fn alloc_holes_array(&mut self, prototype: Value, len: usize) -> Value {
-        let elements = ArrayElements::double_holes(len);
-        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
+        let elements = ArrayElements::double_holes(&mut self.element_arena, len);
+        let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
     }
 
     /// A new array of `prototype`, with no properties, whose elements are the values of `parts`
-    /// in order, copied once into a young run where one is free (`alloc_literal_array`), else
-    /// into one allocation of the total length.
+    /// in order, copied once into a young run (`ArrayElements::young_from_parts`).
     #[inline(always)]
     pub(crate) fn alloc_literal_array_from_parts(
         &mut self,
         prototype: Value,
         parts: &[&[Value]],
     ) -> Value {
-        let len: usize = parts.iter().map(|part| part.len()).sum();
-        let elements = match self.properties.young_elements(len) {
-            // SAFETY: the run is the nursery's and nothing else's; the record follows at once.
-            Some(run) => unsafe { ArrayElements::young_from_parts(run, parts) },
-            None => ArrayElements::from_parts(parts),
-        };
-        let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena);
+        let elements = ArrayElements::young_from_parts(&mut self.element_arena, parts);
+        let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
     }
 

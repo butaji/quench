@@ -5,6 +5,7 @@ use super::*;
 struct CellRelease<'heap> {
     properties: &'heap mut ValueArena,
     extras: &'heap mut ExtrasArena,
+    elements: &'heap mut ElementArena,
     external_bytes: &'heap mut usize,
     payload_bytes: &'heap mut usize,
     abandoned_contexts: &'heap mut AbandonedHostContexts,
@@ -22,6 +23,7 @@ struct FreeSlotLists<'heap> {
 struct SweepSettlement<'heap> {
     properties: &'heap mut ValueArena,
     extras: &'heap mut ExtrasArena,
+    elements: &'heap mut ElementArena,
     external_bytes: &'heap mut usize,
     abandoned_contexts: &'heap mut AbandonedHostContexts,
     free_by_slab: &'heap mut Vec<FreeSlotBitmap>,
@@ -121,7 +123,7 @@ impl SweepSettlement<'_> {
             self.list_free_slab(slab, &free_slots, released_properties, external_bytes);
         }
         for record in released_extras {
-            self.extras.release(record);
+            release_extras_record(record, self.extras, self.elements);
         }
         for cell in rc_cells {
             cell.drop_on_owner();
@@ -165,6 +167,7 @@ impl Heap {
         let mut settlement = SweepSettlement {
             properties: &mut self.properties,
             extras: &mut self.extras_arena,
+            elements: &mut self.element_arena,
             external_bytes: &mut self.external_bytes,
             abandoned_contexts: &mut self.abandoned_contexts,
             free_by_slab: &mut self.free_by_slab,
@@ -247,6 +250,7 @@ impl<'heap> SerialSweep<'heap> {
             release: CellRelease {
                 properties: &mut heap.properties,
                 extras: &mut heap.extras_arena,
+                elements: &mut heap.element_arena,
                 external_bytes: &mut heap.external_bytes,
                 payload_bytes: &mut heap.payload_bytes,
                 abandoned_contexts: &mut heap.abandoned_contexts,
@@ -341,7 +345,7 @@ impl CellRelease<'_> {
             self.abandoned_contexts.abandon(&promise.record);
         }
         if let Some(object) = cell.object() {
-            object.release_storage(self.properties, self.extras);
+            object.release_storage(self.properties, self.extras, self.elements);
         }
     }
 }

@@ -88,7 +88,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let (mut live_count, mut freed_count) = (0, 0);
         for block_index in 0..self.blocks.len() {
             for word_index in 0..BLOCK_WORDS {
-                self.warm_ahead(block_index, word_index);
                 let (live, freed) = self.sweep_word(
                     block_index,
                     word_index,

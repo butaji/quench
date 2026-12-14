@@ -135,8 +135,8 @@ impl ArrayElements {
         }
     }
 
-    /// Gives up this owner of the backing; the last one frees its run. Young and empty runs
-    /// count no owner, so no release frees them (`ElementArena::release`).
+    /// Gives up this owner of the backing; the last one frees its run. A young run's one holder
+    /// frees it, and the shared empty runs are never freed (`ElementArena::release`).
     #[inline]
     pub(crate) fn release(self, arena: &mut ElementArena) {
         arena.release(self.run);

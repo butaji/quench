@@ -19,6 +19,7 @@ impl ArrayObject {
         prototype: Value,
         elements: super::ArrayElements,
         extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> Self {
         // The layout depends on the prototype alone: the last one's is kept, so a run of new
         // arrays (every literal of one realm) interns nothing.
@@ -37,7 +38,7 @@ impl ArrayObject {
             }
         } else {
             let mut object = Object::from_header(meta, 0, 0);
-            object.initialize_properties(ValueVec::new(), extras);
+            object.initialize_properties(ValueVec::new(), extras, arena);
             // SAFETY: as above.
             unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (meta, object.layout) };
             object
@@ -70,6 +71,7 @@ impl ArrayObject {
         mut object: Object,
         elements: impl Into<super::ArrayElements>,
         extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> Self {
         let elements = elements.into();
         // Without extras before or after, the array form is a function of the object's layout
@@ -95,7 +97,7 @@ impl ArrayObject {
             object.payload = u64::from(EMPTY_POSITION);
             return Self::attach(object, elements, extras);
         }
-        let object = Self::array_form(object, extras);
+        let object = Self::array_form(object, extras, arena);
         if plain && !object.has_extras() {
             debug_assert_eq!({ object.payload }, u64::from(EMPTY_POSITION));
             // SAFETY: as above.
@@ -105,7 +107,11 @@ impl ArrayObject {
     }
 
     /// `object` in the array form `new` gives it.
-    pub(super) fn array_form(mut object: Object, extras: &mut ExtrasArena) -> Object {
+    pub(super) fn array_form(
+        mut object: Object,
+        extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
+    ) -> Object {
         // Read as a plain object until its storage takes the array form below.
         object.set_meta(object.meta() & !OBJECT_ARRAY);
         // Array objects keep named properties in the arena; a fresh object has none inline.
@@ -119,11 +125,11 @@ impl ArrayObject {
             let mut properties = ValueVec::new();
             properties.set_auxiliary(current.auxiliary());
             properties.preserve_integrity_from(current);
-            object.initialize_properties(properties, extras);
+            object.initialize_properties(properties, extras, arena);
         }
         // An array without extras holds no property store (`set_storage_position`).
         if !object.has_extras() && object.array_store_needs_extras(object.payload as u32) {
-            object.extras_mut(extras);
+            object.extras_mut(extras, arena);
         }
         object.set_meta(object.meta() | OBJECT_ARRAY);
         object
@@ -138,7 +144,7 @@ impl ArrayObject {
     ) -> Self {
         debug_assert!(object.is_array());
         match object.extras_mut_existing(extras) {
-            Some(record) => record.elements = elements,
+            Some(record) => record.elements = elements.run().raw(),
             None => {
                 debug_assert!(object.payload == u64::from(EMPTY_POSITION));
                 object.payload = elements.into_raw();
@@ -169,13 +175,18 @@ impl ArrayObject {
     }
 
     #[inline]
-    pub(crate) fn element_len(&self, extras: &ExtrasArena) -> usize {
-        self.object.element_len_where(true, extras)
+    pub(crate) fn element_len(&self, extras: &ExtrasArena, arena: &ElementArena) -> usize {
+        self.object.element_len_where(true, extras, arena)
     }
 
     #[inline]
-    pub(crate) fn element_at(&self, slot: usize, extras: &ExtrasArena) -> Option<Value> {
-        self.object.element_at_where(true, slot, extras)
+    pub(crate) fn element_at(
+        &self,
+        slot: usize,
+        extras: &ExtrasArena,
+        arena: &ElementArena,
+    ) -> Option<Value> {
+        self.object.element_at_where(true, slot, extras, arena)
     }
 
     #[inline]
@@ -187,13 +198,13 @@ impl ArrayObject {
     }
 
     #[inline]
-    pub(crate) fn holds_only_int32_elements(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn holds_only_int32_elements(&self, extras: &ExtrasArena, arena: &ElementArena) -> bool {
         if self.is_inline_elements() {
             self.inline_narrow_elements()
                 .iter()
                 .all(|word| word & crate::staged::value_encoding::NARROW_INTEGER_FLAG != 0)
         } else {
-            self.elements(extras).holds_only_int32()
+            self.elements(extras).holds_only_int32(arena)
         }
     }
 
@@ -203,8 +214,8 @@ impl ArrayObject {
     }
 
     #[inline]
-    pub(crate) fn materialize_inline_elements(&mut self) {
-        self.object.materialize_inline_array_elements();
+    pub(crate) fn materialize_inline_elements(&mut self, arena: &mut ElementArena) {
+        self.object.materialize_inline_array_elements(arena);
     }
 
     #[inline(always)]
@@ -247,36 +258,44 @@ impl ArrayObject {
             || self.object.payload == super::array_elements::empty_one_based_header_word()
     }
 
-    /// Whether a dead array owns anything its drop frees: extras, or an element allocation
-    /// it counts among its backing's owners. Inline elements, young runs and empty headers need none.
-    #[inline]
-    pub(crate) fn needs_drop(&self, extras: &ExtrasArena) -> bool {
-        !self.is_inline_elements()
-            && (self.object.has_extras() || self.elements(extras).owner_count() != 0)
+    /// Releases what a dead array owns, its backing's owner and its extras record, as its
+    /// sweep does. Inline elements, young runs and empty headers own nothing to give up.
+    pub(crate) fn release_owned(&self, extras: &mut ExtrasArena, arena: &mut ElementArena) {
+        if self.is_inline_elements() {
+            return;
+        }
+        match self.object.extras_id() {
+            Some(id) => super::object_storage::release_extras_record(id, extras, arena),
+            None => {
+                // SAFETY: without extras, the payload word is the backing this array owns.
+                let backing = unsafe { super::ArrayElements::from_raw(self.object.payload) };
+                backing.release(arena);
+            }
+        }
     }
 
     /// `ArrayElements::survive_nursery`: the same values, so no proof or dependent retires.
-    pub(crate) fn survive_nursery(&mut self, extras: &mut ExtrasArena) {
+    pub(crate) fn survive_nursery(&mut self, extras: &mut ExtrasArena, arena: &mut ElementArena) {
         if !self.is_inline_elements() {
-            self.elements_raw_mut(extras).survive_nursery();
+            self.elements_raw_mut(extras).survive_nursery(arena);
         }
     }
 
     /// `ArrayElements::widen`: the same values, so no dependent retires; a proof of the
     /// narrow backing proves no index (`ArrayStorageProofs::prove`), so none reads it.
     #[inline]
-    pub(crate) fn widen_elements(&mut self, extras: &mut ExtrasArena) {
-        if !self.is_inline_elements() && self.elements(extras).is_encoded() {
-            self.elements_raw_mut(extras).widen();
+    pub(crate) fn widen_elements(&mut self, extras: &mut ExtrasArena, arena: &mut ElementArena) {
+        if !self.is_inline_elements() && self.elements(extras).is_encoded(arena) {
+            self.elements_raw_mut(extras).widen(arena);
         }
     }
 
     /// `ArrayElements::narrow_in_place`: the same values, so no proof or dependent retires.
-    pub(crate) fn narrow_elements(&mut self, extras: &mut ExtrasArena) -> usize {
+    pub(crate) fn narrow_elements(&mut self, extras: &mut ExtrasArena, arena: &mut ElementArena) -> usize {
         if self.is_inline_elements() {
             0
         } else {
-            self.elements_raw_mut(extras).narrow_in_place()
+            self.elements_raw_mut(extras).narrow_in_place(arena)
         }
     }
 
@@ -289,37 +308,28 @@ impl ArrayObject {
         index: usize,
         value: Value,
         extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> bool {
         self.object
-            .replace_element_in_place_where(true, index, value, extras)
+            .replace_element_in_place_where(true, index, value, extras, arena)
     }
 }
 
 impl ArrayObject {
-    /// A copy of this array: its object (`Object::duplicate`), and its backing, which a copy without
-    /// extras owns in its payload word.
-    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena) -> Self {
+    /// A copy of this array: its object (`Object::duplicate`), and its backing, which the copy
+    /// takes an owner of (`ArrayElements::retain`). A copy with extras copies their record's
+    /// `elements` word, so it takes the owner there.
+    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena, arena: &mut ElementArena) -> Self {
         let mut object = self.object.duplicate(extras);
         if self.is_inline_elements() {
             object.payload = self.object.payload;
-        } else if !object.has_extras() {
-            object.payload = self.elements(extras).clone().into_raw();
+        } else if let Some(id) = object.extras_id() {
+            let shared = super::ArrayElements::from_record(&extras.record(id).elements).retain(arena);
+            extras.record_mut(id).elements = shared.run().raw();
+        } else {
+            object.payload = self.elements(extras).retain(arena).into_raw();
         }
         Self { object }
-    }
-}
-
-impl Drop for ArrayObject {
-    fn drop(&mut self) {
-        if self.is_inline_elements() {
-            return;
-        }
-        // Extras drop their backing with the object; without them, the payload word owns it.
-        if !self.object.has_extras() {
-            // SAFETY: the payload word is the backing this array owns, taken once here.
-            drop(unsafe { super::ArrayElements::from_raw(self.object.payload) });
-            self.object.payload = u64::from(EMPTY_POSITION);
-        }
     }
 }
 
@@ -391,11 +401,16 @@ impl Object {
 
     /// The length of its dense element storage, safe for both backed and inline arrays.
     #[inline(always)]
-    pub(crate) fn element_len_where(&self, array: bool, extras: &ExtrasArena) -> usize {
+    pub(crate) fn element_len_where(
+        &self,
+        array: bool,
+        extras: &ExtrasArena,
+        arena: &ElementArena,
+    ) -> usize {
         if array && self.is_inline_array_elements() {
             self.inline_element_len()
         } else {
-            self.elements_where(array, extras).len()
+            self.elements_where(array, extras).len(arena)
         }
     }
 
@@ -406,11 +421,12 @@ impl Object {
         array: bool,
         slot: usize,
         extras: &ExtrasArena,
+        arena: &ElementArena,
     ) -> Option<Value> {
         if array && self.is_inline_array_elements() {
             (slot < INLINE_PROPERTY_COUNT).then(|| Value::from_narrow(self.payload_narrow(slot)))
         } else {
-            self.elements_where(array, extras).get(slot)
+            self.elements_where(array, extras).get(arena, slot)
         }
     }
 
@@ -429,7 +445,7 @@ impl Object {
 
     /// Converts an inline-elements `ArrayObject` (`OBJECT_ARRAY | OBJECT_INLINE_STORAGE`) into
     /// a heap `ArrayElements` backing before extras or property storage displace `self.payload`.
-    pub(super) fn materialize_inline_array_elements(&mut self) {
+    pub(super) fn materialize_inline_array_elements(&mut self, arena: &mut ElementArena) {
         if self.meta() & (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
             != (OBJECT_ARRAY | OBJECT_INLINE_STORAGE)
         {
@@ -442,9 +458,9 @@ impl Object {
             .rposition(|value| !value.is_deleted())
             .map_or(0, |last| last + 1);
         let elements = if one_based {
-            super::ArrayElements::from_fn_one_based(len, |slot| values[slot])
+            super::ArrayElements::from_fn_one_based(arena, len, |slot| values[slot])
         } else {
-            super::ArrayElements::from_fn(len, |slot| values[slot])
+            super::ArrayElements::from_fn(arena, len, |slot| values[slot])
         };
         self.payload = elements.into_raw();
         let meta = self.meta() & !OBJECT_INLINE_STORAGE;

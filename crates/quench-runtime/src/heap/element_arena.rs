@@ -12,8 +12,8 @@
 //! removal leaves (the header stays put, so the run id never moves). `capacity` counts the
 //! values after that room. A narrow run packs two `u32` values to a word.
 //!
-//! The young nursery's runs (`ValueArena::young_elements`) stay on the old path: an array made
-//! there is an `ArrayElements::young` run here that no owner counts (owners zero).
+//! A young array's run (`ArrayElements::young`) is a run no owner counts (owners zero), so the
+//! run is in this arena beside every other.
 
 use super::side_arena::{ArenaId, SideArena};
 use crate::staged::encodings::{DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
@@ -107,6 +107,7 @@ pub(crate) struct ElementKind {
 }
 
 /// The id of a backing's run: its first word's index in the arena. `NO_PART` (zero) names none.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ElementRun(u32);
 
@@ -295,16 +296,15 @@ impl ElementArena {
         header.len = len | (header.len & LEN_FLAGS_MASK);
     }
 
-    /// A run of `capacity` values of `kind` that no owner counts, for a young array's values
-    /// (`ArrayElements::young`): an owner count of zero, so no release frees it.
+    /// A run of `capacity` values of `kind` that no owner counts yet, for a young array's values
+    /// (`ArrayElements::young`): an owner count of zero, which its one holder's release frees.
     pub(crate) fn alloc_young(&mut self, kind: ElementKind, capacity: u32) -> ElementRun {
         let run = self.alloc(kind, capacity);
         self.header_mut(run).owners = 0;
         run
     }
 
-    /// Adds an owner to the run. An empty or young run counts no owner, so this changes nothing
-    /// for it.
+    /// Adds an owner to the run. A young run counts no owner, so this changes nothing for it.
     pub(crate) fn retain(&mut self, run: ElementRun) {
         let header = self.header_mut(run);
         if header.owners != 0 {
@@ -312,13 +312,14 @@ impl ElementArena {
         }
     }
 
-    /// Drops an owner of the run; the last one frees it. An empty or young run counts no owner,
-    /// so it is never freed here.
+    /// Drops an owner of the run; the last one frees it. A young run counts no owner, and its one
+    /// holder gives it up here, so it is freed too; the shared empty runs have no capacity and
+    /// are never freed.
     pub(crate) fn release(&mut self, run: ElementRun) {
         let view = self.header(run);
         match view.owners() {
-            0 => {}
-            1 => {
+            0 if view.capacity() == 0 => {}
+            0 | 1 => {
                 let words = view.run_words() as u32;
                 self.words.release(run.id(), words);
             }

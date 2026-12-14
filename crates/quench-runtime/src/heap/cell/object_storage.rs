@@ -7,20 +7,37 @@
 use super::*;
 use crate::typed_ir::Referent;
 
+/// Releases an extras record and the element run its indexed store holds: the owner the record
+/// counts (`ArrayElements::release`), then the record and its rare extras.
+pub(crate) fn release_extras_record(
+    id: ArenaId<ExtrasRecord>,
+    extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
+) {
+    ArrayElements::from_raw(u64::from(extras.record(id).elements)).release(elements);
+    extras.release(id);
+}
+
 impl Object {
     /// Releases a dead object's storage in `arena` (`ValueArena::release`), and answers
     /// whether it owns extras, which its drop frees. Inline values hold no arena words;
     /// without extras the payload word is the storage position alone, upper half zero
     /// (`plain_storage_start`).
-    /// Releases a dead object's storage: its values in `values`, and its extras record and rare
-    /// extras in `extras`. Inline values hold no arena words; without extras the payload word is
-    /// the storage position alone, upper half zero (`plain_storage_start`).
+    /// Releases a dead object's storage: its values in `values`, and its extras record (with the
+    /// element run it holds) and rare extras in `extras`. Inline values hold no arena words;
+    /// without extras the payload word is the storage position alone, upper half zero
+    /// (`plain_storage_start`).
     #[inline(always)]
-    pub(crate) fn release_storage(&self, values: &mut ValueArena, extras: &mut ExtrasArena) {
+    pub(crate) fn release_storage(
+        &self,
+        values: &mut ValueArena,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) {
         // An array's sweep releases its properties (`ValueArena::release_ordinary`).
         debug_assert!(!self.is_array());
         if let Some(id) = self.extras_id() {
-            extras.release(id);
+            release_extras_record(id, extras, elements);
         }
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
             return;
@@ -45,10 +62,14 @@ impl Object {
     }
 
     /// The object's extras record for a change, installed on first use.
-    pub(crate) fn extras_mut<'a>(&mut self, arena: &'a mut ExtrasArena) -> &'a mut ExtrasRecord {
+    pub(crate) fn extras_mut<'a>(
+        &mut self,
+        arena: &'a mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) -> &'a mut ExtrasRecord {
         let id = match self.extras_id() {
             Some(id) => id,
-            None => self.install_extras(arena),
+            None => self.install_extras(arena, elements),
         };
         arena.record_mut(id)
     }
@@ -69,10 +90,14 @@ impl Object {
     }
 
     /// The object's rare extras for a change, made empty on first use.
-    pub(crate) fn rare_mut<'a>(&mut self, arena: &'a mut ExtrasArena) -> &'a mut RareExtras {
+    pub(crate) fn rare_mut<'a>(
+        &mut self,
+        arena: &'a mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) -> &'a mut RareExtras {
         let id = match self.extras_id() {
             Some(id) => id,
-            None => self.install_extras(arena),
+            None => self.install_extras(arena, elements),
         };
         arena.rare_mut(id)
     }
@@ -88,9 +113,13 @@ impl Object {
 
     /// Moves the payload word into a new extras record, which the object then owns, and returns
     /// its id.
-    fn install_extras(&mut self, arena: &mut ExtrasArena) -> ArenaId<ExtrasRecord> {
+    fn install_extras(
+        &mut self,
+        arena: &mut ExtrasArena,
+        elements_arena: &mut ElementArena,
+    ) -> ArenaId<ExtrasRecord> {
         // Inline-elements arrays pack elements inside `payload`; materialize before taking extras.
-        self.materialize_inline_array_elements();
+        self.materialize_inline_array_elements(elements_arena);
         // Extras hold a wide run's start only: a narrow run's owner widens first
         // (`access::widen_narrow_run`).
         assert!(
@@ -103,7 +132,7 @@ impl Object {
         *arena.record_mut(id) = ExtrasRecord {
             inline_properties: inline,
             arena_start,
-            elements,
+            elements: elements.run().raw(),
             element_facts: 0,
             pad: [0; 3],
             rare: NO_PART,
@@ -213,6 +242,7 @@ impl Object {
     pub(super) fn store_inline_values(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         values: [Value; INLINE_PROPERTY_COUNT],
     ) {
         // An array keeps no inline storage (`Heap::initialize_object_properties`).
@@ -222,7 +252,7 @@ impl Object {
         } else if let Some(word) = Self::pack_inline(values) {
             self.payload = word;
         } else {
-            self.extras_mut(extras).inline_properties = values;
+            self.extras_mut(extras, elements).inline_properties = values;
         }
     }
 
@@ -235,14 +265,15 @@ impl Object {
         properties: ValueVec,
         inline_properties: [Value; INLINE_PROPERTY_COUNT],
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> Self {
         let mut object = Self::from_header(Self::encode_proto(proto), 0, 0);
-        object.initialize_properties(properties, extras);
+        object.initialize_properties(properties, extras, elements);
         // A new object has no extras: its payload word holds the values when each is narrow.
         if properties.has_inline_property_storage() {
             match Self::pack_inline(inline_properties) {
                 Some(word) => object.payload = word,
-                None => object.extras_mut(extras).inline_properties = inline_properties,
+                None => object.extras_mut(extras, elements).inline_properties = inline_properties,
             }
         }
         object

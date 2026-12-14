@@ -361,16 +361,14 @@ impl Vm {
         whole: Value,
     ) -> Result<(crate::heap::ArrayElements, Value), JsError> {
         let len = 1 + matched.captures.len();
-        let run = self.heap.young_elements(len);
-        let element = |index: usize| self.group_value(matched, units, whole, index);
-        // A young run where the nursery has one, as an array literal's: most results die
-        // young. The result array record is made before any collection (`regexp_exec_result`).
-        let values = match run {
-            // SAFETY: the run is the nursery's alone, and string records and the groups
-            // object take no collection before the caller makes the array record.
-            Some(run) => unsafe { crate::heap::ArrayElements::young(run, len, element) },
-            None => crate::heap::ArrayElements::from_fn(len, element),
-        };
+        // The groups are built from the captures' values, so every value is made first: the
+        // young run is then copied from them, as its arena is borrowed for the copy.
+        let captured: Vec<Value> = (0..len)
+            .map(|index| self.group_value(matched, units, whole, index))
+            .collect();
+        let values = crate::heap::ArrayElements::young(&mut self.heap.element_arena, len, |index| {
+            captured[index]
+        });
         let groups = self.regexp_groups_object(named, units)?;
         Ok((values, groups))
     }

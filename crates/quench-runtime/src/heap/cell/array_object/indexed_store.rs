@@ -15,7 +15,7 @@ impl Object {
     ) -> &'a super::ArrayElements {
         debug_assert!(!(array && self.is_inline_array_elements()));
         match self.extras(extras) {
-            Some(record) => &record.elements,
+            Some(record) => super::ArrayElements::from_record(&record.elements),
             // SAFETY: without extras, an array's payload word is the backing it owns.
             None if array => unsafe {
                 super::ArrayElements::from_raw_ref(std::ptr::addr_of!(self.payload))
@@ -33,13 +33,13 @@ impl Object {
         extras: &'a mut ExtrasArena,
     ) -> &'a mut super::ArrayElements {
         if !array {
-            return &mut self.extras_mut(extras).elements;
+            return super::ArrayElements::from_record_mut(&mut self.extras_mut(extras).elements);
         }
         if self.is_inline_array_elements() {
             self.materialize_inline_array_elements();
         }
         match self.extras_mut_existing(extras) {
-            Some(record) => &mut record.elements,
+            Some(record) => super::ArrayElements::from_record_mut(&mut record.elements),
             // SAFETY: as in `elements_where`, with `&mut self` making the borrow unique.
             None => unsafe {
                 super::ArrayElements::from_raw_mut(std::ptr::addr_of_mut!(self.payload))
@@ -78,8 +78,8 @@ impl Object {
     /// Whether its indexed store holds any index key: a dense element or hole, a sparse part or
     /// an index-keyed descriptor. Its shape then lists only its other keys.
     #[inline(always)]
-    pub(crate) fn holds_index_keys(&self) -> bool {
-        self.element_len_where(self.is_array()) != 0
+    pub(crate) fn holds_index_keys(&self, extras: &ExtrasArena, arena: &ElementArena) -> bool {
+        self.element_len_where(self.is_array(), extras, arena) != 0
             || self.sparse().is_some()
             || self.has_indexed_descriptors()
     }
@@ -130,6 +130,7 @@ impl Object {
         index: usize,
         value: Value,
         extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> bool {
         if array && self.is_inline_array_elements() {
             if self.try_store_inline_element(index, value) {
@@ -140,7 +141,7 @@ impl Object {
         }
         if !self
             .elements_raw_mut_where(array, extras)
-            .replace_in_place(index, value)
+            .replace_in_place(arena, index, value)
         {
             return false;
         }

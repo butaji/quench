@@ -17,7 +17,7 @@ pub(crate) struct ExtrasRecord {
     pub(crate) inline_properties: [Value; INLINE_PROPERTY_COUNT],
     /// An array's storage position.
     pub(crate) arena_start: u32,
-    /// The object's indexed store, as an ElementRun id (`NO_PART` for none).
+    /// The object's indexed store, as an ElementRun id (`EMPTY_RUN` for none).
     pub(crate) elements: u32,
     /// What has been recorded about the object's properties (`ElementFacts`).
     pub(crate) element_facts: u8,
@@ -36,7 +36,7 @@ impl ExtrasRecord {
     pub(crate) const EMPTY: Self = Self {
         inline_properties: [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         arena_start: 0,
-        elements: NO_PART,
+        elements: super::element_arena::EMPTY_RUN.raw(),
         element_facts: 0,
         pad: [0; 3],
         rare: NO_PART,

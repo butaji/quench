@@ -3,6 +3,7 @@
 //! (`collect_sweep`). The strings sweep beside them on a pool worker (`StoppedStringSweep`).
 
 use super::collection_entries::CollectionArenas;
+use super::element_arena::ElementArena;
 use super::*;
 
 /// What the record sweeps list for the phases after them.
@@ -45,6 +46,8 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) properties: &'a mut ValueArena,
     /// The object extras records and rare extras a dead object releases (`release_storage`).
     pub(super) extras: &'a mut ExtrasArena,
+    /// The element runs a dead array releases its owner of (`ArrayObject::release_owned`).
+    pub(super) elements: &'a mut ElementArena,
     pub(super) payload_bytes: &'a mut usize,
     pub(super) live_payload_bytes: &'a mut usize,
     pub(super) abandoned_contexts: &'a mut AbandonedHostContexts,
@@ -63,7 +66,7 @@ impl StoppedRecordSweep<'_> {
         let (v128_live, _) = self.v128_records.sweep(full, age, false, |_| {});
         let (iterator_live, _) = self.sweep_iterators();
         let (collection_live, _) = self.sweep_collections();
-        let (array_live, _) = self.sweep_arrays();
+        let (array_live, _) = self.sweep_array_records();
         object_live
             + function_live
             + promise_live
@@ -79,7 +82,7 @@ impl StoppedRecordSweep<'_> {
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
         let dispose = |_record_id: RecordId, object: &Object| {
-            object.release_storage(self.properties, self.extras)
+            object.release_storage(self.properties, self.extras, self.elements)
         };
         self.object_records.sweep_disposing(
             flags.full,
@@ -228,45 +231,49 @@ impl StoppedRecordSweep<'_> {
             })
     }
 
-    /// The array records. A dead array is released in place, and one owning nothing its drop
-    /// frees is forgotten, as a young array whose elements its young cycle takes back is.
-    fn sweep_arrays(&mut self) -> (usize, usize) {
-        self.array_records
-            .warm_before_drop(records::sweep_support::warm_array_elements);
-        self.sweep_array_records()
-    }
-
-    /// Sweeps the array records: the disposal of the dead ones, and the listing of the survivors
-    /// (`list_surviving_array`).
+    /// The array records. A dead array is moved out to the visit, which releases it; one owning
+    /// nothing its release frees is forgotten, as a young array whose elements its young cycle
+    /// takes back is.
     fn sweep_array_records(&mut self) -> (usize, usize) {
-        let dispose = |_record_id: RecordId, array: &ArrayObject| {
-            // An empty array without extras releases nothing (`ArrayObject::owns_nothing`).
-            if array.owns_nothing() {
-                return false;
-            }
-            let extras: &ExtrasArena = &*self.extras;
-            *self.payload_bytes = self
-                .payload_bytes
-                .saturating_sub(array_payload_bytes(array, extras));
-            self.properties.release_ordinary(array.properties(extras));
-            array.needs_drop(extras)
-        };
+        let flags = self.flags;
         self.array_records.sweep_disposing(
-            self.flags.full,
-            self.flags.age,
+            flags.full,
+            flags.age,
             true,
-            dispose,
-            |record| {
-                list_surviving_array(
+            |_record_id: RecordId, array: &ArrayObject| !array.owns_nothing(),
+            |record| match record {
+                RecordSweep::Dead(_, array) => release_dead_array(
+                    &array,
+                    &mut *self.properties,
+                    &mut *self.extras,
+                    &mut *self.elements,
+                    &mut *self.payload_bytes,
+                ),
+                kept => list_surviving_array(
                     &mut *self.lists,
                     &mut *self.live_payload_bytes,
-                    self.flags,
+                    flags,
                     &*self.extras,
-                    record,
-                )
+                    &*self.elements,
+                    kept,
+                ),
             },
         )
     }
+}
+
+/// Releases a dead array: its property store, its backing's owner and its extras record, and the
+/// bytes its payload ledger counted for it.
+fn release_dead_array(
+    array: &ArrayObject,
+    properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
+    payload_bytes: &mut usize,
+) {
+    *payload_bytes = payload_bytes.saturating_sub(array_payload_bytes(array, extras, elements));
+    properties.release_ordinary(array.properties(extras));
+    array.release_owned(extras, elements);
 }
 
 /// Lists a surviving array for the phases after the sweep: its young element run, its narrowable
@@ -277,18 +284,19 @@ fn list_surviving_array(
     live_payload_bytes: &mut usize,
     flags: SweepFlags,
     extras: &ExtrasArena,
+    arena: &ElementArena,
     record: RecordSweep<'_, ArrayObject>,
 ) {
     let RecordSweep::Keep(record_id, array) = record else {
         return;
     };
     if flags.full {
-        *live_payload_bytes += array_payload_bytes(array, extras);
+        *live_payload_bytes += array_payload_bytes(array, extras, arena);
     }
     if let Some(elements) = array.elements_if_backed(extras) {
-        if elements.is_young() {
+        if elements.is_young(arena) {
             lists.young_arrays.push(record_id);
-        } else if flags.full && elements.may_narrow() {
+        } else if flags.full && elements.may_narrow(arena) {
             lists.narrowable_arrays.push(record_id);
         }
     }

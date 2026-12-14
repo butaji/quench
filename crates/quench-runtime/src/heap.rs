@@ -240,7 +240,9 @@ pub(crate) use collection_entries::{
     ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, RECORD_WORDS, WeakMapEntries,
     WeakSetEntries, number_key_hash,
 };
+use element_arena::ElementArena;
 use external::array_payload_bytes;
+use cell::release_extras_record;
 use records::{
     ArrayRecordSpace, AwaitRecordSpace, CollectionRecordSpace, EnvironmentRecordSpace,
     FunctionRecordSpace, IteratorRecordSpace, ObjectRecordSpace, PromiseRecordSpace, RecordFamily,

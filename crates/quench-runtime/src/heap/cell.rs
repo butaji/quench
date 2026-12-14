@@ -1,3 +1,4 @@
+use super::element_arena::ElementArena;
 use super::root::WeakHandle;
 use super::{
     ArrayElements, BufferBytes, PromiseCell, array_elements, array_proofs, dependencies, layouts,
@@ -38,6 +39,7 @@ mod object_layout;
 mod object_payload_tests;
 mod object_state;
 mod object_storage;
+pub(crate) use object_storage::release_extras_record;
 pub use await_state::{AwaitKind, AwaitRole, AwaitState};
 #[cfg(feature = "test-support")]
 pub use global_values::new_table;
