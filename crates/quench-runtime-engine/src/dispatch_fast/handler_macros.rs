@@ -130,10 +130,22 @@ macro_rules! lane_handler {
 /// A bool test (`=> $test`) carries the accumulator it had; `=> let Some(v) = $test` writes `v` to the
 /// record's result register and continues, carrying it as the accumulator when `, carry` is named;
 /// `=> let Some(v) = $test, return LEAF` completes the activation with `v` (`lane_return_value!`)
-/// instead. Every miss of this shape is one declaration, so the miss tables name the handler alone.
+/// instead; `=> let Some(r) = $test, resume` continues as the `Resumed` the test answers (`resume!`).
+/// Every miss of this shape is one declaration, so the miss tables name the handler alone.
+///
+/// A leading `@lane`, `@return` or `@view` names the definer that defines the handler (`lane_handler!`,
+/// `return_handler!`, `view_handler!`); without one it is `script_handler!`. A `@raw` after the definer
+/// makes the fallback continue with the raw view rather than `Carried::script_in` of it.
 macro_rules! miss_projection {
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, carry $(, else sibling!($sibling:ident))?) => {
-        script_handler! {
+    (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*) };
+    (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*) };
+    (@return @raw $($decl:tt)*) => { miss_projection!(@define return_handler raw; $($decl)*) };
+    (@return $($decl:tt)*) => { miss_projection!(@define return_handler script_in; $($decl)*) };
+    (@view @raw $($decl:tt)*) => { miss_projection!(@define view_handler raw; $($decl)*) };
+    (@view $($decl:tt)*) => { miss_projection!(@define view_handler script_in; $($decl)*) };
+    (@raw $($decl:tt)*) => { miss_projection!(@define script_handler raw; $($decl)*) };
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, carry $(, else sibling!($sibling:ident))?) => {
+        $definer! {
             $(#[$meta])*
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
@@ -141,12 +153,24 @@ macro_rules! miss_projection {
                     $r.set($i.a, $value);
                     next!($cx, $r, following($ip), Carried { acc: Slot::of($value), ..Carried::script_in($cx, $view) })
                 }
-                miss_fallback!($cx, $r, $ip, $view $(, $sibling)?)
+                miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
             }
         }
     };
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr $(, else sibling!($sibling:ident))?) => {
-        script_handler! {
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, resume $(, else sibling!($sibling:ident))?) => {
+        $definer! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                if let Some($value) = $test {
+                    resume!($cx, $value)
+                }
+                miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
+            }
+        }
+    };
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr $(, else sibling!($sibling:ident))?) => {
+        $definer! {
             $(#[$meta])*
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
@@ -154,43 +178,66 @@ macro_rules! miss_projection {
                     $r.set($i.a, $value);
                     next!($cx, $r, following($ip), Carried::script_in($cx, $view))
                 }
-                miss_fallback!($cx, $r, $ip, $view $(, $sibling)?)
+                miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
             }
         }
     };
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, return $leaf:expr) => {
-        script_handler! {
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, return $leaf:expr) => {
+        $definer! {
             $(#[$meta])*
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
                 if let Some($value) = $test {
                     lane_return_value!($cx, $ip, $value, $leaf)
                 }
-                miss_fallback!($cx, $r, $ip, $view)
+                miss_fallback!($cx, $r, $ip, $view, $carry)
             }
         }
     };
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => $test:expr $(, else sibling!($sibling:ident))?) => {
-        script_handler! {
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => $test:expr $(, else sibling!($sibling:ident))?) => {
+        $definer! {
             $(#[$meta])*
             $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
                 $(let $pro = $init;)*
                 if $test {
                     next!($cx, $r, following($ip), Carried::script_in($cx, $view))
                 }
-                miss_fallback!($cx, $r, $ip, $view $(, $sibling)?)
+                miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
             }
         }
     };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, carry $(, else sibling!($sibling:ident))?) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $(let $pro = $init;)* => let Some($value) = $test, carry $(, else sibling!($sibling))?);
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr $(, else sibling!($sibling:ident))?) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $(let $pro = $init;)* => let Some($value) = $test $(, else sibling!($sibling))?);
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, return $leaf:expr) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $(let $pro = $init;)* => let Some($value) = $test, return $leaf);
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => $test:expr $(, else sibling!($sibling:ident))?) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $(let $pro = $init;)* => $test $(, else sibling!($sibling))?);
+    };
 }
 
-/// The fallback of a `miss_projection!`: the general step, or the sibling handler its declaration names.
+/// The fallback of a `miss_projection!`: the general step, or the sibling handler its declaration names,
+/// continuing with the view `carried_view!` gives for its carry.
 macro_rules! miss_fallback {
-    ($cx:ident, $r:ident, $ip:ident, $view:ident) => {
-        resume!($cx, general_step($cx, $r, $ip, Carried::script_in($cx, $view)))
+    ($cx:ident, $r:ident, $ip:ident, $view:ident, $carry:ident) => {
+        resume!($cx, general_step($cx, $r, $ip, carried_view!($carry, $cx, $view)))
     };
-    ($cx:ident, $r:ident, $ip:ident, $view:ident, $sibling:ident) => {
-        sibling!($sibling, $r, $ip, Carried::script_in($cx, $view))
+    ($cx:ident, $r:ident, $ip:ident, $view:ident, $carry:ident, $sibling:ident) => {
+        sibling!($sibling, $r, $ip, carried_view!($carry, $cx, $view))
+    };
+}
+
+/// The view a `miss_projection!` fallback continues with: its raw view, or `Carried::script_in` of it.
+macro_rules! carried_view {
+    (raw, $cx:ident, $view:ident) => {
+        $view
+    };
+    (script_in, $cx:ident, $view:ident) => {
+        Carried::script_in($cx, $view)
     };
 }
 

@@ -50,19 +50,13 @@ pub(crate) enum LaneBodyLeft {
 /// Lane-stack room a frameless call's growth reserves at least: a common window.
 pub(super) const LANE_SCRIPT_WINDOW: usize = 4 * ACTIVATION_FILL_BLOCK;
 
-lane_handler! {
+miss_projection! { @lane @raw
     /// A Wasm view's return: the Wasm activation's completion first, which a Wasm callee
     /// returns to far more often than to a script caller; any other takes
     /// `return_general_in_lane`'s order.
-    pub(super) fn lane_return_wasm<>(cx, r, ip, i, view) {
+    pub(super) fn lane_return_wasm<>(cx, r, ip, i, view)
         let lane = &mut LaneReturn { cx, ip: std::ptr::null() };
-        if let Some(resumed) =
-            quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a))
-        {
-            resume!(cx, resumed)
-        }
-        sibling!(return_general_in_lane, r, ip, view)
-    }
+        => let Some(resumed) = quench_runtime::staged::wasm_activation::step_wasm_return_of(lane, r.get(i.a)), resume, else sibling!(return_general_in_lane)
 }
 
 struct ConstantReturnStage<const LEAF: u8> {
@@ -158,20 +152,18 @@ pub(crate) fn return_counted_in_lane<const LEAF: u8>(
     }
 }
 
-return_handler! {
+miss_projection! { @return @raw
     /// A `Return` record's miss: a record of no values, which the staged decoder refuses
     /// (`RETURN_NO_VALUES`), settles its count and completes as the decoded record does
     /// (`return_counted_in_lane`); any other return takes `return_general_in_lane`.
-    pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view) {
-        if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
+    pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view)
+        => let Some(resumed) = if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
             // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
             unsafe { (*(*cx).vm).settle_return_count(true) };
-            if let Some(resumed) = return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
-                resume!(cx, resumed)
-            }
-        }
-        sibling!(return_general_in_lane, r, ip, view)
-    }
+            return_counted_in_lane::<LEAF>(cx, r, r.get(i.a))
+        } else {
+            None
+        }, resume, else sibling!(return_general_in_lane)
 }
 
 lane_handler! {
@@ -207,16 +199,12 @@ lane_handler! {
     }
 }
 
-lane_handler! {
+miss_projection! { @lane @raw
     /// `return_general_in_lane` of any other activation's completion; a frame's return is the
     /// general step's (`Vm::step` of the `Return` record, which leaves the lane to pop the frame).
     #[inline(never)]
-    pub(super) fn return_other_in_lane<>(cx, r, ip, i, view) {
-        if let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)) {
-            resume!(cx, resumed)
-        }
-        resume!(cx, general_step(cx, r, ip, view))
-    }
+    pub(super) fn return_other_in_lane<>(cx, r, ip, i, view)
+        => let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)), resume
 }
 
 /// The lane's primitives of a Wasm activation's and a JavaScript import's return (`WasmReturn`):
