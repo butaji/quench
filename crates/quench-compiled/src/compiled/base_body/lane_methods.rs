@@ -36,9 +36,10 @@ impl LaneMethod {
         (closed, realm_bound): (bool, bool),
         invalidation: Invalidation,
         entry: EntryFacts,
+        view: &crate::compiled::lane_interface::LaneView,
     ) -> Option<Self> {
         let placed = place_base_body(function, &body)?;
-        let amortizes = base_amortizes(tiers, &body, &direct);
+        let amortizes = base_amortizes(tiers, &body, &direct, view);
         Some(base_lane_method(
             body,
             placed,
@@ -139,10 +140,16 @@ fn base_stable(body: &mut Body) -> StableFacts {
     }
 }
 
-/// Whether a base body of `body` pays for its entry: it loops, covers enough instructions, or makes direct calls.
-fn base_amortizes(tiers: &Tiers, body: &Body, direct: &[DirectCallee]) -> bool {
+/// Whether a base body of `body` pays for its entry: the bytecodes it covers and its loops run per
+/// entry, as the lane measured them at `view`, repay it, or it makes direct calls.
+fn base_amortizes(
+    tiers: &Tiers,
+    body: &Body,
+    direct: &[DirectCallee],
+    view: &crate::compiled::lane_interface::LaneView,
+) -> bool {
     crate::compiled::lane_facts::EntryWork {
-        loops: body.loops,
+        loop_work: crate::compiled::lane_facts::LoopWork::of_code(body.loops).measured_at(view),
         calls: !direct.is_empty(),
         length: body.covered,
     }
@@ -323,6 +330,7 @@ impl Vm {
             (closed, realm_bound),
             invalidation,
             entry,
+            caller,
         ) else {
             return LaneBodyOutcome::Declined;
         };
