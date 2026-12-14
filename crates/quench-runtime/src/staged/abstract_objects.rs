@@ -216,13 +216,17 @@ impl Abstract {
         read.join(self, undefined())
     }
 
-    /// `base`'s element at `key`: one of its elements alone where `key` lies below its fewest elements
-    /// (`within_elements`), else `element_of`.
+    /// `base`'s element at `key`: where `key` lies below its fewest elements (`within_elements`) an own
+    /// element of each record, which shadows its prototypes; else `element_of`.
     pub fn element_at(&mut self, base: Slot, key: Slot) -> Slot {
-        match self.within_elements(base, key) {
-            true => self.named_load(base, ELEMENTS),
-            false => self.element_of(base),
+        if !self.within_elements(base, key) {
+            return self.element_of(base);
         }
+        let sites = self.sites(base.value).to_vec();
+        sites.into_iter().fold(Slot::UNSET, |read, site| {
+            let own = self.own(site, ELEMENTS);
+            read.join(self, own)
+        })
     }
 
     /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
@@ -439,9 +443,7 @@ impl AbstractFrame {
                 for register in elements.registers() {
                     stage.named_store(record, ELEMENTS, self.slot(*register));
                 }
-                stage.made_dense(record, elements.registers().len() as u32);
             }
-            Allocation::Array { length: 0, .. } => stage.made_dense(record, 0),
             Allocation::ConstArray { .. } | Allocation::Template { .. } => {
                 stage.named_store(record, ELEMENTS, Slot::ANY);
             }
