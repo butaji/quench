@@ -60,6 +60,11 @@ pub(super) fn scalarize(
 
 fn candidates(stage: &Abstract) -> BitSet {
     let mut keep = BitSet::new(stage.sites.len());
+    for site in stage.objects.view_inputs.iter() {
+        if !stage.objects.released.contains(site) {
+            keep.insert(site);
+        }
+    }
     for view in stage.objects.views.values() {
         if !stage.objects.released.contains(view.backing as usize) {
             keep.insert(view.backing as usize);
@@ -172,10 +177,32 @@ fn candidate(
     if let Some(Effect::FreshView(site)) = row.effect {
         return Some((stage.backing(site)?, Effect::Virtual));
     }
-    if instruction.op() == Op::Move && row.returned.is_none() {
+    if instruction.op().is_define_array_element() {
+        let slot = *row.slots.get(usize::from(instruction.register_b()))?;
+        let site = single(stage, slot)?;
+        return stage
+            .objects
+            .view_inputs
+            .contains(site as usize)
+            .then_some((site, Effect::Virtual));
+    }
+    if matches!(
+        instruction.op(),
+        Op::Move | Op::MakeArray | Op::MakeConstArray
+    ) && row.returned.is_none()
+    {
         let slot = body.normal_result(pc, instruction, instruction.result_register())?;
         return Some((group(stage, slot)?, Effect::Virtual));
     }
+    getter(stage, body, (pc, instruction), row)
+}
+
+fn getter(
+    stage: &Abstract,
+    body: &Solved,
+    (pc, instruction): (usize, WideInstruction),
+    row: &Snapshot,
+) -> Option<(Site, Effect)> {
     let Some(Effect::Field {
         base,
         atom,

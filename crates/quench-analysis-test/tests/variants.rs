@@ -323,3 +323,36 @@ fn copy_demand_flows_only_toward_inputs() {
         assert_eq!(remaining.count(), allocations, "{observation}");
     }
 }
+
+#[test]
+fn dense_source_storage_follows_the_typed_consumer() {
+    for (observation, materialized) in [
+        ("return b.length;", false),
+        ("return b;", true),
+        ("return b[0];", true),
+    ] {
+        let bodies = project(&format!("function f() {{
+            const a = [1, 2, 3, 4];
+            const b = new Float32Array(a);
+            {observation}
+        }} f();"));
+        let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        let effects = || body.before.iter().flatten().filter_map(|row| row.effect);
+        assert_eq!(effects().any(|e| matches!(e, Effect::FreshView(_))), materialized);
+        if !materialized {
+            assert!(effects().filter(|e| matches!(e, Effect::Virtual)).count() >= 2);
+        }
+    }
+}
+
+#[test]
+fn later_prototype_write_retires_a_literal_consumers_proof() {
+    let bodies = project("function size() { return new Float32Array([1, 2]).length; }
+        function change() { Array.prototype[Symbol.iterator] = function () {}; }
+        size(); change(); size();");
+    let readers = bodies.iter().flatten().filter(|body| body.source == 1);
+    assert!(readers.clone().next().is_some());
+    for body in readers {
+        assert_eq!(body.returned.value.word.as_constant(), None);
+    }
+}

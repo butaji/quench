@@ -13,7 +13,7 @@ impl<'a> Call<'a> {
         if self.this.is_some() || array.is_some() || site.forwards {
             return None;
         }
-        stage.new_view(self.at, self.callee, &passed.listed)
+        stage.new_view(self.context, self.at, self.callee, &passed.listed)
     }
 
     /// A native can invoke the callback repeatedly at one bytecode PC.

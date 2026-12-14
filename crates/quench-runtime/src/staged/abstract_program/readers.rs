@@ -8,6 +8,7 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::staged) enum Location {
     ViewPrototype,
+    ArrayIteration,
     Activation(u32),
     Object(Site),
     Structure(Site),
