@@ -44,6 +44,13 @@ mod tests {
     }
 
     #[test]
+    fn the_counted_loop_rows_are_listed_families() {
+        for name in ["CountedLoopPrep", "CountedLoopStep"] {
+            assert!(FAMILIES.iter().any(|(opcode, _)| *opcode == name), "{name}");
+        }
+    }
+
+    #[test]
     fn miner_patterns_parse_to_keys_and_links() {
         let shape = parse("Binary(>>) ; Binary(&) [0>1]", FAMILIES).unwrap();
         assert_eq!(shape, [Key::Number(SHR), Key::Number(AND)]);

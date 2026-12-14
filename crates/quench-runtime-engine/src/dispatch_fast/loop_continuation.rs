@@ -51,12 +51,18 @@ pub(crate) enum LoopContinuation {
     Callee,
 }
 
-script_handler! {
+/// The square root of the operand, written to the result register and carried as the accumulator.
+fn f64_sqrt_step<const ACC: u8>(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    let input = f64::from_bits(read::<ACC, ACC_B>(r, i.b, view).float_bits64());
+    let root = quench_runtime::staged::math::float_unary(quench_runtime::staged::math::FloatUnary::Sqrt, input);
+    let value = Value::from_float_bits64(root.to_bits());
+    r.set(i.a, value);
+    Resumed::At(r, following(ip), Carried { acc: Slot::of(value), ..view })
+}
+
+miss_projection! {
     /// f64 square root: an arithmetic operator, so a NaN operand matters
     /// only as a NaN (see `float_bits64`), and its result is held in place.
-    pub(super) fn f64_sqrt_miss<ACC: u8>(cx, r, ip, i, view) {
-        let input = f64::from_bits(read::<ACC, ACC_B>(r, i.b, view).float_bits64());
-        let root = quench_runtime::staged::math::float_unary(quench_runtime::staged::math::FloatUnary::Sqrt, input);
-        produce!(cx, r, ip, i.a, Value::from_float_bits64(root.to_bits()), view)
-    }
+    pub(super) fn f64_sqrt_miss<ACC: u8>(cx, r, ip, i, view)
+        chain [ resume f64_sqrt_step::<ACC>(r, ip, i, view) ]
 }

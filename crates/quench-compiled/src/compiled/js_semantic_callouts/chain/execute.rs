@@ -41,9 +41,9 @@ fn direct_call_target(site: &Site<'_>, instruction: WideInstruction) -> Option<(
         .get(usize::from(instruction.register_b()))
         .copied()
         .and_then(|callee| site.vm.function_record(callee))
-        .and_then(|record| match &record.kind {
+        .and_then(|record| match record.kind() {
             quench_runtime::tier_surface::FunctionKind::User(program, function) => {
-                Some((program.raw(), *function))
+                Some((program.raw(), function))
             }
             _ => None,
         })

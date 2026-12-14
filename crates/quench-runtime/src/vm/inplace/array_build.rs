@@ -17,7 +17,7 @@ impl Vm {
     pub fn plain_array_fill(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let length = self.dense_array_length(receiver)?;
         let object = self.heap.array(receiver)?;
-        if object.proto() != self.proto.array || object.is_frozen(self.heap.extras_arena()) {
+        if object.proto() != self.proto.array || object.is_frozen(&self.heap.extras_arena) {
             return None;
         }
         let mut operands = args.iter().copied();
@@ -59,7 +59,7 @@ impl Vm {
             Some(value) if !value.is_undefined() => owned_flat_ascii(&self.heap, value)?,
             _ => JsString::short_ascii(DEFAULT_JOIN_SEPARATOR),
         };
-        let length = self.array_search_elements(receiver)?.len(self.heap.element_arena());
+        let length = self.array_search_elements(receiver)?.len(&self.heap.element_arena);
         let (text, stop) = self.plain_join_prefix(receiver, length, &separator);
         (stop == length).then(|| self.heap.alloc_string(text))
     }
@@ -80,7 +80,7 @@ impl Vm {
         else {
             return (JsString::short_ascii(b""), 0);
         };
-        let covered = length.min(elements.len(self.heap.element_arena()));
+        let covered = length.min(elements.len(&self.heap.element_arena));
         let (stop, text_len) = self.join_prefix_extent(array, elements, covered, separator.len());
         let text = JsString::from_ascii_filled(text_len, |out| {
             self.write_join_prefix(array, elements, stop, separator, out);
@@ -100,7 +100,7 @@ impl Vm {
         separator_len: usize,
     ) -> (usize, usize) {
         let mut length = 0;
-        for (index, value) in elements.range(self.heap.element_arena(), 0..covered).enumerate() {
+        for (index, value) in elements.range(&self.heap.element_arena, 0..covered).enumerate() {
             let separator = if index > 0 { separator_len } else { 0 };
             let Some(piece) = self.join_piece(array, index, value, |bytes| bytes.len()) else {
                 return (index, length);
@@ -125,7 +125,7 @@ impl Vm {
         out: &mut [MaybeUninit<u8>],
     ) {
         let mut at = 0;
-        for (index, value) in elements.range(self.heap.element_arena(), 0..stop).enumerate() {
+        for (index, value) in elements.range(&self.heap.element_arena, 0..stop).enumerate() {
             if index > 0 {
                 at = put(out, at, separator);
             }

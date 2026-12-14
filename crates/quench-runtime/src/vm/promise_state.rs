@@ -7,6 +7,12 @@ impl Vm {
         self.heap.promise(promise).map(|promise| &promise.record)
     }
 
+    /// The state and result of `promise`, copied out so the caller can act on the Vm while it
+    /// holds them.
+    pub(crate) fn promise_settlement(&self, promise: Value) -> Option<(PromiseState, Value)> {
+        self.promise_record(promise).map(|record| (record.state(), record.result()))
+    }
+
     /// The state of `promise` for an update; the heap's write barrier logs the promise, so a
     /// minor collection sees the reactions and result stored into an old one.
     pub(super) fn promise_record_mut(
@@ -16,6 +22,20 @@ impl Vm {
         self.heap
             .promise_mut(promise)
             .map(|promise| &mut promise.record)
+    }
+
+    /// The state of `promise` for an update, with the rare table its reactions and host context
+    /// live in.
+    pub(super) fn promise_record_and_rare_mut(
+        &mut self,
+        promise: Value,
+    ) -> Option<(
+        &mut super::promise::PromiseRecord,
+        &mut crate::heap::PromiseRareTable,
+    )> {
+        self.heap
+            .promise_and_rare_mut(promise)
+            .map(|(cell, rare)| (&mut cell.record, rare))
     }
 
     #[quench_macros::test_visible]
@@ -155,22 +175,22 @@ impl Vm {
         result: Value,
     ) -> Result<(), JsError> {
         let (reactions, notify_unhandled, module_evaluation, host_context) = {
-            let Some(record) = self.promise_record_mut(promise) else {
+            let Some((record, rare)) = self.promise_record_and_rare_mut(promise) else {
                 return Err(JsError("invalid Promise state".into()));
             };
             if record.state() != PromiseState::Pending {
                 return Ok(());
             }
-            let module_evaluation = record.module_evaluation;
+            let module_evaluation = record.module_evaluation();
             // Whether to queue the report once the host's settled hook has run, which may
             // observe the rejection first.
             let notify_unhandled = state == PromiseState::Rejected
                 && record.rejection() == PromiseRejectionState::Unobserved;
             (
-                record.settle(state, result),
+                record.settle(rare, state, result),
                 notify_unhandled,
                 module_evaluation,
-                record.host_context(),
+                record.host_context(rare),
             )
         };
         self.realm.promise.async_module_settled |= module_evaluation;

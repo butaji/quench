@@ -420,6 +420,7 @@ impl ResidualProgram {
         if !field_domains_in_bounds(instruction, bounds)
             || !immediate_domains_in_bounds(instruction, bounds)
             || !packed_layout_domains_in_bounds(instruction, bounds)
+            || !iterator_call_window_in_bounds(instruction, bounds)
             || !object_site_instruction_valid(instruction, &self.object_sites, function.registers)
         {
             return Err(format!(

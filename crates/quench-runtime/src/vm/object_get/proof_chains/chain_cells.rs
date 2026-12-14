@@ -33,7 +33,7 @@ impl Vm {
                 return None;
             }
             let object = self.heap.object(link)?;
-            subjects.push(object.watched_subject(self.heap.extras_arena())?);
+            subjects.push(object.watched_subject(&self.heap.extras_arena)?);
             link = object.proto();
         }
         Some(self.heap.dependencies().chain_cell(&subjects))

@@ -8,12 +8,16 @@ mod backing;
 mod concrete;
 #[path = "elements/inline_backing.rs"]
 mod inline_backing;
+#[path = "elements/run.rs"]
+mod run;
+pub(crate) use run::{element_run, extras_run, first_value, from_values};
 #[path = "elements/view.rs"]
 mod view;
 #[path = "elements/write.rs"]
 mod write;
 
 use super::Stage;
+use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 #[cfg(not(stencil_build))]
 #[allow(unused_imports)]
 pub use super::double_view::{double_view, reloaded_double_view};
@@ -89,7 +93,7 @@ pub fn present_element<S: Stage>(
     Some((address, value))
 }
 
-/// Proves the dense backing at `values` counts no others (`OTHERS_FROM_VALUES` zero): every value
+/// Proves the dense backing at `values` counts no others (its others field zero): every value
 /// below its length is an int32 and none is a hole, so each element's word is an int32's and needs
 /// no tag test (`int_element`). Leaves at `miss` otherwise, as a count of others does.
 #[inline(always)]
@@ -97,7 +101,7 @@ pub fn int_only_backing<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss)
     let others = stage.load_u32(
         Region::Elements.mutable(),
         values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let none = stage.eq_imm(others, 0u32);
     stage.guard(none, miss)

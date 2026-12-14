@@ -3,11 +3,20 @@
 use super::Mutation;
 use crate::ModuleSource;
 use crate::bytecode::Atom;
-use crate::heap::{ArrayElements, Heap, NormalizedKey};
+use crate::heap::{ArrayElements, DescriptorHooks, Heap, NormalizedKey};
 use crate::value::Value;
 use crate::vm::program_store::ProgramId;
 
 impl Mutation<'_> {
+    /// Caches the descriptor hooks of a metatable's descriptor.
+    pub fn set_descriptor_hooks(&mut self, hooks: DescriptorHooks) {
+        self.object.set_descriptor_hooks(self.extras, self.elements, hooks);
+    }
+
+    /// Drops the cached descriptor hooks, so the next read computes them again.
+    pub fn drop_descriptor_hooks(&mut self) {
+        self.object.drop_descriptor_hooks(self.extras);
+    }
 
     /// Brands the object a module namespace, which makes it exotic.
     pub fn set_module_namespace(&mut self) {
@@ -26,7 +35,8 @@ impl Mutation<'_> {
 
     /// Stores `value` under the raw-table key `key`, or removes the key when `value` is undefined.
     pub fn set_value_key(&mut self, norm: NormalizedKey, key: Value, value: Value) {
-        self.object.value_key_set(self.extras, self.elements, norm, key, value);
+        self.object
+            .value_key_set(self.extras, self.elements, norm, key, value);
     }
 
     /// Records which descriptor kinds the object now holds: side, indexed and length.
@@ -40,8 +50,13 @@ impl Mutation<'_> {
         }
     }
 
-    /// The object's elements for a store, with the element arena they live in.
+    /// The object's elements for a store, after the proofs that read them retire.
     #[inline(always)]
+    pub fn elements_mut(&mut self) -> &mut ArrayElements {
+        self.object.elements_mut(self.extras, self.elements)
+    }
+
+    /// The object's elements for a store, borrowed apart from the element arena they live in.
     pub fn elements_and_arena(&mut self) -> (&mut ArrayElements, &mut crate::heap::ElementArena) {
         let elements = self.object.elements_mut(self.extras, self.elements);
         (elements, &mut *self.elements)
@@ -51,19 +66,19 @@ impl Mutation<'_> {
 impl Heap {
     /// Sets the boxed primitive of a fresh object, a metadata write no code reads yet.
     pub(crate) fn set_fresh_boxed_primitive(&mut self, object: Value, value: Value) -> Option<()> {
-        self.widened_object_and_arena(object)
+        self.widened_object_arenas(object)
             .map(|(object, _, extras, elements)| object.set_boxed_primitive(extras, elements, value))
     }
 
     /// Marks a fresh object as raw JSON, a metadata write no code reads yet.
     pub(crate) fn set_fresh_raw_json(&mut self, object: Value) -> Option<()> {
-        self.widened_object_and_arena(object)
+        self.widened_object_arenas(object)
             .map(|(object, _, extras, elements)| object.set_raw_json(extras, elements))
     }
 
     /// Brands a fresh object a module namespace, a metadata write no code reads yet.
     pub(crate) fn set_fresh_module_namespace(&mut self, object: Value) -> Option<()> {
-        self.widened_object_and_arena(object)
+        self.widened_object_arenas(object)
             .map(|(object, _, extras, elements)| object.set_module_namespace(extras, elements))
     }
 
@@ -73,7 +88,7 @@ impl Heap {
         object: Value,
         bindings: Vec<(Atom, ProgramId, u16)>,
     ) -> Option<()> {
-        self.widened_object_and_arena(object)
+        self.widened_object_arenas(object)
             .map(|(object, _, extras, elements)| object.set_module_bindings(extras, elements, bindings))
     }
 
@@ -83,7 +98,9 @@ impl Heap {
         object: Value,
         module: ModuleSource,
     ) -> Option<()> {
-        self.widened_object_and_arena(object)
-            .map(|(object, _, extras, elements)| object.set_deferred_module(extras, elements, Some(module)))
+        self.widened_object_arenas(object)
+            .map(|(object, _, extras, elements)| {
+                object.set_deferred_module(extras, elements, Some(module))
+            })
     }
 }

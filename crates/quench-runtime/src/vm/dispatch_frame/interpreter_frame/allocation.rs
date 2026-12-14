@@ -32,12 +32,16 @@ pub(super) fn make_allocation(
     })
 }
 
+/// The collector's object allocations. The interpreter has no row form to carry a placement: a site's placement
+/// is chosen once when its lane row is derived (`vm::allocation_forms`), so the interpreter always leaves an
+/// object to the collector, which is sound for every placement.
 fn container_allocation(
     vm: &mut Vm,
     program: &ResidualProgram,
     frame: usize,
     allocation: Allocation,
 ) -> Option<Value> {
+    // An array's storage is in the array record space, which a region release does not cover: arrays stay on the collector.
     Some(match allocation {
         Allocation::Empty => vm.object(),
         Allocation::Array { length, numbers, one_based } => {

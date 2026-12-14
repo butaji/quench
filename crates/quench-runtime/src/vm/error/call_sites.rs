@@ -20,10 +20,7 @@ impl Vm {
             roots.push(root);
             sites.push(self.heap.root_value(root).unwrap());
         }
-        let array = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            sites,
-        );
+        let array = self.heap.alloc_array_of(self.proto.array, &sites);
         for root in roots {
             self.heap.release_root(root);
         }

@@ -28,7 +28,7 @@ impl ProgramStore {
     }
 
     /// Count call instructions handled by a compiled function's VM islands.
-    /// Rows are bounded by that function's static Call/CallArray PCs and only
+    /// Rows are bounded by that function's static Call/CallArray/IteratorCall PCs and only
     /// exist when the opt-in diagnostics map has been allocated.
     #[cfg(feature = "native-execution")]
     pub fn record_js_jit_call_site(

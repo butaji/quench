@@ -252,27 +252,30 @@ unsafe fn end_direct_eval(
     unsafe { settle_eval_record(record, entry.previous_this, entries) };
 }
 
-script_handler! {
+/// The completion of the direct-eval call row at `ip` (`direct_eval_row`): its value completes the call in
+/// place. `None` where the window declines the call or its eval raised, which `direct_eval_miss` takes.
+fn direct_eval_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    let value = direct_eval_in_window(cx, r, ip, i)?;
+    Some(native_complete_in_lane(cx, ip, i, Some(value)))
+}
+
+miss_projection! { @script
     /// The direct-eval call row of a window record (`window_records`, `WindowRecord::Eval`): the call-out
     /// the window's activation makes (`direct_eval_in_window`), its value the call's completion
     /// (`native_complete_in_lane`). A call the
     /// window declines, or whose eval raised, leaves to `direct_eval_miss`.
     #[inline(never)]
-    fn direct_eval_row<>(cx, r, ip, i, view) {
-        let Some(value) = direct_eval_in_window(cx, r, ip, i) else {
-            sibling!(direct_eval_miss, r, ip, Carried::script(cx))
-        };
-        resume!(cx, native_complete_in_lane(cx, ip, i, Some(value)))
-    }
+    fn direct_eval_row<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = direct_eval_resumed(cx, r, ip, i), else sibling!(direct_eval_miss);
+        resume resumed
+    ]
 }
 
-script_handler! {
+miss_projection! {
     /// The miss arm of the direct-eval row: the general step runs the call, which makes the eval's
     /// own frames and raises its errors.
     #[inline(never)]
-    fn direct_eval_miss<>(cx, r, ip, i, view) {
-        exit(ip)
-    }
+    fn direct_eval_miss<>(cx, r, ip, i, view) => exit LaneExit::At((ip) as usize)
 }
 
 /// The handler of a direct eval call in a function whose window activations run it.

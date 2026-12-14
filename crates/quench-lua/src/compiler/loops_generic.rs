@@ -1,13 +1,15 @@
 //! Generic `for..in` iterator loop and loop break-stack compilation.
 
 use super::Compiler;
-use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, LoopFrame, VarStorage};
+use super::scope::{LoopFrame, VarStorage};
 use crate::ast::{Block, Expr};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
-use quench_runtime::bytecode::{Operand, Pc, Register};
+use quench_runtime::bytecode::{Operand, Pc};
 use quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL;
 
-const FOR_IN_ARG_COUNT: u16 = 2;
+/// `IteratorCall` at A reads the iterator at A, its state at A+1 and its control at A+2, and writes
+/// the loop variables from A+4 (A+3 is unused).
+const ITER_RESULT_OFFSET: u16 = 4;
 
 impl Compiler {
     pub(super) fn compile_for_in(&mut self, vars: &[String], iters: &[Expr], body: &Block) {
@@ -56,65 +58,24 @@ impl Compiler {
         j_exit
     }
 
+    /// `A, A+1, A+2 = next, state, control`; `IteratorCall` writes the loop variables to A+4 onward.
     fn invoke_for_in_iter(
         &mut self,
         state: (VarStorage, VarStorage, VarStorage),
         var_storages: &[VarStorage],
     ) {
         let saved = self.fn_mut().next_reg;
-        let callee = self.load_storage_to_reg(state.0);
-        let args = self.fn_mut().alloc_regs(FOR_IN_ARG_COUNT);
-        let first = match var_storages[0] {
-            VarStorage::Reg(r) => r,
-            VarStorage::Slot(_) => self.fn_mut().alloc_reg(),
-        };
-        self.move_storage_into(args, state.1);
-        self.move_storage_into(args + 1, state.2);
-        self.emit_direct_call(callee, args, FOR_IN_ARG_COUNT, first, false);
-        self.store_reg_to_storage(var_storages[0], first);
-        self.unpack_for_in_tail(&var_storages[1..]);
+        let base = self.fn_mut().alloc_regs(ITER_RESULT_OFFSET + var_storages.len() as u16);
+        self.move_storage_into(base, state.0);
+        self.move_storage_into(base + 1, state.1);
+        self.move_storage_into(base + 2, state.2);
+        self.fn_mut()
+            .code
+            .emit_iterator_call(base, var_storages.len() as u16);
+        for (offset, &st) in var_storages.iter().enumerate() {
+            self.store_reg_to_storage(st, base + ITER_RESULT_OFFSET + offset as u16);
+        }
         self.fn_mut().next_reg = saved;
-    }
-
-    fn unpack_for_in_tail(&mut self, tail: &[VarStorage]) {
-        let take_h = self.fn_mut().alloc_reg();
-        let extra = self.fn_mut().alloc_reg();
-        if tail.is_empty() {
-            self.emit_load_helper(HELPER_TAKE_EXTRA1, take_h);
-            self.emit_direct_call(take_h, 0, 0, extra, false);
-            return;
-        }
-        if tail.len() == 1 {
-            self.emit_load_helper(HELPER_TAKE_EXTRA1, take_h);
-            let dst = match tail[0] {
-                VarStorage::Reg(r) => r,
-                VarStorage::Slot(_) => extra,
-            };
-            self.emit_direct_call(take_h, 0, 0, dst, false);
-            self.store_reg_to_storage(tail[0], dst);
-            return;
-        }
-        self.emit_load_helper(HELPER_TAKE_EXTRA, take_h);
-        self.emit_direct_call(take_h, 0, 0, extra, false);
-        self.unpack_for_in_extra(extra, tail);
-    }
-
-    fn unpack_for_in_extra(&mut self, extra: Register, tail: &[VarStorage]) {
-        if tail.is_empty() {
-            return;
-        }
-        let idx_r = self.fn_mut().alloc_reg();
-        let val_r = self.fn_mut().alloc_reg();
-        for (offset, &st) in tail.iter().enumerate() {
-            let ci = self.prog.const_exact_int(offset as i64);
-            self.fn_mut().code.emit_load_const(idx_r, ci);
-            let dst = match st {
-                VarStorage::Reg(r) => r,
-                VarStorage::Slot(_) => val_r,
-            };
-            self.fn_mut().code.emit_get_index(dst, extra, idx_r);
-            self.store_reg_to_storage(st, dst);
-        }
     }
 
     pub(super) fn push_loop(&mut self) -> usize {

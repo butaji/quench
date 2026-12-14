@@ -10,7 +10,7 @@ use crate::heap::extras_arena::ExtrasArena;
 /// The rare table: its slot count, each slot's rare fields in slot order, then the free slots.
 pub(in crate::heap) fn write_rare_table(
     writer: &mut Writer,
-    table: &ExtrasArena,
+    table: &impl ExtrasRead,
 ) -> SnapshotResult<()> {
     let slots = table.rare_slots();
     writer.len(slots.len());

@@ -52,7 +52,7 @@ impl Vm {
             return false;
         };
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -62,7 +62,7 @@ impl Vm {
             value
         };
         let replaces = data
-            .element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
+            .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
             .is_some_and(|present| !present.is_deleted());
         if replaces {
             self.replace_dense_element(object, slot, stored);
@@ -75,9 +75,9 @@ impl Vm {
     pub(super) fn element_present(&self, object: Value, data: &Object, index: usize) -> bool {
         let is_array = data.is_array();
         let dense_present = index
-            .checked_sub(usize::from(is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena())))
-            .filter(|&slot| slot < data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena()))
-            .and_then(|slot| data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena()))
+            .checked_sub(usize::from(is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena)))
+            .filter(|&slot| slot < data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena))
+            .and_then(|slot| data.element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena))
             .is_some_and(|value| !value.is_deleted());
         dense_present
             || self
@@ -89,8 +89,8 @@ impl Vm {
     /// Whether a frozen object, or a non-extensible one that lacks the index, refuses a store.
     fn integrity_refuses_store(&self, object: Value, existing: bool) -> bool {
         let integrity = self.object_data(object);
-        integrity.is_some_and(|object| object.is_frozen(self.heap.extras_arena()))
-            || integrity.is_some_and(|object| !object.is_extensible(self.heap.extras_arena())) && !existing
+        integrity.is_some_and(|object| object.is_frozen(&self.heap.extras_arena))
+            || integrity.is_some_and(|object| !object.is_extensible(&self.heap.extras_arena)) && !existing
     }
 
     /// The stores of index `index` needing no [[Set]] step past an object's own elements:
@@ -108,19 +108,19 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_indexed_descriptors(self.heap.extras_arena()) || data.is_frozen(self.heap.extras_arena()) {
+        if data.has_indexed_descriptors(&self.heap.extras_arena) || data.is_frozen(&self.heap.extras_arena) {
             return false;
         }
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
         if one_based && value.is_undefined() {
             return self.inherited_index_unclaimed(object, index);
         }
-        if slot < data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena()) {
-            !data.is_arguments_object(self.heap.extras_arena())
+        if slot < data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena) {
+            !data.is_arguments_object(&self.heap.extras_arena)
                 && self.inherited_index_unclaimed(object, index)
                 && self.set_array_element(object, index, value)
         } else {
@@ -136,16 +136,16 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_indexed_descriptors(self.heap.extras_arena()) || data.is_frozen(self.heap.extras_arena()) {
+        if data.has_indexed_descriptors(&self.heap.extras_arena) || data.is_frozen(&self.heap.extras_arena) {
             return false;
         }
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
         if !data
-            .element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
+            .element_at_where(is_array, slot, &self.heap.extras_arena, &self.heap.element_arena)
             .is_some_and(|present| !present.is_deleted())
         {
             return false;
@@ -184,7 +184,7 @@ impl Vm {
             return false;
         };
         let is_array = data.is_array();
-        let one_based = is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena());
+        let one_based = is_array && data.is_one_based_array(&self.heap.extras_arena, &self.heap.element_arena);
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -193,7 +193,7 @@ impl Vm {
         } else {
             value
         };
-        let dense_len = data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena());
+        let dense_len = data.element_len_where(is_array, &self.heap.extras_arena, &self.heap.element_arena);
         if slot < dense_len {
             self.store_in_dense_range(object, index, slot, stored);
             return true;
@@ -218,7 +218,7 @@ impl Vm {
         let Some(mut edge) = self.heap.object_store_mutation(object, stored) else {
             unreachable!()
         };
-        let (elements, arena) = edge.elements_and_arena();
+        let (elements, arena) = edge.into_elements();
         set_dense_element(elements, arena, slot, stored);
         self.sync_mapped_argument(object, index, stored);
     }

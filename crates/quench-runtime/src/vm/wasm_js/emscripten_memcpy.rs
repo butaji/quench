@@ -145,10 +145,7 @@ impl Vm {
             .is_some_and(|method| {
                 matches!(
                     self.heap.function(method),
-                    Some(FunctionRecord {
-                        kind: FunctionKind::Native(Native::Uint8ArrayCopyWithin),
-                        ..
-                    })
+                    Some(record) if matches!(record.kind(), FunctionKind::Native(Native::Uint8ArrayCopyWithin))
                 )
             })
     }

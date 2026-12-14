@@ -90,7 +90,7 @@ impl Vm {
             .into_iter()
             .map(|category| self.allocate_string(category.into()))
             .collect::<Vec<_>>();
-        let categories = self.allocate_new_array(Self::empty_object(self.proto.array), categories);
+        let categories = self.allocate_array_of(self.proto.array, &categories);
         self.set_plural_result_property(result, "pluralCategories", categories)
     }
 

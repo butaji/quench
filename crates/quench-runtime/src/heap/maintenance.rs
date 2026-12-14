@@ -11,10 +11,11 @@ impl Heap {
             .for_each_live(|_, function| function.program().into_iter().for_each(&mut visit));
         self.await_records
             .for_each_live(|_, state| state.program_references(&mut visit));
-        self.iterator_records
-            .for_each_live(|_, iterator| iterator.program_references(&mut visit));
+        self.iterator_records.for_each_live(|_, iterator| {
+            iterator.program_references(&self.generators, &mut visit)
+        });
         self.environment_records.for_each_live(|_, environment| {
-            if let Some(program) = environment.scope.program() {
+            if let Some(program) = self.scope_view(environment.scope).program() {
                 visit(crate::vm::ProgramId::from_raw(program));
             }
         });

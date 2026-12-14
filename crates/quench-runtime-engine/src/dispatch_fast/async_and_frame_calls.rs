@@ -93,7 +93,7 @@ pub(super) fn async_call_resumed_in_lane(
         }
         Err(error) => {
             vm.raise_deferred_error(cx, call_pc, unobserved, error);
-            Resumed::Exit(exit(ip))
+            Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         }
     }
 }
@@ -194,7 +194,7 @@ pub(super) fn return_script_frame_in_lane(
     // A record that has not run yet runs again on the general path; one that ran (a
     // call made, `retired`) completes the loop's own frame with the value there.
     if !retired {
-        return exit(exit_ip);
+        return exit(cx, LaneExit::At((exit_ip) as usize));
     }
     frame_return(vm, exit_ip, value)
 }

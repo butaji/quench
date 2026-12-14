@@ -75,7 +75,9 @@ fn object_integrity_metadata_survives_collection() {
     heap.collect([object]);
     assert!(
         heap.object_record(object)
-            .is_some_and(|data| !data.is_extensible(heap.extras_arena()) && data.is_frozen(heap.extras_arena()))
+            .is_some_and(|data| {
+                !data.is_extensible(&heap.extras_arena) && data.is_frozen(&heap.extras_arena)
+            })
     );
     assert!(garbage.iter().all(|value| !heap.is_live(*value)));
 }

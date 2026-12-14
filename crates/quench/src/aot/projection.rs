@@ -145,6 +145,7 @@ impl Cached {
         std::fs::read(entry).ok()?.hash(&mut hasher);
         let compiler = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
         (compiler.len(), compiler.modified().ok()).hash(&mut hasher);
+        quench_runtime::ResidualProgram::RUNTIME_ABI_FINGERPRINT.hash(&mut hasher);
         let base = std::env::var_os("XDG_CACHE_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))

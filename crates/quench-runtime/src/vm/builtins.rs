@@ -192,9 +192,9 @@ impl Vm {
         Ok(())
     }
 
-    /// The global value properties of `immutable_globals`: read-only and non-configurable.
+    /// The global value properties of `IMMUTABLE_GLOBALS`: read-only and non-configurable.
     fn install_immutable_globals(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        for (name, value) in immutable_globals() {
+        for (name, value) in IMMUTABLE_GLOBALS {
             self.global(program, name, value)?;
             let atom = self.intern_atom(name);
             self.set_property_attributes(
@@ -346,8 +346,8 @@ impl Vm {
     pub(super) fn is_shared_native(&self, value: Value) -> bool {
         matches!(
             self.heap.function(value),
-            Some(FunctionRecord { kind: FunctionKind::Native(kind), .. })
-                if self.native.table.get(*kind) == Some(value)
+            Some(record) if matches!(record.kind(), FunctionKind::Native(kind)
+                if self.native.table.get(kind) == Some(value))
         )
     }
     pub(super) fn throw_type_error_for_current_realm(&mut self) -> Value {
@@ -389,10 +389,8 @@ mod math_function_tests;
 
 /// The global object's value properties that are neither writable nor configurable (ECMA-262 19.1): no global
 /// lexical declaration may shadow them (`HasRestrictedGlobalProperty`), so a read the global scope resolves is its constant.
-pub fn immutable_globals() -> [(&'static str, Value); 3] {
-    [
-        ("undefined", Value::UNDEFINED),
-        ("NaN", Value::number(f64::NAN)),
-        ("Infinity", Value::number(f64::INFINITY)),
-    ]
-}
+pub const IMMUTABLE_GLOBALS: [(&str, Value); 3] = [
+    ("undefined", Value::UNDEFINED),
+    ("NaN", Value::NAN),
+    ("Infinity", Value::INFINITY),
+];

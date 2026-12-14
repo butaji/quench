@@ -189,7 +189,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             }
             Step::Control(LaneControl::Edge(Edge::Following)) => next!(cx, r, following(ip), Carried::script_in(cx, view)),
             // A row that suspended or completed its activation ends the run.
-            Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(ip),
+            Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(cx, LaneExit::At((ip) as usize)),
             // A transfer resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),
             Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),

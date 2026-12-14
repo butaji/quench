@@ -202,7 +202,7 @@ impl Vm {
     ) -> Option<PropertyAttributes> {
         if self
             .object_data(object)
-            .is_some_and(|data| !data.has_side_descriptors(self.heap.extras_arena()))
+            .is_some_and(|data| !data.has_side_descriptors(&self.heap.extras_arena))
         {
             return None;
         }
@@ -238,7 +238,7 @@ impl Vm {
         data: &Object,
         index: usize,
     ) -> bool {
-        !data.has_indexed_descriptors(self.heap.extras_arena())
+        !data.has_indexed_descriptors(&self.heap.extras_arena)
             && !self.own_element_present(holder, index)
             && (self.heap.object_boxed_primitive(holder).is_none()
                 || self
@@ -272,7 +272,7 @@ impl Vm {
             if self.holder_may_hold_index(current, data) {
                 return false;
             }
-            subjects.push(data.watched_subject(self.heap.extras_arena()));
+            subjects.push(data.watched_subject(&self.heap.extras_arena));
             current = data.proto();
         }
         if let Some(subjects) = subjects.into_iter().collect::<Option<Vec<u32>>>() {

@@ -254,9 +254,6 @@ pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
     aged_fates: AgedFates,
     /// How many ids `withhold` keeps from reuse.
     withheld: usize,
-    /// Touches what a dead record's drop will free, before the drop (`release`): the drops of
-    /// one occupancy word then wait on their cache misses together, not one after another.
-    warm: Option<fn(&T)>,
     /// The bump cursor the hot spaces allocate from (`RecordCursor`); empty elsewhere.
     pub(super) cursor: RecordCursor,
 }
@@ -285,7 +282,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAP
             promoted: Vec::new(),
             aged_fates: AgedFates::default(),
             withheld: 0,
-            warm: None,
         }
     }
 }
@@ -339,6 +335,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 mod allocation;
 mod barrier;
 mod block;
+mod image;
 mod marks;
 mod pages;
 mod parallel;

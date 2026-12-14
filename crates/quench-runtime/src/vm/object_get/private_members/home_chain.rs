@@ -32,9 +32,9 @@ impl Vm {
                 self.push_visible_homes(
                     environment,
                     p,
-                    scope.program(),
+                    self.heap.scope_view(*scope).program(),
                     *function,
-                    slots.len(),
+                    self.heap.environment_runs.len(*slots),
                     &home_atoms,
                     &mut homes,
                 )?;

@@ -90,7 +90,7 @@ impl Vm {
         }
         let name = match self.heap.get(key) {
             _ if let Some(value) = self.heap.string(key) => value.to_string(),
-            _ if let Some(description) = self.heap.symbol_data(key) => description
+            _ if let Some(description) = self.heap.symbol_description(key) => description
                 .as_ref()
                 .map_or_else(String::new, |description| format!("[{}]", description)),
             _ => return,

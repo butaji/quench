@@ -93,7 +93,7 @@ fn captures_in_lane(
             // SAFETY: the context's dense slots remain live until the next collection.
             // A cache miss follows the same non-effectful lookup as LoadCapture.
             let stored = unsafe {
-                quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot)
+                quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot)
             };
             stored
                 .or_else(|| capture_read_value(cx, 0, slot))

@@ -88,19 +88,15 @@ impl Vm {
         if with_objects.is_empty() {
             return env;
         }
+        let scope = self.heap.intern_scope(crate::heap::EnvironmentScope {
+            program: None,
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: Vec::new().into(),
+            with_objects: with_objects.into_boxed_slice(),
+        });
         self.heap
-            .alloc_environment(
-                env,
-                u32::MAX,
-                Vec::<Value>::new().into_boxed_slice().into(),
-                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                    program: None,
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: Vec::new().into(),
-                    with_objects: with_objects.into_boxed_slice(),
-                }),
-            )
+            .alloc_environment_values(env, u32::MAX, std::iter::empty(), scope)
             .0
     }
 
@@ -201,7 +197,7 @@ impl Vm {
             prototype,
         );
         let kind = FunctionKind::User(self.active.program, parts.id);
-        let function = self.alloc_function_in(FunctionRecord { object, kind, env }, parts.realm);
+        let function = self.alloc_function_in(FunctionRecord::new(object, kind, env), parts.realm);
         (function, shape)
     }
 
@@ -416,11 +412,7 @@ impl Vm {
         let object =
             self.finished_closure_object(prototype, shape, [Value::number(length), name], None);
         self.alloc_function_in(
-            FunctionRecord {
-                object,
-                kind: FunctionKind::Native(kind),
-                env,
-            },
+            FunctionRecord::new(object, FunctionKind::Native(kind), env),
             realm,
         )
     }

@@ -111,21 +111,23 @@ impl IterationFrame<Concrete> for LaneIteration {
     }
 }
 
-script_handler! {
+/// The iteration step's records delivered and the record past them, or `None` where the general step takes it.
+fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, form: u8) -> Option<Resumed> {
+    let (done, value, flag, exit, past) = step_records(form);
+    // SAFETY: the view checked the step's records (`iteration_step_in_lane`).
+    let (done_read, value_read) = unsafe { (&*ip.add(done), &*ip.add(value)) };
+    let reads = StepReads { done: done_read.a, value: value_read.a, flag: flag.map(|flag| unsafe { (*ip.add(flag)).a }) };
+    let site = StepSite { method: i.b, iterator: i.c, done_atom: done_read.imm(), value_atom: value_read.imm(), reads };
+    let frame = &mut LaneIteration { cx, r, ip, exit, past };
+    let next = step_iteration_of(&mut Concrete::new(std::ptr::null()), frame, site, ())?;
+    Some(Resumed::At(r, next, Carried::script_in(cx, view)))
+}
+
+miss_projection! { @raw
     /// An iteration step of form `FORM` whose records read its `done` and `value`: the iteration row
     /// over the lane (`LaneIteration`), which delivers both into the reads' registers and goes on past
     /// them, or at the exit once done. Any other step takes the general step.
     #[inline(never)]
-    fn iteration_step_miss<FORM: u8>(cx, r, ip, i, view) {
-        let (done, value, flag, exit, past) = step_records(FORM);
-        // SAFETY: the view checked the step's records (`iteration_step_in_lane`).
-        let (done_read, value_read) = unsafe { (&*ip.add(done), &*ip.add(value)) };
-        let reads = StepReads { done: done_read.a, value: value_read.a, flag: flag.map(|flag| unsafe { (*ip.add(flag)).a }) };
-        let site = StepSite { method: i.b, iterator: i.c, done_atom: done_read.imm(), value_atom: value_read.imm(), reads };
-        let frame = &mut LaneIteration { cx, r, ip, exit, past };
-        match step_iteration_of(&mut Concrete::new(std::ptr::null()), frame, site, ()) {
-            Some(next) => next!(cx, r, next, Carried::script_in(cx, view)),
-            None => sibling!(general_step_in_lane, r, ip, view),
-        }
-    }
+    fn iteration_step_miss<FORM: u8>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = iteration_step(cx, r, ip, i, view, FORM), else sibling!(general_step_in_lane); resume resumed ]
 }

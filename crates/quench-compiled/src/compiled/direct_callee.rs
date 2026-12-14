@@ -1,7 +1,7 @@
 //! The callees a lane body calls by their entries, and the native frames of those calls.
 
 use super::*;
-use quench_runtime::tier_surface::EnvironmentSlots;
+use quench_runtime::tier_surface::EnvironmentRuns;
 
 use crate::compiled::lane_interface::{
     LaneView, ScriptCallTarget, SkippedForwarder,
@@ -263,7 +263,7 @@ fn admitted_callee(
     let (method, body) = crate::compiled::lane_interface::lane_view_pinned_callee(view_of, target.function == function);
     // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
     let (capture_values, capture_len) =
-        unsafe { EnvironmentSlots::native_storage_view(capture_reads(target.capture)) }
+        unsafe { EnvironmentRuns::native_storage_view(capture_reads(target.capture)) }
             .unwrap_or((std::ptr::null(), 0));
     let stores = capture_stores(target.capture).is_some();
     crate::compiled::DirectCallee {

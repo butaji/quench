@@ -1,6 +1,7 @@
 //! Heap and collector tests: memory census.
 
 use super::*;
+use crate::heap::EnvironmentRead;
 use crate::heap::mutation::Integrity;
 
 #[test]
@@ -49,43 +50,44 @@ fn assert_shared_array_census(heap: &Heap, payload_bytes: usize, header_bytes: u
 #[test]
 fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     let mut heap = Heap::new();
-    let empty_direct = heap.alloc_fresh_array(Value::NULL, ArrayElements::new());
+    let empty_direct = heap.alloc_new_array(plain_object(), ArrayElements::new());
     assert_empty_array_census(&heap);
 
     let source = ArrayElements::from_slice(
-        heap.element_arena_mut(),
+        &mut heap.element_arena,
         &[Value::integer(1), Value::integer(2), Value::integer(3)],
     );
-    let source_payload_bytes = source.capacity(heap.element_arena()) * size_of::<Value>();
-    let header_bytes = source.allocated_bytes(heap.element_arena()) - source_payload_bytes;
-    let direct = share_array(&mut heap, &source);
+    let source_payload_bytes = source.capacity(&heap.element_arena) * size_of::<Value>();
+    let header_bytes = source.allocated_bytes(&heap.element_arena) - source_payload_bytes;
+    let shared = source.retain(&mut heap.element_arena);
+    let direct = heap.alloc_new_array(plain_object(), shared);
     assert!(direct.direct_array_index().is_some());
     assert_shared_array_census(&heap, source_payload_bytes, header_bytes);
 
     // A double has no narrow form, so the collection below keeps the grown backing wide.
-    let (elements, arena) = heap.array_elements_mut(direct).unwrap();
-    elements.make_mut(arena).push(arena, Value::number(0.5));
+    {
+        let (elements, arena) = heap.array_elements_and_arena(direct).unwrap();
+        elements.make_mut(arena).push(arena, Value::number(0.5));
+    }
     let grown = heap.array_elements(direct).unwrap();
-    assert!(grown.capacity(heap.element_arena()) > source.capacity(heap.element_arena()));
-    let grown_payload_bytes = grown.capacity(heap.element_arena()) * size_of::<Value>();
+    let grown_capacity = grown.capacity(&heap.element_arena);
+    assert!(grown_capacity > source.capacity(&heap.element_arena));
+    let grown_payload_bytes = grown_capacity * size_of::<Value>();
     assert_eq!(
-        source.values_cow(heap.element_arena()).as_ref(),
-        &[Value::integer(1), Value::integer(2), Value::integer(3)]
+        source.to_vec(&heap.element_arena),
+        vec![Value::integer(1), Value::integer(2), Value::integer(3)]
     );
-    source.release(heap.element_arena_mut());
     heap.collect([empty_direct, direct]);
     let detached = heap.memory_composition();
     assert_eq!(detached.dense_array_backing_count, 1);
     assert_eq!(detached.dense_array_elements_bytes, grown_payload_bytes);
     assert_eq!(detached.dense_array_headers_bytes, header_bytes);
 
-    let (elements, arena) = heap.array_elements_mut(direct).unwrap();
-    elements.make_mut(arena).truncate(arena, 0);
-    assert!(
-        heap.array_elements(direct)
-            .unwrap()
-            .is_empty(heap.element_arena())
-    );
+    {
+        let (elements, arena) = heap.array_elements_and_arena(direct).unwrap();
+        elements.make_mut(arena).truncate(arena, 0);
+    }
+    assert!(heap.array_elements(direct).unwrap().is_empty(&heap.element_arena));
     assert_census_after_release(&mut heap, grown_payload_bytes, header_bytes);
 }
 
@@ -160,7 +162,7 @@ fn object_publication_admits_preinitialized_slots_after_census() {
                 Value::NULL
             };
             let (properties, inline) = heap.initial_object_storage(1, &[value], storage != "arena");
-            let object = heap.object_with_storage(Value::NULL, properties, inline);
+            let object = Object::with_property_storage(Value::NULL, properties, inline);
             let published = publish(&mut heap, object);
             if storage == "extras" {
                 heap.object_mutation(published)
@@ -186,34 +188,31 @@ fn object_publication_admits_preinitialized_slots_after_census() {
 fn memory_census_distinguishes_sparse_environment_storage_from_logical_slots() {
     let mut heap = Heap::new();
     let width = super::super::cell::SPARSE_CLONE_MIN_SLOTS;
-    let slots = EnvironmentSlots::from_values(std::iter::repeat_n(Value::UNDEFINED, width));
+    let slots = heap
+        .environment_runs
+        .from_values(std::iter::repeat_n(Value::UNDEFINED, width));
     let (owner, _) = heap.alloc_environment(
         Value::UNDEFINED,
         0,
         slots,
         EnvironmentScopeRef::of_program(0),
     );
-    let Some(crate::heap::EnvironmentRecord { slots, .. }) = heap.environment(owner) else {
-        unreachable!()
-    };
-    let sparse = slots
-        .iteration_copy(owner, &[], crate::bytecode::Resets::listed(&[]), |_, _| {
-            None
-        })
+    let owner_bytes = heap.environment_runs.allocated_bytes(slots);
+    let plan = heap
+        .clone_environment_slots(owner, &[], crate::bytecode::Resets::listed(&[]))
         .unwrap();
-    assert!(sparse.dense().is_none());
-    let sparse_bytes = sparse.0.allocated_bytes();
+    let sparse = heap.environment_runs.commit(plan);
+    assert!(!heap.environment_runs.is_dense(sparse));
+    let sparse_bytes = heap.environment_runs.allocated_bytes(sparse);
     let (copy, _) = heap.alloc_environment(owner, 0, sparse, EnvironmentScopeRef::of_program(0));
     let census = heap.memory_composition();
     assert_eq!(census.environment_logical_slots, 2 * width);
     assert_eq!(census.environment_sparse_count, 1);
     assert_eq!(
         census.environment_storage_bytes,
-        (1 + super::super::cell::ENVIRONMENT_PREFIX_WORDS) * size_of::<usize>()
-            + width * size_of::<EnvironmentSlot>()
-            + sparse_bytes
+        owner_bytes + sparse_bytes
     );
-    assert!(sparse_bytes < width * size_of::<EnvironmentSlot>());
+    assert!(sparse_bytes < owner_bytes);
     heap.collect([copy]);
     assert_eq!(
         heap.memory_composition().environment_storage_bytes,

@@ -73,6 +73,9 @@ impl<'code> Body<'code> {
         Self { code, blocks, constants, masks: LiveMasks::new() }
     }
 
+    /// The same fixpoint as `solve`, with no program to realize calls in: it keeps the int32 facts
+    /// `demand` asks for, and the `Solved` the placements of the allocations read (its `returned`
+    /// and `exits`), without per-pc snapshots or block frames.
     #[cold]
     pub(super) fn solve_open(
         &self,
@@ -80,7 +83,8 @@ impl<'code> Body<'code> {
         context: DecodeContext<'_>,
         entry: (u32, AbstractFrame),
         demand: Demand,
-    ) -> Open {
+    ) -> (Open, Solved) {
+        let index = entry.0;
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
             speculated: false,
@@ -89,7 +93,16 @@ impl<'code> Body<'code> {
         let mut flow = Flow::new(self, context, stage, entry);
         flow.open = Some(&mut open);
         dataflow::solve(&mut flow);
-        open
+        let solved = Solved {
+            source: index,
+            leaders: self.blocks.leaders.clone(),
+            entries: Vec::new(),
+            before: Vec::new(),
+            returned: flow.returned,
+            exits: Exits::of(flow.returned, flow.thrown),
+            count: flow.count,
+        };
+        (open, solved)
     }
 
     /// Re-run the rows with fresh propagation state on each visit.

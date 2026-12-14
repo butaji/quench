@@ -123,6 +123,9 @@ fn store_inlined_view(
                     false,
                     proper_tail_calls,
                     tiers,
+                    &|_| quench_runtime::staged::lifetime::Placement::Collector,
+                    // A unit's columns name its own pcs, not the function's: nothing is published.
+                    &|_| {},
                 ))
             })?;
     // SAFETY: the program store keeps the view alive with its program.

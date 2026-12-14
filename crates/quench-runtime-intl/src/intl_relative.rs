@@ -177,9 +177,7 @@ impl Vm {
                 Ok(object)
             })
             .collect::<Result<Vec<_>, JsError>>()?;
-        Ok(
-            self.allocate_new_array(Self::empty_object(self.proto.array), values),
-        )
+        Ok(self.allocate_array_of(self.proto.array, &values))
     }
 
     pub(super) fn intl_relative_time_format_construct(

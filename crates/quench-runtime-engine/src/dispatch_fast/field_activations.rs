@@ -118,10 +118,10 @@ fn cross_getter_in_lane(
         .map(|target| unsafe { *target })
         .filter(|target| target.entry.activates() && !constructing_in_lane(vm, getter))
     else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     let Some(this) = call_this_in_lane(vm, &target, base) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     activate_kept_in_lane::<true>(cx, r, ip, &target, &[], this)
 }
@@ -141,7 +141,7 @@ fn kept_getter_in_lane(
         return Ok(entered);
     }
     let Some(this) = call_this_in_lane(vm, &target, base) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     activate_kept_in_lane::<false>(cx, r, ip, &target, &[], this)
 }
@@ -166,7 +166,7 @@ fn environment_getter_in_lane(
             target.entry == CallEntry::Environment && !constructing_in_lane(vm, getter)
         })?;
     let Some(this) = call_this_in_lane(vm, &target, base) else {
-        return Some(Err(exit(ip)));
+        return Some(Err(exit(cx, LaneExit::At((ip) as usize))));
     };
     Some(step_activation_of(
         &mut Concrete::new(std::ptr::null()),

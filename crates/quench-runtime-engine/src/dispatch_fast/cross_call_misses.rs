@@ -13,7 +13,7 @@ script_handler! {
     #[inline(never)]
     pub(super) fn script_call_cross_miss<>(cx, r, ip, i, view) {
         if !unsafe { (*cx).script_calls } {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
@@ -28,7 +28,7 @@ script_handler! {
         let target = unsafe { &*target };
         // A callee that needs a frame takes it by the frame call row.
         if target.entry.takes_frame_across() {
-            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
+            let Some(row) = frame_call_form(cx, ip, i) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         // A leaf runs on a window without an activation, as its own program's calls run it.
@@ -36,7 +36,7 @@ script_handler! {
             next!(cx, registers, base, Carried::script(cx))
         }
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         let arguments = ImmediateLayout::call_window_base(i.imm());
         // A plain activation of a window the fixed copies take, not completing its caller,
@@ -56,7 +56,7 @@ script_handler! {
             requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
             // SAFETY: the record's window of `r` holds its values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ()));
+            let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false)).enter(argc);
             next!(cx, registers, base, Carried::script(cx))
         }
         let activated = if target.entry == CallEntry::Environment {
@@ -74,12 +74,12 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// `script_call_cross_miss` at a site whose last callee was another program's plain
     /// activation (`CallEntry::Activates`) of `ARGC` arguments, which no completion of its
     /// caller follows: that activation alone, with the fixed copy of its window. Any other
     /// call takes the general cross form.
-    pub(super) fn script_call_cross_plain_miss<ARGC: u16>(cx, r, ip, i, view) {
+    pub(super) fn script_call_cross_plain_miss<ARGC: u16>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
         // The link proves the call (`PLAIN_LINK`, set where the general form requickened to
@@ -88,25 +88,19 @@ script_handler! {
         // plain entry whose window takes `ARGC`. A link without the bit names no entry, so any
         // other callee or a refused run falls to the general form, which decides and relinks.
         let index = usize::from(i.call_link.get() ^ PLAIN_LINK);
-        if !vm.cross_call_holds(index, callee) {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        }
+        when !vm.cross_call_holds(index, callee) => sibling!(script_call_cross_miss);
         // SAFETY: `cross_call_holds` found the entry within the cache; nothing below resolves a
         // target or collects.
         let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
-        debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
+        step debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
-        if !activation_room_in_lane(vm, target) {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        };
+        when !activation_room_in_lane(vm, target) => sibling!(script_call_cross_miss);
+        let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)), else sibling!(script_call_cross_miss);
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
-        next!(cx, registers, base, Carried::script(cx))
-    }
+        let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false)).enter(ARGC);
+        resume Resumed::At(registers, base, Carried::script(cx))
+    ]
 }
 
 /// Where a call of `callee` at `ip`, whose target cache does not hold it, continues: resolving it
@@ -155,12 +149,9 @@ pub(super) fn resolved_call_form(
 /// `resolved_call_form` of a callee no script target resolves: a site calling a native takes the
 /// native handler from now on, which hands any other callee back; the call runs at `native_call_miss`.
 fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> LaneRow {
-    if let Some(FunctionRecord {
-        kind: FunctionKind::Native(native),
-        ..
-    }) = unsafe { vm(cx) }.function_record(callee)
+    if let Some(FunctionKind::Native(native)) =
+        unsafe { vm(cx) }.function_record(callee).map(FunctionRecord::kind)
     {
-        let native = *native;
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
         requicken(cx, ip, handler, rewrite::Rule::Quicken);
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.

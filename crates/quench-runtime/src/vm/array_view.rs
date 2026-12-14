@@ -20,19 +20,19 @@ impl Vm {
         // Only an array marked as having held sparse elements (`Object::mark_sparse_elements`,
         // which every side-table insert sets first) can have a side-table entry: an unmarked
         // one is decided by its header, without the side table's hash probe.
-        let sparse = || object.has_sparse_elements(self.heap.extras_arena()) && self.heap.sparse_length(this).is_some();
+        let sparse = || object.has_sparse_elements(&self.heap.extras_arena) && self.heap.sparse_length(this).is_some();
         (!object.is_inline_elements()
-            && !object.has_indexed_descriptors(self.heap.extras_arena())
-            && !object.is_arguments_object(self.heap.extras_arena())
+            && !object.has_indexed_descriptors(&self.heap.extras_arena)
+            && !object.is_arguments_object(&self.heap.extras_arena)
             && !sparse())
-            .then(|| object.elements(self.heap.extras_arena()))
+            .then(|| object.elements(&self.heap.extras_arena))
     }
 
     /// `array_search_elements` as one slice of values, decoded into a new vector where the
     /// backing is narrow or double.
     pub(super) fn array_read_view(&self, this: Value) -> Option<std::borrow::Cow<'_, [Value]>> {
         self.array_search_elements(this)
-            .map(|elements| elements.values_cow(self.heap.element_arena()))
+            .map(|elements| elements.values_cow(&self.heap.element_arena))
     }
 
     /// Searches `range` of `array` for `search`, from its end when `reverse`. Nothing in the
@@ -77,7 +77,7 @@ impl Vm {
         );
         let content = self.content_matches(search, text.as_ref());
         let settle = |index, hole| self.settle_search_stop(array, index, hole, search, mode);
-        array_search::search(elements, self.heap.element_arena(), range, reverse, &needle, content, settle)
+        array_search::search(elements, &self.heap.element_arena, range, reverse, &needle, content, settle)
     }
 
     /// The content comparison of `search`, whose string `text` is given: a string equals a value
@@ -142,7 +142,7 @@ impl Vm {
         let Some(elements) = self.array_search_elements(array) else {
             return Err(None);
         };
-        let length = elements.len(self.heap.element_arena());
+        let length = elements.len(&self.heap.element_arena);
         let Some(start) = Self::dense_search_start(args, length) else {
             return Err(None);
         };

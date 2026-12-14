@@ -212,8 +212,8 @@ impl Vm {
             let Some(array) = self.heap.array(current) else {
                 return self.plain_property_lookup(current, key) == Some(None);
             };
-            if array.is_arguments_object(self.heap.extras_arena())
-                || array.has_side_descriptors(self.heap.extras_arena())
+            if array.is_arguments_object(&self.heap.extras_arena)
+                || array.has_side_descriptors(&self.heap.extras_arena)
                 || self.property_shape_slot(array.shape(), key).is_some()
             {
                 return false;
@@ -297,7 +297,7 @@ impl Vm {
             false
         } else if let Some(array) = self.heap.array(value) {
             // An arguments object is an ordinary object to IsArray, so it serializes as one.
-            !array.is_arguments_object(self.heap.extras_arena())
+            !array.is_arguments_object(&self.heap.extras_arena)
         } else {
             match json_cell_form(self.heap.get(value)) {
                 JsonForm::BigInt => {

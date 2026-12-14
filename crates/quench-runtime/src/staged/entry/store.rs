@@ -5,6 +5,8 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
+use crate::heap::ELEMENT_RUN_LEN_OFFSET;
+use super::super::elements::from_values;
 use crate::typed_ir::Representation;
 
 /// Stores `value` at `slot` of the object record at `record`, whose shape the caller proved and
@@ -109,13 +111,12 @@ pub(crate) fn entry_backing<S: Stage>(
     entry: S::Word,
     offset: S::Imm,
 ) -> (S::Word, S::Word) {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let address = stage.add_imm(entry, offset);
     let values = stage.load_table(Region::LoopEntry.readonly(), address);
     let length = stage.load_u32(
         Region::Elements.mutable(),
         values,
-        ARRAY.header_length_offset as i32 - ARRAY.header_values_offset as i32,
+        from_values(ELEMENT_RUN_LEN_OFFSET),
     );
     // The entry proved a wide backing; one the VM's store has since turned double in place
     // (`ArrayElements::replace_in_place`) flags its length word (`ENCODED_LEN`), and its words

@@ -42,11 +42,11 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn script_call_prove_miss<ARGC: u16, PLAIN: bool>(cx, r, ip, i, view) {
         if !unsafe { (*cx).script_calls } {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let vm = unsafe { vm(cx) };
         let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
-            let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(ip) };
+            let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
@@ -58,7 +58,7 @@ script_handler! {
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if returns && !returning_call_admitted(cx) {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         if argc > FIXED_ARGUMENT_COPIES || !quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
@@ -72,13 +72,8 @@ script_handler! {
         // `this.task.run(p)`): the link now names this one, and the call activates in place, not
         // back through the row, which declined it.
         if entry.admission.0 & Admission::UNPROVEN == 0 {
-            match unproven_binding_in_lane::<ARGC>(cx, (r, ip), i, target) {
-                Some(Ok((passed, argc, this))) => {
-                    let entry = &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false };
-                    let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), entry, (argc, ()));
-                    next!(cx, registers, base, Carried::script(cx))
-                }
-                Some(Err(resumed)) => resume!(cx, resumed),
+            match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
+                Some(resumed) => resume!(cx, resumed),
                 None => sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view)),
             }
         }
@@ -129,7 +124,7 @@ script_handler! {
     #[inline(never)]
     pub(super) fn script_call_full_miss<>(cx, r, ip, i, view) {
         if !unsafe { (*cx).script_calls } {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
@@ -137,13 +132,13 @@ script_handler! {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
-            let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(ip) };
+            let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let target = &unsafe { *target };
         if target.entry == CallEntry::Frame {
-            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
+            let Some(row) = frame_call_form(cx, ip, i) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if target.entry == CallEntry::Environment {
@@ -193,8 +188,8 @@ script_handler! {
             }
             // SAFETY: the call's window of `r` holds its `argc` values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) =
-                step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<false, false> { cx, r, ip, target, passed, this, constructs: false }, (argc.min(target.params), ()));
+            let (registers, base) = LanePlainEntry::<false, false>::new(cx, (r, ip), target, passed, (this, false))
+                .enter(argc.min(target.params));
             next!(cx, registers, base, Carried::script_in(cx, view))
         };
         if !returns {
@@ -205,74 +200,56 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// `script_call_full_miss`'s activation of a call its form declines: a receiver whose
     /// binding reads the heap (`call_this_in_lane`), values past the parameters, which the
     /// keeping activation holds, or a full lane stack (`activate_in_lane`). Out of line, so the
     /// full form makes no call; it reads no target, which the full form already answered.
     #[inline(never)]
-    pub(super) fn script_call_general_miss<>(cx, r, ip, i, view) {
+    pub(super) fn script_call_general_miss<>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
         let target = vm
             .linked_script_call_entry(callee, &i.call_link)
             .filter(|_| !constructing_in_lane(vm, callee));
         // A linked target exists only while the run calls script functions (`linked_script_call_entry`).
-        debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
+        step debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
-        let Some(target) = target.map(|target| unsafe { &*target }).filter(|target| {
+        let target = target.map(|target| unsafe { &*target }).filter(|target| {
             !matches!(target.entry, CallEntry::Frame | CallEntry::Environment | CallEntry::Settles) && !target.forwards()
-        }) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
-        };
-        let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-            return exit(ip);
-        };
+        });
+        let Some(target) = target, else sibling!(script_call_full_miss);
+        let Some(this) = call_this_in_lane(vm, target, r.get(i.c)), else exit;
         let arguments = ImmediateLayout::call_window_base(i.imm());
-        match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
-    }
+        resume Resumed::of_activation(step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()), Carried::script_in(cx, view))
+    ]
 }
 
-script_handler! {
+miss_projection! {
     /// `script_call_full_miss` of an environment target (`CallEntry::Environment`), out of
     /// line so the other calls keep their registers: its activation holds its environment
     /// and locals (`activate_environment_in_lane`). Any other callee takes the full form.
     #[inline(never)]
-    pub(super) fn script_call_environment_miss<>(cx, r, ip, i, view) {
+    pub(super) fn script_call_environment_miss<>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
-        if constructing_in_lane(vm, callee) {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
-        }
-        // The site's linked entry, which a fresh closure of a function already resolved relinks
+        when constructing_in_lane(vm, callee) => sibling!(script_call_full_miss);
+        // The site's linked entry, which a fresh closure of a function already resolves relinks
         // (`Vm::linked_script_call_entry`); a callee with no target yet resolves in the full form.
         // No entry exists while the run calls no script functions, so that case takes the full
         // form too, which exits (`script_call_full_miss`).
-        let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
-        };
-        debug_assert!(unsafe { (*cx).script_calls });
+        let Some(target) = vm.linked_script_call_entry(callee, &i.call_link), else sibling!(script_call_full_miss);
+        step debug_assert!(unsafe { (*cx).script_calls });
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
-        if target.entry != CallEntry::Environment {
-            // A site this form serves calls the full form once its callee's target differs.
-            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-            return exit(ip);
-        };
+        // A site this form serves calls the full form once its callee's target differs.
+        when target.entry != CallEntry::Environment => requicken call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen then sibling!(script_call_full_miss);
+        let Some(this) = call_this_in_lane(vm, target, r.get(i.c)), else exit;
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
         let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false };
-        match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ()) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
-    }
+        resume Resumed::of_activation(step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ()), Carried::script_in(cx, view))
+    ]
 }
 
 script_handler! {
@@ -307,13 +284,13 @@ script_handler! {
             || vm.scope.with_entered
             || vm.host.observes_promise_lifecycle()
         {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         if !activation_room_in_lane(vm, &target) {
             return script_call_frame_in_lane(ip, usize::from(target.room));
         }
         let Some(this) = call_this_in_lane(vm, &target, r.get(i.c)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         // Without lifecycle hooks the promise's allocation runs no guest code and collects
         // nothing (`note_allocation` makes a collection due at the next frame boundary).
@@ -321,7 +298,7 @@ script_handler! {
             None
         } else {
             let Ok(promise) = vm.promise_object() else {
-                return exit(ip);
+                return exit(cx, LaneExit::At((ip) as usize));
             };
             note_allocation(vm);
             Some(vm.hold_root(promise))
@@ -372,19 +349,7 @@ pub(super) fn push_activation_in_lane<const GENERAL: bool, const SETTLES: bool>(
             ImmediateLayout::argument_count((*ip).imm()),
         )
     };
-    step_entry_of(
-        &mut Concrete::new(std::ptr::null()),
-        &mut LanePlainEntry::<GENERAL, SETTLES> {
-            cx,
-            r,
-            ip,
-            target,
-            passed,
-            this,
-            constructs,
-        },
-        (argc, ()),
-    )
+    LanePlainEntry::<GENERAL, SETTLES>::new(cx, (r, ip), target, passed, (this, constructs)).enter(argc)
 }
 
 /// The environment activation (`activate_environment_in_lane`) of settling `target`, called at

@@ -1,95 +1,62 @@
-//! Snapshot records of promises and their reactions.
+//! The promise rare parts a snapshot keeps in a slab (`PromiseRareTable`). Promise records are
+//! record images (`records::image`), so they have no encoding here.
 
 use super::*;
+use crate::heap::{PromiseRare, StoredHostContext};
 
-impl crate::heap::PromiseCell {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut Writer,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
-    ) -> SnapshotResult<()> {
-        let record = &self.record;
-        let (state, result, rejection, host_context) = (
-            record.state(),
-            record.result(),
-            record.rejection(),
-            record.host_context(),
-        );
-        // A snapshot holds no module record (`PromiseRuntime::write_snapshot`), so no promise
-        // is a module's evaluation promise.
-        if record.module_evaluation {
-            return Err(SnapshotError::unsupported("a module evaluation promise"));
+/// One promise rare part, in the slab's slot order: its host contexts, then the reactions past
+/// its first, which are present when the flag says so.
+pub(in crate::heap) fn write_promise_rare(
+    writer: &mut Writer,
+    rare: &PromiseRare,
+) -> SnapshotResult<()> {
+    writer.u64(rare.host_context.raw());
+    writer.u64(rare.first_context.raw());
+    writer.bool(rare.more.is_some());
+    if let Some(more) = &rare.more {
+        writer.len(more.len());
+        for reaction in more.iter() {
+            write_promise_reaction(writer, reaction);
         }
-        write_object(writer, extras, elements, &self.object)?;
-        promise_state::write(writer, state);
-        writer.value(result);
-        writer.len(record.reactions().count());
-        for reaction in record.reactions() {
-            writer.value(reaction.on_fulfilled);
-            writer.value(reaction.on_rejected);
-            writer.value(reaction.next);
-            writer.bool(reaction.execution_context.get().is_some());
-            if let Some(context) = reaction.execution_context.get() {
-                writer.u64(context.0);
-            }
-        }
-        let (phase, id) = rejection.parts();
-        promise_rejection::write(writer, phase);
-        writer.u64(id.map_or(0, std::num::NonZeroU64::get));
-        writer.bool(host_context.get().is_some());
-        if let Some(context) = host_context.get() {
-            writer.u64(context.0);
-        }
-        Ok(())
     }
+    Ok(())
+}
 
-    pub(crate) fn read_snapshot(
-        reader: &mut Reader<'_>,
-        extras: &mut ExtrasArena,
-        arena: &mut ElementArena,
-    ) -> SnapshotResult<Self> {
-        let object = read_object(reader, extras, arena)?;
-        let state = promise_state::read(reader)?;
-        let result = reader.value()?;
-        let reactions = read_list(reader, read_promise_reaction)?;
-        let phase = promise_rejection::read(reader)?;
-        let rejection = crate::heap::PromiseRejectionState::from_parts(
-            phase,
-            std::num::NonZeroU64::new(reader.u64()?),
-        )
-        .ok_or_else(|| SnapshotError("a reported promise rejection has no identifier".into()))?;
-        let host_context = if reader.bool()? {
-            Some(crate::HostExecutionContext(reader.u64()?))
-        } else {
-            None
+/// Reads the part `write_promise_rare` wrote.
+pub(in crate::heap) fn read_promise_rare(reader: &mut Reader<'_>) -> SnapshotResult<PromiseRare> {
+    let host_context = StoredHostContext::from_raw(reader.u64()?);
+    let first_context = StoredHostContext::from_raw(reader.u64()?);
+    let more = if reader.bool()? {
+        let count = reader.len()?;
+        let mut reactions = crate::heap::PendingReactions::default();
+        for _ in 0..count {
+            reactions.push(read_promise_reaction(reader)?);
         }
-        .into();
-        let record = crate::heap::PromiseRecord::from_parts(
-            state,
-            result,
-            reactions.into(),
-            rejection,
-            host_context,
-        )
-        .ok_or_else(|| {
-            SnapshotError("a promise's state contradicts its result or reactions".into())
-        })?;
-        Ok(Self { object, record })
-    }
+        Some(Box::new(reactions))
+    } else {
+        None
+    };
+    Ok(PromiseRare {
+        host_context,
+        first_context,
+        more,
+    })
 }
 
 /// One reaction of a snapshotted promise: its two handlers, its chained promise and its host context.
+fn write_promise_reaction(writer: &mut Writer, reaction: &crate::heap::PromiseReaction) {
+    writer.value(reaction.on_fulfilled);
+    writer.value(reaction.on_rejected);
+    writer.value(reaction.next);
+    writer.u64(reaction.execution_context.raw());
+}
+
+/// Reads the reaction `write_promise_reaction` wrote.
 fn read_promise_reaction(reader: &mut Reader<'_>) -> SnapshotResult<crate::heap::PromiseReaction> {
     Ok(crate::heap::PromiseReaction {
         on_fulfilled: reader.value()?,
         on_rejected: reader.value()?,
         next: reader.value()?,
-        execution_context: if reader.bool()? {
-            Some(crate::HostExecutionContext(reader.u64()?))
-        } else {
-            None
-        }
-        .into(),
+        execution_context: StoredHostContext::from_raw(reader.u64()?),
     })
 }

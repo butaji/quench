@@ -201,11 +201,11 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
         vm.heap.collection_epoch() > epoch,
         "growth debt must reach a rooted VM safepoint"
     );
-    let elements = vm.heap.record_array(seed).unwrap().elements(vm.heap.extras_arena());
-    let arena = vm.heap.element_arena();
-    assert_eq!(elements.len(arena), 6000);
-    assert_eq!(elements.get(arena, 0), Some(Value::integer(5999 * 3)));
-    assert_eq!(elements.get(arena, 5999), Some(Value::integer(6002)));
+    assert_eq!(vm.array_length_value(seed), Some(Value::integer(6000)));
+    let first = vm.get_index(&program, seed, Value::integer(0)).unwrap();
+    assert_eq!(first, Value::integer(5999 * 3));
+    let last = vm.get_index(&program, seed, Value::integer(5999)).unwrap();
+    assert_eq!(last, Value::integer(6002));
 }
 
 fn run_interpreted_and_compiled(

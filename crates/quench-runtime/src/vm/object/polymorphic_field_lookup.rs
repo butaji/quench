@@ -83,7 +83,7 @@ impl Vm {
         }
         let holder = self.heap.record_prototype(receiver)?;
         let entry = set.get(shape, holder.exact_shape())?;
-        debug_assert!(cached_holder_matches(holder, entry.holder));
+        debug_assert!(cached_holder_matches(holder, &self.heap.extras_arena, entry.holder));
         // SAFETY: as for the inline holder entries below.
         let value = unsafe {
             self.heap
@@ -114,7 +114,7 @@ impl Vm {
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
-            if !cached_holder_matches(holder, entry.holder) {
+            if !cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) {
                 continue;
             }
             // SAFETY: both immutable shapes and the property slot were recorded together
@@ -327,7 +327,7 @@ impl Vm {
         site: u16,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
-        if !(self.specialized && p.specialized && !receiver.is_module_namespace(self.heap.extras_arena())) {
+        if !(self.specialized && p.specialized && !receiver.is_module_namespace(&self.heap.extras_arena)) {
             return None;
         }
         let index = self.field_cache_index(site);

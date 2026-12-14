@@ -16,10 +16,11 @@
 //! not take it does not: the two solves of one engine, not two analyses.
 
 use super::DecodeContext;
-use super::abstract_flow::{Body, Open};
+use super::abstract_flow::Body;
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
+use super::lifetime::{self, PlacementColumns};
 use crate::bitset::BitSet;
 use crate::bytecode::{Function, WideInstruction};
 use crate::code_dependencies::readers;
@@ -47,7 +48,9 @@ pub struct RegionFacts {
 
 impl RegionFacts {
     /// The open solve starts every register unknown until a staged row defines it.
-    /// Both solves borrow the same instructions the interpreter has already decoded.
+    /// Both solves borrow the same instructions the interpreter has already decoded. The placement columns are
+    /// the non-speculative solve's: a placement must not depend on speculated operand kinds. A solve that took no
+    /// assumption is that solve already.
     #[cold]
     pub fn solve_open(
         (function, index): (&Function, u32),
@@ -55,21 +58,26 @@ impl RegionFacts {
         decoded: &[WideInstruction],
         speculate: bool,
         demand: Demand,
-    ) -> Self {
+    ) -> (Self, PlacementColumns) {
         let body = Body::new(function, context, decoded.into());
         let solve = |speculate| {
             let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
-            body.solve_open(&mut Abstract::open(speculate), context, (index, entry), demand)
+            let mut stage = Abstract::open(speculate);
+            let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
+            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(&stage, &[Some(solved)]));
+            (open, columns)
         };
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
-        let Open { int32, speculated, .. } = solve(speculate);
-        if !speculated {
-            return Self { proved: int32, assumed: None };
+        let (assumed, columns) = solve(speculate);
+        if !assumed.speculated {
+            return (Self { proved: assumed.int32, assumed: None }, columns);
         }
-        Self {
-            proved: solve(false).int32,
-            assumed: Some((int32, operand_kinds)),
-        }
+        let (proved, columns) = solve(false);
+        let region = Self {
+            proved: proved.int32,
+            assumed: Some((assumed.int32, operand_kinds)),
+        };
+        (region, columns)
     }
 
     /// Whether either solve proved an int32 anywhere in this region.

@@ -6,7 +6,7 @@
 //! Stores take `&self`: a store writes only a fresh run (`SideArena::write_fresh`), so no borrowed
 //! run is written through, and the arenas need no exclusive borrow to flatten a rope.
 
-use super::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
+use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
 use crate::staged::string_layout::{KIND_ASCII, KIND_LATIN1, KIND_WIDE, NO_RUN, StringText};
 use crate::vm::wtf16::Units;
 
@@ -35,6 +35,11 @@ impl StringArenas {
     /// Both arenas, or `None` where the system refuses their floor reservations.
     pub(crate) fn new() -> Option<Self> {
         Some(Self { latin1: SideArena::new()?, wide: SideArena::new()? })
+    }
+
+    /// Read-only snapshots of both arenas for a round's workers (`StringReader`).
+    pub(crate) fn reader(&self) -> StringReader {
+        StringReader { latin1: self.latin1.reader(), wide: self.wide.reader() }
     }
 
     /// The base addresses of the two arenas, which native code adds a run's id times the unit
@@ -71,6 +76,22 @@ impl StringArenas {
         let id = self.wide.alloc(len).expect("string arena exhausted");
         self.wide.write_fresh(id, units);
         StringText::flat(KIND_WIDE, len, id.raw())
+    }
+
+    /// Copies `text` into the arenas: ASCII narrow, anything else as UTF-16 units. Used for text
+    /// that Rust holds as `str` (symbol descriptions).
+    pub(crate) fn store_text(&self, text: &str) -> StringText {
+        if text.is_ascii() {
+            return self.store(Units::Ascii(text.as_bytes()));
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        self.store(Units::Wide(&wide))
+    }
+
+    /// The text of a flat run as a Rust string. The arenas hold only text that was valid Unicode
+    /// when stored (`store_text`), so nothing is lost.
+    pub(crate) fn text_string(&self, t: StringText) -> String {
+        String::from_utf8_lossy(&self.text(t).to_utf8()).into_owned()
     }
 
     /// The units of a flat text, borrowed from its arena. A rope has none of its own: flatten it
@@ -124,6 +145,34 @@ impl StringArenas {
         let both_ascii = left.kind == KIND_ASCII && right.kind == KIND_ASCII;
         let units = if both_ascii { Units::Ascii(&bytes) } else { Units::Latin1(&bytes) };
         self.store(units)
+    }
+}
+
+/// Read-only snapshots of the string arenas, for workers that read flat text while the mutator is
+/// stopped. A flat text reads through `narrow_run`/`wide_run` as the arenas do.
+#[derive(Clone, Copy)]
+pub(crate) struct StringReader {
+    latin1: ArenaReader<u8>,
+    wide: ArenaReader<u16>,
+}
+
+impl StringReader {
+    /// The units of a flat text, read from the snapshot. A rope names no run (as `StringArenas::text`).
+    pub(crate) fn text(&self, t: StringText) -> Units<'_> {
+        match t.kind {
+            KIND_ASCII => Units::Ascii(reader_run(&self.latin1, t)),
+            KIND_LATIN1 => Units::Latin1(reader_run(&self.latin1, t)),
+            KIND_WIDE => Units::Wide(reader_run(&self.wide, t)),
+            _ => Units::Latin1(&[]),
+        }
+    }
+}
+
+/// The run of `t` in `reader`, `t.len` elements; empty for an empty run.
+fn reader_run<T: Relocatable>(reader: &ArenaReader<T>, t: StringText) -> &[T] {
+    match ArenaId::from_raw(t.run) {
+        Some(id) => reader.run(id, t.len),
+        None => &[],
     }
 }
 

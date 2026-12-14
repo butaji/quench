@@ -61,11 +61,16 @@ fn assert_authoritative_this_slot_is_null(vm: &mut Vm, receiver: Value) {
 
 fn assert_capture_slot_points_at_this(vm: &mut Vm) {
     vm.frames[0].fixed_this = true;
-    let slots = quench_runtime::tier_surface::EnvironmentSlots::from(vec![Value::number(7.0)]);
+    let (_, slots) = vm.heap.alloc_environment_values(
+        Value::NULL,
+        0,
+        vec![Value::number(7.0)].into_iter(),
+        quench_runtime::heap::EnvironmentScopeRef::shared(None),
+    );
     vm.frames[0].capture_cache = quench_runtime::vm::CaptureCache {
         env: vm.frames[0].env,
         captured: vm.frames[0].captured,
-        slots: &slots,
+        slots: Some(slots),
         root: None,
     };
     JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, vm| {

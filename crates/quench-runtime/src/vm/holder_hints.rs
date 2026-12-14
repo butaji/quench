@@ -280,7 +280,7 @@ impl Vm {
             return Ordinary;
         }
         let record = self.heap.object_record_by_id(id);
-        if !self.heap.object_was_used_as_prototype(Value::direct_object(id)) || record.watched_subject(self.heap.extras_arena()).is_none() {
+        if !self.heap.object_was_used_as_prototype(Value::direct_object(id)) || record.watched_subject(&self.heap.extras_arena).is_none() {
             return Ordinary;
         }
         self.hold_own_constant_hint(None, atom, Value::direct_object(id), value, limit)

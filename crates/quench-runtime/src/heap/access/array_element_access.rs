@@ -45,6 +45,28 @@ impl Heap {
         Some(unsafe { self.array_records.get_live_mut_unbarriered(record_id) })
     }
 
+    /// `ArrayObject::replace_in_place` of the direct array `value` at `index`, for a value the
+    /// write barrier passes unlogged (`record_array_store_mut_unlogged`); `false` otherwise.
+    #[inline(always)]
+    pub(crate) fn replace_record_element_unlogged(
+        &mut self,
+        value: Value,
+        index: usize,
+        stored: Value,
+    ) -> bool {
+        let Some(record_id) = value.direct_array_index() else {
+            return false;
+        };
+        if self.array_records.store_logs(record_id, stored) {
+            return false;
+        }
+        let (extras, arena) = (&mut self.extras_arena, &mut self.element_arena);
+        // SAFETY: direct-array Values name live records; `&mut self` is exclusive; the store
+        // logs nothing.
+        let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
+        array.replace_in_place(index, stored, extras, arena)
+    }
+
     /// `array_mut` for a store of `stored` into the array's elements.
     #[inline(always)]
     pub(crate) fn array_store_mut(
@@ -60,16 +82,14 @@ impl Heap {
 
     /// Gives `target` its own copy of `source`'s properties and releases the storage it held.
     /// Two objects never share arena storage: sweeping either would free the other's values.
-    pub(crate) fn copy_property_storage(&mut self, source: Value, target: Value) -> bool {
-        let Some(source_object) = self.object(source) else {
-            return false;
-        };
-        let (source_storage, source_inline) = source_object.copy_source(self.extras_arena());
+    pub(crate) fn copy_property_storage(&mut self, source: &Object, target: Value) -> bool {
+        self.admit_object_contents(source);
         let Some((object, properties, extras, elements)) = self.object_arenas_mut(target) else {
             return false;
         };
-        let storage = properties.duplicate(source_storage);
-        let previous = object.copy_property_storage_from(source_inline, storage, properties, extras, elements);
+        let storage = properties.duplicate(source.properties(extras));
+        let previous =
+            object.copy_property_storage_from(source, storage, properties, extras, elements);
         properties.release(previous);
         true
     }
@@ -134,8 +154,8 @@ impl Heap {
         }
         let object = self.object(value)?;
         let is_array = object.is_array();
-        let one_based = is_array && object.is_one_based_array(extras, arena);
-        let slot = index.checked_sub(usize::from(one_based))?;
+        let slot =
+            index.checked_sub(usize::from(is_array && object.is_one_based_array(extras, arena)))?;
         object.element_at_where(is_array, slot, extras, arena)
     }
 
@@ -157,13 +177,46 @@ impl Heap {
             .map(|object| object.element_len_where(object.is_array(), extras, arena))
     }
 
-    /// Grows the elements `array` owns through `grow`, charging what their capacity grew
-    /// toward the next collection (`charge_payload_growth`) at the weight `alloc` gives a
-    /// cell's own payload. A live array's element storage grows only through here, so a loop
-    /// that only stores into arrays still makes collections due (TOD-125). Inlined into each
-    /// append: out of line it cost each `push` 30 more instructions (V8-v7 DeltaBlue,
-    /// Callgrind, once retiring array storage proofs grew `ArrayObject::elements_mut`).
-    #[inline(always)]
+    /// The element backing of the direct array `value`, for a change, with the element arena it
+    /// lives in (`ArrayObject::elements_mut`).
+    pub(crate) fn array_elements_and_arena(
+        &mut self,
+        value: Value,
+    ) -> Option<(&mut super::super::ArrayElements, &mut ElementArena)> {
+        let record_id = value.direct_array_index()?;
+        let extras = &mut self.extras_arena;
+        let arena = &mut self.element_arena;
+        // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
+        let array = unsafe { self.array_records.get_live_mut(record_id) };
+        let elements = array.elements_mut(extras, arena);
+        Some((elements, arena))
+    }
+
+    pub(crate) fn array_elements_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<&mut super::super::ArrayElements> {
+        self.array_elements_and_arena(value)
+            .map(|(elements, _)| elements)
+    }
+
+    /// Takes the backing of the direct array `value`, leaving it the shared empty run; `None`
+    /// where `value` is no direct array. The taken backing keeps its owner.
+    pub(crate) fn take_array_elements(&mut self, value: Value) -> Option<super::super::ArrayElements> {
+        let (elements, _) = self.array_elements_and_arena(value)?;
+        Some(std::mem::replace(elements, super::super::ArrayElements::new()))
+    }
+
+    /// Replaces the backing of the direct array `value` with `fresh`, giving up the old one's
+    /// owner; `false`, which changes nothing, where `value` is no direct array.
+    pub(crate) fn replace_array_elements(&mut self, value: Value, fresh: super::super::ArrayElements) -> bool {
+        let Some((elements, arena)) = self.array_elements_and_arena(value) else {
+            return false;
+        };
+        std::mem::replace(elements, fresh).release(arena);
+        true
+    }
+
     /// The array `value` for a store of `stored` the write barrier passes without logging
     /// (`record_array_store_mut_unlogged`), with the arenas its elements change in.
     pub(crate) fn unlogged_array_mut(
@@ -212,41 +265,20 @@ impl Heap {
         Some(())
     }
 
-    /// The elements of the array `value` for a store of `stored` into them: the store's barrier
-    /// (`array_store_mut`), then the elements for the change (`array_elements_mut`).
-    pub(crate) fn array_store_elements_mut(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<(&mut super::super::ArrayElements, &mut ElementArena)> {
-        self.array_store_mut(value, stored)?;
-        self.array_elements_mut(value)
-    }
 
-    /// The elements of the array `value` for a change, with the element arena they live in.
-    pub(crate) fn array_elements_mut(
-        &mut self,
-        value: Value,
-    ) -> Option<(&mut super::super::ArrayElements, &mut ElementArena)> {
-        let record_id = value.direct_array_index()?;
-        let Self {
-            array_records,
-            extras_arena,
-            element_arena,
-            ..
-        } = self;
-        // SAFETY: a direct-array Value names a live array record; `&mut self` is exclusive.
-        let array = unsafe { array_records.get_live_mut(record_id) };
-        let elements = array.elements_mut(extras_arena, element_arena);
-        Some((elements, element_arena))
-    }
-
+    /// Grows the elements `array` owns through `grow`, charging what their capacity grew
+    /// toward the next collection (`charge_payload_growth`) at the weight `alloc` gives a
+    /// cell's own payload. A live array's element storage grows only through here, so a loop
+    /// that only stores into arrays still makes collections due (TOD-125). Inlined into each
+    /// append: out of line it cost each `push` 30 more instructions (V8-v7 DeltaBlue,
+    /// Callgrind, once retiring array storage proofs grew `ArrayObject::elements_mut`).
+    #[inline(always)]
     pub(crate) fn grow_array_elements<R>(
         &mut self,
         array: Value,
         grow: impl FnOnce(&mut super::super::UniqueElements, &mut ElementArena) -> R,
     ) -> Option<R> {
-        self.grow_elements(array, grow)
+        self.grow_elements_where(|heap| heap.array_elements_and_arena(array), grow)
     }
 
     /// `grow_array_elements` of any object's indexed store (`Object::elements_mut`).
@@ -255,12 +287,27 @@ impl Heap {
         object: Value,
         grow: impl FnOnce(&mut super::super::UniqueElements, &mut ElementArena) -> R,
     ) -> Option<R> {
-        self.object_mut(object)?;
-        let (object, _, extras, arena) = self.object_arenas_mut(object)?;
-        let target = object.elements_mut(extras, arena).make_mut(arena);
-        let capacity = target.capacity(arena);
-        let result = grow(target, arena);
-        let grown = target.capacity(arena) - capacity;
+        self.grow_elements_where(
+            |heap| {
+                heap.object_mutation(object)
+                    .map(|mutation| mutation.into_elements())
+            },
+            grow,
+        )
+    }
+
+    /// The growth `grow_array_elements` charges, of the elements `elements` finds.
+    #[inline(always)]
+    fn grow_elements_where<R>(
+        &mut self,
+        elements: impl FnOnce(&mut Self) -> Option<(&mut super::super::ArrayElements, &mut ElementArena)>,
+        grow: impl FnOnce(&mut super::super::UniqueElements, &mut ElementArena) -> R,
+    ) -> Option<R> {
+        let (backing, arena) = elements(self)?;
+        let unique = backing.make_mut(arena);
+        let capacity = unique.capacity(arena);
+        let result = grow(unique, arena);
+        let grown = unique.capacity(arena) - capacity;
         self.charge_payload_growth(grown * size_of::<Value>());
         Some(result)
     }
@@ -273,28 +320,25 @@ impl Heap {
         let Some(record_id) = array.direct_array_index() else {
             return false;
         };
-        let Self {
-            array_records,
-            extras_arena,
-            element_arena,
-            ..
-        } = &mut *self;
+        let extras = &mut self.extras_arena;
+        let arena = &mut self.element_arena;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; a Number
         // writes no reference.
-        let object = unsafe { array_records.get_live_mut_unbarriered(record_id) };
-        let Some(elements) = object.elements_if_backed(extras_arena) else {
+        let object = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
+        let Some(elements) = object.elements_if_backed(extras) else {
             return false;
         };
-        if !elements.is_double(element_arena)
+        if !elements.is_double(arena)
             && (value.is_tagged()
-                || elements.capacity(element_arena) != 0
-                    && !elements.holds_only_int32(element_arena))
+                || elements.capacity(arena) != 0 && !elements.holds_only_int32(arena))
         {
             return false;
         }
         let mut grown = 0;
-        let elements = object.elements_mut(extras_arena, element_arena);
-        if !elements.push_double(element_arena, value, &mut grown) {
+        if !object
+            .elements_mut(extras, arena)
+            .push_double(arena, value, &mut grown)
+        {
             return false;
         }
         if grown != 0 {
@@ -311,27 +355,28 @@ impl Heap {
             return Some(());
         }
         let record_id = array.direct_array_index()?;
-        let grown = {
-            let Self {
-                array_records,
-                extras_arena,
-                element_arena,
-                ..
-            } = &mut *self;
-            // SAFETY: direct-array Values name live records; `&mut self` is exclusive; the
-            // barrier admits `value` (`get_live_mut_storing`).
-            let object = unsafe { array_records.get_live_mut_storing(record_id, value) };
-            let elements = object
-                .elements_mut(extras_arena, element_arena)
-                .make_mut(element_arena);
-            let capacity = elements.capacity(element_arena);
-            elements.push(element_arena, value);
-            elements.capacity(element_arena) - capacity
-        };
+        let extras = &mut self.extras_arena;
+        let arena = &mut self.element_arena;
+        // SAFETY: as in `record_array_store_mut`: a direct-array Value names a live record.
+        let record = unsafe { self.array_records.get_live_mut_storing(record_id, value) };
+        let elements = record.elements_mut(extras, arena).make_mut(arena);
+        let capacity = elements.capacity(arena);
+        elements.push(arena, value);
+        let grown = elements.capacity(arena) - capacity;
         if grown != 0 {
             self.charge_payload_growth(grown * size_of::<Value>());
         }
         Some(())
+    }
+
+    /// A copy of the element backing of the direct array `source`, which takes an owner of the
+    /// run (`ArrayElements::retain`): the copy shares the run until either array writes.
+    pub(crate) fn retained_array_elements(&mut self, source: Value) -> Option<ArrayElements> {
+        let record_id = source.direct_array_index()?;
+        // SAFETY: direct-array Values name live records; the record is read, not changed.
+        let record = unsafe { self.array_records.get_live(record_id) };
+        let elements = record.elements(&self.extras_arena);
+        Some(elements.retain(&mut self.element_arena))
     }
 
     /// `record_array`, mutably.

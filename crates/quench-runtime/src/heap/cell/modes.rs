@@ -111,6 +111,7 @@ impl ViewLength {
 
 /// An iterator helper's run state (`Vm::iterator_helper_next`, `iterator_helper_return`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): fold this phase into the single helper-state enum {Plain, Helper(phase, helper), Done} as its payload, not a separate field.
+#[repr(u8)]
 pub(crate) enum HelperPhase {
     /// No `next` has run yet: `return` closes it without stepping the source.
     #[default]
@@ -119,4 +120,20 @@ pub(crate) enum HelperPhase {
     Running,
     /// Started and not running.
     Idle,
+}
+
+impl HelperPhase {
+    const ALL: [Self; 3] = [Self::Fresh, Self::Running, Self::Idle];
+
+    /// The `u8` code an iterator record keeps the phase as; `from_code` takes it back.
+    #[inline]
+    pub(crate) const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The phase with this code, `None` for an unknown one.
+    #[inline]
+    pub(crate) fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
 }

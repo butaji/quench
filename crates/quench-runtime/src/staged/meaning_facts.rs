@@ -176,7 +176,12 @@ pub fn is_inc_dec_local_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
 pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Jump | Operation::JumpIf { .. } | Operation::CompareJump { .. })
+        Some(
+            Operation::Jump
+                | Operation::JumpIf { .. }
+                | Operation::CompareJump { .. }
+                | Operation::CountedLoop { .. }
+        )
     )
 }
 

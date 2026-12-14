@@ -119,7 +119,7 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
         // activation's return does in the lane (`plain_activation_refused`).
         match u16::try_from(self.plan.argc) {
             Ok(argc) if !plain_activation_refused(self.cx, self.ip) => Ok((argc, ())),
-            _ => Err(Err(exit(self.ip))),
+            _ => Err(Err(exit(self.cx, LaneExit::At((self.ip) as usize)))),
         }
     }
 
@@ -355,7 +355,7 @@ pub(super) fn script_call_frame_in_lane(ip: Ip, room: usize) -> Ip {
     // SAFETY: the lane context is live while its run materializes.
     unsafe { vm.materialize_lane_activations(cx) };
     vm.lane_stack.grow(full, room);
-    exit(ip)
+    exit(context_in_lane(), LaneExit::At((ip) as usize))
 }
 
 /// A Wasm view's handler for `op` where it differs from a JavaScript view's: a reference call

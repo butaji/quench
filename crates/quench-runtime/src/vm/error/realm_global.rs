@@ -260,10 +260,7 @@ impl Vm {
         set: Value,
         set_prototype: Value,
     ) -> Result<(), JsError> {
-        let array_prototype = self.heap.alloc_new_array(
-            Self::empty_object(object_prototype),
-            Vec::new(),
-        );
+        let array_prototype = self.heap.alloc_array_of(object_prototype, &[]);
         self.install_array_for_realm(program, global, array_prototype)?;
         let map = self.native_with_realm(Native::Map, global, global);
         let map_prototype = self.heap.alloc_object(Self::empty_object(object_prototype));

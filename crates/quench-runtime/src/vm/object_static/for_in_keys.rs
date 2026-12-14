@@ -146,7 +146,7 @@ impl Vm {
     fn for_in_state(&mut self, object: Value, keys: Value) -> Value {
         let state = self.for_in_state_record(object, keys);
         // The new loop steps next: it becomes the active one.
-        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements(self.heap.extras_arena()).len(self.heap.element_arena())) {
+        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements(self.heap.extras_arena()).len()) {
             self.shape.for_in.active = Some(ActiveForIn {
                 state,
                 object,
@@ -179,19 +179,20 @@ impl Vm {
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
-            let (target, arena) = self
+            let (backing, arena) = self
                 .heap
-                .array_elements_mut(state)
+                .array_elements_and_arena(state)
                 .expect("spared for-in state");
-            let values = target.make_mut(arena);
-            elements
-                .into_iter()
-                .enumerate()
-                .for_each(|(index, value)| values.set(arena, index, value));
+            let values = backing.make_mut(arena);
+            for (index, value) in elements.into_iter().enumerate() {
+                values.set(arena, index, value);
+            }
             return state;
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
-        self.heap.alloc_fresh_values(self.proto.array, &elements)
+        let backing = ArrayElements::from_slice(&mut self.heap.element_arena, &elements);
+        let object = self.heap.fresh_array(self.proto.array, backing);
+        self.heap.alloc_array(object)
     }
 
     /// Takes the spared state of a finished loop, if its record no collection has passed since
@@ -280,7 +281,7 @@ impl Vm {
             .heap
             .array(state)?
             .elements(self.heap.extras_arena())
-            .get(self.heap.element_arena(), FOR_IN_CURSOR)?
+            .get(FOR_IN_CURSOR)?
             .as_int()?;
         let cursor = usize::try_from(cursor).ok()?;
         if let Some(active) = self
@@ -292,7 +293,7 @@ impl Vm {
             if cursor >= active.len {
                 return None;
             }
-            let key = self.heap.array(active.keys)?.elements(self.heap.extras_arena()).get(self.heap.element_arena(), cursor)?;
+            let key = self.heap.array(active.keys)?.elements(self.heap.extras_arena()).get(cursor)?;
             return Some((active.object, active.keys, key, cursor));
         }
         self.for_in_activate(state, cursor)
@@ -308,10 +309,10 @@ impl Vm {
         cursor: usize,
     ) -> Option<(Value, Value, Value, usize)> {
         let elements = self.heap.array(state)?.elements(self.heap.extras_arena());
-        let (object, keys) = (elements.get(self.heap.element_arena(), FOR_IN_OBJECT)?, elements.get(self.heap.element_arena(), FOR_IN_KEYS)?);
+        let (object, keys) = (elements.get(FOR_IN_OBJECT)?, elements.get(FOR_IN_KEYS)?);
         let listed = self.heap.array(keys)?.elements(self.heap.extras_arena());
-        let len = listed.len(self.heap.element_arena());
-        let key = listed.get(self.heap.element_arena(), cursor)?;
+        let len = listed.len();
+        let key = listed.get(cursor)?;
         self.shape.for_in.active = Some(ActiveForIn {
             state,
             object,
@@ -457,14 +458,8 @@ impl Vm {
 
 impl Vm {
     /// The array of for-in `keys` with `prototype`.
-    pub(super) fn alloc_for_in_key_array(
-        &mut self,
-        keys: impl AsRef<[Value]>,
-        prototype: Value,
-    ) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            keys,
-        )
+    pub(super) fn alloc_for_in_key_array(&mut self, keys: &[Value], prototype: Value) -> Value {
+        let elements = ArrayElements::from_slice(&mut self.heap.element_arena, keys);
+        self.heap.alloc_new_array(Self::empty_object(prototype), elements)
     }
 }

@@ -2,7 +2,8 @@
 //! entering edge and reads and writes as a `Float64Array`'s elements (`lane_region::ElementViews::Double`).
 
 use super::Stage;
-use super::elements::{Backing, prove_view, record_backing};
+use super::elements::{Backing, from_values, prove_view, record_backing};
+use crate::staged::element_run_layout::ELEMENT_RUN_OTHERS_OFFSET;
 use super::region::Region;
 
 /// The raw doubles of the direct array `base` among the array records at `records`, whose backing
@@ -24,7 +25,7 @@ pub fn double_view<S: Stage>(
     let holes = stage.load_u32(
         Region::Elements.mutable(),
         view.values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let packed = stage.eq_imm(holes, 0u32);
     stage.guard(packed, miss)?;

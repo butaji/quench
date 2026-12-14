@@ -22,8 +22,11 @@ const _: () = assert!(
             == std::mem::align_of::<crate::staged::record_heads::ObjectHead>()
 );
 const _: () = assert!(
-    std::mem::size_of::<crate::heap::FunctionKind>() == std::mem::size_of::<[u32; 3]>()
-        && std::mem::align_of::<crate::heap::FunctionKind>() == std::mem::align_of::<[u32; 3]>()
+    std::mem::size_of::<crate::staged::record_heads::KindWords>() == 12
+        && std::mem::align_of::<crate::staged::record_heads::KindWords>() == 4
+);
+const _: () = assert!(
+    std::mem::size_of::<crate::heap::FunctionRecord>() == L::NATIVE_FUNCTION_LAYOUT.record_size
 );
 // The layout structs the runtime does not share by type: every field of each is the runtime's.
 // NATIVE_FIELD_CACHE_LAYOUT

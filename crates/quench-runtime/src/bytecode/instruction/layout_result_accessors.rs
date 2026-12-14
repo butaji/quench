@@ -89,6 +89,12 @@ macro_rules! layout_result_accessors {
                 let fill = if op.traits().has(Traits::REGISTER_FILL) {
                     let window = self.register_window();
                     window.base..window.base.saturating_add(window.count)
+                } else if op.field_layout(InstructionField::A) == FieldLayout::LoopWindowBase {
+                    let base = self.a();
+                    base..base.saturating_add(crate::bytecode::LOOP_WINDOW_LEN)
+                } else if op.field_layout(InstructionField::B) == FieldLayout::LoopWindowBase {
+                    let base = self.b();
+                    base..base.saturating_add(crate::bytecode::LOOP_WINDOW_LEN)
                 } else {
                     0..0
                 };

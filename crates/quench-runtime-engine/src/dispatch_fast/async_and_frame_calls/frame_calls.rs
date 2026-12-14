@@ -49,7 +49,7 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
     };
     let vm = unsafe { vm(cx) };
     if !frame_target_admitted(cx, vm, (target.0, target.1)) {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     if let Some(resumed) = enter_promoted_call_in_lane(&call, vm) {
         return resumed;
@@ -107,7 +107,7 @@ fn started_call_in_lane(
         .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
         .unwrap_or_else(|| {
             requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
-            Resumed::Exit(exit(ip))
+            Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         })
 }
 
@@ -274,9 +274,9 @@ fn pushed_frame_in_lane(
         }
         Some(Err(error)) => {
             vm.lane.completion.raise(error);
-            Resumed::Exit(exit(ip))
+            Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         }
-        _ => Resumed::Exit(exit(ip)),
+        _ => Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))),
     }
 }
 

@@ -20,14 +20,16 @@ impl Vm {
                     .alloc_fresh_inline_array(Value::NULL, slots, true)
                     .expect("DELETED fits narrow inline slots");
             }
-            let elements = crate::heap::ArrayElements::holes_one_based(self.heap.element_arena_mut(), length);
+            let elements =
+                crate::heap::ArrayElements::holes_one_based(&mut self.heap.element_arena, length);
             return self.heap.alloc_fresh_array(Value::NULL, elements);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         // `new Array(n)` starts double where backings take the kind (`double_elements`): a
         // numeric program then stores and loads raw doubles. Holes read `undefined` still,
         // and a value that is no Number widens the backing once (`make_mut`).
-        let elements = crate::heap::ArrayElements::double_holes(self.heap.element_arena_mut(), length);
+        let elements =
+            crate::heap::ArrayElements::double_holes(&mut self.heap.element_arena, length);
         self.heap.alloc_fresh_array(prototype, elements)
     }
 
@@ -53,7 +55,8 @@ impl Vm {
             return self.hole_array_with_origin(0, true);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        let elements = crate::heap::ArrayElements::double_with_room_origin(self.heap.element_arena_mut(), false);
+        let elements =
+            crate::heap::ArrayElements::double_with_room_origin(&mut self.heap.element_arena, false);
         self.heap.alloc_fresh_array(prototype, elements)
     }
 
@@ -86,20 +89,24 @@ impl Vm {
                     return array;
                 }
                 let elements = crate::heap::ArrayElements::from_fn_one_based(
-                    self.heap.element_arena_mut(),
+                    &mut self.heap.element_arena,
                     length,
                     |index| slots[index],
                 );
                 return self.heap.alloc_fresh_array(Value::NULL, elements);
             }
-            let elements = crate::heap::ArrayElements::from_fn_one_based(self.heap.element_arena_mut(), length, |index| {
-                let value = element(index);
-                if value.is_undefined() {
-                    Value::DELETED
-                } else {
-                    value
-                }
-            });
+            let elements = crate::heap::ArrayElements::from_fn_one_based(
+                &mut self.heap.element_arena,
+                length,
+                |index| {
+                    let value = element(index);
+                    if value.is_undefined() {
+                        Value::DELETED
+                    } else {
+                        value
+                    }
+                },
+            );
             return self.heap.alloc_fresh_array(Value::NULL, elements);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
@@ -185,10 +192,7 @@ impl Vm {
     /// which it takes off the stack.
     fn template_array_step(&mut self, values: &mut Vec<Value>, count: usize) -> Value {
         let elements = values.split_off(values.len() - count);
-        self.heap.alloc_new_array(
-            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-            elements,
-        )
+        self.heap.alloc_array_of(self.array_prototype_for_realm(self.realm.globals), &elements)
     }
 
     /// The object a `LiteralStep::Object` step makes of the site's last values on the build stack,
@@ -241,15 +245,12 @@ impl Vm {
     pub fn plain_function_length(&self, value: Value) -> Option<Value> {
         if !matches!(
             self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::User(..),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::User(..))
         ) {
             return None;
         }
         let object = self.object_data(value)?;
-        if object.has_side_descriptors(self.heap.extras_arena())
+        if object.has_side_descriptors(&self.heap.extras_arena)
             || self.shapes[object.shape() as usize].facts.slot_getters()
         {
             return None;

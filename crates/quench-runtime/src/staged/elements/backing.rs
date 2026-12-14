@@ -2,6 +2,7 @@
 //! and its length, the proofs that make it writable, and the element reads through it.
 
 use super::*;
+use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
 
 #[path = "backing/writes.rs"]
 mod writes;
@@ -179,9 +180,8 @@ pub(crate) fn indexed_header<S: Stage>(
     )
 }
 
-/// The header of the direct object `base`'s indexed store, in its extras (`ExtrasRecord::elements`).
-/// Until element runs are staged (`element_run_unstaged`), this always leaves at `miss`; `None` for
-/// any other value or an object without extras.
+/// The header of the direct object `base`'s indexed store, in its extras (`ExtrasRecord::elements`,
+/// as an element run); `None` (leaving at `miss`) for any other value or an object without extras.
 #[inline(always)]
 fn object_header<S: Stage>(
     stage: &mut S,
@@ -199,7 +199,9 @@ fn object_header<S: Stage>(
     );
     let extras = super::super::object::has_extras(stage, payload);
     stage.guard(extras, miss)?;
-    element_run_unstaged(stage, miss)
+    let extras = super::super::object::extras_record(stage, payload);
+    let run = extras_run(stage, extras);
+    Some(element_run(stage, run))
 }
 
 /// The first value and the flagged length word (`ENCODED_LEN`) of `base`'s indexed store
@@ -219,16 +221,12 @@ pub(crate) fn indexed_backing<S: Stage>(
 /// The first value and the flagged length word of the backing whose header is `header`.
 #[inline(always)]
 pub(crate) fn header_backing<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
-        ARRAY.header_length_offset as i32,
+        ELEMENT_RUN_LEN_OFFSET as i32,
     );
-    (
-        stage.add_imm(header, ARRAY.header_values_offset as u64),
-        length,
-    )
+    (first_value(stage, header), length)
 }
 
 /// Proves `base` a direct array (among the array records at `record_base`) of no named property (the
@@ -301,21 +299,21 @@ pub fn array_record<S: Stage>(stage: &mut S, record_base: S::Word, base: S::Word
     stage.add(record_base, offset)
 }
 
-/// Resolve the record’s run and preserve narrow and double length flags.
+/// The backing of the array record `record`: its header is one load (`array_header`), its
+/// length word another, a narrow or double backing's flags (`ENCODED_LEN`) left in.
 #[inline(always)]
 pub fn record_backing<S: Stage>(
     stage: &mut S,
     record: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let header = array_header(stage, record, miss)?;
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
-        ARRAY.header_length_offset as i32,
+        ELEMENT_RUN_LEN_OFFSET as i32,
     );
-    let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
+    let values = first_value(stage, header);
     Some(Backing {
         record,
         header,
@@ -324,48 +322,25 @@ pub fn record_backing<S: Stage>(
     })
 }
 
-/// Resolve a plain run exactly once. Inline slots and extras have different encodings.
-/// Operations addressing values immediately after the header require an unbiased run.
+/// The header of the array record at `record`'s element run: its object's payload word names it,
+/// where the word is plain. An array with extras (named properties, a prototype, sparse or arguments
+/// facts) leaves at `miss`.
 #[inline(always)]
 pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    use super::super::Table;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
-    let inline = super::super::object::inline_storage(stage, object);
-    let backed = stage.not(inline);
-    stage.guard(backed, miss)?;
-    let run = stage.load_u64(
+    let word = stage.load_u64(
         Region::Payload.mutable(),
         record,
-        (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
+        ARRAY.elements_offset as i32,
     );
-    let plain = super::super::object::plain_payload(stage, run);
+    let plain = super::super::object::plain_payload(stage, word);
     stage.guard(plain, miss)?;
-    let base = stage.table(Table::ElementWords);
-    let available = stage.ne_imm(base, 0u32);
-    stage.guard(available, miss)?;
-    let offset = stage.mul_imm(run, size_of::<u64>() as u64);
-    let header = stage.add(base, offset);
-    let front = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ARRAY.header_front_offset as i32,
-    );
-    let unbiased = stage.eq_imm(front, 0u32);
-    stage.guard(unbiased, miss)?;
-    Some(header)
+    Some(element_run(stage, word))
 }
 
-/// Extras-backed indexed stores still leave to the residual.
-#[inline(always)]
-pub(crate) fn element_run_unstaged<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
-    let never = stage.constant(0);
-    let held = stage.ne_imm(never, 0u32);
-    stage.guard(held, miss)?;
-    None
-}
-
-/// Resolve a plain backing once, preserving its length flags for the writable view.
+/// `flagged_backing` and `writable_backing` in one: the array's payload word is proved plain (no
+/// extras) first, so it is the backing's header with no choice between the two words
+/// (`array_header`), and the plain test is made once. The length word keeps its form's flags.
 #[inline(always)]
 pub(super) fn writable_array_backing<S: Stage>(
     stage: &mut S,
@@ -376,7 +351,7 @@ pub(super) fn writable_array_backing<S: Stage>(
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let (record, header, length) = plain_array_parts(stage, record_base, base, miss)?;
     owned_unfrozen(stage, record, header, miss)?;
-    let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
+    let values = first_value(stage, header);
     Some(Backing {
         record,
         header,
@@ -398,7 +373,7 @@ fn owned_unfrozen<S: Stage>(
     let owners = stage.load_u32(
         Region::Elements.mutable(),
         header,
-        ARRAY.header_owners_offset as i32,
+        ELEMENT_RUN_OWNERS_OFFSET as i32,
     );
     let unique = stage.eq_imm(owners, 1u32);
     stage.guard(unique, miss)?;
@@ -448,7 +423,7 @@ fn plain_array_parts<S: Stage>(
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
-        ARRAY.header_length_offset as i32,
+        ELEMENT_RUN_LEN_OFFSET as i32,
     );
     Some((record, header, length))
 }

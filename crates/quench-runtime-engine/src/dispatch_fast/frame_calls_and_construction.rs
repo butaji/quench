@@ -179,15 +179,13 @@ pub(super) fn super_forwarded_parent_in_lane(
     {
         return None;
     }
-    let Some(FunctionRecord {
-        kind: FunctionKind::User(program, function),
-        ..
-    }) = vm.function_record(callee)
+    let Some(FunctionKind::User(program, function)) =
+        vm.function_record(callee).map(FunctionRecord::kind)
     else {
         return None;
     };
-    let code = vm.programs.residual(*program)?;
-    let body = code.function_get(*function as usize)?;
+    let code = vm.programs.residual(program)?;
+    let body = code.function_get(function as usize)?;
     if !body.derived_constructor {
         return None;
     }
@@ -207,11 +205,9 @@ pub(super) fn super_forwarded_parent_in_lane(
 fn native_parent_constructed_in_lane(vm: &Vm, parent: Value) -> bool {
     matches!(
         vm.function_record(parent),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(native),
-            ..
-        }) if (native.constructs_from_lane() && !native.is_error_constructor())
-            || *native == Native::Array
+        Some(record) if matches!(record.kind(), FunctionKind::Native(native)
+            if (native.constructs_from_lane() && !native.is_error_constructor())
+                || native == Native::Array)
     )
 }
 
@@ -236,10 +232,7 @@ pub(super) fn construct_forwarded_parent_in_lane(
     if vm.call.construct_target.is_none()
         && matches!(
             vm.function_record(parent),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::Array),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::Array))
         )
         && let Some(array) = vm.array_construction_by(callee, &passed)
     {
@@ -296,14 +289,14 @@ pub(super) fn keeping_binding_in_lane<'a>(
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Result<ForwardingCall<'a>, Option<Ip>> {
     if !unsafe { (*cx).script_calls } {
-        return Err(Some(exit(ip)));
+        return Err(Some(exit(cx, LaneExit::At((ip) as usize))));
     }
     let target = forwarding_target_in_lane(cx, r.get(i.b), i, slot).ok_or(None)?;
     if !target.forwards() {
         return Err(None);
     }
     let this =
-        call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(ip)))?;
+        call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
     Ok(forwarding_call(cx, (r, ip), i, target, this))
 }
 

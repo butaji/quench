@@ -61,7 +61,7 @@ impl CaptureStores {
             // SAFETY: the running function's dense capture slots, which admit this write
             // (`CAPTURE_STORES`); no collection runs in the lane.
             .and_then(|slots| unsafe {
-                quench_runtime::tier_surface::EnvironmentSlots::write_storage(
+                quench_runtime::tier_surface::EnvironmentRuns::write_storage(
                     slots,
                     usize::from(slot),
                     value,
@@ -142,14 +142,11 @@ impl MathCalls {
     #[inline]
     pub(super) fn call(self, callee: Value, arguments: &[Value]) -> Option<Value> {
         let vm = unsafe { vm(self.context) };
-        let Some(FunctionRecord {
-            kind: FunctionKind::Native(native),
-            ..
-        }) = vm.function_record(callee)
+        let Some(FunctionKind::Native(native)) = vm.function_record(callee).map(FunctionRecord::kind)
         else {
             return None;
         };
-        super::super::number::math_inline_call(*native, arguments)
+        super::super::number::math_inline_call(native, arguments)
     }
 }
 

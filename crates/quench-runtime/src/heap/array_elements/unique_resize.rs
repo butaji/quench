@@ -160,7 +160,7 @@ impl UniqueElements {
     }
 
     #[inline]
-    pub fn capacity(&self, arena: &ElementArena) -> usize {
+    pub fn capacity(&self, arena: &impl ElementRead) -> usize {
         self.0.capacity(arena)
     }
 }

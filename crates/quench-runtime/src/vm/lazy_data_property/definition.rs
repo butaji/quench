@@ -8,7 +8,7 @@ impl Vm {
         // A lazy data property's accessor is its getter and its setter, so a holder whose
         // shape holds no such accessor, and no indexed descriptor, has none.
         if let Some(object) = self.object_data(holder)
-            && !object.has_indexed_descriptors(self.heap.extras_arena())
+            && !object.has_indexed_descriptors(&self.heap.extras_arena)
             && !self.shape_may_have_accessor_pairs(object.shape())
         {
             return None;
@@ -21,11 +21,9 @@ impl Vm {
     /// The member environment of `value` when it is a lazy data property's accessor.
     pub(in crate::vm) fn lazy_member(&self, value: Value) -> Option<Value> {
         match self.heap.function(value) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::LazyDataProperty),
-                env,
-                ..
-            }) => Some(*env),
+            Some(record) if record.kind() == FunctionKind::Native(Native::LazyDataProperty) => {
+                Some(record.env)
+            }
             _ => None,
         }
     }

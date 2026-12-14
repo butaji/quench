@@ -61,12 +61,9 @@ impl Vm {
         }
         let method = self.regexp_proven_symbol_method(search, symbol)?;
         match self.heap.function(method) {
-            Some(
-                record @ FunctionRecord {
-                    kind: FunctionKind::Native(found),
-                    ..
-                },
-            ) if *found == native && self.record_realm(record) == self.realm.globals => {}
+            Some(record)
+                if record.kind() == FunctionKind::Native(native)
+                    && self.record_realm(record) == self.realm.globals => {}
             _ => return None,
         }
         self.regexp_builtin_receiver_matcher(search)
@@ -197,7 +194,7 @@ impl Vm {
         let realm = self.realm.globals;
         let method_is_builtin = matches!(
             self.heap.function(method),
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native && self.record_realm(record) == realm
+            Some(record) if record.kind() == FunctionKind::Native(native) && self.record_realm(record) == realm
         );
         Some(method_is_builtin && self.is_native_function(exec, Native::RegExpExec))
     }

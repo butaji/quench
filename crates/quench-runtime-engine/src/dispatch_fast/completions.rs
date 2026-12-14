@@ -236,7 +236,7 @@ pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
 #[inline(always)]
 pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
     vm.lane.completion.set(LaneCompletion::Returned(value));
-    exit(call)
+    exit(context_in_lane(), LaneExit::At((call) as usize))
 }
 
 /// Complete the innermost lane activation with `value` when it is the common return
@@ -321,7 +321,7 @@ pub(crate) fn complete_native_callback_in_lane(
     vm.lane
         .completion
         .set(LaneCompletion::NativeReturned(value));
-    Some(Resumed::Exit(exit(frame.call())))
+    Some(Resumed::Exit(exit(cx, LaneExit::At((frame.call()) as usize))))
 }
 
 /// Restore the lane state the caller of the returning frame (`frame`, its return words) runs

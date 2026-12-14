@@ -11,23 +11,25 @@ use quench_runtime::staged::{Concrete, Step, SuspendEffect, Suspending, Suspensi
 use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 use quench_runtime::vm::engine_types::frame_lens::Resume;
 
-script_handler! {
+/// The window's or the lane's suspension of a `yield`, or `None` where the general path takes it.
+fn yield_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    // A generator's window, the common case, runs the row with its suspender known.
+    if super::generator_windows::running_generator(unsafe { vm(cx) }) {
+        return Some(suspension_row_in_lane(cx, r, ip, i, (LANE_YIELD, Suspender::Window)));
+    }
+    let suspender = Suspender::of_yield(cx)?;
+    Some(suspension_row_in_lane(cx, r, ip, i, (LANE_YIELD, suspender)))
+}
+
+miss_projection! {
     /// `yield` of a generator activation that suspends in place (`Suspender::of_yield`): a
     /// window's frame suspends into its record and the caller continues with the step's result;
     /// a request's parks, its record awaiting the value before the request settles; the root of
     /// a job's run suspends into its record and ends the run (`suspend_at_in_lane`). Any other
     /// `yield` takes the general path.
     #[inline(never)]
-    fn yield_row<>(cx, r, ip, i, view) {
-        // A generator's window, the common case, runs the row with its suspender known.
-        if super::generator_windows::running_generator(unsafe { vm(cx) }) {
-            resume!(cx, suspension_row_in_lane(cx, r, ip, i, (LANE_YIELD, Suspender::Window)))
-        }
-        let Some(suspender) = Suspender::of_yield(cx) else {
-            return exit(ip);
-        };
-        resume!(cx, suspension_row_in_lane(cx, r, ip, i, (LANE_YIELD, suspender)))
-    }
+    fn yield_row<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = yield_step(cx, r, ip, i), else exit; resume resumed ]
 }
 
 /// The suspension record `i` at `ip` of `kind`, in the lane context `cx` with registers `r`, by
@@ -54,7 +56,7 @@ fn suspension_row_in_lane(
         }
         Step::Control(LaneControl::Resumed(resumed)) => resumed,
         Step::Control(LaneControl::Edge(_)) => unreachable!("a suspension row takes no edge"),
-        Step::Unresolved => Resumed::Exit(exit(ip)),
+        Step::Unresolved => Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))),
     }
 }
 
@@ -131,7 +133,7 @@ fn suspend_job_root_at(
         value,
         suspending.effect == SuspendEffect::Yield,
     );
-    Resumed::Exit(exit(ip))
+    Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
 }
 
 /// The value an `await` of `suspending` by the activation of `job` continues with in place, as
@@ -172,19 +174,23 @@ fn suspend_job_root(
     vm.lane.completion.set(LaneCompletion::Suspended(value));
 }
 
-script_handler! {
+/// The window's `yield*` row, or `None` where the general step takes it.
+fn yield_star_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    if !super::generator_windows::running_generator(unsafe { vm(cx) }) {
+        return None;
+    }
+    Some(suspension_row_in_lane(cx, r, ip, i, (yield_star_kind(i), Suspender::Window)))
+}
+
+miss_projection! {
     /// `yield*` of a generator activation the lane runs over its record
     /// (`generator_windows::running_generator`), by its row on the lane's frame: the delegate's
     /// result read where it is a plain iterator result, a delegate generator stepped in place,
     /// and the result passed on as this generator's own yield. Any other `yield*` takes the
     /// general step.
     #[inline(never)]
-    fn yield_star_row<>(cx, r, ip, i, view) {
-        if !super::generator_windows::running_generator(unsafe { vm(cx) }) {
-            return exit(ip);
-        }
-        resume!(cx, suspension_row_in_lane(cx, r, ip, i, (yield_star_kind(i), Suspender::Window)))
-    }
+    fn yield_star_row<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = yield_star_step(cx, r, ip, i), else exit; resume resumed ]
 }
 
 #[quench_macros::ext(DispatchFastGeneratorYieldsVm)]
@@ -210,7 +216,16 @@ impl Vm {
     }
 }
 
-script_handler! {
+/// The request's or the lane's suspension of an `await`, or `None` where the general path takes it.
+fn await_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    if super::async_requests::running_request(unsafe { vm(cx) }) {
+        return Some(suspension_row_in_lane(cx, r, ip, i, (Suspension::Await, Suspender::Request)));
+    }
+    let suspender = Suspender::of_await(cx)?;
+    Some(suspension_row_in_lane(cx, r, ip, i, (Suspension::Await, suspender)))
+}
+
+miss_projection! {
     /// `await` of the activation the lane runs, by the suspender `Suspender::of_await` chooses: an
     /// async generator's request parks (`Suspender::Request`), a settling body hands its frame to
     /// the continuation (`Suspender::Settling`), and the activation a promise job's run is rooted
@@ -218,15 +233,8 @@ script_handler! {
     /// the row with its suspender known. Any other `await` takes the general path, which a
     /// conversion that could run guest code, or a settling body that keeps its values, reaches.
     #[inline(never)]
-    fn await_row<>(cx, r, ip, i, view) {
-        if super::async_requests::running_request(unsafe { vm(cx) }) {
-            resume!(cx, suspension_row_in_lane(cx, r, ip, i, (Suspension::Await, Suspender::Request)))
-        }
-        let Some(suspender) = Suspender::of_await(cx) else {
-            return exit(ip);
-        };
-        resume!(cx, suspension_row_in_lane(cx, r, ip, i, (Suspension::Await, suspender)))
-    }
+    fn await_row<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = await_step(cx, r, ip, i), else exit; resume resumed ]
 }
 
 /// The handlers of a frame's suspensions: each runs its staged `Suspend` row on the lane's frame
@@ -301,7 +309,7 @@ fn enqueue_settling_resume(
         Ok(()) => resume_after_call_in_lane(&activation, memory, promise),
         Err(error) => {
             vm.lane.completion.raise(error);
-            Resumed::Exit(exit(activation.call()))
+            Resumed::Exit(exit(cx, LaneExit::At((activation.call()) as usize)))
         }
     }
 }

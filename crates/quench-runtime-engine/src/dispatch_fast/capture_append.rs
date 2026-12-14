@@ -117,7 +117,7 @@ pub(crate) unsafe fn run(
     let (storage, slot, previous) = unsafe { writable_binding(target) }?;
     let value = concat_value(cx, previous, chunk)?;
     // SAFETY: no guest code or collection can have changed this initialized binding.
-    unsafe { quench_runtime::tier_surface::EnvironmentSlots::write_storage(storage, slot, value) }
+    unsafe { quench_runtime::tier_surface::EnvironmentRuns::write_storage(storage, slot, value) }
         .expect("admitted capture remains initialized without guest effects");
     Some(Value::TRUE)
 }
@@ -131,7 +131,7 @@ unsafe fn writable_binding(target: &ScriptCallTarget) -> Option<(*const usize, u
     let slot = usize::from(ImmediateLayout::capture_slot(imm));
     // SAFETY: capture_stores admits direct writes; the shared read rejects TDZ/markers.
     let previous = unsafe {
-        quench_runtime::tier_surface::EnvironmentSlots::read_storage(
+        quench_runtime::tier_surface::EnvironmentRuns::read_storage(
             slots,
             u16::try_from(slot).ok()?,
         )

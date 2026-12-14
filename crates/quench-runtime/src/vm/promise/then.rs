@@ -115,7 +115,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let parent = self
             .promise_record(promise)
-            .and_then(|record| record.host_context().get());
+            .and_then(|record| record.host_context(&self.heap.promise_rare).get());
         self.promise_object_with_parent(parent)
     }
 
@@ -183,14 +183,14 @@ impl Vm {
         let reaction = self.promise_reaction_for(on_fulfilled, on_rejected, next);
         // Species selection, capability construction and lifecycle hooks may settle the
         // source: its state is read only when the reaction is installed.
-        let Some(cell) = self.heap.promise_mut(source) else {
+        let Some((cell, rare)) = self.heap.promise_and_rare_mut(source) else {
             return self.await_non_promise(p, source, reaction);
         };
         let record = &mut cell.record;
         let notification = crate::vm::promise_state::mark_rejection_observed(record, source);
         let (state, result) = (record.state(), record.result());
         if state == PromiseState::Pending {
-            record.push_reaction(reaction);
+            record.push_reaction(rare, reaction);
         }
         if let Some(notification) = notification {
             self.realm
@@ -214,7 +214,7 @@ impl Vm {
     ) -> PromiseReaction {
         let parent = self
             .promise_record(next)
-            .and_then(|record| record.host_context().get());
+            .and_then(|record| record.host_context(&self.heap.promise_rare).get());
         let execution_context = self.host.capture_job_context(parent).into();
         PromiseReaction {
             on_fulfilled,

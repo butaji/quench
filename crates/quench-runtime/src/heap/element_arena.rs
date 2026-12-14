@@ -3,7 +3,7 @@
 //! so a record can hold it as a `u32` and a startup image keeps it verbatim.
 //!
 //! The header is `RunHeader`: five `u32` fields in three words (`ELEMENT_RUN_HEADER_WORDS`), the
-//! same layout as `ArrayHeaderHead`. Its owner count lives in the run's own header words, so `retain` and
+//! four owner, length, capacity and others fields and the front room. Its owner count lives in the run's own header words, so `retain` and
 //! `release` change the count where the stencils will read it. The two empty backings are fixed
 //! runs (`EMPTY_RUN`, `EMPTY_ONE_BASED_RUN`): they count no owner and are never freed, as the
 //! static empty headers are not.
@@ -12,18 +12,49 @@
 //! removal leaves (the header stays put, so the run id never moves). `capacity` counts the
 //! values after that room. A narrow run packs two `u32` values to a word.
 //!
-//! The young nursery's runs (`ValueArena::young_elements`) stay on the old path: an array made
-//! there is an `ArrayElements::young` run here that no owner counts (owners zero).
+//! A young array's run (`ArrayElements::young`) is a run no owner counts (owners zero), so the
+//! run is in this arena beside every other.
 
-use super::side_arena::{ArenaId, SideArena};
+use super::side_arena::{ArenaId, ArenaReader, SideArena};
+use crate::staged::element_run_layout::{
+    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
+    ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET,
+    ELEMENT_RUN_STRIDE, RunHeaderWords,
+};
 use crate::staged::encodings::{DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 use crate::staged::object_encoding::{BIASED, HEADER_CAPACITY_MASK, KEEP_WIDE};
+use std::mem::{align_of, size_of};
 
-pub(crate) use crate::staged::record_heads::ArrayHeaderHead as RunHeader;
+/// A run's header, at its first word. Its fields are read and written by offset, so the consts
+/// below name each field's place for generated code. `align(8)` rounds the five `u32` fields
+/// to three words, so the header is whole words with no hidden padding in its fields.
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RunHeader {
+    /// Owners of this run; zero where no owner counts it.
+    pub(crate) owners: u32,
+    /// The values the run holds, with the `NARROW_LEN`, `DOUBLE_LEN` and origin flags.
+    pub(crate) len: u32,
+    /// The values the run has room for after its front room, with the allocator's flags.
+    pub(crate) capacity: u32,
+    /// How many values below `len` are not int32s (`OTHERS_UNKNOWN` when uncounted).
+    pub(crate) others: u32,
+    /// The values of front room before the run's first value (a front removal's gain).
+    pub(crate) front: u32,
+}
 
 /// Words a run's header takes, ahead of its elements.
-pub(crate) const ELEMENT_RUN_HEADER_WORDS: usize = std::mem::size_of::<RunHeader>() / 8;
-const _: () = assert!(std::mem::size_of::<RunHeader>() % 8 == 0);
+pub(crate) const ELEMENT_RUN_HEADER_WORDS: usize = ELEMENT_RUN_HEADER_BYTES / size_of::<u64>();
+// The header's layout is `staged::element_run_layout`, the single source the stencils share; these
+// checks keep `RunHeader` equal to it.
+const _: () = assert!(size_of::<RunHeader>() == ELEMENT_RUN_HEADER_BYTES);
+const _: () = assert!(align_of::<RunHeader>() == align_of::<RunHeaderWords>());
+const _: () = assert!(std::mem::offset_of!(RunHeader, owners) == ELEMENT_RUN_OWNERS_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, len) == ELEMENT_RUN_LEN_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, capacity) == ELEMENT_RUN_CAPACITY_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, others) == ELEMENT_RUN_OTHERS_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, front) == ELEMENT_RUN_FRONT_OFFSET);
+const _: () = assert!(ELEMENT_RUN_STRIDE as usize == size_of::<u64>());
 
 /// How a run stores its values: a `Value` word each, a narrow `u32` each (two to a word), or a
 /// raw double word each (`DOUBLE_LEN`).
@@ -70,6 +101,7 @@ pub(crate) struct ElementKind {
 }
 
 /// The id of a backing's run: its first word's index in the arena. `NO_PART` (zero) names none.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ElementRun(u32);
 
@@ -161,13 +193,6 @@ pub struct ElementArena {
 unsafe impl Sync for ElementArena {}
 
 impl ElementArena {
-    /// Stable word zero for staged element addressing. Run IDs are word indices.
-    #[inline(always)]
-    pub fn base_ptr(&self) -> *const u64 {
-        self.words.base_ptr()
-    }
-
-
     /// A new arena holding the two empty runs, or `None` where the system refuses its range.
     pub(crate) fn new() -> Option<Self> {
         let words = SideArena::new()?;
@@ -210,14 +235,6 @@ impl ElementArena {
         }
     }
 
-    /// A copy of the run's header.
-    pub(crate) fn header(&self, run: ElementRun) -> HeaderView {
-        let words = self.words.run(run.id(), ELEMENT_RUN_HEADER_WORDS as u32);
-        // SAFETY: a run's first two words hold a `RunHeader` (four `u32`s, every bit pattern
-        // valid), and the arena's words are `u64`-aligned, so the read is aligned.
-        HeaderView(unsafe { words.as_ptr().cast::<RunHeader>().read() })
-    }
-
     /// The run's header, writable: its owners and fields change only where the caller owns it.
     pub(crate) fn header_mut(&mut self, run: ElementRun) -> &mut RunHeader {
         let words = self.words.run_mut(run.id(), ELEMENT_RUN_HEADER_WORDS as u32);
@@ -225,30 +242,10 @@ impl ElementArena {
         unsafe { &mut *words.as_mut_ptr().cast::<RunHeader>() }
     }
 
-    /// The element words of the run, one per value (two per word when narrow), for its whole
-    /// capacity.
-    pub(crate) fn elements(&self, run: ElementRun) -> &[u64] {
-        let total = self.header(run).run_words();
-        &self.words.run(run.id(), total as u32)[ELEMENT_RUN_HEADER_WORDS..]
-    }
-
-    /// `elements`, writable.
+    /// `elements`, writable: the element words of the run, for its whole capacity.
     pub(crate) fn elements_mut(&mut self, run: ElementRun) -> &mut [u64] {
         let total = self.header(run).run_words();
         &mut self.words.run_mut(run.id(), total as u32)[ELEMENT_RUN_HEADER_WORDS..]
-    }
-
-    /// The run's values from its first value, past front room, as bytes: `len` values of its
-    /// encoding start there, and the bytes run to the end of its allocation.
-    pub(crate) fn value_bytes(&self, run: ElementRun) -> &[u8] {
-        let view = self.header(run);
-        let words = self.elements(run);
-        let front = view.front() * view.encoding().width();
-        // SAFETY: the element words are initialized `u64`s, viewed here as their bytes.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * size_of::<u64>())
-        };
-        &bytes[front..]
     }
 
     /// `value_bytes`, writable.
@@ -270,16 +267,15 @@ impl ElementArena {
         header.len = len | (header.len & LEN_FLAGS_MASK);
     }
 
-    /// A run of `capacity` values of `kind` that no owner counts, for a young array's values
-    /// (`ArrayElements::young`): an owner count of zero, so no release frees it.
+    /// A run of `capacity` values of `kind` that no owner counts yet, for a young array's values
+    /// (`ArrayElements::young`): an owner count of zero, which its one holder's release frees.
     pub(crate) fn alloc_young(&mut self, kind: ElementKind, capacity: u32) -> ElementRun {
         let run = self.alloc(kind, capacity);
         self.header_mut(run).owners = 0;
         run
     }
 
-    /// Adds an owner to the run. An empty or young run counts no owner, so this changes nothing
-    /// for it.
+    /// Adds an owner to the run. A young run counts no owner, so this changes nothing for it.
     pub(crate) fn retain(&mut self, run: ElementRun) {
         let header = self.header_mut(run);
         if header.owners != 0 {
@@ -287,13 +283,14 @@ impl ElementArena {
         }
     }
 
-    /// Drops an owner of the run; the last one frees it. An empty or young run counts no owner,
-    /// so it is never freed here.
+    /// Drops an owner of the run; the last one frees it. A young run counts no owner, and its one
+    /// holder gives it up here, so it is freed too; the shared empty runs have no capacity and
+    /// are never freed.
     pub(crate) fn release(&mut self, run: ElementRun) {
         let view = self.header(run);
         match view.owners() {
-            0 => {}
-            1 => {
+            0 if view.capacity() == 0 => {}
+            0 | 1 => {
                 let words = view.run_words() as u32;
                 self.words.release(run.id(), words);
             }
@@ -345,6 +342,86 @@ impl ElementArena {
         // SAFETY: `from` holds `keep` values from its first value, and `to` has room for them
         // (its capacity is at least `keep`). The runs are distinct, so the ranges do not overlap.
         unsafe { std::ptr::copy_nonoverlapping(source, target, keep * width) };
+    }
+}
+
+impl ElementArena {
+    /// The runs' base address, fixed for the arena's life: the base staged code adds `run * stride` to.
+    pub(crate) fn runs_base(&self) -> *const u64 {
+        self.words.base_ptr()
+    }
+}
+
+impl crate::heap::Heap {
+    /// The element arena's run base (`staged::Table::ElementRuns`).
+    pub fn element_run_base(&self) -> *const u64 {
+        self.element_arena.runs_base()
+    }
+
+    /// The environment arena's run base (`staged::Table::EnvironmentRuns`).
+    pub fn environment_run_base(&self) -> *const u64 {
+        self.environment_runs.base()
+    }
+}
+
+/// The read primitive of an element arena: the words of a run from its first word. The arena and
+/// a round's reader both read runs through it, so every header, element and value read is written
+/// once, here.
+pub(crate) trait ElementRead {
+    /// The first `count` words of the run `run` names.
+    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64];
+
+    /// A copy of the run's header.
+    fn header(&self, run: ElementRun) -> HeaderView {
+        let words = self.run_words_at(run, ELEMENT_RUN_HEADER_WORDS as u32);
+        // SAFETY: a run's first two words hold a `RunHeader` (four `u32`s, every bit pattern
+        // valid), and the arena's words are `u64`-aligned, so the read is aligned.
+        HeaderView(unsafe { words.as_ptr().cast::<RunHeader>().read() })
+    }
+
+    /// The element words of the run, one per value (two per word when narrow), for its whole
+    /// capacity.
+    fn elements(&self, run: ElementRun) -> &[u64] {
+        let total = self.header(run).run_words();
+        &self.run_words_at(run, total as u32)[ELEMENT_RUN_HEADER_WORDS..]
+    }
+
+    /// The run's values from its first value, past front room, as bytes: `len` values of its
+    /// encoding start there, and the bytes run to the end of its allocation.
+    fn value_bytes(&self, run: ElementRun) -> &[u8] {
+        let view = self.header(run);
+        let words = self.elements(run);
+        let front = view.front() * view.encoding().width();
+        // SAFETY: the element words are initialized `u64`s, viewed here as their bytes.
+        let bytes = unsafe {
+            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * size_of::<u64>())
+        };
+        &bytes[front..]
+    }
+}
+
+impl ElementRead for ElementArena {
+    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64] {
+        self.words.run(run.id(), count)
+    }
+}
+
+/// A read-only snapshot of an element arena for one stop-the-world round (`ElementRead`).
+#[derive(Clone, Copy)]
+pub(crate) struct ElementReader {
+    words: ArenaReader<u64>,
+}
+
+impl ElementRead for ElementReader {
+    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64] {
+        self.words.run(run.id(), count)
+    }
+}
+
+impl ElementArena {
+    /// A read-only snapshot of the arena for a round's workers (`ElementReader`).
+    pub(crate) fn reader(&self) -> ElementReader {
+        ElementReader { words: self.words.reader() }
     }
 }
 

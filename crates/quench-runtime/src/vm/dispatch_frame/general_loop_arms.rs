@@ -212,7 +212,7 @@ impl Vm {
     fn take_jump(&self, s: &mut GeneralLoop<'_>, ins: WideInstruction, instruction_pc: usize) {
         s.pc = ins.jump_target() as usize;
         if s.pc <= instruction_pc {
-            self.note_back_edge(&mut s.cursor, instruction_pc + 1 - s.pc);
+            self.note_back_edge(&mut s.cursor, s.pc, instruction_pc + 1 - s.pc);
         }
     }
 

@@ -22,7 +22,7 @@ impl Vm {
     /// each step; only the growth past the end (`grow_fresh_array_element`) is out of line.
     #[inline(always)]
     pub(super) fn store_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some((elements, arena)) = self.heap.array_store_elements_mut(array, value) else {
+        let Some((elements, arena)) = self.heap.array_elements_and_arena(array) else {
             unreachable!("fresh array owner remains an array");
         };
         if index < elements.len(arena) {
@@ -38,7 +38,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn grow_fresh_array_element(&mut self, array: Value, index: usize, value: Value) {
-        let Some((elements, arena)) = self.heap.array_store_elements_mut(array, value) else {
+        let Some((elements, arena)) = self.heap.array_elements_and_arena(array) else {
             unreachable!("fresh array owner remains an array");
         };
         let elements = super::index::mutable_array_elements(elements, arena);

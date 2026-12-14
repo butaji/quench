@@ -9,7 +9,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(crate) struct WindowLocals {
     pub(super) captured: u64,
-    pub(super) own_slots: Option<*const quench_runtime::tier_surface::EnvironmentSlots>,
+    pub(super) own_slots: Option<*const usize>,
 }
 
 /// The collection epoch (the capture's remembered environment), program-store epoch (its

@@ -55,7 +55,7 @@ impl Vm {
     fn named_constructor_on(&self, current: Value, key: Atom) -> Option<JsString> {
         if let DiagnosticProperty::Data(constructor) =
             self.diagnostic_own_property(current, PropertyKey::string(key))
-            && matches!(self.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
+            && matches!(self.heap.function(constructor), Some(record) if record.kind() != FunctionKind::Native(Native::FunctionBoundCall))
             && let Some(name) = self.original_debug_name(constructor)
             && constructor_name_is_specific(&name)
         {
@@ -170,7 +170,7 @@ impl Vm {
             return "Function";
         }
         if let Some(iterator) = self.heap.iterator(value) {
-            return iterator_class_name(&iterator.kind);
+            return iterator_class_name(&iterator.kind());
         }
         if self.heap.is_map(value) {
             return "Map";
@@ -183,7 +183,7 @@ impl Vm {
 
     /// The class name that the value's own kind fixes, ahead of any prototype or factory role.
     fn kind_class_name(&self, value: Value, object: &Object) -> Option<&'static str> {
-        if object.is_arguments_object(self.heap.extras_arena()) {
+        if object.is_arguments_object(&self.heap.extras_arena) {
             return Some("Arguments");
         }
         // Arrays may live in the direct-record arena rather than a legacy Cell.

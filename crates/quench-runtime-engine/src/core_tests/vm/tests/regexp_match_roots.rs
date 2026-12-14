@@ -267,24 +267,24 @@ fn assert_iterator_result(vm: &mut Vm, result: Value, phase: &str) {
 
 /// A RegExp string iterator over `matcher` and `input`, global and unicode.
 fn match_all_iterator(vm: &mut Vm, matcher: Value, input: Value) -> Value {
-    vm.heap
-        .alloc_iterator(quench_runtime::heap::IteratorRecord {
-            object: Vm::empty_object(vm.proto.regexp_string_iterator),
-            source: matcher,
-            kind: super::super::IteratorKind::RegExpStringMatchAll,
-            index: 0,
-            done: false,
-            ext: quench_runtime::heap::IteratorExt {
-                helper: Some(Box::new(
-                    quench_runtime::heap::IteratorHelper::RegExpStringMatchAll {
-                        input,
-                        global: true,
-                        unicode: true,
-                    },
-                )),
-                ..Default::default()
-            },
-        })
+    let helper = vm.heap.alloc_iterator_helper(
+        quench_runtime::heap::IteratorHelper::RegExpStringMatchAll {
+            input,
+            global: true,
+            unicode: true,
+        },
+    );
+    vm.heap.alloc_iterator(quench_runtime::heap::IteratorRecord {
+        object: Vm::empty_object(vm.proto.regexp_string_iterator),
+        source: matcher,
+        kind: super::super::IteratorKind::RegExpStringMatchAll.code(),
+        index: 0,
+        done: false,
+        ext: quench_runtime::heap::IteratorExt {
+            helper,
+            ..Default::default()
+        },
+    })
 }
 
 /// The `receiver` and `input` factory values of a search or match case.

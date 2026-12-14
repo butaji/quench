@@ -49,18 +49,14 @@ impl Vm {
 
     /// A native function's private environment: traced slots outside any scope chain.
     pub(super) fn native_environment(&mut self, slots: &[Value]) -> Value {
+        let run = self.heap.environment_runs.from_values(slots.iter().copied());
+        let scope = crate::heap::EnvironmentScopeRef::shared(None);
         self.heap
             .alloc_environment(
                 Value::NULL,
                 NATIVE_ENVIRONMENT_FUNCTION,
-                crate::heap::EnvironmentSlots::from_values(slots.iter().copied()),
-                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                    program: None,
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: Vec::new().into(),
-                    with_objects: Box::default(),
-                }),
+                run,
+                scope,
             )
             .0
     }
@@ -323,7 +319,7 @@ impl Vm {
         let mut lazy = vec![Vec::new(); unnamed.len()];
         self.heap
             .for_each_live_function_record(|record_id, function| {
-                if matches!(function.kind, FunctionKind::Native(Native::HostFunction)) {
+                if function.kind() == FunctionKind::Native(Native::HostFunction) {
                     let only = unnamed.iter().position(|(_, functions)| {
                         functions
                             .iter()

@@ -27,8 +27,11 @@ use crate::ext_traits::*;
 mod row_macros;
 #[macro_use]
 mod handler_macros;
+#[macro_use]
+mod miss_projection;
 use crate::compiled::tier_policy::Tiers;
 use crate::compiled::{CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
+use crate::compiled::LaneExit;
 use crate::engine_prelude::*;
 use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,
@@ -172,7 +175,7 @@ use wasm_instance::lane_instance_binding_memory;
 pub(crate) mod inlined_views;
 pub(crate) mod leaf_calls;
 use leaf_calls::{
-    AdmittedWindow, complete_leaf_in_lane, lane_enter_leaf, leaf_arm,
+    AdmittedWindow, LeafEntryArgs, complete_leaf_in_lane, lane_enter_leaf, leaf_arm,
     materialize_running_leaf_in_lane,
 };
 pub(crate) mod named_keys;

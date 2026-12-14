@@ -70,16 +70,13 @@ impl MathLane {
     /// The body for the call at `i` of `callee`, where it is a Math function of a staged row
     /// (`number::math_call`); `None` for any other callee.
     pub(crate) fn of(vm: &Vm, callee: Value, i: &LaneInstruction) -> Option<Self> {
-        let Some(FunctionRecord {
-            kind: FunctionKind::Native(native),
-            ..
-        }) = vm.function_record(callee)
+        let Some(FunctionKind::Native(native)) = vm.function_record(callee).map(FunctionRecord::kind)
         else {
             return None;
         };
         let count = usize::from(ImmediateLayout::argument_count(i.imm()));
         Some(Self {
-            call: quench_runtime::vm::number::math_call(*native)?,
+            call: quench_runtime::vm::number::math_call(native)?,
             count,
         })
     }

@@ -48,11 +48,7 @@ impl Vm {
         iterator: Value,
     ) -> Result<Value, JsError> {
         let receiver = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::AsyncFromSync,
-                ..
-            }) => *source,
+            Some(record) if record.kind() == IteratorKind::AsyncFromSync => record.source,
             _ => iterator,
         };
         let atom = self.atom.runtime.next;

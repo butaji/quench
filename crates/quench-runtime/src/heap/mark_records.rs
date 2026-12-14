@@ -37,11 +37,9 @@ impl Heap {
             return;
         }
         // SAFETY: as above.
-        Self::environment_children(
-            unsafe { self.environment_records.get_live(record_id) },
-            ctx.work,
-            &mut ctx.last_proto,
-        );
+        let environment = unsafe { self.environment_records.get_live(record_id) };
+        let scope = self.scope_view(environment.scope);
+        Self::environment_children(environment, scope, &self.environment_runs, ctx.work, &mut ctx.last_proto);
     }
 
     /// Marks a Wasm GC object and traces the references its payload holds.
@@ -116,7 +114,7 @@ impl Heap {
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        promise.record.append_roots(ctx.work);
+        promise.record.append_roots(&self.promise_rare, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
@@ -144,6 +142,7 @@ impl Heap {
             &self.properties,
             &self.extras_arena,
             &self.element_arena,
+            &self.promise_rare,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,

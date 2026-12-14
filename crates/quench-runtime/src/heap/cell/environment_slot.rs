@@ -6,9 +6,9 @@ use super::*;
 /// this slot index (`Value::shared_environment_slot`), whose slot is always owned.
 #[derive(Clone, Copy, Debug)]
 #[repr(transparent)]
-pub(crate) struct EnvironmentSlot(pub(super) Value);
+pub(crate) struct EnvironmentSlot(pub(crate) Value);
 
-/// What the code that can still run reads of an environment slot (`EnvironmentSlots::clear_unread`).
+/// What the code that can still run reads of an environment slot (`EnvironmentRuns::clear_unread`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SlotUse {
     /// Its value.

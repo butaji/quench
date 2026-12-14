@@ -245,7 +245,7 @@ fn close_test_iterator(
             .alloc_iterator(quench_runtime::heap::IteratorRecord {
                 object: Vm::empty_object(vm.proto.async_from_sync_iterator),
                 source,
-                kind: super::super::IteratorKind::AsyncFromSync,
+                kind: super::super::IteratorKind::AsyncFromSync.code(),
                 index: 0,
                 done: false,
                 ext: quench_runtime::heap::IteratorExt::default(),

@@ -9,7 +9,7 @@ pub(crate) fn frame_capture_at_root(cx: *mut LaneContext, frame: usize) -> bool 
     let vm = unsafe { vm(cx) };
     match vm.current_capture_slots(frame) {
         Some((slots, None)) => {
-            if let Some(slots) = unsafe { &*slots }.dense_storage() {
+            if let Some(slots) = vm.heap_reads().dense_environment_storage(slots) {
                 unsafe { (*cx).registers.set_capture(slots) };
             }
             false

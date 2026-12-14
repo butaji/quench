@@ -237,7 +237,7 @@ impl Vm {
             Some(record) => self.heap.object_record_by_id(record),
             None => self.heap.object(receiver.proto())?,
         };
-        if !cached_holder_matches(holder, cache.holder) {
+        if !cached_holder_matches(holder, &self.heap.extras_arena, cache.holder) {
             return None;
         }
         // SAFETY: both immutable shapes and the property slot were recorded together after

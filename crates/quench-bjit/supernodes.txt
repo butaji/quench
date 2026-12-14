@@ -12,6 +12,8 @@ opcode Binary value
 opcode NumericAdd value
 opcode NumericMultiply value
 opcode JumpBinaryFalse branch
+opcode CountedLoopPrep branch
+opcode CountedLoopStep branch
 opcode GetIndex index
 
 NumericMultiply(*) ; NumericAdd(+) [0>1] | B | VALUE_FIRST | VALUE_SECOND | a + b * c: miner row for this pattern

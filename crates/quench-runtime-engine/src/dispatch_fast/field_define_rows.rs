@@ -77,40 +77,67 @@ impl quench_runtime::staged::property::LocalFieldMiss for LaneLocalFieldMiss<'_>
     }
 }
 
-script_handler! {
+/// The local slot's field read at `ip` (`local_field_miss`): its value written to `i.a`, the record after it
+/// continuing. `None` where the staged miss answers nothing, which `row_get_field_miss` takes.
+fn local_field_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
+    let mut stage = LaneLocalFieldMiss { cx, ip, i, tier };
+    let value = quench_runtime::staged::property::step_local_field_miss_of(&mut stage)?;
+    r.set(i.a, value);
+    Some(Resumed::At(r, following(ip), Carried::script(cx)))
+}
+
+miss_projection! { @script
     /// The miss arm of a `GetField` of a local slot's row (`local_field_handler`), resolved via
     /// `staged::property::step_local_field_miss_of`. Any other read goes through
     /// `row_get_field_miss`, which may move the record to a fitting handler and makes the general read.
-    pub(crate) fn local_field_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
-        let mut stage = LaneLocalFieldMiss { cx, ip, i, tier };
-        let Some(value) = quench_runtime::staged::property::step_local_field_miss_of(&mut stage) else {
-            sibling!(row_get_field_miss, r, ip, Carried::script(cx))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script(cx))
-    }
+    pub(crate) fn local_field_miss<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = local_field_resumed(cx, r, ip, i), else sibling!(row_get_field_miss);
+        resume resumed
+    ]
 }
 
-script_handler! {
+/// The nested read's hit: its record requickened, the value written; `None` where the general read takes it.
+fn get_field_nested_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE), rewrite::Rule::Quicken);
+    let value = unsafe { nested_hit_in_lane(cx, r, ip, i) }?;
+    unsafe { requicken_nested(cx, r, ip, i) };
+    r.set(i.a, value);
+    Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
+}
+
+miss_projection! {
     /// A nested `GetField` whose steps hit their entries without guest code
     /// (`nested_hit_in_lane`); any other read takes the general row (`general_step_in_lane`). A miss
     /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
     /// (`requicken_nested`).
-    pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view) {
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE), rewrite::Rule::Quicken);
-        let Some(value) = (unsafe { nested_hit_in_lane(cx, r, ip, i) }) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        unsafe { requicken_nested(cx, r, ip, i) };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+    pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = get_field_nested_step(cx, r, ip, i, view), else general; resume resumed ]
+}
+
+/// The getter read of a site whose reads met a getter, as the general read answers it.
+fn getter_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    // One walk of the site's accessor entries: a trivial getter's forward, or the getter
+    // to call with no second lookup (`getters::lane_getter_step`).
+    let read = match getters::lane_getter_step(cx, r, ip, i) {
+        getters::GetterStep::Answer(value) => {
+            r.set(i.a, value);
+            return Resumed::At(r, following(ip), Carried::script_in(cx, view));
+        }
+        getters::GetterStep::Read(read) => read,
+        getters::GetterStep::Miss => getter_activation_in_lane(cx, r, ip, i),
+    };
+    match read {
+        Ok((registers, base)) => Resumed::At(registers, base, Carried::script_in(cx, view)),
+        // A native getter that raised is not called again: the general path raises it.
+        Err(next) if (unsafe { vm(cx) }).lane.completion.is_raised() => Resumed::Exit(next),
+        Err(_) => general_step(cx, unsafe { (*cx).registers }, ip, Carried::script_in(cx, view)),
     }
 }
 
-script_handler! {
+miss_projection! {
     /// `lane_get_field` at a site whose reads met a getter (`FieldSiteTier::Getter`): the
     /// getter activation first, whose cache check fails without effect, so a data read the
     /// cached probes answer stays `lane_get_field`'s. An activation without lane-stack room
@@ -118,24 +145,8 @@ script_handler! {
     /// the running function's registers read again (the rollup npm scenario's
     /// `childNodeKeys[this.type]` was written to the emptied lane stack, not its frame).
     #[inline(never)]
-    pub(crate) fn get_field_getter_miss<>(cx, r, ip, i, view) {
-        // One walk of the site's accessor entries: a trivial getter's forward, or the getter
-        // to call with no second lookup (`getters::lane_getter_step`).
-        let read = match getters::lane_getter_step(cx, r, ip, i) {
-            getters::GetterStep::Answer(value) => {
-                r.set(i.a, value);
-                next!(cx, r, following(ip), Carried::script_in(cx, view))
-            }
-            getters::GetterStep::Read(read) => read,
-            getters::GetterStep::Miss => getter_activation_in_lane(cx, r, ip, i),
-        };
-        match read {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            // A native getter that raised is not called again: the general path raises it.
-            Err(next) if (unsafe { vm(cx) }).lane.completion.is_raised() => next,
-            Err(_) => resume!(cx, general_step(cx, unsafe { (*cx).registers }, ip, Carried::script_in(cx, view))),
-        }
-    }
+    pub(crate) fn get_field_getter_miss<>(cx, r, ip, i, view)
+        chain [ resume getter_step(cx, r, ip, i, view) ]
 }
 
 /// The private-name site keys of a nested read's two steps, as offsets from its record's
@@ -143,31 +154,36 @@ script_handler! {
 /// record's key is one of them.
 pub(super) const NESTED_STEPS: [usize; 2] = [1, 2];
 
-script_handler! {
+/// The read of the sink's value and the cached write of it, the record's result written; `None` where the
+/// general path takes the read again.
+fn sink_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let (Some(value), Some(this), Some(sink)) = (
+        unsafe { field_value_in_lane(cx, r, i) },
+        unsafe { this_in_lane(cx, r) },
+        code.field_sites.get(i.imm() as usize).and_then(|site| site.sink),
+    ) else {
+        return None;
+    };
+    let vm = unsafe { vm(cx) };
+    if !vm.cached_field_write_hit(code, this, sink.0, value, sink.1) {
+        return None;
+    }
+    // Adding a property can allocate.
+    note_allocation(vm);
+    r.set(i.a & quench_runtime::bytecode::REGISTER_MASK, value);
+    Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
+}
+
+miss_projection! {
     /// A nested `GetField` that also stores its value to a field of `this` (`this.a =
     /// this.b.c`): the read as `lane_get_field` makes it, then the cached write of
     /// `SetThisField`. A read or write the caches do not answer takes the general path,
     /// which repeats the side-effect-free read.
     #[inline(never)]
-    pub(super) fn row_get_field_sink<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let (Some(value), Some(this), Some(sink)) = (
-            unsafe { field_value_in_lane(cx, r, i) },
-            unsafe { this_in_lane(cx, r) },
-            code.field_sites.get(i.imm() as usize).and_then(|site| site.sink),
-        ) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)));
-        };
-        let vm = unsafe { vm(cx) };
-        if !vm.cached_field_write_hit(code, this, sink.0, value, sink.1) {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)));
-        }
-        // Adding a property can allocate.
-        note_allocation(vm);
-        r.set(i.a & quench_runtime::bytecode::REGISTER_MASK, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+    pub(super) fn row_get_field_sink<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = sink_step(cx, r, ip, i, view), else general; resume resumed ]
 }
 
 /// What a lane read of a private name of an object resolves to (`get_private_field_miss`).

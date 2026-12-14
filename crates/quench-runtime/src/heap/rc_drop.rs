@@ -171,12 +171,14 @@ mod tests {
     use crate::Value;
     use crate::bigint::JsBigInt;
     use crate::heap::WasmMemoryHeader;
+    use crate::heap::element_arena::ElementArena;
+    use crate::heap::extras_arena::ExtrasArena;
     use crate::wasm::memory::{LinearBytes, MemoryStorage};
 
-    fn object_with_extras(heap: &mut crate::heap::Heap) -> Object {
+    /// An object with an extras record, in the arenas the test holds (declared before the cells).
+    fn object_with_extras(extras: &mut ExtrasArena, elements: &mut ElementArena) -> Object {
         let mut object = Object::new(Value::NULL);
-        let (extras, arena) = heap.arenas_mut();
-        object.forbid_structured_transfer(extras, arena);
+        object.forbid_structured_transfer(extras, elements);
         object
     }
 
@@ -239,7 +241,7 @@ mod tests {
 
     #[test]
     fn wasm_object_instance_checks_extras() {
-        let mut heap = crate::heap::Heap::new();
+        let (mut extras, mut elements) = (ExtrasArena::default(), ElementArena::default());
         let plain = Cell::WasmObject {
             object: Box::new(Object::new(Value::NULL)),
             slot: WasmObjectSlot::Instance {
@@ -250,7 +252,7 @@ mod tests {
         assert!(!cell_has_shared_rc_payload(&plain));
 
         let with_extras = Cell::WasmObject {
-            object: Box::new(object_with_extras(&mut heap)),
+            object: Box::new(object_with_extras(&mut extras, &mut elements)),
             slot: WasmObjectSlot::Instance {
                 exports: Value::NULL,
             },
@@ -264,7 +266,7 @@ mod tests {
 
     #[test]
     fn array_buffer_uses_striped_lock_without_extras_and_shared_lock_with_extras() {
-        let mut heap = crate::heap::Heap::new();
+        let (mut extras, mut elements) = (ExtrasArena::default(), ElementArena::default());
         let bytes = BufferBytes::default();
         let expected_stripe = &RC_DROP_LOCKS[rc_drop_lock_index(bytes.as_ptr() as usize)];
         let shared_bytes = bytes.clone();
@@ -277,7 +279,10 @@ mod tests {
         drop(shared_bytes);
         assert!(!cell_has_shared_rc_payload(&plain));
 
-        let with_extras = array_buffer_cell(object_with_extras(&mut heap), BufferBytes::default());
+        let with_extras = array_buffer_cell(
+            object_with_extras(&mut extras, &mut elements),
+            BufferBytes::default(),
+        );
         assert!(std::ptr::eq(
             cell_rc_drop_lock(&with_extras).unwrap(),
             &SHARED_RC_DROP_LOCK
@@ -287,7 +292,7 @@ mod tests {
 
     #[test]
     fn object_bearing_cell_checks_extras() {
-        let mut heap = crate::heap::Heap::new();
+        let (mut extras, mut elements) = (ExtrasArena::default(), ElementArena::default());
         let plain = Cell::Date {
             milliseconds: 0.0,
             object: Box::new(Object::new(Value::NULL)),
@@ -297,7 +302,7 @@ mod tests {
 
         let with_extras = Cell::Date {
             milliseconds: 0.0,
-            object: Box::new(object_with_extras(&mut heap)),
+            object: Box::new(object_with_extras(&mut extras, &mut elements)),
         };
         assert!(std::ptr::eq(
             cell_rc_drop_lock(&with_extras).unwrap(),

@@ -6,8 +6,8 @@ use crate::vm::wtf16::JsString;
 #[test]
 fn symbol_records_live_while_named_and_free_their_descriptions() {
     for_each_promotion_age(|heap, _age| {
-        let kept = heap.alloc_symbol(SymbolData::public(Some("kept".to_owned())));
-        let dead = heap.alloc_symbol(SymbolData::public(Some("dead".to_owned())));
+        let kept = heap.alloc_symbol(Some("kept".to_owned()));
+        let dead = heap.alloc_symbol(Some("dead".to_owned()));
         assert!(heap.is_symbol(kept) && heap.is_symbol(dead));
         assert!(
             !heap.is_symbol(Value::heap(0)),
@@ -17,11 +17,7 @@ fn symbol_records_live_while_named_and_free_their_descriptions() {
         assert!(heap.is_live(kept) && !heap.is_live(dead));
         heap.collect([kept]);
         assert!(heap.is_live(kept) && !heap.is_live(dead));
-        assert_eq!(
-            heap.symbol_data(kept)
-                .and_then(|symbol| symbol.description.as_deref()),
-            Some("kept")
-        );
+        assert_eq!(heap.symbol_description(kept).flatten().as_deref(), Some("kept"));
         assert!(heap.symbol_data(dead).is_none());
     });
 }

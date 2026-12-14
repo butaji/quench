@@ -205,7 +205,7 @@ impl Vm {
                 return Ok(vm.allocate_iterator(IteratorRecord {
                     object: Self::empty_object(prototype),
                     source: data,
-                    kind: IteratorKind::IntlSegments,
+                    kind: IteratorKind::IntlSegments.code(),
                     index: 0,
                     done: false,
                     ext: quench_runtime::library_surface::IteratorExt::default(),
@@ -248,7 +248,7 @@ impl Vm {
         if index >= text.units().len() {
             return None;
         }
-        let boundary_values = self.heap_reads().array_values(boundaries)?;
+        let boundary_values = self.heap_reads().array_values_cow(boundaries)?;
         let end = boundary_values
             .partition_point(|boundary| boundary.as_number().unwrap_or(0.0) <= index as f64);
         let (start, end) = end
@@ -300,14 +300,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots([iterator], |vm| {
             let (data, index, done) = match vm.heap_reads().iterator(iterator) {
-                Some(IteratorRecord {
-                    source,
-                    index,
-                    done,
-                    kind: IteratorKind::IntlSegments,
-                    ext,
-                    ..
-                }) => (*source, ext.position(*index), *done),
+                Some(record) if record.kind() == IteratorKind::IntlSegments => (
+                    record.source,
+                    record.ext.position(record.index),
+                    record.done,
+                ),
                 _ => return Err(vm.type_error(p, "incompatible Segment Iterator receiver".into())),
             };
             if done {

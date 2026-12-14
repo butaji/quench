@@ -239,7 +239,7 @@ impl Vm {
             ReceiverKind::Exotic => AtomClass::PRIVATE | AtomClass::VIRTUAL_FIELD,
         };
         if class.intersects(excluded)
-            || object.is_module_namespace(self.heap.extras_arena())
+            || object.is_module_namespace(&self.heap.extras_arena)
             || self.shape_is_dictionary(object.shape())
         {
             return None;

@@ -264,9 +264,9 @@ impl Vm {
     fn regexp_argument_callee(&self, callee: Value) -> bool {
         matches!(
             self.heap.function(callee),
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(native), .. })
-                if self.record_realm(record) == self.realm.globals
-                    && matches!(native, Native::StringReplace | Native::StringMatch | Native::StringSearch | Native::StringSplit)
+            Some(record)
+                if matches!(record.kind(), FunctionKind::Native(native) if matches!(native, Native::StringReplace | Native::StringMatch | Native::StringSearch | Native::StringSplit))
+                    && self.record_realm(record) == self.realm.globals
         )
     }
 

@@ -176,10 +176,7 @@ impl Vm {
         Ok(match values.as_slice() {
             [] => Value::UNDEFINED,
             [value] => *value,
-            _ => self.heap.alloc_new_array(
-                Self::empty_object(Value::NULL),
-                values,
-            ),
+            _ => self.heap.alloc_array_of(Value::NULL, &values),
         })
     }
 

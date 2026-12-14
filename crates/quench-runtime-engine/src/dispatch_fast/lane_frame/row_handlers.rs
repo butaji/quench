@@ -232,41 +232,44 @@ pub(crate) fn int_pair_row<const OP: u16>(kind: RowKind) -> Option<LaneRow> {
         .then_some(lane_row!(int_pair_steady_row::<OP>; OP))
 }
 
-script_handler! {
-    /// `int_pair_row`'s handler.
-    pub(crate) fn int_pair_steady_row<OP: u16>(cx, r, ip, i, view) {
-        let general: Handler = generated_row!(OP, ACC_NONE, FLAG_REGISTERS);
-        // SAFETY: the record's operands are registers (`register_operands`), and a record whose result
-        // carries flags holds the general step from its edge on (`derive_lane_view`).
-        unsafe {
-            std::hint::assert_unchecked(register_operands(i));
-            std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
-        }
-        let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
-        if r.int(i.b, &edge).is_none() || r.int(i.c, &edge).is_none() {
-            sibling!(general, r, ip, view)
-        }
-        let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
-        let Some(operation) = fields.decode() else { sibling!(general, r, ip, view) };
-        let step = if const { operator_frame_row(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
-            let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
-            frame.general = false;
-            frame.operands_int = true;
-            frame.step::<OP>(operation)
-        } else {
-            let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
-            frame.operators = None;
-            frame.operands_int = true;
-            step_row::<OP, _>(&mut Concrete::new(std::ptr::null()), &mut frame, operation)
-        };
-        match step {
-            Step::Value(value) => {
-                if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
-                    r.set(i.a, Value::from_bits(value));
-                }
-                next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
-            }
-            Step::Control(_) | Step::Unresolved => sibling!(general, r, ip, view),
-        }
+/// The register pair's Number step, or `None` where the generated row takes the record.
+fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    // SAFETY: the record's operands are registers (`register_operands`), and a record whose result
+    // carries flags holds the general step from its edge on (`derive_lane_view`).
+    unsafe {
+        std::hint::assert_unchecked(register_operands(i));
+        std::hint::assert_unchecked(i.a <= quench_runtime::bytecode::REGISTER_MASK);
     }
+    let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
+    if r.int(i.b, &edge).is_none() || r.int(i.c, &edge).is_none() {
+        return None;
+    }
+    let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
+    let operation = fields.decode()?;
+    let step = if const { operator_frame_row(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
+        let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
+        frame.general = false;
+        frame.operands_int = true;
+        frame.step::<OP>(operation)
+    } else {
+        let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
+        frame.operators = None;
+        frame.operands_int = true;
+        step_row::<OP, _>(&mut Concrete::new(std::ptr::null()), &mut frame, operation)
+    };
+    match step {
+        Step::Value(value) => {
+            if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
+                r.set(i.a, Value::from_bits(value));
+            }
+            Some(Resumed::At(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }))
+        }
+        Step::Control(_) | Step::Unresolved => None,
+    }
+}
+
+miss_projection! { @raw
+    /// `int_pair_row`'s handler.
+    pub(crate) fn int_pair_steady_row<OP: u16>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = int_pair_steady_step::<OP>(cx, r, ip, i, view), else sibling!(generated_row!(OP, ACC_NONE, FLAG_REGISTERS)); resume resumed ]
 }

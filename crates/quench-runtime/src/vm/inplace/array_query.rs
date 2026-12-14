@@ -17,11 +17,11 @@ impl Vm {
     /// `undefined`.
     pub fn plain_array_at(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let index = args.first()?.as_int()?;
-        let length = self.array_search_elements(receiver)?.len(self.heap.element_arena());
+        let length = self.array_search_elements(receiver)?.len(&self.heap.element_arena);
         let Some(position) = at_position(index, length) else {
             return self.undefined_past_end(receiver);
         };
-        let value = self.array_search_elements(receiver)?.get(self.heap.element_arena(), position)?;
+        let value = self.array_search_elements(receiver)?.get(&self.heap.element_arena, position)?;
         (!value.is_deleted()).then_some(value)
     }
 
@@ -38,7 +38,7 @@ impl Vm {
     /// algorithm (`None`).
     pub fn plain_array_last_index_of(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let search = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let length = self.array_search_elements(receiver)?.len(self.heap.element_arena());
+        let length = self.array_search_elements(receiver)?.len(&self.heap.element_arena);
         let Ok(start) = usize::try_from(last_index_start(args.get(1).copied(), length)?) else {
             return Some(Value::integer(NOT_FOUND));
         };
@@ -55,10 +55,14 @@ impl Vm {
     /// nothing, so the backing is reversed and the receiver returned. Moving values within one
     /// array stores no new reference. The array is looked up once.
     pub fn plain_array_reverse(&mut self, receiver: Value, _args: &[Value]) -> Option<Value> {
-        if !self.heap.array(receiver)?.holds_ordinary_elements(self.heap.extras_arena()) {
+        let holds = self
+            .heap
+            .array(receiver)?
+            .holds_ordinary_elements(&self.heap.extras_arena);
+        if !holds {
             return None;
         }
-        let (elements, arena) = self.heap.array_elements_mut(receiver)?;
+        let (elements, arena) = self.heap.array_elements_and_arena(receiver)?;
         super::super::index::mutable_array_elements(elements, arena)
             .reverse_unless_holed(arena)
             .then_some(receiver)
@@ -68,11 +72,11 @@ impl Vm {
     /// reverse order, copied from the backing as `array_of` copies a slice.
     pub fn plain_array_to_reversed(&mut self, receiver: Value, _args: &[Value]) -> Option<Value> {
         let elements = self.array_search_elements(receiver)?;
-        if elements.iter(self.heap.element_arena()).any(|value| value.is_deleted()) {
+        if elements.iter(&self.heap.element_arena).any(|value| value.is_deleted()) {
             return None;
         }
         let mut values = smallvec::SmallVec::<[Value; INLINE_VALUES]>::new();
-        values.extend(elements.iter(self.heap.element_arena()).rev());
+        values.extend(elements.iter(&self.heap.element_arena).rev());
         Some(self.array_of(&values))
     }
 
@@ -83,12 +87,12 @@ impl Vm {
         let index = args.first()?.as_int()?;
         let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let elements = self.array_search_elements(receiver)?;
-        let position = at_position(index, elements.len(self.heap.element_arena()))?;
-        if elements.iter(self.heap.element_arena()).any(|element| element.is_deleted()) {
+        let position = at_position(index, elements.len(&self.heap.element_arena))?;
+        if elements.iter(&self.heap.element_arena).any(|element| element.is_deleted()) {
             return None;
         }
         let mut values = smallvec::SmallVec::<[Value; INLINE_VALUES]>::new();
-        values.extend(elements.iter(self.heap.element_arena()));
+        values.extend(elements.iter(&self.heap.element_arena));
         values[position] = value;
         Some(self.array_of(&values))
     }

@@ -71,7 +71,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(this) else {
             return Err(JsError("modern array method receiver is not array".into()));
         };
-        let length = self.heap.sparse_length(this).unwrap_or(elements.len(self.heap.element_arena()));
+        let length = self.heap.sparse_length(this).unwrap_or(elements.len(&self.heap.element_arena));
         Ok((0..length).map(move |index| self.array_value_at(this, index)))
     }
 
@@ -87,11 +87,12 @@ impl Vm {
     /// `store_fresh_array_element`, which ends the same.
     #[inline(always)]
     pub(super) fn store_fresh_map_element(&mut self, array: Value, index: usize, value: Value) {
-        if let Some((elements, arena)) = self.heap.unlogged_array_elements_mut(array, value)
-            && let Some(elements) = elements.unique_mut(arena)
-            && index < elements.len(arena)
+        if self.heap.record_array_store_mut_unlogged(array, value).is_some()
+            && let Some((elements, arena)) = self.heap.array_elements_and_arena(array)
+            && let Some(unique) = elements.unique_mut(arena)
+            && index < unique.len(arena)
         {
-            elements.set(arena, index, value);
+            unique.set(arena, index, value);
             return;
         }
         self.store_fresh_array_element(array, index, value);
@@ -102,10 +103,7 @@ impl Vm {
         values: Vec<Value>,
         prototype: Value,
     ) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            values,
-        )
+        self.heap.alloc_literal_array_from_parts(prototype, &[values.as_slice()])
     }
 
     fn array_to_string_native(
@@ -177,10 +175,7 @@ impl Vm {
             return Err(self.range_error(p, "invalid array length".into()));
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        let array = self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            Vec::new(),
-        );
+        let array = self.heap.alloc_literal_array_from_parts(prototype, &[]);
         self.heap.sparse_set_length(array, length);
         Ok(array)
     }
@@ -213,11 +208,11 @@ impl Vm {
             return false;
         };
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
-        let length_descriptor = object.has_length_descriptor(self.heap.extras_arena());
+        let length_descriptor = object.has_length_descriptor(&self.heap.extras_arena);
         let plain = index < MAX_ARRAY_LENGTH
-            && object.is_extensible(self.heap.extras_arena())
-            && !object.has_indexed_descriptors(self.heap.extras_arena())
-            && !object.is_arguments_object(self.heap.extras_arena())
+            && object.is_extensible(&self.heap.extras_arena)
+            && !object.has_indexed_descriptors(&self.heap.extras_arena)
+            && !object.is_arguments_object(&self.heap.extras_arena)
             && (!length_descriptor
                 || self
                     .descriptors
@@ -317,7 +312,7 @@ impl Vm {
         let sorted_count = values.len();
         // Each Set of a dense array's present element writes an own writable data element.
         if sorted_count == length && self.can_copy_back(object, length) {
-            let Some((elements, arena)) = self.heap.array_elements_mut(object) else {
+            let Some((elements, arena)) = self.heap.array_elements_and_arena(object) else {
                 unreachable!("matched an array above");
             };
             super::index::mutable_array_elements(elements, arena).copy_from(arena, 0, values);

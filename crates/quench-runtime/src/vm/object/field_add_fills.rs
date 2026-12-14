@@ -178,7 +178,7 @@ impl Vm {
         }
         let disallow_add =
             p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined();
-        let (shape, link, extensible) = (data.shape(), data.proto_link(), data.is_extensible(self.heap.extras_arena()));
+        let (shape, link, extensible) = (data.shape(), data.proto_link(), data.is_extensible(&self.heap.extras_arena));
         let site = self.field_cache_index(site);
         !disallow_add
             && extensible

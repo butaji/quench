@@ -107,7 +107,7 @@ impl Vm {
         if !own
             && self
                 .object_data(object)
-                .is_some_and(|object| !object.is_extensible(self.heap.extras_arena()))
+                .is_some_and(|object| !object.is_extensible(&self.heap.extras_arena))
         {
             return self.refuse_assignment(p, object, atom, strict);
         }
@@ -156,7 +156,7 @@ impl Vm {
             && self
                 .heap
                 .array(object)
-                .is_some_and(|array| !array.is_one_based(self.heap.extras_arena(), self.heap.element_arena()) && !array.is_arguments_object(self.heap.extras_arena()))
+                .is_some_and(|array| !array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena) && !array.is_arguments_object(&self.heap.extras_arena))
     }
 
     /// The store of `set_field_uncached` to an array's length.
@@ -271,7 +271,7 @@ impl Vm {
     /// `None` for any other property, a dictionary or an object with side descriptors.
     pub(super) fn field_define_overwrite(&self, object: Value, atom: Atom) -> Option<FieldCache> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors(self.heap.extras_arena()) || self.shape_is_dictionary(data.shape()) {
+        if data.has_side_descriptors(&self.heap.extras_arena) || self.shape_is_dictionary(data.shape()) {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
@@ -352,7 +352,7 @@ impl Vm {
         // Entries record no dictionary source, which `exact_shape` never names.
         let (shape, link) = (data.exact_shape(), data.proto_link());
         if !self.object_admits_cached_add(data)
-            || data.has_side_descriptors(self.heap.extras_arena())
+            || data.has_side_descriptors(&self.heap.extras_arena)
             || !self.field_add_atom_eligible(atom)
         {
             return false;

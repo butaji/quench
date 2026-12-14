@@ -2,7 +2,7 @@
 //! and no method writes.
 
 use super::*;
-use crate::heap::{ArrayElements, MemoryPolicy, WasmGcRecord};
+use crate::heap::{ArrayElements, EnvironmentScopeRef, MemoryPolicy, ScopeView, WasmGcRecord};
 use crate::staged::string_layout::StringBases;
 use crate::vm::wtf16::Units;
 
@@ -64,6 +64,8 @@ heap_reads! {
     fn function_shapes() -> crate::bitset::BitSet;
     /// An iterator's record (`Heap::iterator`).
     fn iterator(value: Value) -> Option<&'a crate::heap::IteratorRecord>;
+    /// An iterator's generator record (`Heap::iterator_generator`).
+    fn iterator_generator(value: Value) -> Option<&'a crate::vm::activation::GeneratorRecord>;
     /// An async function's await state (`Heap::await_state`).
     fn await_state(value: Value) -> Option<&'a crate::heap::AwaitState>;
     /// Whether `value` is a Set (`Heap::is_set`).
@@ -98,6 +100,10 @@ heap_reads! {
     fn object_record_base() -> Option<*const Object>;
     /// The extras arena's record base (`Heap::extras_record_base`).
     fn extras_record_base() -> *const crate::heap::extras_arena::ExtrasRecord;
+    /// The element arena's run base (`Heap::element_run_base`).
+    fn element_run_base() -> *const u64;
+    /// The environment arena's run base (`Heap::environment_run_base`).
+    fn environment_run_base() -> *const u64;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
     /// The tables for all property storage forms.
@@ -112,8 +118,16 @@ heap_reads! {
     fn environment(value: Value) -> Option<&'a EnvironmentRecord>;
     /// An environment reachable from a closure (`Heap::reachable_environment`).
     fn reachable_environment(value: Value) -> Option<&'a EnvironmentRecord>;
+    /// The scope an environment record names (`Heap::scope_view`).
+    fn scope_view(scope: EnvironmentScopeRef) -> ScopeView<'a>;
     /// An environment slot's value (`Heap::environment_slot`).
     fn environment_slot(environment: Value, slot: usize) -> Option<Value>;
+    /// The header address of the storage `environment` names (`Heap::environment_storage`).
+    fn environment_storage(environment: Value) -> Option<*const usize>;
+    /// The number of slots `environment` holds, sparse or not (`EnvironmentRuns::len`).
+    fn environment_slot_count(environment: Value) -> Option<usize>;
+    /// The header address of run `run`, where it is dense (`Heap::dense_environment_storage`).
+    fn dense_environment_storage(run: crate::heap::EnvironmentRun) -> Option<*const usize>;
     /// An array's record (`Heap::array`).
     fn array(value: Value) -> Option<&'a ArrayObject>;
     /// A record array (`Heap::record_array`).
@@ -135,6 +149,76 @@ heap_reads! {
     fn typed_view_directory() -> (*const usize, usize);
     /// The Wasm GC record arena's base (`Heap::wasm_gc_record_base`).
     fn wasm_gc_record_base() -> Option<*const WasmGcRecord>;
+    /// Whether the object `value` is an arguments object (`Heap::object_is_arguments`).
+    fn object_is_arguments(value: Value) -> bool;
+    /// Whether the object `value` is a module namespace (`Heap::object_is_module_namespace`).
+    fn object_is_module_namespace(value: Value) -> bool;
+    /// Whether the object `value` is extensible (`Heap::object_is_extensible`).
+    fn object_is_extensible(value: Value) -> bool;
+}
+
+impl<'a> HeapReads<'a> {
+    /// The dense element count of the array `value` names (`ArrayObject::element_len`), for
+    /// the lane's array steps.
+    #[inline(always)]
+    pub fn array_element_len(self, value: Value) -> Option<usize> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value).map(|array| array.element_len(extras, arena))
+    }
+
+    /// The element at `slot` of the array `value` names (`ArrayObject::element_at`).
+    #[inline(always)]
+    pub fn array_element_at(self, value: Value, slot: usize) -> Option<Value> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value)?.element_at(slot, extras, arena)
+    }
+
+    /// The owners of the backing of the array `value` names (`ArrayElements::owner_count`).
+    #[inline(always)]
+    pub fn array_owner_count(self, value: Value) -> Option<usize> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        let elements = self.0.record_array(value)?.elements(extras);
+        Some(elements.owner_count(arena))
+    }
+
+    /// Whether the backing of the array `value` names holds raw doubles (`ArrayElements::is_double`).
+    #[inline(always)]
+    pub fn array_is_double(self, value: Value) -> bool {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0
+            .record_array(value)
+            .is_some_and(|array| array.elements(extras).is_double(arena))
+    }
+
+    /// The raw doubles of the array `value` names, when its backing holds only doubles
+    /// (`ArrayElements::packed_double_values`).
+    #[inline(always)]
+    pub fn array_packed_doubles(self, value: Value) -> Option<&'a [f64]> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value)?.elements(extras).packed_double_values(arena)
+    }
+
+    /// The values of the array `value` names, borrowed where its backing holds wide values
+    /// (`ArrayElements::values_cow`).
+    #[inline(always)]
+    pub fn array_values_cow(self, value: Value) -> Option<std::borrow::Cow<'a, [Value]>> {
+        let arena = &self.0.element_arena;
+        self.0.array_elements(value).map(|elements| elements.values_cow(arena))
+    }
+
+    /// The element at `index` of the array `value` names, as `ArrayElements::get` reads it.
+    #[inline(always)]
+    pub fn array_get(self, value: Value, index: usize) -> Option<Value> {
+        let arena = &self.0.element_arena;
+        self.0.array_elements(value)?.get(arena, index)
+    }
+
+    /// The wide values of the array `value` names (`ArrayElements::wide_values`).
+    #[inline(always)]
+    pub fn array_wide_values(self, value: Value) -> Option<&'a [Value]> {
+        let (extras, arena) = (&self.0.extras_arena, &self.0.element_arena);
+        self.0.record_array(value)?.elements(extras).wide_values(arena)
+    }
 }
 
 impl<'a> HeapReads<'a> {

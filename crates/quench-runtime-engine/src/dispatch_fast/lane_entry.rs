@@ -40,7 +40,7 @@ impl Vm {
                 .iterator(receiver)
                 .is_some_and(|iterator| {
                     matches!(
-                        iterator.kind,
+                        iterator.kind(),
                         IteratorKind::Array
                             | IteratorKind::ArrayKeys
                             | IteratorKind::ArrayValues
@@ -70,11 +70,8 @@ impl Vm {
     /// (`runs_beside_activations`), which a call made while they stay frameless may make
     /// without making them frames.
     pub(crate) fn callee_runs_beside_activations(&self, callee: Value) -> bool {
-        match self.function_record(callee) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) => self.runs_beside_activations(*native, callee),
+        match self.function_record(callee).map(FunctionRecord::kind) {
+            Some(FunctionKind::Native(native)) => self.runs_beside_activations(native, callee),
             _ => false,
         }
     }
@@ -150,6 +147,8 @@ impl Vm {
             .view_in_lane(program, function, |code, constants, kind, live, sites| {
                 crate::ahead_runner::view_in_lane(
                     self, function, code, constants, kind, live, sites, image,
+                    &|pc| self.site_placement(program, function, pc),
+                    &|columns| self.queue_placements(program, function, columns),
                 )
             })
     }

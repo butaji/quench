@@ -3,6 +3,8 @@
 use super::*;
 use crate::dispatch_fast::rewrite;
 
+#[path = "passes/allocations.rs"]
+mod allocations;
 #[path = "passes/hazards.rs"]
 mod hazards;
 #[path = "passes/state.rs"]
@@ -193,7 +195,11 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The int32 kinds of the registers and the operator records they prove.
-    pub(super) fn specialize_operators(&mut self, function_id: u32) {
+    pub(super) fn specialize_operators(
+        &mut self,
+        function_id: u32,
+        publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
+    ) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
         // A vector region writes its registers from its own code, under no kind.
         self.spec.int_kinds = (!self.facts.wasm && self.spec.vector_regions.is_empty())
@@ -206,6 +212,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.facts.resolves_names,
                 !self.spec.loops.is_empty(),
                 self.facts.plan.speculates,
+                publish,
             )
         })
         .flatten();
@@ -392,6 +399,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
             osr_rejections: osr_table(self.spec.osr_rejections),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
+            allocations: self.spec.allocations.into_boxed_slice(),
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,

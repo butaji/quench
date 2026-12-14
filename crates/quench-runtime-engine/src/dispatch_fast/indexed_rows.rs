@@ -2,7 +2,6 @@
 #![allow(unused_imports)]
 use super::*;
 use super::quickening::field_site_at;
-use super::operand_feedback::{note_element, OperandKinds};
 
 /// `plain_keyed_get` at lane site `ip`, recording the own slot a symbol or index key's proof
 /// gives for the site's next read (`Vm::site_keyed_own_read`). Out of line: the site's hits
@@ -136,25 +135,15 @@ pub(super) fn read_indexed_element(
     index_read(cx, vm, ip, base, key, typed)
 }
 
-script_handler! {
+miss_projection! {
     /// `GetIndex` past the element row's dense arm (`protocol_misses::element::GET_INDEX`): the site's
     /// host read (`read_indexed_element`), which runs no guest code. A read it refuses (a getter, a proxy, a key to
     /// convert, a nullish base) takes the general step; the row keeps no host call so its dense read
     /// makes none.
-    pub(crate) fn get_index_miss<>(cx, r, ip, i, view) {
-        let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        let machine = unsafe { vm(cx) };
-        let Some(value) = read_indexed_element(cx, machine, ip, i, base, key) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        let element = if machine.typed_array_kind_of(base).is_some() { OperandKinds::TYPED } else { OperandKinds::DENSE };
-        // SAFETY: the record is this element record of the running view.
-        unsafe { note_element(cx, ip, element, value) };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+    pub(crate) fn get_index_miss<>(cx, r, ip, i, view)
+        let base = operand_value_in_lane(cx, r, i.b);
+        let key = operand_value_in_lane(cx, r, i.c);
+        => let Some(value) = base.zip(key).and_then(|(base, key)| read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key))
 }
 
 /// A typed array's element at an index key (`Vm::plain_typed_element`), which no dense array
@@ -218,18 +207,11 @@ fn index_write(
     true
 }
 
-script_handler! {
+miss_projection! {
     /// `SetIndex` past the element row's dense arm (`protocol_misses::element::SET_INDEX`): the site's
     /// host store (`index_write`), which runs no guest code. A store it refuses takes the general step;
     /// the row keeps no host call so its dense store makes none.
-    pub(crate) fn set_index_miss<>(cx, r, ip, i, view) {
-        if !index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a)) {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        }
-        // SAFETY: the record is this element record of the running view.
-        unsafe { note_element(cx, ip, OperandKinds::DENSE, r.get(i.a)) };
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+    pub(crate) fn set_index_miss<>(cx, r, ip, i, view) => index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a))
 }
 
 /// Whether the running program keys its tables by value (`KeyRule::TypedValue`, as Lua does).

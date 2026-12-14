@@ -208,19 +208,8 @@ impl<'a> BodyCall<'a> {
             Arguments::Window { first, count } => {
                 // SAFETY: the record's window of the registers holds its values.
                 let passed = unsafe { self.registers.0.add(usize::from(first)).cast_const() };
-                step_entry_of(
-                    &mut Concrete::new(std::ptr::null()),
-                    &mut LanePlainEntry::<false, false> {
-                        cx,
-                        r: self.registers,
-                        ip: self.ip,
-                        target,
-                        passed,
-                        this,
-                        constructs,
-                    },
-                    (count, ()),
-                )
+                LanePlainEntry::<false, false>::new(cx, (self.registers, self.ip), target, passed, (this, constructs))
+                    .enter(count)
             }
             Arguments::List(_) => self.push_listed(cx, target, this, constructs),
         }

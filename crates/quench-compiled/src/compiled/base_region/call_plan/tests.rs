@@ -101,6 +101,11 @@ fn each_call_opcode_has_its_form() {
     );
     assert_eq!(form(Op::Move), None);
     assert_eq!(
+        form(Op::IteratorCall),
+        None,
+        "a call-out row over a window of results, not a call form"
+    );
+    assert_eq!(
         CallForm::of(WideInstruction::new(Op::Call, 1 | RETURN_REGISTER, 2, 3, 0)),
         None
     );

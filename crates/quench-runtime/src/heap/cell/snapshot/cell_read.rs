@@ -7,51 +7,46 @@ fn read_view_length(reader: &mut Reader<'_>) -> SnapshotResult<ViewLength> {
     Ok(ViewLength::new(length, tracking))
 }
 
-fn read_boxed_object(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Box<Object>> {
-    read_object(reader, extras, arena).map(Box::new)
+fn read_boxed_object(reader: &mut Reader<'_>) -> SnapshotResult<Box<Object>> {
+    read_object(reader).map(Box::new)
 }
 
 impl Cell {
-    pub(crate) fn read_snapshot(
-        reader: &mut Reader<'_>,
-        extras: &mut ExtrasArena,
-        arena: &mut ElementArena,
-    ) -> SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         match reader.u8()? {
             t @ (tag::ARRAY_BUFFER | tag::TYPED_ARRAY | tag::DATA_VIEW) => {
-                read_buffer_cell(t, reader, extras, arena)
+                read_buffer_cell(t, reader)
             }
             t @ (tag::WEAK_MAP | tag::WEAK_SET | tag::WEAK_REF | tag::FINALIZATION_REGISTRY) => {
-                read_weak_cell(t, reader, extras, arena)
+                read_weak_cell(t, reader)
             }
             t @ (tag::SHADOW_REALM | tag::PROXY | tag::BINDING_REFERENCE) => {
-                read_reference_cell(t, reader, extras, arena)
+                read_reference_cell(t, reader)
             }
             t @ (tag::JS_TAG
             | tag::BIGINT
             | tag::DATE
             | tag::REGEXP
             | tag::ERROR
-            | tag::PROMISE
             | tag::PROMISE_RESOLVING_STATE
             | tag::ACCESSOR_PAIR
-            | tag::EXACT_INT64) => read_value_cell(t, reader, extras, arena),
+            | tag::EXACT_INT64) => read_value_cell(t, reader),
             _ => Err(SnapshotError("invalid snapshot cell".into())),
         }
     }
 }
 
-fn read_buffer_cell(t: u8, reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
+fn read_buffer_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     match t {
-        tag::ARRAY_BUFFER => read_array_buffer(reader, extras, arena),
-        tag::TYPED_ARRAY => read_typed_array(reader, extras, arena),
-        _ => read_data_view(reader, extras, arena),
+        tag::ARRAY_BUFFER => read_array_buffer(reader),
+        tag::TYPED_ARRAY => read_typed_array(reader),
+        _ => read_data_view(reader),
     }
 }
 
-fn read_array_buffer(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
+fn read_array_buffer(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     Ok(Cell::ArrayBuffer {
-        object: read_boxed_object(reader, extras, arena)?,
+        object: read_boxed_object(reader)?,
         bytes: {
             let contents = reader.bytes()?.to_vec();
             let pinned = reader.bool()?;
@@ -68,12 +63,12 @@ fn read_array_buffer(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &
     })
 }
 
-fn read_typed_array(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
+fn read_typed_array(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     let kind = typed_array_kind::read(reader)?;
     Ok(Cell::TypedArray {
         object: Box::new(BufferViewObject {
             native: crate::heap::NativeView::typed(kind),
-            object: read_object(reader, extras, arena)?,
+            object: read_object(reader)?,
             offset: reader.u64()? as usize,
         }),
         buffer: reader.value()?,
@@ -81,11 +76,11 @@ fn read_typed_array(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &m
     })
 }
 
-fn read_data_view(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
+fn read_data_view(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     Ok(Cell::DataView {
         object: Box::new(BufferViewObject {
             native: Default::default(),
-            object: read_object(reader, extras, arena)?,
+            object: read_object(reader)?,
             offset: reader.u64()? as usize,
         }),
         buffer: reader.value()?,
@@ -93,10 +88,10 @@ fn read_data_view(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut
     })
 }
 
-fn read_weak_cell(t: u8, reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
+fn read_weak_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     match t {
         tag::WEAK_MAP => {
-            let object = read_boxed_object(reader, extras, arena)?;
+            let object = read_boxed_object(reader)?;
             let ordered = read_list(reader, |reader| Ok((reader.value()?, reader.value()?)))?;
             Ok(Cell::WeakMap {
                 object,
@@ -104,19 +99,19 @@ fn read_weak_cell(t: u8, reader: &mut Reader<'_>, extras: &mut ExtrasArena, aren
             })
         }
         tag::WEAK_SET => Ok(Cell::WeakSet {
-            object: read_boxed_object(reader, extras, arena)?,
+            object: read_boxed_object(reader)?,
             entries: Box::new(WeakSetEntries::from_entries(reader.values()?)),
         }),
         tag::WEAK_REF => Ok(Cell::WeakRef {
-            object: read_boxed_object(reader, extras, arena)?,
+            object: read_boxed_object(reader)?,
             target: reader.option_value()?.map(|value| WeakHandle { value }),
         }),
-        _ => read_finalization_registry(reader, extras, arena),
+        _ => read_finalization_registry(reader),
     }
 }
 
-fn read_finalization_registry(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
-    let object = read_boxed_object(reader, extras, arena)?;
+fn read_finalization_registry(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    let object = read_boxed_object(reader)?;
     let callback = reader.value()?;
     let entries = read_list(reader, |reader| {
         Ok(FinalizationEntry {
@@ -134,15 +129,15 @@ fn read_finalization_registry(reader: &mut Reader<'_>, extras: &mut ExtrasArena,
     })
 }
 
-fn read_reference_cell(t: u8, reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
+fn read_reference_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     match t {
         tag::SHADOW_REALM => Ok(Cell::ShadowRealm {
-            object: read_boxed_object(reader, extras, arena)?,
+            object: read_boxed_object(reader)?,
             caller_global: reader.value()?,
             realm_global: reader.value()?,
         }),
         tag::PROXY => Ok(Cell::Proxy {
-            object: read_boxed_object(reader, extras, arena)?,
+            object: read_boxed_object(reader)?,
             kind: proxy_kind::read(reader)?,
             target: reader.value()?,
             handler: reader.value()?,
@@ -155,18 +150,17 @@ fn read_reference_cell(t: u8, reader: &mut Reader<'_>, extras: &mut ExtrasArena,
     }
 }
 
-fn read_value_cell(t: u8, reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
+fn read_value_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     Ok(match t {
-        tag::JS_TAG => crate::vm::js_tag_cell(read_boxed_object(reader, extras, arena)?),
+        tag::JS_TAG => crate::vm::js_tag_cell(read_boxed_object(reader)?),
         tag::BIGINT => Cell::bigint(num_bigint::BigInt::from_signed_bytes_le(reader.bytes()?)),
         tag::EXACT_INT64 => Cell::ExactInt64(reader.u64()? as i64),
         tag::DATE => Cell::Date {
             milliseconds: reader.f64()?,
-            object: read_boxed_object(reader, extras, arena)?,
+            object: read_boxed_object(reader)?,
         },
-        tag::REGEXP => read_regexp(reader, extras, arena)?,
+        tag::REGEXP => read_regexp(reader)?,
         tag::ERROR => Cell::Error(reader.string()?),
-        tag::PROMISE => Cell::Promise(Box::new(crate::heap::PromiseCell::read_snapshot(reader, extras, arena)?)),
         tag::PROMISE_RESOLVING_STATE => Cell::PromiseResolvingState {
             promise: reader.value()?,
             already_resolved: reader.bool()?,
@@ -178,8 +172,8 @@ fn read_value_cell(t: u8, reader: &mut Reader<'_>, extras: &mut ExtrasArena, are
     })
 }
 
-fn read_regexp(reader: &mut Reader<'_>, extras: &mut ExtrasArena, arena: &mut ElementArena) -> SnapshotResult<Cell> {
-    let object = read_boxed_object(reader, extras, arena)?;
+fn read_regexp(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    let object = read_boxed_object(reader)?;
     let source = JsString::read_snapshot(reader)?;
     let flag_text = reader.string()?;
     let flags = crate::vm::RegExpFlags::of(&flag_text)

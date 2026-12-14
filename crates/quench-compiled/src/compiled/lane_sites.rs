@@ -23,7 +23,7 @@ impl Vm {
     /// The PCs of `unit` whose by-name loads read the global scope as the lane's own does
     /// (`dispatch_fast::name_resolution`): in a function whose unresolved names are
     /// global and resolve statically, a name no internal binding owns; each with its constant
-    /// where the name is an immutable global (`builtins::immutable_globals`), else with the
+    /// where the name is an immutable global (`builtins::IMMUTABLE_GLOBALS`), else with the
     /// cell it reads now as a Stable fact (`Vm::stable_global_read`).
     pub fn global_reads_in_lane(
         &mut self,
@@ -186,14 +186,10 @@ impl Vm {
         &self,
         value: quench_runtime::value::Value,
     ) -> Option<quench_runtime::tier_surface::Native> {
-        let quench_runtime::tier_surface::FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::Native(native),
-            ..
-        } = self.function_record(value)?
-        else {
-            return None;
-        };
-        Some(*native)
+        match self.function_record(value)?.kind() {
+            quench_runtime::tier_surface::FunctionKind::Native(native) => Some(native),
+            _ => None,
+        }
     }
 
     /// The by-name load at `pc` held as a slot of the global object's layout where its read is no

@@ -7,7 +7,7 @@
 //! `new.target` and `this` binding no frame holds, each takes the general path, as before.
 use super::*;
 
-script_handler! {
+miss_projection! {
     /// `super(...)` in the frame the lane runs (a derived constructor's, or an arrow's inside
     /// one), pushed in place as the general loop's `Construct` pushes it
     /// (`Vm::try_inline_super_construct`): the parent's [[Construct]] with the frame's
@@ -19,27 +19,26 @@ script_handler! {
     /// (`Vm::dense_super_arguments`). Beside frameless activations, and for arguments or a parent
     /// the general loop would not push either, it takes the general path (`construct_super_value`).
     #[inline(never)]
-    pub(crate) fn super_construct_in_frame<>(cx, r, ip, i, view) {
-        super_construct(cx, r, ip, i)
-    }
+    pub(crate) fn super_construct_in_frame<>(cx, r, ip, i, view)
+        chain [ resume super_construct(cx, r, ip, i) ]
 }
 
 /// `super_construct_in_frame`'s push, or the general path's `exit`.
-fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Ip {
+fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Resumed {
     let vm = unsafe { vm(cx) };
     if !super_construct_admitted(cx, vm, i) {
-        return exit(ip);
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let parent = r.get(i.b);
     // SAFETY: the context's program outlives the lane run.
     let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
     let Some(construction) = vm.inline_super_construct_target(code, frame, parent) else {
-        return exit(ip);
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     let listed;
     let arguments: *const [Value] = if ImmediateLayout::construct_array_arguments(i.imm()) {
         let Some(values) = vm.dense_super_arguments(r.get(i.c)) else {
-            return exit(ip);
+            return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
         };
         listed = values;
         std::ptr::from_ref(listed.as_slice())
@@ -49,7 +48,7 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
         std::ptr::slice_from_raw_parts(unsafe { r.0.add(usize::from(i.c)) }, argc)
     };
     let new_target = (parent, construction.new_target);
-    push_construction_frame(
+    Resumed::Exit(push_construction_frame(
         cx,
         ip,
         i,
@@ -58,7 +57,7 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
         new_target,
         (construction.this, construction.completion),
         arguments,
-    )
+    ))
 }
 
 /// Whether the lane pushes the `super(...)` construction `i` names in place: no frame of the lane is active, the
@@ -110,7 +109,7 @@ pub(crate) fn push_construction_frame(
         ),
         Err(error) => {
             fail_construction(cx, vm, caller_program, error);
-            exit(ip)
+            exit(cx, LaneExit::At((ip) as usize))
         }
     }
 }
@@ -242,7 +241,23 @@ fn leave_callee_program(
     enter_program_in_lane(cx, saved.id);
 }
 
-script_handler! {
+/// `bind_this_in_frame`'s binding of `this`, or the general path's `exit` while a frame is active.
+fn bind_this_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    if vm.lane_stack.has_frames() {
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
+    }
+    let stepped = general_step(cx, r, ip, view);
+    if let Resumed::At(r, ..) = stepped {
+        // SAFETY: the running lane's context.
+        let this = vm.current_this(unsafe { (*cx).frame() }).unwrap_or(Value::DELETED);
+        crate::dispatch_fast::note_lane_this(vm, this, || true);
+        r.set_this(this);
+    }
+    stepped
+}
+
+miss_projection! {
     /// `InitializeThis` (the catalog's `binds_this`): `super(...)` binding `this` in the frame the
     /// lane runs, by the record's own row (`general_step`, `Vm::initialize_this_binding`: the binding
     /// stored, the frames that resolve it refreshed, the instance initializer run, whose throw the
@@ -252,18 +267,6 @@ script_handler! {
     /// from the word. Beside frameless activations, whose binding no frame holds, it takes the
     /// general path.
     #[inline(never)]
-    pub(crate) fn bind_this_in_frame<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        if vm.lane_stack.has_frames() {
-            return exit(ip);
-        }
-        let stepped = general_step(cx, r, ip, view);
-        if let Resumed::At(r, ..) = stepped {
-            // SAFETY: the running lane's context.
-            let this = vm.current_this(unsafe { (*cx).frame() }).unwrap_or(Value::DELETED);
-            crate::dispatch_fast::note_lane_this(vm, this, || true);
-            r.set_this(this);
-        }
-        resume!(cx, stepped)
-    }
+    pub(crate) fn bind_this_in_frame<>(cx, r, ip, i, view)
+        chain [ resume bind_this_step(cx, r, ip, view) ]
 }

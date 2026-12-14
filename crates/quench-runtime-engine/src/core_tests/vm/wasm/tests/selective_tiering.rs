@@ -82,7 +82,8 @@ fn assert_loop_work_stops_short_of_promotion(
         "an entry never compiles mid-loop"
     );
     assert!(
-        matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1),
+        matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting))
+            && vm.runs(program, 0) == u32::from(quench_runtime::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries) - 1,
         "the loop's work stops one short of the threshold"
     );
 }

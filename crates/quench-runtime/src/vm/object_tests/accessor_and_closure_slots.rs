@@ -127,7 +127,7 @@ fn only_arrow_closures_keep_their_creator_s_implicit_bindings() {
         let Some(crate::heap::EnvironmentRecord { scope, .. }) = vm.heap.environment(*env) else {
             panic!("{name} captured its creator's environment");
         };
-        match scope.dynamic_bindings() {
+        match vm.heap.scope_view(*scope).dynamic_bindings() {
             crate::heap::EnvironmentBindings::Owned(bindings) => bindings.len(),
             crate::heap::EnvironmentBindings::Shared(_) => usize::MAX,
         }

@@ -28,7 +28,7 @@ impl Vm {
         // A namespace answers by its bindings and a proxy by its handler: no tier below
         // records either, so neither walks them.
         if receiver.has_exotic_access()
-            && (receiver.is_module_namespace(self.heap.extras_arena()) || self.proxy_parts(object).is_some())
+            && (receiver.is_module_namespace(&self.heap.extras_arena) || self.proxy_parts(object).is_some())
         {
             return FieldCacheProbe::Ineligible;
         }
@@ -154,7 +154,7 @@ impl Vm {
             .object_record_id()
             .map(|id| self.heap.object_record_by_id(id))
         {
-            Some(holder) if cached_holder_matches(holder, entry.holder) => FieldCache {
+            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) => FieldCache {
                 receiver: receiver.hint_shape(),
                 holder: holder.hint_shape(),
                 holder_id: NO_FIELD_HOLDER_LAYOUT,

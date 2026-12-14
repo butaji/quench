@@ -204,9 +204,7 @@ fn array_iteration_setup_in_lane(
     if !unsafe { (*cx).script_calls } {
         return None;
     }
-    let length = array_object_in_lane(vm, receiver)?
-        .elements(vm.heap_reads().extras_arena())
-        .len(vm.heap_reads().element_arena());
+    let length = vm.heap_reads().array_element_len(receiver)?;
     if vm.own_array_length(receiver) != Some(length) {
         return None;
     }
@@ -259,11 +257,7 @@ pub(crate) fn array_object_in_lane(
 /// which HasProperty finds and Get reads observing nothing.
 #[inline(always)]
 fn dense_element_in_lane(vm: &Vm, receiver: Value, index: usize) -> Option<Value> {
-    step_rules::present(
-        array_object_in_lane(vm, receiver)?
-            .elements(vm.heap_reads().extras_arena())
-            .get(vm.heap_reads().element_arena(), index)?,
-    )
+    step_rules::present(vm.heap_reads().array_element_at(receiver, index)?)
 }
 
 /// `apply_array_step_in_lane` of the innermost entry `step` already holds, so the in-place step
@@ -310,14 +304,14 @@ fn array_complete_in_lane(
         return native_complete_in_lane(cx, ip, i, value);
     }
     let Some(value) = value else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     unsafe { (*cx).registers }.set(i.a, value);
     unsafe { vm(cx) }
         .lane
         .completion
         .set(LaneCompletion::NativeReturned(value));
-    Resumed::Exit(exit(ip))
+    Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
 }
 
 /// `resume_array_iteration_in_lane` of an iteration with elements left: the native's loop.
@@ -339,10 +333,10 @@ fn run_array_iteration_from_frame_in_lane(
     // The loop made the body's activations frames, which the general path continues after
     // the call.
     let Some(value) = value else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     unsafe { (*cx).registers }.set(i.a, value);
-    Resumed::Exit(exit(following(ip)))
+    Resumed::Exit(exit(cx, LaneExit::At((following(ip)) as usize)))
 }
 
 /// `begin_array_iteration_in_lane` for a lane body's call of the array callback method `native` at

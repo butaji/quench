@@ -7,6 +7,7 @@ use super::backing::{any_backing_element, array_backing, array_length, writable_
 use super::write::replace_element;
 use super::write::{append_in_room, other, recount, replace_uncounted_element};
 use super::*;
+use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 
 #[cfg(test)]
 /// The interpreter's reading of `replace_element` at `index` of the backing whose first value
@@ -49,7 +50,7 @@ pub unsafe fn concrete_replace_elements(
     let others = stage.load_u32(
         Region::Elements.mutable(),
         backing as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let counted = others != u64::from(crate::heap::OTHERS_UNKNOWN);
     let (mut added, mut removed) = (0u64, 0u64);
@@ -67,7 +68,7 @@ pub unsafe fn concrete_replace_elements(
         stage.store_u32(
             Region::Elements.mutable(),
             backing as u64,
-            crate::heap::OTHERS_FROM_VALUES,
+            from_values(ELEMENT_RUN_OTHERS_OFFSET),
             others,
         );
     }
@@ -87,7 +88,7 @@ pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, val
     let others = stage.load_u32(
         Region::Elements.mutable(),
         backing as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     if others != u64::from(crate::heap::OTHERS_UNKNOWN) {
         let count = |bits: &[u64]| {
@@ -101,7 +102,7 @@ pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, val
             stage.store_u32(
                 Region::Elements.mutable(),
                 backing as u64,
-                crate::heap::OTHERS_FROM_VALUES,
+                from_values(ELEMENT_RUN_OTHERS_OFFSET),
                 others,
             );
         }

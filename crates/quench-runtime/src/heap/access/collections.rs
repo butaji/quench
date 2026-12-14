@@ -9,8 +9,8 @@
 
 use super::super::collection_entries::CollectionArenas;
 use super::super::{
-    ArenaEntries, ArenaEntry, CollectionRecord, CollectionStorage, EntriesView, EntriesViewMut,
-    Heap, Object, SymbolData, WasmGcRecord,
+    ArenaEntries, ArenaEntry, CollectionRecord, EntriesView, EntriesViewMut, Heap, Object,
+    SymbolData, SymbolKind, WasmGcRecord,
 };
 use crate::value::Value;
 
@@ -49,31 +49,19 @@ impl Heap {
         let record_id = value.direct_collection_index()?;
         // SAFETY: a direct-collection Value names a live collection record; `&mut self` is exclusive.
         let record = unsafe { self.collection_records.get_live_mut(record_id) };
-        Some((&mut self.collection_arenas, record.entries.record_mut()))
+        Some((&mut self.collection_arenas, record.entries_mut()))
     }
 
     /// Whether `value` is a Map.
     #[inline(always)]
     pub fn is_map(&self, value: Value) -> bool {
-        matches!(
-            self.collection(value),
-            Some(CollectionRecord {
-                entries: CollectionStorage::Map(_),
-                ..
-            })
-        )
+        self.collection(value).is_some_and(CollectionRecord::is_map)
     }
 
     /// Whether `value` is a Set.
     #[inline(always)]
     pub fn is_set(&self, value: Value) -> bool {
-        matches!(
-            self.collection(value),
-            Some(CollectionRecord {
-                entries: CollectionStorage::Set(_),
-                ..
-            })
-        )
+        self.collection(value).is_some_and(|record| !record.is_map())
     }
 
     /// Whether `value` is a Symbol.
@@ -85,23 +73,17 @@ impl Heap {
     /// A Map's entries, read in place.
     #[inline(always)]
     pub(crate) fn map_entries(&self, value: Value) -> Option<EntriesView<'_, (Value, Value)>> {
-        match self.collection(value)?.entries {
-            CollectionStorage::Map(entries) => {
-                Some(EntriesView::new(&self.collection_arenas, entries))
-            }
-            CollectionStorage::Set(_) => None,
-        }
+        let record = self.collection(value)?;
+        record
+            .is_map()
+            .then(|| EntriesView::new(&self.collection_arenas, *record.entries()))
     }
 
     /// A Set's entries, read in place.
     #[inline(always)]
     pub(crate) fn set_entries(&self, value: Value) -> Option<EntriesView<'_, Value>> {
-        match self.collection(value)?.entries {
-            CollectionStorage::Set(entries) => {
-                Some(EntriesView::new(&self.collection_arenas, entries))
-            }
-            CollectionStorage::Map(_) => None,
-        }
+        let record = self.collection(value)?;
+        (!record.is_map()).then(|| EntriesView::new(&self.collection_arenas, *record.entries()))
     }
 
     /// Changes the entries of the Map `value` through `change`, past the write barrier, and
@@ -114,11 +96,14 @@ impl Heap {
         let record_id = value.direct_collection_index()?;
         // SAFETY: a direct-collection Value names a live collection record; `&mut self` is exclusive.
         let record = unsafe { self.collection_records.get_live_mut(record_id) };
-        let CollectionStorage::Map(entries) = &mut record.entries else {
+        if !record.is_map() {
             return None;
-        };
-        let (result, grown) =
-            change_entries::<(Value, Value), R, _>(&mut self.collection_arenas, entries, change);
+        }
+        let (result, grown) = change_entries::<(Value, Value), R, _>(
+            &mut self.collection_arenas,
+            record.entries_mut(),
+            change,
+        );
         self.charge_payload_growth(grown);
         Some(result)
     }
@@ -133,11 +118,14 @@ impl Heap {
         let record_id = value.direct_collection_index()?;
         // SAFETY: a direct-collection Value names a live collection record; `&mut self` is exclusive.
         let record = unsafe { self.collection_records.get_live_mut(record_id) };
-        let CollectionStorage::Set(entries) = &mut record.entries else {
+        if record.is_map() {
             return None;
-        };
-        let (result, grown) =
-            change_entries::<Value, R, _>(&mut self.collection_arenas, entries, change);
+        }
+        let (result, grown) = change_entries::<Value, R, _>(
+            &mut self.collection_arenas,
+            record.entries_mut(),
+            change,
+        );
         self.charge_payload_growth(grown);
         Some(result)
     }
@@ -188,31 +176,22 @@ impl Heap {
         // SAFETY: direct collection Values name live collection records.
         let from = unsafe { self.collection_records.get_live(source_id) };
         let to = unsafe { self.collection_records.get_live(target_id) };
-        let copy = match (&from.entries, &to.entries) {
-            (CollectionStorage::Set(from_set), CollectionStorage::Set(to_set))
-                if to_set.live_count() == 0 =>
-            {
-                Some(
-                    EntriesViewMut::<Value>::new(&mut self.collection_arenas, *from_set)
-                        .duplicate(),
-                )
-            }
-            (CollectionStorage::Map(from_map), CollectionStorage::Map(to_map))
-                if to_map.live_count() == 0 =>
-            {
-                Some(
-                    EntriesViewMut::<(Value, Value)>::new(&mut self.collection_arenas, *from_map)
-                        .duplicate(),
-                )
-            }
-            _ => None,
+        let copy = if from.is_map() != to.is_map() || to.entries().live_count() != 0 {
+            None
+        } else if from.is_map() {
+            let source = *from.entries();
+            Some(
+                EntriesViewMut::<(Value, Value)>::new(&mut self.collection_arenas, source)
+                    .duplicate(),
+            )
+        } else {
+            let source = *from.entries();
+            Some(EntriesViewMut::<Value>::new(&mut self.collection_arenas, source).duplicate())
         };
         let Some(copy) = copy else {
             return false;
         };
-        let entries = unsafe { self.collection_records.get_live_mut(target_id) }
-            .entries
-            .record_mut();
+        let entries = unsafe { self.collection_records.get_live_mut(target_id) }.entries_mut();
         let before = entries.payload_bytes();
         entries.release(&mut self.collection_arenas);
         *entries = copy;
@@ -262,26 +241,20 @@ impl Heap {
     /// A new Map with `object` as its ordinary object part and `entries`.
     #[inline]
     pub(crate) fn alloc_map(&mut self, object: Object, entries: ArenaEntries) -> Value {
-        self.alloc_collection(CollectionRecord {
-            object,
-            entries: CollectionStorage::Map(entries),
-        })
+        self.alloc_collection(CollectionRecord::new(object, true, entries))
     }
 
     /// A new Set with `object` as its ordinary object part and `entries`.
     #[inline]
     pub(crate) fn alloc_set(&mut self, object: Object, entries: ArenaEntries) -> Value {
-        self.alloc_collection(CollectionRecord {
-            object,
-            entries: CollectionStorage::Set(entries),
-        })
+        self.alloc_collection(CollectionRecord::new(object, false, entries))
     }
 
     /// A new Map or Set record, admitted and charged as an object record is, with its entries'
     /// storage charged as `alloc` charges a collection's. The collection space holds
     /// `COLLECTION_RECORD_CAPACITY` (2^28) records, so a full space is a panic.
     fn alloc_collection(&mut self, record: CollectionRecord) -> Value {
-        let payload = record.entries.payload_bytes();
+        let payload = record.payload_bytes();
         self.admit_object_contents(&record.object);
         self.mark_prototype(record.object.proto());
         self.allocated += 1;
@@ -305,18 +278,35 @@ impl Heap {
         Value::direct_wasm_gc(record_id)
     }
 
-    /// A new Symbol, as a symbol record. Its description is external bytes, charged as a
-    /// cell's are (`charge_allocation`), and uncharged when the record is swept.
+    /// A new public Symbol with `description`, as a symbol record. Its description's text is
+    /// stored in the string arenas and charged as external bytes, uncharged when swept.
     #[inline]
-    pub fn alloc_symbol(&mut self, symbol: SymbolData) -> Value {
-        let description = symbol
-            .description
-            .as_ref()
-            .map_or(0, |description| description.len());
-        self.charge_allocation(0, description);
+    pub fn alloc_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.alloc_symbol_of(description, SymbolKind::Public)
+    }
+
+    /// A new host-private Symbol with `description` (`alloc_symbol`, host-private).
+    #[inline]
+    pub(crate) fn alloc_host_private_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.alloc_symbol_of(description, SymbolKind::HostPrivate)
+    }
+
+    #[inline]
+    fn alloc_symbol_of(&mut self, description: Option<impl AsRef<str>>, kind: SymbolKind) -> Value {
+        let text = description.map(|text| self.string_arenas.store_text(text.as_ref()));
+        let symbol = SymbolData::new(text, kind);
+        self.charge_allocation(0, symbol.description_units());
         let Ok(record_id) = self.symbol_records.try_insert(symbol) else {
             panic!("symbol records exhausted: the symbol space holds 2^27 records");
         };
         Value::direct_symbol(record_id)
+    }
+
+    /// A Symbol's description as text: `Some(None)` for a symbol without one, `None` where
+    /// `value` is not a live symbol.
+    #[quench_macros::test_visible]
+    pub(crate) fn symbol_description(&self, value: Value) -> Option<Option<String>> {
+        let symbol = self.symbol_data(value)?;
+        Some(symbol.has_description().then(|| self.string_arenas.text_string(symbol.description)))
     }
 }

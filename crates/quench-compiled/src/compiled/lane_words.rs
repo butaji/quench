@@ -71,7 +71,7 @@ pub unsafe fn capture_view(capture: *const usize) -> (Option<(*const Value, usiz
     // SAFETY: as the caller promises.
     (
         unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
+            quench_runtime::tier_surface::EnvironmentRuns::native_storage_view(capture_reads(
                 capture,
             ))
         },

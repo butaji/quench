@@ -6,10 +6,7 @@ impl Vm {
     pub(super) fn is_native_function(&self, value: Value, expected: Native) -> bool {
         matches!(
             self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) if *native == expected
+            Some(record) if matches!(record.kind(), FunctionKind::Native(native) if native == expected)
         )
     }
 
