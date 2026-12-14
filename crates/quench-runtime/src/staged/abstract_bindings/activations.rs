@@ -106,4 +106,12 @@ impl Abstract {
             _ => false,
         }
     }
+
+    /// Whether the instruction at `pc` runs at most once per activation of `owner`: it lies before the first backward
+    /// target of a body the solve enters once or from one edge. Read after the solve, so it watches nothing.
+    pub(in crate::staged) fn at_most_once(&self, owner: u32, pc: u32) -> bool {
+        let body = &self.bindings().bodies[owner as usize];
+        matches!(body.activation, Activation::Entry | Activation::Direct(_))
+            && body.prefix.is_some_and(|end| (pc as usize) < end)
+    }
 }

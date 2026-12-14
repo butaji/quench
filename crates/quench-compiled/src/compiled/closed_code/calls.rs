@@ -3,7 +3,7 @@ use super::*;
 use crate::compiled::emit_machine::of_in_lane;
 use quench_emit::Builder;
 use quench_runtime::staged::closed_access::{RECORD_WORD_BYTES, store_record};
-use super::memory::slot_address;
+use super::memory::{RECORD_ALIGN_SHIFT, slot_address};
 
 /// Calls `callee` with `arguments`: its results.
 pub fn call(
@@ -14,9 +14,6 @@ pub fn call(
     let passed = passed(builder, callee, arguments);
     quench_runtime::staged::closed_access::call(builder, callee, &passed)
 }
-
-/// The alignment of an argument record, as a power of two: its words'.
-const RECORD_ALIGN_SHIFT: u8 = RECORD_WORD_BYTES.trailing_zeros() as u8;
 
 /// What a call of `callee` passes for `arguments`: themselves, or, where `callee` keeps every register (`preserve_all`,
 /// a rare path's row through its trampoline), the address of a frame record of them, its one parameter. Such a call

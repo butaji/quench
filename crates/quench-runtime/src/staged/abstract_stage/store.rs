@@ -108,4 +108,14 @@ impl Abstract {
             }
         }
     }
+
+    /// Every value a store joined into an abstract store cell (`lifetime`: what may be held past an activation).
+    pub(in crate::staged) fn stored_values(&self) -> impl Iterator<Item = AbstractValue> + '_ {
+        self.store.values().copied()
+    }
+
+    /// Whether an abstract store cell belongs to `site` (`lifetime`: its fields are words the solve tracks).
+    pub(in crate::staged) fn stores_to(&self, site: Site) -> bool {
+        self.store.keys().any(|cell| cell.site == site)
+    }
 }
