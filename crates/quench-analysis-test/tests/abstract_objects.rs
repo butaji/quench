@@ -106,3 +106,11 @@ fn an_arguments_object_holds_what_its_call_passed() {
         "g",
     );
 }
+
+#[test]
+fn a_field_a_constructor_stores_on_every_path_is_its_own() {
+    let source = "function C(x) { if (x > 0) this.v = x; else this.v = 7; this.w = 1; }\n\
+                  function run(k) { var c = new C(k); return c.v; } run(3); run(-3);";
+    let returned = solved_from_script(source, "run").returned;
+    assert!(returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER), "run returns {returned:?}");
+}
