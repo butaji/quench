@@ -17,6 +17,7 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
+    let count = program.function(function).instructions().count();
     let sites: Vec<usize> = program
         .function(function)
         .instructions()
@@ -28,9 +29,11 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
         !sites.is_empty(),
         "the function has arithmetic or comparison sites"
     );
+    let specializations =
+        vm.region_operand_specializations(ProgramId::MAIN, function as u32, 0..=count.saturating_sub(1));
     sites
         .into_iter()
-        .map(|pc| vm.site_operand_kinds(ProgramId::MAIN, function as u32, pc))
+        .map(|pc| OperandKinds::of_specialization(&specializations[pc]))
         .collect()
 }
 

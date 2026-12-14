@@ -169,7 +169,7 @@ fn base_body(
         realm: Some(calls.realm),
         widened,
         seen: &observation.entry_types,
-        kinds: &observation.operand_kinds,
+        kinds: &observation.operand_specializations,
         typed: &observation.typed_rows,
     };
     // SAFETY: `calls` was made of the call sites' records this compile (`Vm::region_calls`), whose entry cells are live.
