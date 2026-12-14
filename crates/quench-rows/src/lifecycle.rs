@@ -75,9 +75,9 @@ impl<R> Entry<Live, R> {
 
 /// Why `specialize` declined: data, never a fallback path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decline {
-    /// The target tier has no residual for the program.
-    Refused,
+pub enum Decline<R> {
+    /// The target tier has no residual for the program: its refusal, which names the row or fact it could not project.
+    Refused(R),
     /// The snapshot holds no static, stable value or proof: there is nothing to fold.
     NothingToSpecialize,
 }
@@ -115,11 +115,11 @@ pub fn specialize<P: Projection>(
     program: &Program,
     snapshot: &Snapshot,
     target: &mut P,
-) -> Result<Plan<Pending, P::Residual>, Decline> {
+) -> Result<Plan<Pending, P::Residual>, Decline<P::Refusal>> {
     if !snapshot.has_foldable() {
         return Err(Decline::NothingToSpecialize);
     }
-    let residual = target.project_program(program, snapshot).map_err(|_| Decline::Refused)?;
+    let residual = target.project_program(program, snapshot).map_err(Decline::Refused)?;
     Ok(Plan { residual, stamps: snapshot.stamps(), _state: PhantomData })
 }
 
