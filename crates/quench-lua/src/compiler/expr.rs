@@ -3,12 +3,13 @@
 use super::Compiler;
 use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
-use quench_runtime::bytecode::{Emit as _, Operations as _};
+use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _, Test};
 use quench_runtime::bytecode::{
     ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
 };
-use quench_runtime::staged::TruthRule;
+use quench_runtime::staged::{ArithmeticMode, TruthRule};
+use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{
     BINARY_OP_CONCAT, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
     BINARY_OP_FLOAT_DIV, BINARY_OP_FLOAT_POW, BINARY_OP_FLOOR_DIVIDE, BINARY_OP_FLOOR_REMAINDER,
@@ -16,7 +17,7 @@ use quench_runtime::vm::operations::{
     BINARY_OP_INT64_XOR, BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, binary_operator,
 };
 
-const LUA_TRUTH_FLAG: u16 = TruthRule::NullishOrFalse as u16;
+pub(super) const LUA_TRUTH_FLAG: u16 = TruthRule::NullishOrFalse as u16;
 
 pub(super) fn peel_parens(mut expr: &Expr) -> &Expr {
     while let Expr::Paren(inner, _) = expr {
@@ -53,7 +54,9 @@ impl Compiler {
             }
             Expr::Binary {
                 op, left, right, ..
-            } => self.compile_binary(*op, left, right, dst),
+            } => {
+                self.compile_binary(*op, left, right, dst);
+            }
             other => self.compile_expr_compound(other, dst),
         }
     }
@@ -292,13 +295,49 @@ impl Compiler {
         self.fn_mut().code.patch_jump(jump_pc, end_pc);
     }
 
-    fn compile_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, dst: Register) {
+    /// Carry the range alongside the operand as it is emitted. A register may
+    /// name a counter only until the owning loop is popped.
+    fn bounded_operand(&mut self, expr: &Expr) -> (Operand, Option<IntRange>) {
+        let expr = peel_parens(expr);
+        if let Expr::Binary {
+            op, left, right, ..
+        } = expr
+            && !matches!(op, BinOp::And | BinOp::Or)
+        {
+            let dst = self.fn_mut().alloc_reg();
+            let range = self.compile_binary(*op, left, right, dst);
+            return (Operand::register(dst), range);
+        }
+        let operand = self.compile_operand(expr);
+        let range = super::loops_num_scan::signed_int_literal(expr)
+            .and_then(|n| i32::try_from(n).ok())
+            .map(IntRange::singleton)
+            .or_else(|| {
+                let reg = operand.register_index()?;
+                self.fn_mut()
+                    .loops
+                    .iter()
+                    .rev()
+                    .filter_map(|frame| frame.counter)
+                    .find_map(|(counter, range)| (counter == reg).then_some(range))
+            });
+        (operand, range)
+    }
+
+    fn compile_binary(
+        &mut self,
+        op: BinOp,
+        left: &Expr,
+        right: &Expr,
+        dst: Register,
+    ) -> Option<IntRange> {
         let saved = self.fn_mut().next_reg;
-        let l_op = self.compile_operand(left);
-        let r_op = self.compile_operand(right);
-        let code = binary_op_code(op);
+        let (l_op, a) = self.bounded_operand(left);
+        let (r_op, b) = self.bounded_operand(right);
+        let (code, result) = bounded_operator(binary_op_code(op), a, b);
         self.fn_mut().code.emit_binary(dst, l_op, r_op, code);
         self.fn_mut().next_reg = saved;
+        result
     }
 
     fn compile_get_field(&mut self, table: &Expr, key: &str, dst: Register) {
@@ -317,38 +356,62 @@ impl Compiler {
         self.fn_mut().code.emit_get_index(dst, tbl, key_reg);
         self.fn_mut().next_reg = saved;
     }
+}
 
-    pub(super) fn emit_cond_jump_false(&mut self, cond: &Expr, target: Pc) -> Pc {
-        let cond = peel_parens(cond);
-        if let Expr::Binary {
-            op, left, right, ..
-        } = cond
-            && let Some(op_code) = comparison_op_code(*op)
-        {
-            let saved = self.fn_mut().next_reg;
-            let l_op = self.compile_operand(left);
-            let r_op = self.compile_operand(right);
-            let j = self.fn_mut().code.jump_unless(op_code, l_op, r_op, target);
-            self.fn_mut().next_reg = saved;
-            return j;
+impl ConditionCompiler<Expr> for Compiler {
+    fn test_form(value: &Expr) -> Test<'_, Expr> {
+        match value {
+            Expr::Paren(inner, _) => Test::Inner(inner),
+            Expr::Unary {
+                op: UnOp::Not,
+                expr,
+                ..
+            } => Test::Not(expr),
+            Expr::Binary {
+                op: BinOp::And,
+                left,
+                right,
+                ..
+            } => Test::And(left, right),
+            Expr::Binary {
+                op: BinOp::Or,
+                left,
+                right,
+                ..
+            } => Test::Or(left, right),
+            _ => Test::Leaf,
         }
+    }
+
+    fn patch_test(&mut self, jump: Pc) {
+        let code = &mut self.fn_mut().code;
+        code.patch_jump(jump, code.pc());
+    }
+
+    fn unconditional_jump(&mut self) -> Pc {
+        self.fn_mut().code.jump(0)
+    }
+
+    fn truth_jump(&mut self, value: &Expr, when: bool) -> Pc {
         let saved = self.fn_mut().next_reg;
-        let r = self.compile_expr_to_reg(cond);
-        let j = self.emit_jump_false(r, target);
+        let reg = self.compile_expr_to_reg(value);
         self.fn_mut().next_reg = saved;
-        j
+        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, 0)
     }
 
-    pub(super) fn emit_jump_false(&mut self, cond: Register, target: Pc) -> Pc {
-        self.fn_mut()
-            .code
-            .jump_if(cond, LUA_TRUTH_FLAG, false, target)
-    }
-
-    pub(super) fn emit_jump_true(&mut self, cond: Register, target: Pc) -> Pc {
-        self.fn_mut()
-            .code
-            .jump_if(cond, LUA_TRUTH_FLAG, true, target)
+    fn comparison_exit(&mut self, value: &Expr) -> Option<Pc> {
+        let Expr::Binary {
+            op, left, right, ..
+        } = value
+        else {
+            return None;
+        };
+        let operator = comparison_op_code(*op)?;
+        let saved = self.fn_mut().next_reg;
+        let left = self.compile_operand(left);
+        let right = self.compile_operand(right);
+        self.fn_mut().next_reg = saved;
+        Some(self.fn_mut().code.jump_unless(operator, left, right, 0))
     }
 }
 
@@ -388,4 +451,26 @@ fn comparison_op_code(op: BinOp) -> Option<u32> {
         BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
     )
     .then(|| binary_op_code(op))
+}
+
+/// Canonical and exact arithmetic agree on int32 inputs with an int32
+/// mathematical result, except when a product could create negative zero.
+pub(super) fn bounded_operator(
+    code: u32,
+    left: Option<IntRange>,
+    right: Option<IntRange>,
+) -> (u32, Option<IntRange>) {
+    let Some((op, ArithmeticMode::Exact)) = ArithmeticMode::from_operator(code) else {
+        return (code, None);
+    };
+    let Some((a, b)) = left.zip(right) else {
+        return (code, None);
+    };
+    if IntRange::may_make_negative_zero(op, a, b) {
+        return (code, None);
+    }
+    match IntRange::arithmetic(op, a, b).filter(IntRange::fits_int32) {
+        Some(range) => (ArithmeticMode::Canonical.binary_operator(op), Some(range)),
+        None => (code, None),
+    }
 }

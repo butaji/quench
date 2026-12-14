@@ -186,7 +186,7 @@ impl Compiler {
     fn finish_body_and_return(&mut self, terminated: bool) {
         self.close_root_scope(terminated);
         if !terminated {
-            self.compile_return_stmt(&[], false);
+            self.compile_return_stmt(&[], &[]);
         }
     }
 

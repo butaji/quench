@@ -116,7 +116,7 @@ quench_runtime::host_functions! {
         method "utf8_codes" (1, beside) => o::host_utf8_codes as "codes";
     }
     _ {
-        global "utf8_next" (2, beside) => o::host_utf8_next ["\0host:qlua_utf8_next"];
+        method "utf8_next" (2, beside) => o::host_utf8_next;
     }
     STRING_ARITH {
         method "str_add" (2, beside) => sa::host_str_add as "__add";

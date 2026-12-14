@@ -35,6 +35,9 @@ const MILLIS_PER_SECOND: f64 = 1000.0;
 
 /// Host implementation providing Lua 5.4 semantics over Quench's bare VM realm.
 pub struct LuaHost {
+    // Iterator identity is stable within a realm, independent of writes to _G.
+    ipairs_next: Option<RootId>,
+    utf8_next: Option<RootId>,
     start_instant: Instant,
     script_name: String,
     script_args: Vec<String>,
@@ -44,12 +47,34 @@ pub struct LuaHost {
 impl LuaHost {
     pub fn new(script_name: impl Into<String>, script_args: Vec<String>) -> Self {
         Self {
+            ipairs_next: None,
+            utf8_next: None,
             start_instant: Instant::now(),
             script_name: script_name.into(),
             script_args,
             prng_state: [PRNG_INIT_SEED_0, PRNG_INIT_SEED_1],
         }
     }
+}
+
+/// Materialize the iterator on its first use and keep it rooted for the realm.
+fn iterator_triple(
+    cx: &mut NativeContext<'_>,
+    state: RootId,
+    slot: fn(&mut LuaHost) -> &mut Option<RootId>,
+    make: fn(&mut NativeContext<'_>) -> Result<RootId, RootedError>,
+) -> Result<RootId, RootedError> {
+    let step = match *slot(cx.host_as::<LuaHost>()) {
+        Some(step) => step,
+        None => {
+            let closure = make(cx)?;
+            let step = cx.retain(closure)?;
+            *slot(cx.host_as::<LuaHost>()) = Some(step);
+            step
+        }
+    };
+    let zero = cx.exact_int64(0);
+    cx.return_multiple(&[step, state, zero])
 }
 
 pub(crate) fn next_prng(cx: &mut NativeContext<'_>) -> u64 {

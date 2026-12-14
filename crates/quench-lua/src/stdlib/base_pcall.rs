@@ -3,7 +3,7 @@
 use crate::compiler::compile_chunk;
 use quench_runtime::bytecode::{
     Atom, CallResult, CodeBuffer, FunctionDraft, GlobalBody, Handler, KeyRule, ProgramBuilder,
-    RETURN_ONE_VALUE, ThrownValueSlot, Window,
+    ThrownValueSlot, Window,
 };
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -13,21 +13,24 @@ pub(crate) const GLOBAL_BODIES: &[GlobalBody] = &[
     GlobalBody { name: "xpcall", draft: xpcall },
 ];
 
-/// Instantiates yieldable bytecode `pcall`, `xpcall`, and `ipairs` iterator helper into globals.
+/// Install capture-free protected calls directly as program entries.
 pub(crate) fn install_yieldable_pcall_xpcall(
     cx: &mut NativeContext<'_>,
     globals: RootId,
 ) -> Result<(), RootedError> {
     for binding in GLOBAL_BODIES {
         let mut builder = ProgramBuilder::new(KeyRule::TypedValue, format!("=({})", binding.name));
-        add_wrapper_fn(&mut builder);
-        let draft = (binding.draft)(&mut builder);
+        let mut draft = (binding.draft)(&mut builder);
+        draft.parent = None;
         builder.add_function(draft);
-        let closure = instantiate_closure(cx, builder)?;
+        let closure = cx.instantiate_program(builder.build_validated().map_err(RootedError::host)?)?;
         let key = cx.string_rooted(binding.name);
         cx.raw_set(globals, key, closure)?;
     }
+    Ok(())
+}
 
+pub(super) fn ipairs_next(cx: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let ipairs_src = br#"
 return function(t, i)
   i = i + 1
@@ -37,27 +40,10 @@ return function(t, i)
   end
 end
 "#;
-    if let Ok(ip_prog) = compile_chunk(ipairs_src, "=(ipairs)") {
-        let factory = cx.instantiate_program(ip_prog)?;
-        let undef = cx.undefined();
-        let aux = cx.call_rooted(factory, undef, &[])?;
-        let ki = cx.string_rooted("\0host:qlua_ipairs_next");
-        cx.raw_set(globals, ki, aux)?;
-    }
-    Ok(())
-}
-
-fn add_wrapper_fn(b: &mut ProgramBuilder) {
-    let mut code = CodeBuffer::default();
-    code.emit_make_closure(0, 1);
-    code.emit_return(0, RETURN_ONE_VALUE);
-    let (code, wide) = code.into_parts();
-    b.add_function(FunctionDraft {
-        registers: 1,
-        code,
-        wide,
-        ..Default::default()
-    });
+    let program = compile_chunk(ipairs_src, "=(ipairs)").map_err(RootedError::host)?;
+    let factory = cx.instantiate_program(program)?;
+    let undef = cx.undefined();
+    cx.call_rooted(factory, undef, &[])
 }
 
 const REG_CALLEE: u16 = 0;
@@ -97,16 +83,6 @@ fn emit_ret_call(c: &mut CodeBuffer, site: u16, atom: Atom, cu: u32, flag_const:
             count: RET_CALL_ARG_COUNT,
         },
     );
-}
-
-fn instantiate_closure(
-    cx: &mut NativeContext<'_>,
-    b: ProgramBuilder,
-) -> Result<RootId, RootedError> {
-    let prog = b.build_validated().map_err(RootedError::host)?;
-    let factory = cx.instantiate_program(prog)?;
-    let undef = cx.undefined();
-    cx.call_rooted(factory, undef, &[])
 }
 
 fn make_catch(start: u32, end: u32, target: u32, reg: u16) -> Handler {

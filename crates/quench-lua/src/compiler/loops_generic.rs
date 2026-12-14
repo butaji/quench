@@ -36,7 +36,7 @@ impl Compiler {
         let j_exit = self.emit_for_in_nil_check(var_storages[0], ctrl_st);
         let terminated = self.compile_block_stmts(&body.stmts);
         self.close_loop_body(terminated, body_scope, head);
-        self.exit_loop(loop_idx, j_exit);
+        self.exit_loop(loop_idx, &[j_exit]);
         self.pop_scope();
     }
 
@@ -127,6 +127,7 @@ impl Compiler {
     pub(super) fn push_loop(&mut self) -> usize {
         let scope_depth = self.fn_mut().scopes.len();
         self.fn_mut().loops.push(LoopFrame {
+            counter: None,
             scope_depth,
             break_jumps: Vec::new(),
         });

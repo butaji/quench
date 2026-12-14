@@ -125,8 +125,7 @@ pub fn append_element<S: Stage>(
 }
 
 /// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
-/// (`resizable_backing`), with its prototype's link `chain` while the index-free chain proof is
-/// held. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
+/// (`resizable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
 #[inline(always)]
 fn fillable_backing<S: super::super::NumericStage>(
     stage: &mut S,
@@ -141,12 +140,19 @@ fn fillable_backing<S: super::super::NumericStage>(
     let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
     let backing = Backing { length, ..flagged };
     resizable_backing(stage, backing, miss)?;
-    let held = stage.ne_imm(chain, 0u32);
-    stage.guard(held, miss)?;
     let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
     let link = super::super::object::proto_link(stage, object);
+    let held = stage.ne_imm(chain, 0u32);
     let linked = stage.eq(link, chain);
-    stage.guard(linked, miss)?;
+    let inherited_clear = stage.both(held, linked);
+    // A null prototype ends lookup immediately. The empty shape rules out a
+    // metatable, and resizable_backing already excluded extras (including sparse keys).
+    let null = stage.eq_imm(link, u64::from(crate::heap::NATIVE_OBJECT_LAYOUT.proto_mask));
+    let shape = super::super::object::exact_shape(stage, object);
+    let unnamed = stage.eq_imm(shape, 0u32);
+    let own_only = stage.both(null, unnamed);
+    let clear = stage.either(inherited_clear, own_only);
+    stage.guard(clear, miss)?;
     Some((backing, double, origin))
 }
 
@@ -154,8 +160,8 @@ fn fillable_backing<S: super::super::NumericStage>(
 /// the array records at `record_base`, whose store the caller proved passes the write barrier
 /// unlogged, where the element is absent: OrdinarySet then defines a plain data element, one write
 /// in place, where the backing is wide or double, the array's own, extensible and plain
-/// (`resizable_backing`) and its prototype's link is `chain`, the held index-free chain proof's
-/// (`heap::index_free_chain_link_address`, zero while none is held). The element is a hole inside
+/// (`resizable_backing`) and either unnamed with a null prototype or covered by the held
+/// index-free chain proof (`chain`, zero while none is held). The element is a hole inside
 /// the backing, filled (`fill_present_hole`), or the slot at its length of a wide backing with
 /// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no
 /// `undefined`, its absence. `None` (leaving at `miss`, before any write) for any other store.

@@ -55,16 +55,6 @@ pub(in crate::aot) fn discover(
     walk.finish()
 }
 
-/// The source kind a file is read as: JSON and addons as scripts, Wasm as a module, else as its
-/// syntax says.
-fn file_kind(path: &Path, extension: Option<&str>) -> Result<SourceKind, String> {
-    Ok(match extension {
-        Some("json" | "node") => SourceKind::Script,
-        Some("wasm") => SourceKind::Module,
-        _ => commonjs::source_kind(path)?,
-    })
-}
-
 impl Discovery<'_> {
     /// The next source to parse: a pending file, else a pending module. `None` where the source
     /// needs no parse (a file or module already read, or a file that is not parsed).
@@ -89,7 +79,7 @@ impl Discovery<'_> {
         }
         let bytes = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let extension = path.extension().and_then(|name| name.to_str());
-        let kind = file_kind(&path, extension)?;
+        let kind = commonjs::source_kind_of_real_bytes(&path, &bytes)?;
         self.host
             .record_module_bytes(&path, kind, &bytes)
             .map_err(|error| error.to_string())?;

@@ -158,3 +158,133 @@ fn diff_50_error_location_of_command_line_chunk() {
     "#,
     );
 }
+
+#[test]
+fn hot_indexed_update_preserves_effects_across_a_metatable_change() {
+    assert_matches_lua(
+        "hot_indexed_update",
+        r#"
+        local function update(t, k)
+            local old = t[k]
+            t[k] = old + 1
+            return old
+        end
+        local t = {0, ["1"] = 41}
+        for i = 1, 2000 do update(t, 1) end
+        print(t[1], t["1"])
+        t[1] = nil
+        local reads, writes = 0, 0
+        setmetatable(t, {
+            __index = function() reads = reads + 1; return 7 end,
+            __newindex = function(t, k, v)
+                writes = writes + 1
+                rawset(t, k, v)
+            end,
+        })
+        print(update(t, 1), t[1], reads, writes)
+        print(update(t, "1"), t["1"], reads, writes)
+        t[2] = 19
+        print(t[2], reads, writes)
+        t["1"] = nil
+        print(rawget(t, "1"), rawget(t, 1))
+    "#,
+    );
+}
+
+#[test]
+fn dense_growth_preserves_holes_sparse_keys_and_late_hooks() {
+    assert_matches_lua(
+        "dense_growth",
+        r#"
+        local function put(t, i, value) t[i] = value end
+        local t = {}
+        for i = 1, 2049 do put(t, i, i % 2 == 0) end
+        print(#t, t[1], t[2048], t[2049])
+        put(t, 9000, "sparse")
+        put(t, 17, nil)
+        put(t, "17", "named")
+        local writes = 0
+        setmetatable(t, {__newindex = function(a, k, v)
+            writes = writes + 1
+            rawset(a, k, v)
+        end})
+        put(t, 16, 10)
+        put(t, 17, 20)
+        put(t, 2050, 30)
+        put(t, 9000, 40)
+        put(t, 0, 50)
+        print(writes, t[16], t[17], t["17"], t[2050], t[9000], t[0])
+    "#,
+    );
+}
+
+#[test]
+fn fresh_sequences_fill_in_order_without_exposing_reserved_holes() {
+    assert_matches_lua(
+        "fresh_sequences",
+        r#"
+        local function build()
+            local a = {}
+            for i = 1, 97 do a[i] = i end
+            local b = {}
+            for i = 1, 53, 1 do b[i] = false end
+            local c = {}
+            for i = 1, 33 do c[i] = #c end
+            return #a + a[97] + #b + c[33], b[1], b[53], b[54]
+        end
+        for i = 1, 1000 do assert(build() == 279) end
+        print(build())
+    "#,
+    );
+}
+
+#[test]
+fn loaded_chunks_bind_fresh_arguments_and_captured_locals_per_call() {
+    assert_matches_lua(
+        "fresh_chunk_bindings",
+        r#"
+        local pass = assert(load("return ..."))
+        print(pass(1, nil, 3))
+        print(pass(2))
+        local counter = assert(load([[
+          local n = ...
+          return function() n = n + 1; return n end
+        ]]))
+        local a, b = counter(10), counter(20)
+        print(a(), b(), a(), b())
+        local function nested(i)
+            if i == 0 then return 42 end
+            local ok, n = pcall(nested, i-1)
+            assert(ok)
+            return n+1
+        end
+        print(pcall(nested, 4))
+    "#,
+    );
+}
+
+#[test]
+fn library_records_keep_ordinary_mutable_fields_and_package_identity() {
+    assert_matches_lua(
+        "library_records",
+        r#"
+        for _,k in ipairs({"string","table","os","io","math","utf8","coroutine","package"}) do
+         local v = _G[k]
+         assert(v==package.loaded[k] and v==require(k))
+         local entries = {}
+         for name, value in pairs(v) do
+           assert(rawget(v,name) == value)
+           entries[name] = value
+         end
+         assert(next(entries))
+         for name, value in pairs(entries) do
+           v[name]=nil
+           assert(rawget(v,name)==nil)
+           v[name]=value
+           assert(v[name]==value)
+         end
+        end
+        print(("abc"):upper(), math.min(5,6), string.sub('abcd',2))
+    "#,
+    );
+}
