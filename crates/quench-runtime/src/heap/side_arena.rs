@@ -12,6 +12,7 @@
 use super::Heap;
 use super::budget::{MetadataBudget, Reserved, TableKind};
 use super::image_pages::ImagePages;
+use crate::value_vec::{ValueArena, capacity_class};
 use std::cell::{Cell, Ref, RefCell};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -78,8 +79,8 @@ impl<T> ArenaId<T> {
     }
 }
 
-/// Runs of `T` named by `ArenaId`, in one reserved range. Freed runs go to per-length free lists,
-/// so a run of the same length reuses them. Element 0 is never handed out (`NO_PART`). Allocation
+/// Runs of `T` named by `ArenaId`, in one reserved range. Freed runs go to size classes
+/// shared by allocation, release and snapshots. Element 0 is never handed out (`NO_PART`). Allocation
 /// and release take `&self`: the growing state sits in cells, and a run's address is fixed by the
 /// reservation, so a reader's borrowed run is never invalidated by a later allocation.
 pub(crate) struct SideArena<T: Relocatable> {
@@ -88,12 +89,59 @@ pub(crate) struct SideArena<T: Relocatable> {
     range: RefCell<Reserved<T>>,
     /// The elements handed out so far, the first unused index.
     top: Cell<u32>,
-    /// Freed runs by length (index = run length; lengths past the table go unreused).
+    /// Free lists indexed by run class, grown on the first release in a larger class.
     free: RefCell<Vec<Vec<u32>>>,
 }
 
-/// The longest run a free list keeps for reuse; longer runs are only released when the arena is.
-const REUSED_RUN_LIMIT: usize = 64;
+/// Keep the original exact sizes for short runs. Larger ones share the property
+/// arena's quarter steps. Only the extent is rounded, never a record's logical length.
+const EXACT_LIMIT: usize = 64;
+/// Two larger runs could never coexist in the arena's 32-bit index space.
+const MAX_CLASS: usize = 1 << (u32::BITS - 1);
+const UNPOOLED: usize = usize::MAX;
+
+struct RunClass {
+    bucket: usize,
+    extent: u32,
+}
+
+impl RunClass {
+    #[inline]
+    fn of(len: u32) -> Self {
+        let len = len.max(1);
+        if len as usize <= EXACT_LIMIT {
+            return Self {
+                bucket: len as usize,
+                extent: len,
+            };
+        }
+        if len as usize > MAX_CLASS {
+            return Self {
+                bucket: UNPOOLED,
+                extent: len,
+            };
+        }
+        let extent = capacity_class(len as usize);
+        Self {
+            bucket: Self::bucket(extent),
+            extent: extent as u32,
+        }
+    }
+
+    #[inline]
+    fn bucket(extent: usize) -> usize {
+        EXACT_LIMIT + ValueArena::bucket(extent) - ValueArena::bucket(EXACT_LIMIT)
+    }
+
+    /// Recover the reserved extent from a snapshot's free list index.
+    fn extent(bucket: usize) -> usize {
+        if bucket <= EXACT_LIMIT {
+            bucket
+        } else {
+            ValueArena::bucket_capacity(bucket - EXACT_LIMIT + ValueArena::bucket(EXACT_LIMIT))
+        }
+    }
+}
 
 impl<T: Relocatable> SideArena<T> {
     /// A new arena, or `None` where the system refuses even the floor reservation.
@@ -103,7 +151,7 @@ impl<T: Relocatable> SideArena<T> {
             base: range.base(),
             range: RefCell::new(range),
             top: Cell::new(1),
-            free: RefCell::new(vec![Vec::new(); REUSED_RUN_LIMIT + 1]),
+            free: RefCell::default(),
         })
     }
 
@@ -114,12 +162,13 @@ impl<T: Relocatable> SideArena<T> {
 
     /// Hands out a run of `len` elements, zeroed when fresh. `None` past the range.
     pub(crate) fn alloc(&self, len: u32) -> Option<ArenaId<T>> {
-        let reused = self.free.borrow_mut().get_mut(len as usize).and_then(Vec::pop);
+        let class = RunClass::of(len);
+        let reused = self.free.borrow_mut().get_mut(class.bucket).and_then(Vec::pop);
         if let Some(index) = reused {
             return ArenaId::from_raw(index);
         }
         let index = self.top.get();
-        let end = index.checked_add(len.max(1))?;
+        let end = index.checked_add(class.extent)?;
         self.range.borrow_mut().grow_to(end as usize)?;
         self.top.set(end);
         ArenaId::from_raw(index)
@@ -127,9 +176,18 @@ impl<T: Relocatable> SideArena<T> {
 
     /// Returns a run of `len` elements for reuse.
     pub(crate) fn release(&self, id: ArenaId<T>, len: u32) {
-        if let Some(list) = self.free.borrow_mut().get_mut(len as usize) {
-            list.push(id.index);
+        let class = RunClass::of(len);
+        if class.bucket == UNPOOLED {
+            if id.index + class.extent == self.top.get() {
+                self.top.set(id.index);
+            }
+            return;
         }
+        let mut free = self.free.borrow_mut();
+        if free.len() <= class.bucket {
+            free.resize_with(class.bucket + 1, Vec::new);
+        }
+        free[class.bucket].push(id.index);
     }
 
     /// The arena's first element's address, fixed for the arena's life (its range is reserved once).
@@ -175,7 +233,7 @@ impl<T: Relocatable> SideArena<T> {
     pub(crate) fn map_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()> {
         let count = pages.len() / size_of::<T>();
         let whole = pages.len() % size_of::<T>() == 0 && count >= 1;
-        if !whole || free.len() != REUSED_RUN_LIMIT + 1 || !free_lists_fit(&free, count) {
+        if !whole || !free_lists_fit(&free, count) {
             return None;
         }
         self.range.get_mut().grow_to(count)?;
@@ -186,15 +244,23 @@ impl<T: Relocatable> SideArena<T> {
     }
 }
 
-/// Whether every freed run in `free` fits an arena of `count` elements: list `len` holds runs of
-/// `len` elements, each named by an index that is not `NO_PART` and ends by `count`.
+/// A restored run must have space for the largest request its class admits.
 fn free_lists_fit(free: &[Vec<u32>], count: usize) -> bool {
-    free.iter().enumerate().all(|(len, list)| {
+    if free.len() > RunClass::bucket(MAX_CLASS) + 1
+        || free.first().is_some_and(|list| !list.is_empty())
+    {
+        return false;
+    }
+    free.iter().enumerate().all(|(bucket, list)| {
+        let extent = RunClass::extent(bucket);
         list.iter().all(|&index| {
-            index != NO_PART && (index as usize).checked_add(len).is_some_and(|end| end <= count)
+            index != NO_PART && (index as usize).checked_add(extent).is_some_and(|end| end <= count)
         })
     })
 }
+
+#[cfg(test)]
+mod tests;
 
 /// The kinds of side arena a heap holds. A snapshot names each arena's section by its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
