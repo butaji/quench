@@ -12,7 +12,7 @@ impl Definer<'_, '_, '_> {
         pc: usize,
         instruction: WideInstruction,
         flow: Flow,
-        before: &quench_runtime::staged::abstract_frame::AbstractFrame,
+        before: &quench_runtime::staged::abstract_frame::Snapshot,
     ) -> Result<bool, String> {
         let target = || instruction.jump_target() as usize;
         match flow {
@@ -43,7 +43,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn ret(
         &mut self,
         register: Register,
-        before: &quench_runtime::staged::abstract_frame::AbstractFrame,
+        before: &quench_runtime::staged::abstract_frame::Snapshot,
     ) -> Result<(), String> {
         if self.index == self.module.entry {
             let status = code::constant(self.builder, types::I32, 0);

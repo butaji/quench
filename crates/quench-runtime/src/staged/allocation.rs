@@ -88,17 +88,21 @@ pub enum InlineEmpty {
 }
 
 impl Allocation {
-    /// The inline empty allocation this is, or `None`. The one predicate both tiers read: the u-jit's
-    /// `allocate_value` and the b-jit planner (`base_region::steps`) decide an inline empty allocation by it.
-    pub fn inline_empty(self) -> Option<InlineEmpty> {
+    /// No element or field needs initialization. Index origin matters to
+    /// an array backing, but not to storage of ordinary named properties.
+    pub fn empty_kind(self) -> Option<InlineEmpty> {
         match self {
             Self::Empty => Some(InlineEmpty::Object),
-            Self::Array {
-                length: 0,
-                one_based: false,
-                ..
-            } => Some(InlineEmpty::Array),
+            Self::Array { length: 0, .. } => Some(InlineEmpty::Array),
             _ => None,
+        }
+    }
+
+    /// Only zero-based arrays can use the inline array template.
+    pub fn inline_empty(self) -> Option<InlineEmpty> {
+        match self {
+            Self::Array { one_based: true, .. } => None,
+            _ => self.empty_kind(),
         }
     }
 

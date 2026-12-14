@@ -117,7 +117,7 @@ impl Vm {
         frame
             .locals
             .resize(function.locals as usize, Value::UNDEFINED);
-        let fixed = usize::from(function.params) - usize::from(function.rest);
+        let fixed = function.fixed_parameters();
         for index in 0..fixed {
             frame.locals[index] = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }

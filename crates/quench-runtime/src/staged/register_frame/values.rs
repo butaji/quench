@@ -9,15 +9,55 @@ use crate::typed_ir::Type;
 pub struct Constant {
     pub value: crate::Value,
     pub ty: Type,
+    /// A literal whose address is assigned only when materializing the program.
+    pub string_index: Option<u32>,
 }
 
 impl Constant {
+    /// Pool constants available before materialization. A string has no machine
+    /// address yet, but its pool index still identifies its text.
+    #[cfg(not(stencil_build))]
+    pub fn from_pool(program: &crate::ResidualProgram, index: usize) -> Option<Self> {
+        use crate::Value;
+        use crate::bytecode::Constant as Pool;
+        let value = match program.constants.get(index)? {
+            Pool::Number(number) => Value::number(*number),
+            Pool::ExactInt64(integer) => Value::integer(i32::try_from(*integer).ok()?),
+            Pool::Float64(float) => Value::from_float_bits64(float.to_bits()),
+            Pool::Boolean(boolean) => Value::boolean(*boolean),
+            Pool::Null => Value::NULL,
+            Pool::Undefined => Value::UNDEFINED,
+            Pool::String(_) | Pool::StringUnits(_) => {
+                return Some(Self::text(u32::try_from(index).ok()?));
+            }
+            _ => return None,
+        };
+        Some(Self::untyped(value))
+    }
+
+    #[cfg(not(stencil_build))]
+    pub(in crate::staged) fn text(index: u32) -> Self {
+        Self {
+            value: crate::Value::UNDEFINED,
+            ty: Type::language(crate::ValueType::String),
+            string_index: Some(index),
+        }
+    }
+
+    /// A string's placeholder cannot participate in a word comparison.
+    #[inline]
+    pub fn immediate(self) -> Option<crate::Value> {
+        let text = Type::language(crate::ValueType::String);
+        (!self.ty.is_subtype(text)).then_some(self.value)
+    }
+
     /// A constant whose type the stage does not keep.
     #[inline(always)]
     pub const fn untyped(value: crate::Value) -> Self {
         Self {
             value,
             ty: Type::ANY,
+            string_index: None,
         }
     }
 }

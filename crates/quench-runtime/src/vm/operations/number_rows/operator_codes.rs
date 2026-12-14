@@ -116,6 +116,11 @@ macro_rules! number_arithmetic_codes {
 number_arithmetic_rows!(number_arithmetic_codes);
 
 impl NumberArithmetic {
+    /// Addition and subtraction, whose result on int32 inputs is exact in binary64.
+    pub const fn additive(self) -> bool {
+        matches!(self, Self::Add | Self::Subtract)
+    }
+
     /// Whether the result of two integers is an integer: all but a division.
     #[inline(always)]
     pub const fn integral(self) -> bool {

@@ -3,7 +3,7 @@
 //! to the product stage (`guided::GuidedFrame`), so its rows read them as the solve's.
 
 use super::super::abstract_stage::{AbstractValue, int_value};
-use super::Slot;
+use super::{Constant, Slot};
 use crate::typed_ir::{IntRange, Reals, Type};
 
 impl Slot {
@@ -28,6 +28,67 @@ impl Slot {
         Self {
             value: AbstractValue::TOP,
             ty,
+        }
+    }
+}
+
+impl Slot {
+    /// Under the nullish-or-false rule, zero, NaN, and empty text are true.
+    /// A numeric payload is unboxed and cannot be tested as a tagged word.
+    pub(in crate::staged) fn presence(self) -> super::AbstractCond {
+        use super::AbstractCond;
+        let boolean = Type::language(crate::ValueType::Boolean);
+        if self.ty == Type::NEVER {
+            return AbstractCond::Unknown;
+        }
+        if self.ty.is_subtype(Type::NULLISH) {
+            return AbstractCond::False;
+        }
+        if self
+            .ty
+            .is_subtype(Type::NULLISH.join(boolean).complement_languages())
+        {
+            return AbstractCond::True;
+        }
+        if self.ty == boolean
+            && let Some(bits) = self.value.word.as_constant()
+        {
+            return AbstractCond::of(bits != 0 && bits != crate::Value::FALSE.to_bits());
+        }
+        AbstractCond::Unknown
+    }
+}
+
+/// A Number constant as its machine word (an int32's low bits, else its binary64), as the closed
+/// frame holds it; any other constant as its value's bits, typed as its value alone types it where
+/// the constant keeps no type.
+pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
+    match constant.value.number_int32() {
+        Some(int) => (
+            AbstractValue::constant(u64::from(int as u32)),
+            Type::int(IntRange::singleton(int)),
+        ),
+        None if constant.value.as_number().is_some() => (
+            AbstractValue::constant(constant.value.to_bits()),
+            Type::NUMBER,
+        ),
+        // Keep literal identity separate from the unknown address of the text.
+        None if constant
+            .ty
+            .is_subtype(Type::language(crate::ValueType::String)) =>
+        {
+            let mut text = Slot::of_type(constant.ty);
+            if let Some(index) = constant.string_index {
+                text.value.points = super::super::abstract_stage::Points::string(index);
+            }
+            (text.value, text.ty)
+        }
+        None => {
+            let ty = match constant.ty.is_any() {
+                true => Type::immediate(constant.value),
+                false => constant.ty,
+            };
+            (AbstractValue::constant(constant.value.to_bits()), ty)
         }
     }
 }

@@ -290,8 +290,7 @@ fn utf16_key(point: u32) -> u32 {
 /// the same bytes. An absent value (`null`, `undefined`), which one of them may be, equals no string.
 ///
 /// # Safety
-/// Each must address a string value, its length word then that many bytes, or be an absent word while the other
-/// addresses one.
+/// Each must address a string value (its length word then that many bytes) or be an absent word.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quench_strings_equal(left: *const u8, right: *const u8) -> bool {
     if left.addr() <= UNDEFINED_WORD || right.addr() <= UNDEFINED_WORD {

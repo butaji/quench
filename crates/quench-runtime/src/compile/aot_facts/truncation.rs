@@ -7,12 +7,47 @@
 
 use crate::bitset::BitSet;
 use crate::bytecode::{
-    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register,
-    RegisterWindow, WideInstruction, for_each_instruction_successor,
+    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Operand,
+    Register, RegisterWindow, WideInstruction, for_each_instruction_successor,
 };
 use crate::staged::numeric::ArithmeticOperation;
 use crate::staged::{NumberOperation, Operation};
-use crate::vm::operations::NumberArithmetic;
+
+/// At each immediate ToInt32 use, the sum it alone consumes. Two int32s add or
+/// subtract exactly in binary64. Their low word therefore suffices for this use.
+/// A join can also receive another definition, and a handler can observe the full sum.
+pub fn truncated_sums(
+    code: &[WideInstruction],
+    leaders: &BitSet,
+    int32: impl Fn(usize, Operand) -> bool,
+) -> Vec<Option<Register>> {
+    let mut sums = vec![None; code.len() + 1];
+    for (pc, &[sum, reader]) in code.array_windows().enumerate() {
+        if leaders.contains(pc + 1) || sum.result_flags() != 0 || !truncates(reader) {
+            continue;
+        }
+        let Some(register) = sum.defined_register() else {
+            continue;
+        };
+        if !may_read(reader, register) || !exact_sum(sum, |operand| int32(pc, operand)) {
+            continue;
+        }
+        if reader.defined_register() == Some(register) || uses(code, pc) == [pc + 1] {
+            sums[pc + 1] = Some(register);
+        }
+    }
+    sums
+}
+
+fn exact_sum(instruction: WideInstruction, int32: impl Fn(Operand) -> bool) -> bool {
+    match Operation::number_of(instruction) {
+        Some(NumberOperation::Arithmetic(sum)) if sum.operation.additive() => {
+            int32(sum.left) && int32(sum.right)
+        }
+        Some(NumberOperation::IncDec(step)) => int32(Operand::register(step.source)),
+        _ => false,
+    }
+}
 
 /// The instructions of `code` that are an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
 pub fn truncated(code: &[WideInstruction]) -> BitSet {
@@ -50,7 +85,7 @@ fn integral(instruction: WideInstruction) -> bool {
         && matches!(
             Operation::<u64, ()>::number_of(instruction),
             Some(NumberOperation::Arithmetic(ArithmeticOperation { operation, .. }))
-                if operation != NumberArithmetic::Divide
+                if operation.integral()
         )
 }
 

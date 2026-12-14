@@ -14,7 +14,8 @@ use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
     NativeFunctionAddress, emit_native_module, emit_native_object,
 };
-use cranelift_codegen::ir::{AbiParam, InstBuilder};
+use cranelift_codegen::ir::AbiParam;
+use quench_compiled::compiled::closed_code;
 
 const PROGRAM_EXIT_STATUS: i64 = 42;
 
@@ -38,9 +39,9 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
     let result = if let Some(target) = target {
         call_target_result(&mut builder, target)
     } else {
-        builder.ins().iconst(types::I32, PROGRAM_EXIT_STATUS)
+        closed_code::constant(&mut builder, types::I32, PROGRAM_EXIT_STATUS)
     };
-    builder.ins().return_(&[result]);
+    closed_code::ret(&mut builder, &[result]);
     let isa = quench_emit::jit_backend::target_isa().unwrap();
     builder.finalize(isa.frontend_config());
     NativeFunction::Definition {
@@ -51,18 +52,10 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
 
 fn call_target_result(builder: &mut Builder, target: u32) -> ir::Value {
     let signature = builder.import_signature(signature());
-    let name = builder
-        .func()
-        .declare_imported_user_function(ir::UserExternalName::new(
-            NATIVE_FUNCTION_NAMESPACE,
-            target,
-        ));
-    let target = builder.import_function(ir::ExtFuncData {
-        name: ir::ExternalName::user(name),
+    let target = builder.import_user_function(
+        ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, target),
         signature,
-        colocated: false,
-        patchable: false,
-    });
+    );
     // The program's entry, a direct call the machine makes (`MachineAccess::call_function`).
     quench_runtime::staged::scalar_stage_rules::call_direct(
         builder,
@@ -112,7 +105,7 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
 #[test]
 fn object_links_and_loads_relocated_program_data() {
     let isa = quench_emit::jit_backend::target_isa().unwrap();
-    let main = program_loading_function(&*isa);
+    let main = program_loading_function(&*isa, 0);
     let object = emit_native_module(
         "native-data",
         vec![NativeFunction::Definition {
@@ -133,7 +126,7 @@ fn object_links_and_loads_relocated_program_data() {
 }
 
 /// The function that loads a relocated data word and returns it: the data symbol's address, then its word.
-fn program_loading_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
+fn program_loading_function(isa: &dyn cranelift_codegen::isa::TargetIsa, data: u32) -> ir::Function {
     let mut main = ir::Function::with_name_signature(
         ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, 0),
         signature(),
@@ -143,20 +136,16 @@ fn program_loading_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::
     let entry = builder.create_block();
     builder.switch_to_block(entry);
     builder.seal_block(entry);
-    let name = builder
-        .func()
-        .declare_imported_user_function(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, 0));
-    let constant = builder.create_global_value(ir::GlobalValueData::Symbol {
-        name: ir::ExternalName::user(name),
-        offset: ir::immediates::Imm64::new(0),
-        colocated: false,
-        tls: false,
-    });
-    let pointer = builder.ins().symbol_value(isa.pointer_type(), constant);
-    let answer = builder
-        .ins()
-        .load(types::I32, ir::MemFlagsData::trusted(), pointer, 0);
-    builder.ins().return_(&[answer]);
+    let constant = builder.user_symbol(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, data), false);
+    let pointer = closed_code::data_address(&mut builder, isa.pointer_type(), constant);
+    let answer = quench_runtime::staged::emit_stage_rules::load(
+        &mut builder,
+        quench_runtime::staged::machine::Lane::I32,
+        ir::MemFlagsData::trusted(),
+        pointer,
+        0,
+    );
+    closed_code::ret(&mut builder, &[answer]);
     builder.finalize(isa.frontend_config());
     main
 }
@@ -387,4 +376,39 @@ fn identical_definitions_fold_up_to_their_callees() {
         import("y"),
     ];
     assert_eq!(crate::native_object::fold::fold(&mut { apart }), [0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn publishing_with_an_existing_isa_inlines_a_forward_leaf_call() {
+    use object::{Object, ObjectSection, SectionKind};
+    let isa = quench_emit::jit_backend::relocatable_isa(&Default::default()).unwrap();
+    let bytes = crate::native_object::emit_native_module_with_sites(
+        "forward-leaf",
+        vec![function("main", Some(1)), function("answer", None)],
+        Vec::new(),
+        isa,
+        None,
+    )
+    .unwrap();
+    let file = object::File::parse(bytes.as_slice()).unwrap();
+    for section in file.sections().filter(|section| section.kind() == SectionKind::Text) {
+        assert!(section.relocations().next().is_none());
+    }
+    assert_eq!(link_and_run(bytes), Some(PROGRAM_EXIT_STATUS as i32));
+}
+
+#[test]
+fn folding_preserves_data_bindings_through_direct_calls() {
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
+    let load = |name: &str, data| NativeFunction::Definition {
+        name: name.into(),
+        function: program_loading_function(&*isa, data),
+    };
+    let mut bodies = [
+        load("a", 0), load("b", 1), load("copy", 0),
+        function("read_a", Some(0)),
+        function("read_b", Some(1)),
+        function("read_copy", Some(2)),
+    ];
+    assert_eq!(crate::native_object::fold::fold(&mut bodies), [0, 1, 0, 3, 4, 3]);
 }

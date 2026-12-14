@@ -187,6 +187,18 @@ impl BitSet {
         grew
     }
 
+    /// Retain common members. An absent trailing word is empty, even if
+    /// the two sets grew to different widths.
+    pub(crate) fn intersect_with(&mut self, other: &Self) -> bool {
+        let mut changed = false;
+        for (index, word) in self.words.iter_mut().enumerate() {
+            let next = *word & other.words.get(index).copied().unwrap_or_default();
+            changed |= next != *word;
+            *word = next;
+        }
+        changed
+    }
+
     /// Removes every member of `other`.
     #[cfg(test)]
     pub(crate) fn subtract(&mut self, other: &Self) {

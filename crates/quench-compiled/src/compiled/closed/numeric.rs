@@ -10,9 +10,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             return None;
         }
         let constant = (self.context.constant_at?)(usize::from(operand.payload()))?;
-        // A string's word is the image's to place: the build holds no value for it.
-        let text = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::String);
-        (!constant.ty.is_subtype(text)).then_some(constant.value)
+        constant.immediate()
     }
 
     /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
@@ -60,11 +58,12 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         [left, right]: [Operand; 2],
     ) -> Option<staged::compare::PairFact> {
         use staged::compare::PairFact;
-        let (Some((_, left)), Some((_, right))) =
-            (self.operand(stage, left), self.operand(stage, right))
-        else {
-            return None;
-        };
+        let words = [left, right];
+        let (_, left) = self.operand(stage, left)?;
+        let (_, right) = self.operand(stage, right)?;
+        if (left, right) == (Rep::Word, Rep::Word) && self.pointer_pair(words) {
+            return Some(PairFact::Pointer);
+        }
         let numbers = [left, right]
             .iter()
             .all(|rep| matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional));
@@ -77,10 +76,20 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
                 Rep::Int32 | Rep::Float64 | Rep::Optional,
                 Rep::Int32 | Rep::Float64 | Rep::Optional,
             ) => Some(PairFact::Number(staged::Domain::Float64)),
-            (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
+            (Rep::Byte, Rep::Byte) => Some(PairFact::Boolean),
+            (Rep::Word, Rep::Word) => Some(PairFact::Identity),
             _ => None,
         }
     }
+    fn pointer_equal(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        operands: [Operand; 2],
+        strict: bool,
+    ) -> Option<ir::Value> {
+        self.compare_pointer(stage, operands, strict)
+    }
+
     /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`).
     fn absent_equal(
         &mut self,
@@ -168,7 +177,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.miss
     }
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
-        self.plans.number.unwrap_or(decoded)
+        decoded.by_facts(|operand| self.homes.int32_home(operand), self.plans.truncated_sum)
     }
     /// The general operator is the edge's value the plan holds (`ClosedPlans::host`).
     fn general_operators(&self) -> bool {

@@ -96,7 +96,7 @@ impl CompileLevel {
 /// 2026-11-10: 91981 instructions against 69653 with the backtracking allocator; richards +34%,
 /// delta-blue +12% in lane mode, other six V8-v7 tests within noise; peak RSS +30% on the two
 /// largest bodies' tests). `unwind_info=false` measured nothing.
-const JS_JIT_OPT_LEVEL: &str = "speed";
+const JS_OPT_LEVEL: &str = "speed";
 
 /// The executable-memory ISA of every JavaScript JIT tier.
 pub fn target_isa() -> Option<Arc<TargetIsa>> {
@@ -132,7 +132,7 @@ pub fn target_isa_for(
 /// The executable-memory ISA of JavaScript JIT code compiled at `level`.
 #[cfg(feature = "jit")]
 pub fn target_isa_level(level: CompileLevel) -> Option<Arc<TargetIsa>> {
-    target_isa_with(JS_JIT_OPT_LEVEL, CodePublication::ExecutableMemory, level)
+    target_isa_with(JS_OPT_LEVEL, CodePublication::ExecutableMemory, level)
 }
 
 /// Without the JIT no code is published to executable memory.
@@ -169,7 +169,7 @@ fn target_isa_with(
 /// The relocatable ISA of AOT code on `target`: its CPU baseline and triple, never the host's CPU.
 pub fn relocatable_isa(target: &NativeTarget) -> Result<Arc<TargetIsa>, String> {
     build_isa(
-        "speed",
+        JS_OPT_LEVEL,
         CodePublication::RelocatableObject,
         CompileLevel::Optimized,
         target,

@@ -29,6 +29,8 @@ pub fn step(
     instruction: WideInstruction,
     context: DecodeContext<'_>,
 ) -> Result<Option<Stepped>, Residue> {
+    let mut plans = plans;
+    complete_plans(&mut plans, builder, homes, instruction)?;
     if !admitted(plans, instruction.op().staged()) {
         return Ok(None);
     }
@@ -36,11 +38,35 @@ pub fn step(
     let miss = plans
         .trap
         .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
-    let Some(operation) = decoded_operation(plans, instruction, context) else {
+    let Some(operation) = decoded_operation(plans, instruction, context, homes.snapshot()) else {
         return Ok(None);
     };
     let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
     settle(builder, homes, plans, instruction, step, called)
+}
+
+/// Complete local initialization and known-value reads from the frame's facts.
+fn complete_plans(
+    plans: &mut ClosedPlans,
+    builder: &mut Builder<'_>,
+    homes: &mut impl Homes,
+    instruction: WideInstruction,
+) -> Result<(), Residue> {
+    if let Some(staged::abstract_frame::Effect::Literal(index)) = homes.snapshot().and_then(|s| s.effect) {
+        let address = homes.string_address(builder, index).ok_or(Residue)?;
+        plans.host = Some((address, Rep::Word));
+    }
+    if plans.environment && plans.initialized.is_none() && instruction.op().staged() == Some(Decoder::Local) {
+        plans.initialized = homes.locals().and_then(|locals| locals.initialized(instruction));
+    }
+    if let Some((word, rep)) = plans.host {
+        match instruction.op().staged() {
+            Some(Decoder::Property) => plans.field = Some(FieldAt::Known(Some((word, rep)))),
+            Some(Decoder::Element) => plans.element_read = Some(ElementAt::Known(word, rep)),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The staged row of `operation` emitted into `builder` over the caller's `homes`: its step and the call
@@ -88,13 +114,10 @@ fn execute(
         called: None,
         context,
     };
-    let mut guided = GuidedFrame {
-        slots: (0..frame.homes.register_count())
-            .filter_map(|index| Register::try_from(index).ok())
-            .map(|register| frame.homes.slot(register))
-            .collect(),
-        inner: &mut frame,
-    };
+    let registers = frame.homes.register_count();
+    let mut guided = GuidedFrame::new(&mut frame, registers, |frame, register| {
+        frame.homes.slot(register)
+    });
     let step = Guided::run(&mut stage, facts, |stage| {
         staged::step(stage, &mut guided, operation)
     });
@@ -127,8 +150,7 @@ fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
 
 /// Whether the plans admit the value rows: a number, `this`, an environment slot, an edge's value or a generic comparison.
 fn value_admitted(plans: ClosedPlans) -> bool {
-    plans.number.is_some()
-        || plans.this
+    plans.this
         || plans.slot.is_some()
         || plans.host.is_some()
         || plans.generic
@@ -144,7 +166,7 @@ fn access_admitted(plans: ClosedPlans, decoder: Decoder) -> bool {
     match decoder {
         Decoder::Property => plans.field.is_some() || plans.store.is_some(),
         Decoder::Call => plans.call,
-        Decoder::Generic => plans.generic || plans.number.is_some(),
+        Decoder::Generic => plans.generic,
         Decoder::Proved => plans.unbound.is_some(),
         Decoder::WasmJump => plans.table,
         _ => false,
@@ -157,22 +179,17 @@ fn decoded_operation<W>(
     plans: ClosedPlans,
     instruction: WideInstruction,
     context: DecodeContext<'_>,
+    snapshot: Option<&staged::abstract_frame::Snapshot>,
 ) -> Option<staged::Operation<W, EmitProof>> {
-    let decoded = match instruction.op().staged() {
-        // A literal decodes under its allocation's proof, whose miss is the frame's.
-        Some(Decoder::Literal) => staged::Operation::<W, EmitProof>::decode_literal(
-            instruction,
-            EmitProof::Allocation,
-        ),
-        // A name read decodes under its binding's proof: a name the caller proved unbound (`ClosedPlans::unbound`).
-        Some(Decoder::Proved) => staged::Operation::<W, EmitProof>::decode_load_name(
-            instruction,
-            EmitProof::GlobalRead,
-        ),
-        _ => staged::Operation::<W, EmitProof>::decode(instruction, context),
-    };
+    let decoded = staged::Operation::<W, EmitProof>::decode_projected(
+        instruction,
+        context,
+        (EmitProof::Allocation, EmitProof::GlobalRead),
+        plans.unobserved_return_count,
+    );
     decoded.map(|operation| {
         operation
+            .projected(snapshot)
             .initialized(plans.initialized)
             .defined(&plans)
             .decided(plans.truth)

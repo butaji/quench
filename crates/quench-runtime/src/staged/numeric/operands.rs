@@ -37,7 +37,9 @@ fn int32_word<S: NumericStage, F: ArithFrame<S>>(
     miss: S::Miss,
 ) -> Option<IntOf<S>> {
     match frame.constant_operand(operand) {
-        Some(value) => Some(Int32::constant(stage, value.as_int()?)),
+        // A binary64 constant can also have a proven int32 home. This
+        // conversion rejects negative zero and every inexact narrowing.
+        Some(value) => Some(Int32::constant(stage, value.number_int32()?)),
         None => frame.int_operand(stage, operand, miss),
     }
 }

@@ -1,20 +1,16 @@
-//! Numeric literal parsing for Lua 5.4 integer and floating-point tokens.
+//! Lua numeral grammar shared by source tokens and string conversion.
+//! A token stops before the next operator. A conversion consumes the entire
+//! trimmed string and includes its optional sign in the decimal range check.
 
 use crate::ast::Span;
+pub(super) use quench_runtime::staged::host_rows::ParsedNumber as NumLit;
 
-const MAX_DECIMAL_INT_CHARS: usize = 64;
-const HEX_RADIX: f64 = 16.0;
 pub(super) const HEX_BASE: u32 = 16;
-const HEX_PREFIX_LEN: usize = 2;
-const MAX_HEX_INT_DIGITS: usize = 16;
 const HEX_ALPHA_OFFSET: u8 = 10;
-const OVERFLOW_EXPONENT: i32 = 100_000;
-const BIN_EXP_BASE: f64 = 2.0;
+const DIGIT_BITS: u32 = HEX_BASE.ilog2();
 
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum NumLit {
-    Int(i64),
-    Float(f64),
+pub(crate) fn parse_lua_number_str(text: &str) -> Option<NumLit> {
+    evaluate(super::NUMERAL.scan(text.as_bytes(), false)?)
 }
 
 pub(super) fn scan_number_token(
@@ -23,111 +19,100 @@ pub(super) fn scan_number_token(
     col: &mut u32,
     span: Span,
 ) -> Result<NumLit, String> {
-    let start = *pos;
-    if is_hex_prefix(bytes, *pos) {
-        return scan_hex_number(bytes, pos, col, span);
-    }
-    consume_digits(bytes, pos, col, u8::is_ascii_digit);
-    let mut is_float = false;
-    if bytes.get(*pos) == Some(&b'.') && bytes.get(*pos + 1).is_some_and(u8::is_ascii_digit) {
-        is_float = true;
-        advance(pos, col, 1);
-        consume_digits(bytes, pos, col, u8::is_ascii_digit);
-    } else if bytes.get(*pos) == Some(&b'.') && *pos > start && bytes.get(*pos + 1) != Some(&b'.') {
-        is_float = true;
-        advance(pos, col, 1);
-    }
-    if matches!(bytes.get(*pos), Some(b'e' | b'E')) {
-        is_float = true;
-        scan_exponent(bytes, pos, col, span)?;
-    }
+    let token = super::NUMERAL
+        .scan(&bytes[*pos..], true)
+        .ok_or_else(|| bad_num(span))?;
+    let value = evaluate(token).ok_or_else(|| bad_num(span))?;
+    *pos += token.len();
     reject_trailing_ident(bytes, *pos, span)?;
-    let slice = std::str::from_utf8(&bytes[start..*pos]).map_err(|_| bad_num(span))?;
-    parse_decimal_literal(slice, is_float, span)
+    *col += token.len() as u32;
+    Ok(value)
 }
 
-fn is_hex_prefix(bytes: &[u8], pos: usize) -> bool {
-    bytes.get(pos) == Some(&b'0') && matches!(bytes.get(pos + 1), Some(b'x' | b'X'))
-}
-
-fn scan_hex_number(
-    bytes: &[u8],
-    pos: &mut usize,
-    col: &mut u32,
-    span: Span,
-) -> Result<NumLit, String> {
-    advance(pos, col, HEX_PREFIX_LEN);
-    let int_start = *pos;
-    consume_digits(bytes, pos, col, u8::is_ascii_hexdigit);
-    let int_digits = &bytes[int_start..*pos];
-    let mut frac_digits: &[u8] = &[];
-    let mut is_float = false;
-    if bytes.get(*pos) == Some(&b'.') {
-        is_float = true;
-        advance(pos, col, 1);
-        let frac_start = *pos;
-        consume_digits(bytes, pos, col, u8::is_ascii_hexdigit);
-        frac_digits = &bytes[frac_start..*pos];
-    }
-    if int_digits.is_empty() && frac_digits.is_empty() {
-        return Err(bad_num(span));
-    }
-    let exp = if matches!(bytes.get(*pos), Some(b'p' | b'P')) {
-        is_float = true;
-        scan_exponent(bytes, pos, col, span)?
-    } else {
-        0
-    };
-    reject_trailing_ident(bytes, *pos, span)?;
-    if !is_float {
-        return Ok(parse_hex_int(int_digits));
-    }
-    Ok(NumLit::Float(eval_hex_float(int_digits, frac_digits, exp)))
-}
-
-fn parse_decimal_literal(slice: &str, is_float: bool, span: Span) -> Result<NumLit, String> {
-    if !is_float
-        && slice.len() <= MAX_DECIMAL_INT_CHARS
-        && let Ok(int_val) = slice.parse::<i64>()
+/// The grammar has validated all digits, signs, points and exponents.
+fn evaluate(bytes: &[u8]) -> Option<NumLit> {
+    let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let text = std::str::from_utf8(bytes).ok()?;
+    let unsigned = &text[sign..];
+    if let Some(hex) = unsigned
+        .strip_prefix("0x")
+        .or_else(|| unsigned.strip_prefix("0X"))
     {
-        return Ok(NumLit::Int(int_val));
+        return Some(hex_number(hex, bytes[0] == b'-'));
     }
-    slice
-        .parse::<f64>()
-        .map(NumLit::Float)
-        .map_err(|_| bad_num(span))
+    if let Ok(value) = text.parse::<i64>() {
+        return Some(NumLit::Int(value));
+    }
+    text.parse().ok().map(NumLit::Float)
 }
 
-fn parse_hex_int(digits: &[u8]) -> NumLit {
-    let trimmed = trim_leading_zeros(digits);
-    if trimmed.len() <= MAX_HEX_INT_DIGITS {
-        let text = std::str::from_utf8(trimmed).unwrap_or("0");
-        if let Ok(raw) = u64::from_str_radix(if text.is_empty() { "0" } else { text }, HEX_BASE) {
-            return NumLit::Int(raw as i64);
+fn hex_number(hex: &str, negative: bool) -> NumLit {
+    let (significand, exponent) = hex.split_once(['p', 'P']).unzip();
+    let fraction = significand.unwrap_or(hex).split_once('.');
+    if fraction.is_none() && exponent.is_none() {
+        // Lua accumulates hexadecimal integers modulo the unsigned word size.
+        let raw = hex
+            .bytes()
+            .fold(0i64, |n, b| (n << DIGIT_BITS) | i64::from(hex_nibble(b)));
+        return NumLit::Int(if negative { raw.wrapping_neg() } else { raw });
+    }
+    let (whole, fraction) = fraction.unwrap_or((significand.unwrap_or(hex), ""));
+    let power = exponent.map_or(0, |s| {
+        s.parse().unwrap_or_else(|_| {
+            if s.starts_with('-') {
+                i32::MIN
+            } else {
+                i32::MAX
+            }
+        })
+    });
+    let value = eval_hex_float(whole.as_bytes(), fraction.as_bytes(), power);
+    NumLit::Float(if negative { -value } else { value })
+}
+
+/// Keep the leading significant digits and one sticky bit. Combining the
+/// radix point and exponent before scaling avoids intermediate overflow.
+fn eval_hex_float(whole: &[u8], fraction: &[u8], exponent: i32) -> f64 {
+    let mut bits = 0u64;
+    let mut shift = i64::from(exponent) - fraction.len() as i64 * i64::from(DIGIT_BITS);
+    for &digit in whole.iter().chain(fraction) {
+        let nibble = hex_nibble(digit);
+        if bits.leading_zeros() >= DIGIT_BITS {
+            bits = (bits << DIGIT_BITS) | u64::from(nibble);
+        } else {
+            bits |= u64::from(nibble != 0);
+            shift += i64::from(DIGIT_BITS);
         }
     }
-    NumLit::Float(eval_hex_float(digits, &[], 0))
+    if bits == 0 {
+        return 0.0;
+    }
+    let leading = bits.leading_zeros();
+    let power = shift + i64::from(u64::BITS - 1 - leading);
+    scaled(bits << leading, power)
 }
 
-fn trim_leading_zeros(digits: &[u8]) -> &[u8] {
-    let first_nz = digits
-        .iter()
-        .position(|&b| b != b'0')
-        .unwrap_or(digits.len());
-    &digits[first_nz..]
-}
-
-fn eval_hex_float(int_digits: &[u8], frac_digits: &[u8], exp: i32) -> f64 {
-    let mut acc = 0.0_f64;
-    for &b in int_digits {
-        acc = acc * HEX_RADIX + hex_nibble(b) as f64;
+/// A normalized significand with its high bit at bit 63. Round once,
+/// including the reduced precision of subnormals, with ties to even.
+fn scaled(bits: u64, power: i64) -> f64 {
+    const MIN_NORMAL: i64 = f64::MIN_EXP as i64 - 1;
+    const MIN_POWER: i64 = f64::MIN_EXP as i64 - f64::MANTISSA_DIGITS as i64;
+    if power >= i64::from(f64::MAX_EXP) {
+        return f64::INFINITY;
     }
-    let mut frac_scale = 1.0_f64 / HEX_RADIX;
-    for &b in frac_digits {
-        acc += (hex_nibble(b) as f64) * frac_scale;
-        frac_scale /= HEX_RADIX;
+    if power < MIN_POWER {
+        return f64::from_bits(u64::from(
+            power == MIN_POWER - 1 && bits > 1 << (u64::BITS - 1),
+        ));
     }
-    acc * BIN_EXP_BASE.powi(exp)
+    let drop = u64::BITS - f64::MANTISSA_DIGITS + (MIN_NORMAL - power).max(0) as u32;
+    let high = bits >> drop;
+    let half = 1u64 << (drop - 1);
+    let low = bits & ((1u64 << drop) - 1);
+    let round = low > half || (low == half && high & 1 != 0);
+    // The retained leading one supplies the first exponent unit.
+    let exponent = (power - MIN_NORMAL).max(0) as u64;
+    f64::from_bits((exponent << (f64::MANTISSA_DIGITS - 1)) + high + u64::from(round))
 }
 
 pub(super) fn hex_nibble(b: u8) -> u8 {
@@ -135,31 +120,6 @@ pub(super) fn hex_nibble(b: u8) -> u8 {
         b'0'..=b'9' => b - b'0',
         b'a'..=b'f' => b - b'a' + HEX_ALPHA_OFFSET,
         _ => b - b'A' + HEX_ALPHA_OFFSET,
-    }
-}
-
-fn scan_exponent(bytes: &[u8], pos: &mut usize, col: &mut u32, span: Span) -> Result<i32, String> {
-    advance(pos, col, 1);
-    let mut sign = 1_i32;
-    if bytes.get(*pos) == Some(&b'+') {
-        advance(pos, col, 1);
-    } else if bytes.get(*pos) == Some(&b'-') {
-        sign = -1;
-        advance(pos, col, 1);
-    }
-    let start = *pos;
-    consume_digits(bytes, pos, col, u8::is_ascii_digit);
-    if *pos == start {
-        return Err(bad_num(span));
-    }
-    let raw = std::str::from_utf8(&bytes[start..*pos]).unwrap_or("0");
-    let mag = raw.parse::<i32>().unwrap_or(OVERFLOW_EXPONENT);
-    Ok(sign.saturating_mul(mag))
-}
-
-fn consume_digits(bytes: &[u8], pos: &mut usize, col: &mut u32, pred: fn(&u8) -> bool) {
-    while bytes.get(*pos).is_some_and(pred) {
-        advance(pos, col, 1);
     }
 }
 
@@ -171,11 +131,6 @@ fn reject_trailing_ident(bytes: &[u8], pos: usize, span: Span) -> Result<(), Str
         return Err(bad_num(span));
     }
     Ok(())
-}
-
-fn advance(pos: &mut usize, col: &mut u32, count: usize) {
-    *pos += count;
-    *col += count as u32;
 }
 
 fn bad_num(span: Span) -> String {

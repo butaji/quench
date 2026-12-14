@@ -35,14 +35,11 @@ impl Vm {
     /// of those values; `None` leaves every other call to `array_slice_native`.
     pub fn plain_array_slice(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let length = self.own_array_length(receiver)?;
-        let (start, end) = (
-            slice_bound(args.first().copied(), 0, length)?,
-            slice_bound(args.get(1).copied(), length, length)?,
-        );
+        let range = crate::staged::array_slice::dense_range(args, length)?;
         if !self.array_species_is_array_create(receiver) {
             return None;
         }
-        self.array_of_dense_range(receiver, start..end.max(start))
+        self.array_of_dense_range(receiver, range)
     }
 
     /// A new array of the elements `range` of the dense array `source`, copied from its
@@ -321,26 +318,6 @@ fn append_values<const N: usize>(
             base.add(index).write(value(index));
         }
         out.set_len(start + len);
-    }
-}
-
-/// A `slice` bound in place: `default` for an absent or undefined argument, an int32 clamped
-/// as `relative_index` clamps it, any other immediate number through `relative_index`; `None`
-/// for a value whose ToNumber could run guest code.
-#[inline(always)]
-fn slice_bound(value: Option<Value>, default: usize, length: usize) -> Option<usize> {
-    let Some(value) = value.filter(|value| !value.is_undefined()) else {
-        return Some(default);
-    };
-    match value.as_int() {
-        Some(index) => Some(crate::staged::string_search::relative_bound(
-            i64::from(index),
-            length,
-        )),
-        None => Some(crate::units::relative_index(
-            value.immediate_number()?,
-            length,
-        )),
     }
 }
 

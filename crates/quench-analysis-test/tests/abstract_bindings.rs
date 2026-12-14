@@ -78,3 +78,31 @@ fn a_called_script_function_is_entered_with_its_arguments() {
         10,
     );
 }
+
+#[test]
+fn only_the_single_activation_has_a_program_wide_cell() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let source = "function owner(n) { var x = 7; function get() { return x; } return get(); } owner(1);";
+    let store = |effect| matches!(effect, Some(Effect::Environment { write: true, .. }));
+    let once = common::solved(source, "owner");
+    assert!(once.before.iter().flatten().any(|frame| store(frame.effect)));
+    let nested = solved_from_script(source, "owner");
+    assert!(!nested.before.iter().flatten().any(|frame| store(frame.effect)));
+}
+
+#[test]
+fn opening_a_dead_zone_needs_the_plain_local_proof_to_disappear() {
+    use quench_runtime::staged::abstract_frame::Effect;
+    for (body, safe) in [("let x = 7; return x;", true), ("return x; let x = 7;", false)] {
+        let source = format!("(function step(a,b,c,d,e) {{ {body} }});");
+        let solved = common::solved(&source, "step");
+        let slot = solved.before.iter().flatten().find_map(|frame| match frame.effect {
+            Some(Effect::Open(slot)) => Some(slot),
+            _ => None,
+        }).expect("opening the dead zone must be recorded");
+        let program = quench_runtime::Engine::specialize(&source, "abstract.js").unwrap();
+        let function = program.function(common::named(&program, "step"));
+        assert_eq!(function.plain_local(&program, usize::from(slot)), safe);
+        assert_eq!(function.written_frame_slots(&program).slot(slot).is_some(), safe);
+    }
+}

@@ -186,6 +186,17 @@ impl<S: Stage, F: ArithFrame<S>> ArithFrame<Guided<S>> for GuidedFrame<'_, F> {
         self.inner.static_operands(stage.inner(), operands)
     }
     #[cfg(not(stencil_build))]
+    fn pointer_equal(
+        &mut self,
+        stage: &mut Guided<S>,
+        operands: [Operand; 2],
+        strict: bool,
+    ) -> Option<GuidedCond<S>> {
+        self.inner
+            .pointer_equal(stage.inner(), operands, strict)
+            .map(top_cond::<S>)
+    }
+    #[cfg(not(stencil_build))]
     fn absent_equal(
         &mut self,
         stage: &mut Guided<S>,

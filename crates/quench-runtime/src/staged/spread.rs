@@ -42,6 +42,25 @@ pub struct GatheredCall {
 }
 
 impl GatheredCall {
+    /// An array call passes the array's elements. An iterable can run
+    /// guest code while gathering, and a super construction needs new.target.
+    pub(super) fn applied(self, destination: Option<Register>) -> Option<(super::Invocation, Register)> {
+        let (Passing::Array, Arguments::Window { first, count: 1 }) =
+            (self.passing, self.arguments)
+        else {
+            return None;
+        };
+        let site = super::Invocation {
+            callee: super::Callee::Register(self.callee),
+            receiver: super::Receiver::Register(self.receiver?),
+            arguments: self.arguments,
+            result: destination?,
+            returns: false,
+            forwards: false,
+        };
+        Some((site, first))
+    }
+
     /// The registers the VM reads, in the order its call takes them: the callee, the receiver, then the
     /// argument registers.
     pub fn operands(self) -> Operands {
@@ -167,6 +186,11 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation.gathered_call() {
         Some((call, destination)) => {
+            if let Some((site, array)) = call.applied(destination)
+                && let Some(value) = frame.call_array(stage, &site, array)
+            {
+                return Step::Value(value);
+            }
             let answer = frame.gathered_call(stage, call);
             defining(stage, frame, answer, destination)
         }
