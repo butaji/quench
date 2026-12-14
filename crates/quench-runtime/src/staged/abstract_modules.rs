@@ -8,13 +8,10 @@
 //! runtime's `local_slots` takes it (`vm/module_graph.rs`). A namespace object, a source-phase,
 //! deferred or typed import, and a name no file provides are `LinkGap`s, never a guessed cell.
 
-use super::abstract_frame::Slot;
-use super::abstract_stage::AbstractValue;
 use crate::bytecode::{
     ModuleImportBinding, ModuleImportName, ModuleLinkPlan, ModuleReexport, ModuleRequestPhase,
     ResidualProgram,
 };
-use crate::typed_ir::Type;
 
 /// One file's linking inputs. `requests[i]` is the index of the file that request `i` names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -89,97 +86,6 @@ pub enum LinkGap {
     UnknownRequest { source: String },
     /// A local that the module body's root function holds no slot for.
     UnknownLocal { local: String },
-}
-
-/// A module-environment slot the entry body starts with. The solve binds `value` to the slot before
-/// the body's first row; `stored` marks it initialized on every path, so no read sees its start. `function`, where
-/// the slot imports a closure of one exporter function, names that function (`ExportedFunction`) and its file: the
-/// solve binds the slot to a function of its own instead of `value`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ModuleSeed {
-    pub slot: u16,
-    pub value: Slot,
-    pub stored: bool,
-    pub function: Option<(u32, ExportedFunction)>,
-}
-
-/// The function a module cell holds, when the cell holds exactly one closure site: the function, and what a call of it
-/// returns (`returned`, with the exporter's sites and program proofs stripped, as `transfer` strips them).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ExportedFunction {
-    pub function: u32,
-    pub returned: Slot,
-}
-
-/// One module cell of a solved file that another file imports: its final value (every store to it, the stores of the
-/// closures released at the body's end included), whether every normal exit of the body stores it, and the function
-/// it holds, if any.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ExportedCell {
-    pub slot: u16,
-    pub value: Slot,
-    pub stored: bool,
-    pub function: Option<ExportedFunction>,
-}
-
-/// The exported cells of one solved file. A file that exports no cell has none.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ExportedCells {
-    pub cells: Vec<ExportedCell>,
-}
-
-impl ExportedCells {
-    fn cell(&self, slot: u16) -> Option<ExportedCell> {
-        self.cells.iter().find(|cell| cell.slot == slot).copied()
-    }
-}
-
-/// The seeds of the import slots of `importer`, the file at index `file`. Each import reads its exporter's cell as
-/// the exporter's solve left it. `exporters[i]` holds file `i`'s cells, so an exporter not yet solved, or the file
-/// itself, seeds its import ANY and uninitialized. The caller holds the initialization order.
-pub fn seeds_from(
-    importer: &LinkedFile,
-    file: u32,
-    links: &ModuleLinks,
-    exporters: &[ExportedCells],
-) -> Vec<ModuleSeed> {
-    importer
-        .imports
-        .iter()
-        .map(|import| {
-            let (exporter, slot) = links.cell(file, import.slot);
-            let cell = exporters
-                .get(exporter as usize)
-                .and_then(|cells| cells.cell(slot));
-            match cell {
-                Some(cell) => ModuleSeed {
-                    slot: import.slot,
-                    value: transfer(cell.value),
-                    stored: cell.stored,
-                    function: cell.function.map(|function| (exporter, function)),
-                },
-                None => ModuleSeed {
-                    slot: import.slot,
-                    value: Slot::ANY,
-                    stored: false,
-                    function: None,
-                },
-            }
-        })
-        .collect()
-}
-
-/// The value of another solve's store, as this solve holds it: its type. The word and the records it names index
-/// the other solve's own sites and string pool, and a function body or shape index is the other program's, so only
-/// the language types carry over.
-pub fn transfer(value: Slot) -> Slot {
-    if value.ty == Type::NEVER {
-        return Slot::UNSET;
-    }
-    Slot {
-        value: AbstractValue::TOP,
-        ty: value.ty.without_program_proof(),
-    }
 }
 
 /// The exporter cell of every import slot of a set of files.

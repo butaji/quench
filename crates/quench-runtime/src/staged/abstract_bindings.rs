@@ -50,7 +50,6 @@ impl Stored {
 mod activations;
 mod imports;
 mod scopes;
-pub use imports::ImportAccess;
 pub use scopes::Scopes;
 use scopes::Initial;
 
@@ -71,12 +70,8 @@ pub struct Bindings {
     /// environment's slots are one instance each, as a script's globals are.
     pub(super) once: Option<u32>,
     bodies: Vec<activations::Body>,
-    /// The import bindings the entry body is seeded with (`seed_slot`): each reads its exporter's cell.
-    imports: Vec<Binding>,
-    /// The strongest access the solve made of an import binding (`ImportAccess`).
-    import_access: Option<ImportAccess>,
-    /// The import slot each instruction (function, pc) reads, where it reads one (`Abstract::import_read`).
-    import_reads: HashMap<(u32, u32), u16>,
+    /// Whether the solve stored to an import binding, which an ES module never does (`Abstract::import_stored`).
+    import_stored: bool,
 }
 
 impl Bindings {
@@ -113,17 +108,6 @@ impl Abstract {
     pub(super) fn bind_local(&mut self, function: u32, slot: u16, value: Slot) {
         let binding = self.bindings().scopes.slot(function, slot);
         self.bind(binding, value);
-    }
-
-    /// Binds environment `slot` of the entry body `entry` to `value` before its first row (`ModuleSeed`), an import
-    /// binding, returning the binding it names.
-    pub(super) fn seed_slot(&mut self, entry: u32, slot: u16, value: Slot) -> Binding {
-        let binding = self.bindings().scopes.slot(entry, slot);
-        self.bind(binding, value);
-        if !self.imported(binding) {
-            self.bindings_mut().imports.push(binding);
-        }
-        binding
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
@@ -234,9 +218,6 @@ impl AbstractFrame {
     /// Only a binding with one instance has a program-wide address. Record the
     /// value the row actually transferred, before any successor joins.
     fn environment_access(&mut self, stage: &mut Abstract, binding: Binding, value: Slot, write: bool) {
-        if stage.import_used(binding, self.at, write) {
-            return;
-        }
         if let Binding::Slot { slot, .. } = binding
             && stage.single(binding)
         {
@@ -262,14 +243,11 @@ impl AbstractFrame {
         self.read(stage, binding)
     }
 
-    /// The running function's local `slot` as an operand or a plain load reads it: as `local`, with an import binding's
-    /// read recorded (`import_used`), which the frame's effect may not keep.
+    /// The running function's local `slot` as an operand or a plain load reads it: as `local`.
     #[cold]
     pub(super) fn local_read(&mut self, stage: &mut Abstract, slot: u16) -> Slot {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
-        let value = self.read(stage, binding);
-        stage.import_used(binding, self.at, false);
-        value
+        self.read(stage, binding)
     }
 
     /// Stores `value` to the running function's local `slot`.
@@ -284,7 +262,7 @@ impl AbstractFrame {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
         let stored = self.tagged_slot(value);
         self.time_copy(stage, stored);
-        stage.import_used(binding, self.at, true);
+        stage.import_store(self.at.0, slot);
         self.store(stage, binding, stored);
     }
 
@@ -299,6 +277,7 @@ impl AbstractFrame {
         let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
         let binding = stage.bindings().scopes.slot(owner, slot);
         let stored = self.tagged_slot(value);
+        stage.import_store(owner, slot);
         self.environment_access(stage, binding, stored, true);
         self.store(stage, binding, stored);
         Some(())

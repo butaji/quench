@@ -14,7 +14,6 @@ use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderConte
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
 use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
-use quench_runtime::staged::abstract_bindings::ImportAccess;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
@@ -372,7 +371,7 @@ fn define(unit: &Unit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, Progr
 /// A file whose solve stores one of its import bindings refuses: an import is never stored, a TypeError at run time.
 /// A read of one is an ordinary read of its exporter's cell, which the solve binds.
 fn import_stores(stage: &Abstract) -> Result<(), ProgramRefusal> {
-    match stage.import_access() == Some(ImportAccess::Stored) {
+    match stage.import_stored() {
         true => Err(Rule::Link("a store to an import binding: a TypeError at run time".to_owned()).into()),
         false => Ok(()),
     }

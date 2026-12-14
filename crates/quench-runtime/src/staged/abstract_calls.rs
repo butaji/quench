@@ -8,12 +8,9 @@ use super::abstract_stage::Abstract;
 use super::{Allocation, Frame, Invocation};
 
 mod elements;
-mod external;
 mod passed;
 mod site;
 use elements::array_elements;
-pub use external::external_function;
-use external::{external_effect, external_or_released};
 pub(super) use passed::Passed;
 use crate::bytecode::Register;
 use crate::heap::Native;
@@ -59,7 +56,6 @@ pub(super) fn realize(
         let positional = direct || (array.is_some() && !passed.listed.is_empty());
         let args = positional.then_some(passed.listed.as_slice());
         let effect = calls.resolve(stage, &mut call.known, call.callee, args)
-            .or_else(|| external_effect(stage, call.callee))
             .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, direct));
         (effect, invoke((stage, calls), set, call, passed))
     });
@@ -191,7 +187,7 @@ fn script_call(
     }
     let Some(callees) = callees(stage, call.callee, call.known).filter(|known| !known.is_empty())
     else {
-        return external_or_released(stage, &call, &passed);
+        return released(stage, &call, &passed);
     };
     // A callee that may also be a value no site names (any word, a realm member) may be code the
     // solve does not see: what the call hands is released besides.

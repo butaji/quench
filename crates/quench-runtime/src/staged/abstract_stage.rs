@@ -69,8 +69,6 @@ pub struct Abstract {
     /// read of a name neither the program nor the host binds raises.
     pub(super) host_names: Option<Vec<Box<str>>>,
     pub(super) scalar_calls: bool,
-    /// The value each external function site's calls return (`Allocation::External`), by site.
-    pub(super) externals: HashMap<Site, Slot>,
     pub(super) bare: Option<super::abstract_host::Bare>,
 }
 

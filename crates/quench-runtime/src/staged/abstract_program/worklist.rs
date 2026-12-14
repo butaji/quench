@@ -1,22 +1,20 @@
 //! The worklist of a program solve: each entered function solved in turn until none is dirty, and the functions the
-//! released module cells enter (`enter_released`).
+//! released closures enter (`enter_released`).
 
 use super::Calls;
 use super::abstract_calls::{Passed, entered};
 use super::abstract_flow::{Body, Solved};
 use super::abstract_frame::Slot;
 use super::abstract_stage::Abstract;
-use super::module_cells::release_exports;
 use super::program_set::ProgramSet;
 
-/// Solves the entered functions until none is dirty: each body is decoded once, and after each solve the cells of
-/// the module `module` that `exports` names are released to unknown code (`release_exports`).
+/// Solves the entered functions until none is dirty: each body is decoded once, and after each solve the functions
+/// the released closures enter run (`enter_released`).
 pub(super) fn solve_worklist(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
     calls: &mut Calls,
     solved: &mut Vec<Option<Solved>>,
-    (module, exports): (u32, &[u16]),
 ) {
     let mut bodies: Vec<Option<Box<Body>>> = (0..set.function_count()).map(|_| None).collect();
     while let Some(index) = calls.next() {
@@ -40,7 +38,6 @@ pub(super) fn solve_worklist(
         calls.throws(stage, index, function.exits.abrupt);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
-        release_exports(stage, module, exports);
         enter_released(stage, set, calls);
         stage.schedule(&mut calls.dirty, solved.as_slice());
     }

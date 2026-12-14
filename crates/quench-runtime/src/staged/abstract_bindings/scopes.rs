@@ -168,6 +168,14 @@ impl Scopes {
         }
     }
 
+    /// Whether slot `slot` of function `owner` is a module's import binding: a root slot whose cell is its exporter's.
+    pub(super) fn import(&self, owner: u32, slot: u16) -> bool {
+        self.root_slots
+            .get(owner as usize)
+            .and_then(|slots| slots.get(usize::from(slot)))
+            .is_some_and(|root| root.cell.is_some())
+    }
+
     /// The binding a capture of `slot`, `depth` scopes out of `function`, reads.
     pub(super) fn capture(&self, function: u32, depth: u16) -> Option<u32> {
         (0..=depth).try_fold(function, |at, _| {

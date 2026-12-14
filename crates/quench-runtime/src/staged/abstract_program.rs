@@ -5,7 +5,6 @@
 //! names. Closed projection separates calls by a proven static argument. The
 //! context-insensitive view joins the same transfers into one summary per source.
 
-mod module_cells;
 mod module_roots;
 mod scalarize;
 mod worklist;
@@ -14,18 +13,14 @@ use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_flow::{Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
-use super::abstract_modules::{ExportedCell, ModuleSeed};
 use super::abstract_stage::Abstract;
 use super::program_set::ProgramSet;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
 use std::collections::HashMap;
 
-pub use module_cells::{project_exporting, project_exporting_set};
 pub use module_roots::solve_modules;
 use worklist::solve_worklist;
-pub use super::abstract_calls::external_function;
-use module_cells::{exported_cells, seed_entry};
 
 use crate::typed_ir::Type;
 
@@ -385,7 +380,7 @@ pub fn solve_set(
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
     let calls = Calls::new(set.function_count(), false);
-    propagate(stage, set, entry, calls, &[], &[]).0
+    propagate(stage, set, entry, calls)
 }
 
 /// One summary per residual body. A Direct effect names its summary, and
@@ -397,19 +392,15 @@ pub fn project(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
-    project_seeded(stage, program, context, entry, &[])
-}
-
-/// `project`, with the entry body's module environment starting as `seeds` says (`ModuleSeed`).
-#[cold]
-pub fn project_seeded(
-    stage: &mut Abstract,
-    program: &ResidualProgram,
-    context: DecodeContext<'_>,
-    entry: (u32, AbstractFrame),
-    seeds: &[ModuleSeed],
-) -> Vec<Option<Solved>> {
-    project_exporting(stage, program, context, entry, seeds, &[]).0
+    let set = ProgramSet::single(program, context);
+    let calls = Calls::new(set.function_count(), true);
+    let mut solved = propagate(stage, &set, entry, calls);
+    scalarize::time_values(stage, &set, &mut solved);
+    stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
+    if stage.scalar_calls {
+        scalarize::return_windows(&mut solved);
+    }
+    solved
 }
 
 /// A direct call only transfers the primary result to its destination.
@@ -421,8 +412,7 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
     solved.iter().flatten().flat_map(|body| body.before.iter().flatten())
         .filter_map(|row| row.effect)
         .all(|effect| match effect {
-            Effect::Abrupt | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None)
-            | Effect::External { .. } => false,
+            Effect::Abrupt | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
             Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
             Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
             | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
@@ -435,22 +425,17 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
 fn propagate(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
-    (entry, mut frame): (u32, AbstractFrame),
+    (entry, frame): (u32, AbstractFrame),
     mut calls: Calls,
-    seeds: &[ModuleSeed],
-    exports: &[u16],
-) -> (Vec<Option<Solved>>, Vec<ExportedCell>) {
+) -> Vec<Option<Solved>> {
     let functions = set.function_count();
-    let module = entry;
     stage.bind_program(set);
     stage.enter_once(entry);
-    seed_entry(stage, &mut frame, entry, seeds);
     stage.readers.pending = BitSet::new(functions);
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
     calls.enter(stage, set, entry, frame);
-    solve_worklist(stage, set, &mut calls, &mut solved, (module, exports));
+    solve_worklist(stage, set, &mut calls, &mut solved);
     stage.readers = Readers::default();
-    let cells = exported_cells(stage, &calls, module, exports);
-    (solved, cells)
+    solved
 }
 

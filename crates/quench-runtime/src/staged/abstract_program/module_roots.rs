@@ -25,8 +25,7 @@ pub fn solve_modules(stage: &mut Abstract, set: &ProgramSet<'_>, order: &[u32]) 
         calls.enter(stage, set, root, root_frame(set, root));
     }
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
-    let (module, no_exports): (u32, &[u16]) = (set.global(0, 0), &[]);
-    solve_worklist(stage, set, &mut calls, &mut solved, (module, no_exports));
+    solve_worklist(stage, set, &mut calls, &mut solved);
     stage.readers = Readers::default();
     solved
 }

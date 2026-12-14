@@ -179,39 +179,3 @@ fn a_request_naming_no_file_is_a_gap() {
         })
     );
 }
-
-#[test]
-fn an_import_is_seeded_with_its_exporter_cell() {
-    let files = [
-        file(&[1], vec![named(2, 0, "x"), named(3, 0, "y")], &[], Vec::new()),
-        file(&[], Vec::new(), &[("x", 5), ("y", 6)], Vec::new()),
-    ];
-    let links = ModuleLinks::of(&files).expect("links");
-    let exported = ExportedCells {
-        cells: vec![
-            ExportedCell { slot: 5, value: Slot::ANY, stored: true, function: None },
-            ExportedCell { slot: 6, value: Slot::UNSET, stored: false, function: None },
-        ],
-    };
-    let exporters = [ExportedCells::default(), exported];
-    assert_eq!(
-        seeds_from(&files[0], 0, &links, &exporters),
-        vec![
-            ModuleSeed { slot: 2, value: Slot::ANY, stored: true, function: None },
-            ModuleSeed { slot: 3, value: Slot::UNSET, stored: false, function: None },
-        ]
-    );
-}
-
-#[test]
-fn an_import_of_an_unsolved_exporter_is_seeded_unknown() {
-    let files = [
-        file(&[1], vec![named(2, 0, "x")], &[], Vec::new()),
-        file(&[], Vec::new(), &[("x", 5)], Vec::new()),
-    ];
-    let links = ModuleLinks::of(&files).expect("links");
-    assert_eq!(
-        seeds_from(&files[0], 0, &links, &[]),
-        vec![ModuleSeed { slot: 2, value: Slot::ANY, stored: false, function: None }]
-    );
-}

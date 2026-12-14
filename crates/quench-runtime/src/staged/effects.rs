@@ -316,8 +316,7 @@ const fn allocation_effects(allocation: &Allocation) -> Effects {
         Allocation::Empty
         | Allocation::Array { .. }
         | Allocation::RegExp { callee: None, .. }
-        | Allocation::ConstArray { .. }
-        | Allocation::External { .. } => fresh_record_effects(),
+        | Allocation::ConstArray { .. } => fresh_record_effects(),
         Allocation::ObjectLiteral { .. }
         | Allocation::ObjectPair { .. }
         | Allocation::ArrayOf { .. }

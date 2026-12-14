@@ -14,8 +14,7 @@
 //! The solver holds a `ProgramSet` and reads every function through `record`, `header`, `function`,
 //! `function_count` and `sibling`: `abstract_program.rs` (`Calls`, `propagate`), `abstract_calls.rs`,
 //! `abstract_prefix.rs`, `abstract_bindings/scopes.rs`, `abstract_bindings.rs`, `abstract_host.rs`
-//! (`bind_globals`), `abstract_flow/results.rs` (`resume`, `dead_after`), `abstract_program/scalarize.rs`
-//! and `abstract_program/module_cells.rs`.
+//! (`bind_globals`), `abstract_flow/results.rs` (`resume`, `dead_after`), `abstract_program/scalarize.rs`.
 //! - Not routed: `abstract_modules.rs` `local_slots` reads one file's own root (`functions.first()`) for
 //!   its module records, which are per file (F).
 //! - Closure allocations: `Allocation::in_set` (`allocation.rs`), applied where `abstract_flow/rows.rs`
@@ -70,10 +69,10 @@
 //!
 //! ### G. Entry points
 //! - Set-based: `Abstract::bind_program`, `Bindings::of`, `Objects::of`, `Scopes::of`, `bind_globals`,
-//!   `solve_set`, `project_exporting_set`, and `propagate`. The set carries the entry file's decode
+//!   `solve_set`, `project`, and `propagate`. The set carries the entry file's decode
 //!   context (the caller's, for `single`; the file's own pool, for `new`).
-//! - Single-program wrappers, unchanged for callers: `solve`, `project`, `project_seeded` and
-//!   `project_exporting`, each building `ProgramSet::single(program, context)` once.
+//! - Single-program wrappers, unchanged for callers: `solve` and `project`, each building
+//!   `ProgramSet::single(program, context)` once.
 //!
 //! ### Counts
 //! Routed through the set: 19 of the 20 function-table reads (the twentieth, `abstract_modules.rs`,

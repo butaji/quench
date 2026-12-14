@@ -2,7 +2,7 @@
 //! Keep this separate from environment identity. A direct call from the
 //! entry prefix proves at most one activation, without changing lexical scope.
 
-use super::{Abstract, Binding, Location, Slot};
+use super::{Abstract, Location};
 use crate::compile::aot_facts::Blocks;
 
 #[derive(Clone, Copy, Default)]
@@ -42,23 +42,6 @@ impl Abstract {
         let bindings = self.bindings_mut();
         bindings.once = Some(entry);
         bindings.bodies[entry as usize].activation = Activation::Entry;
-    }
-
-    /// The binding environment `slot` of the entry body `entry` names.
-    pub(in crate::staged) fn entry_binding(&self, entry: u32, slot: u16) -> Binding {
-        self.bindings().scopes.slot(entry, slot)
-    }
-
-    /// Whether `entry` is still the one activation the solve proves: no call has entered it again.
-    pub(in crate::staged) fn entered_once(&self, entry: u32) -> bool {
-        self.bindings().once == Some(entry)
-    }
-
-    /// The value of module cell `slot` of the entry body `entry` as the solve leaves it: every store to it, and its
-    /// start where `stored` does not hold on every normal exit of the body.
-    pub(in crate::staged) fn exported_value(&mut self, entry: u32, slot: u16, stored: bool) -> Slot {
-        let binding = self.entry_binding(entry, slot);
-        self.binding(binding, stored)
     }
 
     pub(in crate::staged) fn observe_call(&mut self, source: u32, edge: Option<u32>) {
