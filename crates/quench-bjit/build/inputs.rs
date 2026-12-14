@@ -39,36 +39,66 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
     }
 }
 
-/// The source files `family`'s shards are made of, as rustc reads them (`--emit=dep-info` under the family's cfgs
-/// and the instances of its shard `shard`, about a second: parse and expansion only), less the generated files under
-/// `out` (in each shard's key by content): the files whose contents are in the family's keys. Their union is
-/// the set of source changes that rerun the build. `None` where rustc cannot read the source, which falls
-/// back to the `#[path]` graph.
-pub(super) fn stencil_sources(
-    out: &Path,
-    family: Family,
-    shard: usize,
-) -> Option<std::collections::BTreeSet<PathBuf>> {
-    let deps = out.join(format!("rows_{}.d", family.name()));
-    let mut command = Command::new(rustc());
-    command
-        .args(
-            base_args()
-                .into_iter()
-                .filter(|arg| !arg.starts_with("--emit")),
-        )
-        .args(family.args());
-    command
-        .args(["--emit=dep-info", "-o"])
-        .arg(&deps)
-        .arg(SOURCE);
-    let status = command
-        .env(INSTANCES_VAR, instance_file(out, shard))
-        .env(CALL_ROWS_VAR, call_rows_file(out, shard))
-        .status()
-        .ok()?;
-    if !status.success() {
-        return None;
+/// The dependency query for a family's representative shard. Its command
+/// and cache key share the same flags, root source and generated inputs.
+pub(super) struct Discovery {
+    deps: PathBuf,
+    args: Vec<String>,
+    generated: [(&'static str, PathBuf); 2],
+}
+
+impl Discovery {
+    pub(super) fn new(out: &Path, family: Family, shard: usize) -> Self {
+        let args = base_args()
+            .into_iter()
+            .filter(|arg| !arg.starts_with("--emit"))
+            .chain(family.args())
+            .chain([SOURCE.to_owned()])
+            .collect();
+        Self {
+            deps: out.join(format!("rows_{}.d", family.name())),
+            args,
+            generated: generated_files(out, shard),
+        }
     }
-    dep_info::sources(manifest_dir(), out, &fs::read_to_string(deps).ok()?)
+
+    fn snapshot(
+        &self,
+        files: &mut cache::Sources,
+    ) -> Option<(std::collections::BTreeSet<PathBuf>, String)> {
+        let rule = fs::read_to_string(&self.deps).ok()?;
+        let sources = dep_info::sources(manifest_dir(), self.deps.parent()?, &rule)?;
+        let inputs = files.dependencies(&rule, &sources, &self.generated)?;
+        Some((sources, inputs.fingerprint(&rustc(), &self.args)))
+    }
+
+    /// Reuse only a validated graph. On discovery failure the caller watches
+    /// the conservative source graph and never stamps that approximation.
+    pub(super) fn sources(
+        &self,
+        files: &mut cache::Sources,
+    ) -> Option<std::collections::BTreeSet<PathBuf>> {
+        let stamp = self.deps.with_extension("stamp");
+        if let Ok(previous) = fs::read_to_string(&stamp)
+            && let Some((sources, key)) = self.snapshot(files)
+            && previous == key
+        {
+            return Some(sources);
+        }
+        let status = Command::new(rustc())
+            .args(&self.args)
+            .args(["--emit=dep-info", "-o"])
+            .arg(&self.deps)
+            .envs(self.generated.iter().map(|(name, path)| (name, path)))
+            .status()
+            .ok()?;
+        if !status.success() {
+            return None;
+        }
+        let (sources, key) = self.snapshot(files)?;
+        if files.stable(&sources) {
+            let _ = fs::write(stamp, key);
+        }
+        Some(sources)
+    }
 }

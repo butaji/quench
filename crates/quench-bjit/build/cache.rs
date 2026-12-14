@@ -3,7 +3,12 @@
 //! flags file's flags), and the closure of IR its rows reach (`ir_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// Width of a `\x` escape: the backslash and the byte it escapes.
 const ESCAPE_WIDTH: usize = 2;
@@ -68,6 +73,85 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &str) -> String {
     format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
+/// Shared within one build. Source discovery needs exact bytes, while object
+/// reuse ignores comments and spacing. Both projections read the same file.
+pub(super) struct Sources {
+    start: std::time::SystemTime,
+    files: BTreeMap<PathBuf, Source>,
+}
+
+struct Source {
+    raw: Fnv,
+    normalized: Vec<u8>,
+}
+
+impl Sources {
+    pub(super) fn new() -> Self {
+        Self {
+            start: std::time::SystemTime::now(),
+            files: BTreeMap::new(),
+        }
+    }
+
+    /// Never persist a dependency graph for a moving source tree.
+    pub(super) fn stable(&self, sources: &BTreeSet<PathBuf>) -> bool {
+        sources.iter().all(|path| {
+            path.metadata()
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|time| time < self.start)
+        })
+    }
+
+    fn read(&mut self, path: &Path) -> std::io::Result<&Source> {
+        use std::collections::btree_map::Entry;
+        Ok(match self.files.entry(path.to_owned()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let bytes = fs::read(path)?;
+                let mut raw = Fnv::new();
+                raw.field(&bytes);
+                entry.insert(Source {
+                    raw,
+                    normalized: normalize(path, bytes),
+                })
+            }
+        })
+    }
+
+    pub(super) fn add(&mut self, inputs: &mut Inputs, path: &Path) {
+        let file = self
+            .read(path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        inputs.field(path, &file.normalized);
+    }
+
+    /// Bind the dependency rule itself, including the generated files rustc
+    /// read. A missing or renamed input invalidates the previous rule.
+    pub(super) fn dependencies(
+        &mut self,
+        rule: &str,
+        files: &BTreeSet<PathBuf>,
+        generated: &[(&str, PathBuf)],
+    ) -> Option<Inputs> {
+        let mut inputs = Inputs::new();
+        inputs.0.field(rule.as_bytes());
+        for (name, path) in generated {
+            inputs.field(path, name.as_bytes());
+        }
+        for path in files.iter().chain(generated.iter().map(|(_, path)| path)) {
+            inputs.field(path, &self.read(path).ok()?.raw.0.to_le_bytes());
+        }
+        Some(inputs)
+    }
+}
+
+fn normalize(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some("rs") => tokens(&bytes),
+        _ => bytes,
+    }
+}
+
 /// Copy the family digest before appending a shard's two generated sources.
 /// This local fingerprint only decides whether to repeat IR discovery. Object
 /// identity still comes from the reachable IR and the actual rustc invocation.
@@ -79,13 +163,9 @@ impl Inputs {
         Self(Fnv::new())
     }
 
-    pub(super) fn add(&mut self, file: &Path) {
+    fn field(&mut self, file: &Path, bytes: &[u8]) {
         self.0.field(file.as_os_str().as_encoded_bytes());
-        let bytes = fs::read(file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
-        match file.extension().and_then(|extension| extension.to_str()) {
-            Some("rs") => self.0.field(&tokens(&bytes)),
-            _ => self.0.field(&bytes),
-        }
+        self.0.field(bytes);
     }
 
     pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
@@ -338,12 +418,40 @@ mod tests {
     }
 
     #[test]
+    fn discovery_binds_raw_source_and_generated_inputs() {
+        let path = std::env::temp_dir().join(format!("quench-input-{}.rs", std::process::id()));
+        let digest = |text, rule: &str, name: &str| {
+            fs::write(&path, text).unwrap();
+            let mut files = Sources::new();
+            let mut shard = Inputs::new();
+            files.add(&mut shard, &path);
+            let deps = files
+                .dependencies(rule, &BTreeSet::new(), &[(name, path.clone())])
+                .unwrap();
+            (shard.0.0, deps.0.0)
+        };
+        let (shard, graph) = digest("a", "rule", "instances");
+        let (same, changed) = digest("a // comment", "rule", "instances");
+        assert_eq!(shard, same);
+        assert_ne!(graph, changed);
+        assert_ne!(graph, digest("a", "changed", "instances").1);
+        assert_ne!(graph, digest("a", "rule", "calls").1);
+        fs::remove_file(&path).unwrap();
+        assert!(
+            Sources::new()
+                .dependencies("rule", &BTreeSet::from([path]), &[])
+                .is_none()
+        );
+    }
+
+    #[test]
     fn generated_inputs_and_flags_distinguish_siblings() {
         let compiler = Path::new("rustc");
         let mut family = Inputs::new();
-        family.add(Path::new(file!()));
+        let mut files = Sources::new();
+        files.add(&mut family, Path::new(file!()));
         let mut left = family;
-        left.add(Path::new(file!()));
+        files.add(&mut left, Path::new(file!()));
         let key = left.fingerprint(compiler, &[]);
         assert_ne!(key, family.fingerprint(compiler, &[]));
         assert_ne!(

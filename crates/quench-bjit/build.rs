@@ -7,7 +7,7 @@
 //! sorted static table (`OUT_DIR/rustc_stencils.rs`).
 //!
 //! Extension point: a new row family adds its `*_row!` macro to `rows.rs` and a generator line
-//! to `instances`; a new source file is found by rustc's dep-info of `rows.rs` (`stencil_sources`). Sharding, per-shard checks and
+//! to `instances`; a new source file is found by rustc's dep-info of `rows.rs` (`Discovery::sources`). Sharding, per-shard checks and
 //! the merge apply to both without further edits. A row that contains a `call` or a `ret` is a
 //! build error: rows chain by `become` only, and only the `leave_*` rows return. Other targets
 //! get an empty table.
@@ -135,7 +135,7 @@ const VARIANTS: [(&str, Option<&str>); 2] =
     [("BASELINE", Some("x86-64-v2")), ("V3", Some("x86-64-v3"))];
 /// The flags every stencil object is built with beyond the target (`stencil-rustc-flags.txt`, next to `Cargo.toml`).
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
-/// The files beyond the stencil sources (`stencil_sources`) whose change reruns the build script, relative to the crate.
+/// The files beyond the stencil sources (`Discovery::sources`) whose change reruns the build script, relative to the crate.
 const EXTRA_WATCHED: [&str; 3] = ["supernodes.txt", RUSTC_FLAGS_FILE, supernodes::OPCODE_TABLE];
 
 /// The flags of `RUSTC_FLAGS_FILE` in file order: one flag or flag-and-value pair per line, `#` starts a comment.
@@ -196,7 +196,7 @@ fn main() {
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    let sources = family_inputs(&out, &parts);
+    let sources = shard_inputs(&out, &parts);
     let jobs = all_shard_jobs(&out, variants, &parts, &sources);
     let built: Vec<_> = variants
         .iter()
@@ -222,7 +222,7 @@ fn all_shard_jobs(
     out: &Path,
     variants: &[(&'static str, Option<&'static str>)],
     parts: &[(Family, Vec<&[Instance]>)],
-    sources: &std::collections::BTreeMap<Family, cache::Inputs>,
+    sources: &[cache::Inputs],
 ) -> Vec<Shard> {
     variants
         .iter()
@@ -236,7 +236,7 @@ fn all_shard_jobs(
                         shard,
                         *family,
                         *cpu,
-                        sources[family],
+                        sources[shard],
                         part.iter()
                             .flat_map(|unit| unit.iter())
                             .map(|(_, (weight, _), _)| weight)
@@ -291,37 +291,48 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
         } else {
             (String::new(), rows)
         };
-        fs::write(instance_file(out, shard), generated).unwrap();
-        fs::write(call_rows_file(out, shard), calls).unwrap();
+        let [(_, instances), (_, call_rows)] = generated_files(out, shard);
+        fs::write(instances, generated).unwrap();
+        fs::write(call_rows, calls).unwrap();
     }
 }
 
-/// Cargo watches the union, but a shard only depends on its own family's sources.
-fn family_inputs(
-    out: &Path,
-    parts: &[(Family, Vec<&[Instance]>)],
-) -> std::collections::BTreeMap<Family, cache::Inputs> {
+/// Cargo watches the union. Each shard inherits its family digest and adds
+/// its generated files once, before the CPU variants diverge.
+fn shard_inputs(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) -> Vec<cache::Inputs> {
+    let mut files = cache::Sources::new();
     let mut watched = std::collections::BTreeSet::new();
-    let mut inputs = std::collections::BTreeMap::new();
+    let mut inputs = BTreeMap::new();
     let mut common = cache::Inputs::new();
     for extra in EXTRA_WATCHED {
-        common.add(&manifest_dir().join(extra));
+        files.add(&mut common, &manifest_dir().join(extra));
     }
     for family in Family::ALL {
         let Some(shard) = parts.iter().position(|(of, _)| *of == family) else {
             continue;
         };
-        let sources =
-            stencil_sources(out, family, shard).unwrap_or_else(|| sources::watched(manifest_dir()));
+        let sources = Discovery::new(out, family, shard)
+            .sources(&mut files)
+            .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = common;
         for source in &sources {
-            digest.add(source);
+            files.add(&mut digest, source);
         }
         inputs.insert(family, digest);
         watched.extend(sources);
     }
     watch(&watched);
-    inputs
+    parts
+        .iter()
+        .enumerate()
+        .map(|(shard, (family, _))| {
+            let mut digest = inputs[family];
+            for (_, path) in generated_files(out, shard) {
+                files.add(&mut digest, &path);
+            }
+            digest
+        })
+        .collect()
 }
 
 /// Every Wasm routine is a row of each built variant, on every target but Apple AArch64 (`rows.rs` builds them there).
@@ -354,12 +365,11 @@ fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
 /// and the weights beside them), and its family.
 type Instance = (String, (usize, usize), Family);
 
-fn instance_file(out: &Path, shard: usize) -> PathBuf {
-    out.join(format!("instances_{shard}.rs"))
-}
-
-fn call_rows_file(out: &Path, shard: usize) -> PathBuf {
-    out.join(format!("call_rows_{shard}.rs"))
+fn generated_files(out: &Path, shard: usize) -> [(&'static str, PathBuf); 2] {
+    [
+        (INSTANCES_VAR, out.join(format!("instances_{shard}.rs"))),
+        (CALL_ROWS_VAR, out.join(format!("call_rows_{shard}.rs"))),
+    ]
 }
 
 /// What `checks` counted over a library's rows: the rows that keep a stack frame, and those whose hot path

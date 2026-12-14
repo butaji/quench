@@ -155,7 +155,7 @@ pub(super) fn shard_job(
     shard: usize,
     family: Family,
     cpu: Option<&'static str>,
-    mut inputs: cache::Inputs,
+    inputs: cache::Inputs,
     weight: usize,
 ) -> Shard {
     let name = cpu.unwrap_or("native");
@@ -168,13 +168,7 @@ pub(super) fn shard_job(
     // Not `-C incremental`: rustc's incremental mode partitions and inlines differently (with one codegen unit
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
-    let envs = [
-        (INSTANCES_VAR, instance_file(out, shard)),
-        (CALL_ROWS_VAR, call_rows_file(out, shard)),
-    ];
-    for (_, path) in &envs {
-        inputs.add(path);
-    }
+    let envs = generated_files(out, shard);
     let fingerprint = inputs.fingerprint(&rustc(), &args);
     let stem = out.join(format!("rows_{name}_{shard}"));
     let history =
