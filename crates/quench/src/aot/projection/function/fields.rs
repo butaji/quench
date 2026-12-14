@@ -12,7 +12,7 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
 use quench_runtime::staged::abstract_stage::Site;
-use quench_runtime::staged::lifetime::Placement;
+use quench_runtime::staged::lifetime::{Placement, PlacementProof};
 use quench_runtime::staged::sealed::Held;
 
 /// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
@@ -157,22 +157,28 @@ impl Definer<'_, '_, '_> {
             [site] => site,
             _ => return Err(Missing::NoLayout),
         };
-        Ok(self.record(site))
+        Ok(self.record(self.proof_of(site)))
     }
 
     /// The record of an array literal at `site` (`Effect::Allocated`): its elements' place must be one the storage keeps.
     pub(super) fn allocate_array(&mut self, site: Site) -> Result<ir::Value, String> {
         match self.module.storage.element_place(&[site])? {
-            Some(_) => Ok(self.record(site)),
+            Some(_) => Ok(self.record(self.proof_of(site))),
             None => Err("an array literal whose elements keep no place".into()),
         }
     }
 
-    /// The same storage backs a literal and a constructor's receiver. The site's proven lifetime picks where its words
-    /// live (`Lifetime::placement`): static data, the activation's stack frame, the arena, or variables.
-    pub(super) fn record(&mut self, site: Site) -> ir::Value {
+    /// The placement proof of `site`, from the solve's plan table: the only source of a site's placement.
+    pub(super) fn proof_of(&self, site: Site) -> PlacementProof {
+        self.module.plans[site as usize]
+    }
+
+    /// The same storage backs a literal and a constructor's receiver. The site's placement proof picks where its words
+    /// live: static data, the activation's stack frame, the arena, or variables.
+    pub(super) fn record(&mut self, proof: PlacementProof) -> ir::Value {
+        let site = proof.site();
         let bytes = self.module.storage.bytes(site);
-        let address = match self.module.plans[site as usize].lifetime().placement() {
+        let address = match proof.placement() {
             Placement::Register => return self.declare_fields(site),
             Placement::StaticData => {
                 let data = self.module.static_record(site, bytes);
@@ -238,7 +244,7 @@ impl Definer<'_, '_, '_> {
     fn register_site(&self, base: Slot) -> Option<Site> {
         let stage = self.module.stage();
         match *stage.sites(base.value) {
-            [site] if self.module.plans[site as usize].lifetime().placement() == Placement::Register => Some(site),
+            [site] if self.module.plans[site as usize].placement() == Placement::Register => Some(site),
             _ => None,
         }
     }

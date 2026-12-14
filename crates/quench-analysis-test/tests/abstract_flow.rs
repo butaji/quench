@@ -247,9 +247,10 @@ fn a_truncating_reader_requires_proven_int32_inputs() {
     let demands = common::solved(source, "fold").demand;
     let solve = |known| demand::wraps(&code, usize::from(function.registers), operation, |_, _| known, &demands);
     let wrapped = solve(true);
-    let sum = wrapped.wrapping.iter().next().expect("a wrapping sum");
-    assert!(wrapped.reads_low(sum + 1, code[sum].defined_register().unwrap()));
-    assert!(!solve(false).wrapping.contains(sum));
+    let sum = wrapped.wrapping_proofs().next().expect("a wrapping sum");
+    let after = wrapped.proof_at(sum.pc() + 1).expect("the sum's successor");
+    assert!(wrapped.reads_low(after, code[sum.pc()].defined_register().unwrap()));
+    assert!(!solve(false).wrapping_proofs().any(|proof| proof.pc() == sum.pc()));
 }
 
 #[test]
@@ -332,7 +333,7 @@ fn value_equality_excludes_only_the_tested_nil_on_the_unequal_edge() {
 #[test]
 fn the_decoded_number_row_uses_only_the_proven_domain() {
     use quench_runtime::staged::numeric::{Domain, NumberOperation, Overflow};
-    use quench_runtime::staged::Operation;
+    use quench_runtime::staged::{Operation, demand};
     let source = "function sum(x, y) { return (x + y) | 0; }";
     let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
     let sum = program.function(common::named(&program, "sum"))
@@ -343,9 +344,20 @@ fn the_decoded_number_row_uses_only_the_proven_domain() {
         NumberOperation::Arithmetic(row) => (row.domain, row.overflow),
         _ => panic!("expected an arithmetic row"),
     };
-    assert_eq!(arithmetic(sum.by_facts(|_| false, false)), (Domain::Float64, Overflow::Widen));
-    assert_eq!(arithmetic(sum.by_facts(|_| true, false)), (Domain::Int32, Overflow::Exit));
-    assert_eq!(arithmetic(sum.by_facts(|_| true, true)), (Domain::Int32, Overflow::Wrap));
+    assert_eq!(arithmetic(sum.by_facts(|_| false, None)), (Domain::Float64, Overflow::Widen));
+    assert_eq!(arithmetic(sum.by_facts(|_| true, None)), (Domain::Int32, Overflow::Exit));
+    let function = program.function(common::named(&program, "sum"));
+    let code: Vec<_> = function.instructions().collect();
+    let demands = common::solved(source, "sum").demand;
+    let wraps = demand::wraps(
+        &code,
+        usize::from(function.registers),
+        |pc| Operation::number_of(code[pc]),
+        |_, _| true,
+        &demands,
+    );
+    let proof = wraps.wrapping_proofs().next().expect("the sum wraps");
+    assert_eq!(arithmetic(sum.by_facts(|_| true, Some(proof))), (Domain::Int32, Overflow::Wrap));
 }
 
 #[test]

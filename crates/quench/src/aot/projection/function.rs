@@ -79,7 +79,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
         true => wrapped(module, (&code, &solved), &reps),
         false => Wraps::default(),
     };
-    let wrapped = wraps.wrapping.iter().map(|pc| code[pc]);
+    let wrapped = wraps.wrapping_proofs().map(|proof| code[proof.pc()]);
     for register in wrapped.filter_map(|instruction| instruction.defined_register()) {
         let at = usize::from(register);
         reps[at] = reps[at].with(Some(Rep::Int32))?;
@@ -394,7 +394,7 @@ impl<'f> Definer<'_, '_, 'f> {
         let (field, store) = self.field_plans(pc, instruction, before)?;
         let (element_read, element_store, element_write) = self.element_plans(before)?;
         let allocated = match before.effect {
-            Some(Effect::EmptyRecord(site)) => Some(self.record(site)),
+            Some(Effect::EmptyRecord(site)) => Some(self.record(self.proof_of(site))),
             Some(Effect::Allocated(site)) => Some(self.allocate_array(site)?),
             _ => None,
         };
@@ -410,7 +410,7 @@ impl<'f> Definer<'_, '_, 'f> {
             generic: true,
             call: true,
             unobserved_return_count: self.module.stage().unobserved_return_count(solved(self.module, self.index)?.source),
-            truncated_sum: self.signature.wraps.wrapping.contains(pc),
+            truncated_sum: self.signature.wraps.proof_at(pc),
             host,
             field,
             store,
@@ -448,9 +448,9 @@ impl<'f> Definer<'_, '_, 'f> {
     ) -> Result<Stepped, Missing> {
         let module = self.module;
         let (facts, context) = (&module.facts, module.set.context(self.source));
-        let wrapped = &self.signature.wraps;
+        let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
-        homes.wrapped = Some((wrapped, pc));
+        homes.wrapped = wraps.proof_at(pc).map(|proof| (wraps, proof));
         let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {
