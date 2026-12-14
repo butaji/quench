@@ -55,11 +55,6 @@ impl<T> Slab<T> {
         Some(value)
     }
 
-    /// Whether slot `id` holds a value.
-    pub(crate) fn is_live(&self, id: u32) -> bool {
-        self.get(id).is_some()
-    }
-
     /// The slots, first to last, slot 0 included, for a snapshot.
     pub(crate) fn slots(&self) -> &[Option<T>] {
         &self.slots
