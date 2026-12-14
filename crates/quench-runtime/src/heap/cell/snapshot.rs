@@ -116,7 +116,7 @@ impl JsString {
 /// array's element run, or the storage position. A record with extras writes the extras record's
 /// id alone. Elements, like the extras, live in their arena sections, which a restore maps
 /// verbatim, so no element values are written here.
-fn write_object(writer: &mut Writer, _extras: &ExtrasArena, object: &Object) -> SnapshotResult<()> {
+fn write_object(writer: &mut Writer, _extras: &impl ExtrasRead, object: &Object) -> SnapshotResult<()> {
     writer.u32(object.meta());
     writer.u32(object.aux());
     match object.extras_id() {

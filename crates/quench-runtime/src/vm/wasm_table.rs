@@ -1,3 +1,4 @@
+use crate::heap::EnvironmentRead;
 use super::*;
 use crate::heap::{TableTarget, WasmTableElements};
 use crate::staged::wasm_machine::{ConcreteTableBulk, TableSource};

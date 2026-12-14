@@ -1,5 +1,6 @@
 //! The search for the home object of a private name along the environment chain, and its memo.
 
+use crate::heap::EnvironmentRead;
 use super::*;
 
 impl Vm {

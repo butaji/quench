@@ -173,6 +173,27 @@ impl ExtrasArena {
         Some(id)
     }
 
+    /// A copy of the record `id` names: its words, and a copy of its rare extras in a rare slot of
+    /// its own. `None` past the arena's range.
+    pub(crate) fn duplicate(&mut self, id: ArenaId<ExtrasRecord>) -> Option<ArenaId<ExtrasRecord>> {
+        let rare = self.rare(id).cloned();
+        let source = self.record(id);
+        let (inline_properties, arena_start, elements) =
+            (source.inline_properties, source.arena_start, source.elements);
+        let (element_facts, pad) = (source.element_facts, source.pad);
+        let copy = self.alloc()?;
+        let record = self.record_mut(copy);
+        record.inline_properties = inline_properties;
+        record.arena_start = arena_start;
+        record.elements = elements;
+        record.element_facts = element_facts;
+        record.pad = pad;
+        if let Some(rare) = rare {
+            *self.rare_mut(copy) = rare;
+        }
+        Some(copy)
+    }
+
     /// A read-only view of the arena for a round's workers (`ExtrasReader`).
     pub(crate) fn reader(&self) -> ExtrasReader<'_> {
         ExtrasReader { records: self.records.reader(), rare: &self.rare }

@@ -225,16 +225,6 @@ impl ElementArena {
         (ELEMENT_RUN_HEADER_WORDS + kind.encoding.words(capacity)) * size_of::<u64>()
     }
 
-    /// The bytes the run's allocation takes, its header and front room included; zero for an
-    /// empty run with no room (the shared empty headers own none).
-    pub(crate) fn run_bytes(&self, run: ElementRun) -> usize {
-        let view = self.header(run);
-        match view.capacity() + view.front() {
-            0 => 0,
-            _ => view.run_words() * size_of::<u64>(),
-        }
-    }
-
     /// The run's header, writable: its owners and fields change only where the caller owns it.
     pub(crate) fn header_mut(&mut self, run: ElementRun) -> &mut RunHeader {
         let words = self.words.run_mut(run.id(), ELEMENT_RUN_HEADER_WORDS as u32);
@@ -384,6 +374,16 @@ pub(crate) trait ElementRead {
     fn elements(&self, run: ElementRun) -> &[u64] {
         let total = self.header(run).run_words();
         &self.run_words_at(run, total as u32)[ELEMENT_RUN_HEADER_WORDS..]
+    }
+
+    /// The bytes the run's allocation takes, its header and front room included; zero for an
+    /// empty run with no room (the shared empty headers own none).
+    fn run_bytes(&self, run: ElementRun) -> usize {
+        let view = self.header(run);
+        match view.capacity() + view.front() {
+            0 => 0,
+            _ => view.run_words() * size_of::<u64>(),
+        }
     }
 
     /// The run's values from its first value, past front room, as bytes: `len` values of its

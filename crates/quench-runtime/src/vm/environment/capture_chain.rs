@@ -1,5 +1,6 @@
 //! Vm environment: capture chain.
 
+use crate::heap::EnvironmentRead;
 use super::*;
 
 impl Vm {

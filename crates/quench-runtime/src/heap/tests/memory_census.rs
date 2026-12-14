@@ -187,7 +187,7 @@ fn object_publication_admits_preinitialized_slots_after_census() {
 #[test]
 fn memory_census_distinguishes_sparse_environment_storage_from_logical_slots() {
     let mut heap = Heap::new();
-    let width = super::super::cell::SPARSE_CLONE_MIN_SLOTS;
+    let width = crate::heap::SPARSE_CLONE_MIN_SLOTS;
     let slots = heap
         .environment_runs
         .from_values(std::iter::repeat_n(Value::UNDEFINED, width));

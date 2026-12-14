@@ -3,6 +3,7 @@
 //! binding, proved on its bytecode, so any spelling of the helper is recognized and no source
 //! text or name decides it.
 
+use crate::heap::EnvironmentRead;
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use crate::bytecode::OperandRef;
 use super::*;

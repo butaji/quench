@@ -17,7 +17,8 @@ mod native;
 mod slots;
 pub(crate) use copies::SlotCopy;
 pub(crate) use slots::EnvironmentRead;
-pub(crate) use slots::{SPARSE_CLONE_MIN_SLOTS, SPARSE_ENTRIES_START, SPARSE_ENTRY_WORDS};
+#[cfg(test)]
+pub(crate) use slots::SPARSE_CLONE_MIN_SLOTS;
 use crate::staged::environment_run_layout::{
     ENVIRONMENT_RUN_EPOCH_OFFSET, ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES,
     ENVIRONMENT_RUN_LEN_OFFSET, ENVIRONMENT_RUN_PARENT_OFFSET, ENVIRONMENT_RUN_PARENT_RUN_OFFSET,
@@ -160,6 +161,16 @@ impl EnvironmentRuns {
         EnvironmentReader { words: self.words.reader() }
     }
 
+}
+
+impl EnvironmentRead for EnvironmentRuns {
+    fn run_header(&self, run: EnvironmentRun) -> EnvironmentRunHeader {
+        self.header(run)
+    }
+
+    fn run_body(&self, run: EnvironmentRun) -> &[u64] {
+        self.body(run)
+    }
 }
 
 /// A read-only snapshot of the environment runs for one round (`EnvironmentRuns::reader`).

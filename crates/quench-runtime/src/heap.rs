@@ -133,7 +133,7 @@ mod element_arena;
 mod environment_arena;
 pub use environment_arena::{EnvironmentRun, EnvironmentRuns, IN_PLACE_SLOTS_WORDS};
 pub(crate) use environment_arena::EnvironmentRead;
-#[quench_macros::test_visible]
+#[cfg(test)]
 pub(crate) use environment_arena::SPARSE_CLONE_MIN_SLOTS;
 mod collect_finish;
 mod collect_mark;

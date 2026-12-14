@@ -1,5 +1,6 @@
 //! Vm environment: binding access.
 
+use crate::heap::EnvironmentRead;
 use super::*;
 use crate::bytecode::RootSlotRule;
 use super::super::program_store::RootBindingHint;

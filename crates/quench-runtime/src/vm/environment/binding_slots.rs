@@ -1,5 +1,6 @@
 //! Vm environment: binding slots.
 
+use crate::heap::EnvironmentRead;
 use super::*;
 
 impl Vm {
