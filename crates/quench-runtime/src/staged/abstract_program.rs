@@ -288,8 +288,7 @@ impl Calls {
         let index = body as usize;
         match &mut self.normal[index] {
             None => {
-                let shared = frame.stored.iter().copied().filter(|cell| matches!(cell, Stored::Binding(_)));
-                self.normal[index] = Some(shared.collect());
+                self.normal[index] = Some(Stored::shared(&frame.stored).collect());
             }
             Some(cells) => {
                 let before = cells.len();

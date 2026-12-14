@@ -199,3 +199,37 @@ fn two_paths_store_the_same_bindings_in_opposite_orders() {
         42,
     );
 }
+
+#[test]
+fn a_normal_return_initializes_a_shared_field_through_an_alias() {
+    returns(
+        "var target = {}; function install(o) { o.answer = 42; }
+         function setup() { install(target); }
+         function read() { return target.answer; } setup(); read();",
+        "read",
+        42,
+    );
+}
+
+#[test]
+fn a_returning_path_can_leave_the_shared_field_absent() {
+    let result = solved_from_script(
+        "var target = {}; function install(o, flag) { if (flag) o.answer = 42; }
+         function read() { return target.answer; }
+         install(target, false); read(); install(target, true); read();",
+        "read",
+    ).returned;
+    assert!(Type::language(ValueType::Undefined).is_subtype(result.ty));
+    assert!(!result.ty.is_subtype(Type::language(ValueType::Undefined)));
+}
+
+#[test]
+fn returning_from_a_store_cannot_initialize_another_instance() {
+    let result = solved_from_script(
+        "function make() { return {}; } function install(o) { o.answer = 42; }
+         var a = make(), b = make(); function read() { return b.answer; }
+         install(a); read();",
+        "read",
+    ).returned;
+    assert!(Type::language(ValueType::Undefined).is_subtype(result.ty));
+}
