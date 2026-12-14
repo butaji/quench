@@ -13,7 +13,7 @@ mod operate;
 
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{Stage, Table};
+use super::{Resolve, Stage, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -465,7 +465,7 @@ impl Stage for Abstract {
     fn known(&self, cond: AbstractCond) -> Option<bool> {
         cond.known()
     }
-    fn table(&mut self, table: Table) -> AbstractValue {
+    fn table(&mut self, table: Table, _: Resolve) -> AbstractValue {
         AbstractValue {
             word: AbstractWord::TOP,
             points: Points::table(table),

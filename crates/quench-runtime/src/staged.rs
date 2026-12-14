@@ -378,7 +378,7 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ImageWord, Passed, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 
 mod register_frame;
