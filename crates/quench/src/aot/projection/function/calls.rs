@@ -1,5 +1,4 @@
 //! The calls a function's rows decode, realized as direct calls of closed functions and as constructions.
-use super::super::lowered::Declared;
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::{Definer, Signature, solved};
@@ -9,6 +8,13 @@ use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
 use quench_runtime::staged::exits::Exits;
 use quench_runtime::staged::{Invocation, Receiver};
+
+/// A declared function a call of it is realized by: its declaration, its signature, and its exits.
+struct Declared {
+    number: u32,
+    signature: Signature,
+    exits: Exits,
+}
 
 impl Definer<'_, '_, '_> {
     /// The call a row decoded, realized: a host edge the build knows, or a direct call of the
@@ -22,15 +28,11 @@ impl Definer<'_, '_, '_> {
         if site.forwards {
             return Err(Missing::Forwarding);
         }
-        let arguments = site
-            .arguments
-            .registers(&self.module.program.method_arguments);
+        let (program, _) = self.module.set.function(self.source);
+        let arguments = site.arguments.registers(&program.method_arguments);
         match before.effect {
             Some(Effect::Line) => self.line(arguments, before),
             Some(Effect::Direct(body)) => self.direct(pc, site, body, arguments, before),
-            Some(Effect::External { file, function }) => {
-                self.external(pc, site, (file, function), arguments, before)
-            }
             Some(Effect::Clock) => {
                 let value = self.edge(Edge::TimeValue, &[])[0];
                 self.complete_call(site, None, Some((value, Rep::Float64)), before)
@@ -59,30 +61,6 @@ impl Definer<'_, '_, '_> {
             .clone()
             .ok_or(Missing::CalleeNotReached)?;
         let declared = Declared { number, signature, exits };
-        self.invoke(pc, site, declared, arguments, before)
-    }
-
-    /// A direct call of function `function` of file `file`, lowered before this file: its declaration, passed by the
-    /// exporter's signature. A function the exporter declares no lowerable one of refuses.
-    fn external(
-        &mut self,
-        pc: usize,
-        site: Invocation,
-        (file, function): (u32, u32),
-        arguments: impl Iterator<Item = Register> + Clone,
-        before: &Snapshot,
-    ) -> Result<bool, Missing> {
-        let declared = self
-            .module
-            .image
-            .lowered
-            .borrow()
-            .get(file as usize)
-            .and_then(|exporter| exporter.declared.get(function as usize).cloned().flatten())
-            .ok_or(Missing::External { file, function })?;
-        if declared.exits.abrupt.is_some() {
-            return Err(Missing::Throw);
-        }
         self.invoke(pc, site, declared, arguments, before)
     }
 

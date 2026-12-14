@@ -115,16 +115,7 @@ impl Projection for Aot<'_> {
         if !facts.holds(CLOSED_WORLD) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        let files = closed
-            .files()
-            .iter()
-            .map(|file| super::module::FileInput {
-                program: &file.program,
-                stage: (file.realm)(&file.path),
-                linked: file.linked.clone(),
-            })
-            .collect();
-        let object = super::module::object(files, self.target, &closed.entry().path)?;
+        let object = super::module::object(closed, self.target)?;
         certify(Object(object))
             .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
     }

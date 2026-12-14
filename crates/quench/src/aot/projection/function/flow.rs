@@ -30,7 +30,7 @@ impl Definer<'_, '_, '_> {
         register: Register,
         before: &quench_runtime::staged::abstract_frame::Snapshot,
     ) -> Result<(), Missing> {
-        if self.index == self.module.entry {
+        if self.module.is_root(self.index) {
             let status = code::constant(self.builder, types::I32, 0);
             code::ret(self.builder, &[status]);
             return Ok(());

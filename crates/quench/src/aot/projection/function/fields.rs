@@ -29,7 +29,7 @@ impl Definer<'_, '_, '_> {
         let Some(Effect::Field { base, atom, access }) = before.effect else {
             return Ok((None, None));
         };
-        let name = || self.module.program.atoms.get(atom as usize).unwrap_or("?");
+        let name = || self.module.atom_name(atom);
         // The receiver must be a record even when its field has no residual word.
         let records = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object)
             .join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Function));
@@ -111,13 +111,9 @@ impl Definer<'_, '_, '_> {
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
-        // An import is read from its exporter's cell at run time, never a value the build holds whole.
-        if self.module.stage().import_read(self.index, pc as u32).is_some() {
-            return Ok(false);
-        }
         if let Some(Effect::Open(slot)) = before.effect {
-            let program = self.module.program;
-            return Ok(program.function(solved(self.module, self.index)?.source as usize).plain_local(program, usize::from(slot)));
+            let (program, local) = self.module.set.function(solved(self.module, self.index)?.source);
+            return Ok(program.function(local as usize).plain_local(program, usize::from(slot)));
         }
         // Calls can have observable effects even when their result is static.
         let family = instruction.op().staged();
@@ -250,7 +246,7 @@ impl Definer<'_, '_, '_> {
     /// The variable and representation holding field `atom` of `site`'s record (`declare_fields`).
     fn field_variable(&self, site: Site, atom: u32) -> Result<(Variable, Rep), Missing> {
         self.fields.get(&(site, atom)).copied().ok_or_else(|| Missing::NoRegisterField {
-            name: self.module.program.atoms.get(atom as usize).unwrap_or("?").to_owned(),
+            name: self.module.atom_name(atom).to_owned(),
         })
     }
 }
