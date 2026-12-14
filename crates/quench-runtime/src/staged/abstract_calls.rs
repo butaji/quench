@@ -23,8 +23,7 @@ use crate::vm::native_rows::Made;
 
 /// A call as the solve resolves it: the caller and its position, the callee's value or the
 /// function the record names, and the receiver it binds (`None` for a construction's).
-struct Call<'a> {
-    context: super::DecodeContext<'a>,
+struct Call {
     caller: u32,
     at: (u32, u32),
     entry_edge: Option<u32>,
@@ -40,12 +39,12 @@ struct Call<'a> {
 #[cold]
 pub(super) fn realize(
     (stage, calls): (&mut Abstract, &mut Calls),
-    (set, context): (&ProgramSet<'_>, super::DecodeContext<'_>),
+    set: &ProgramSet<'_>,
     (caller, frame): (u32, &mut AbstractFrame),
     (site, array): (Invocation, Option<Register>),
 ) -> Effect {
     let (program, _) = set.function(calls.source(caller));
-    let mut call = Call::at(stage, context, (caller, frame), &site);
+    let mut call = Call::at(stage, (caller, frame), &site);
     let passed = match array {
         Some(register) => stage.listed(frame.slot(register)),
         None => passed(stage, calls, set, (caller, frame), &site),
@@ -97,7 +96,7 @@ fn constructed_effect(
 fn invoke(
     (stage, calls): (&mut Abstract, &mut Calls),
     set: &ProgramSet<'_>,
-    call: Call<'_>,
+    call: Call,
     passed: Passed,
 ) -> Slot {
     if call.known.is_none() && call.callee.ty.is_subtype(Type::NULLISH) {
@@ -121,7 +120,7 @@ fn invoke(
 fn enter(
     (stage, calls): (&mut Abstract, &mut Calls),
     set: &ProgramSet<'_>,
-    (call, this, passed): (&Call<'_>, Slot, &Passed),
+    (call, this, passed): (&Call, Slot, &Passed),
     callees: Vec<u32>,
 ) -> Slot {
     let mut returned = Slot::UNSET;
@@ -147,7 +146,7 @@ fn enter(
 /// for `Object`, its object argument where it may be one; for `Date`, a record holding its time
 /// value, a Number (called, a String).
 #[cold]
-fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Made, &Passed)) -> Slot {
+fn realm_construction(stage: &mut Abstract, call: &Call, (made, passed): (Made, &Passed)) -> Slot {
     // `Date()` called answers a String of the time now, its arguments unread.
     if made == Made::Time && call.this.is_some() {
         return Slot::of_type(Type::language(crate::ValueType::String));
@@ -183,7 +182,7 @@ fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Ma
 fn script_call(
     (stage, calls): (&mut Abstract, &mut Calls),
     set: &ProgramSet<'_>,
-    call: Call<'_>,
+    call: Call,
     passed: Passed,
 ) -> Slot {
     // A call of `null`, `undefined` or nothing at all raises before any callee runs: it hands nothing on.
@@ -203,7 +202,7 @@ fn script_call(
     };
     let this = call.this.unwrap_or_else(|| {
         let record = stage.constructed(call.at, call.callee);
-        let atoms = calls.common_fields(set, call.context, &callees);
+        let atoms = calls.common_fields(set, &callees);
         stage.definite_fields(record, &atoms);
         record
     });
@@ -229,7 +228,7 @@ fn script_call(
 fn native_call(
     (stage, calls): (&mut Abstract, &mut Calls),
     set: &ProgramSet<'_>,
-    call: Call<'_>,
+    call: Call,
     (natives, passed): (&[Native], Passed),
 ) -> Slot {
     let all = |rule: fn(Native) -> bool| natives.iter().all(|native| rule(*native));
@@ -306,7 +305,7 @@ fn native_effect(
 /// A call the solve cannot resolve: its callee, receiver and arguments are handed to code it does
 /// not see (`Abstract::release`), and it returns any word.
 #[cold]
-fn released(stage: &mut Abstract, call: &Call<'_>, passed: &Passed) -> Slot {
+fn released(stage: &mut Abstract, call: &Call, passed: &Passed) -> Slot {
     stage.release([call.callee].into_iter().chain(call.this).chain(passed.values()));
     Slot::ANY
 }

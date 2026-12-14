@@ -143,6 +143,12 @@ impl WideInstruction {
         self.imm
     }
 
+    /// The instruction with its immediate replaced by `imm`, as a set of programs renumbers an atom.
+    #[inline]
+    pub const fn with_imm(self, imm: u32) -> Self {
+        Self { imm, ..self }
+    }
+
     pub(crate) fn set_op(&mut self, op: Op) {
         self.op = op;
     }

@@ -98,7 +98,7 @@ impl Flow<'_> {
         let effect = match (call, self.program.as_mut()) {
             (Some(Effect::Call(site, array)), Some((set, caller, calls))) => Some(realize(
                 (self.stage.get_mut(), calls),
-                (set, self.context),
+                set,
                 (*caller, frame),
                 (site, array),
             )),

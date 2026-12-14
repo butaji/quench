@@ -41,10 +41,12 @@ fn effect(instruction: WideInstruction, context: DecodeContext<'_>) -> Effect {
     }
 }
 
-/// The atoms function `index` stores on `this` on every path before `this` can be observed.
+/// The atoms function `index` stores on `this` on every path before `this` can be observed, as global atoms: its
+/// own file's rows decode it (`ProgramSet::context`, `ProgramSet::instructions`).
 #[cold]
-pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32, context: DecodeContext<'_>) -> Vec<u32> {
-    let code: Vec<WideInstruction> = set.record(index).instructions().collect();
+pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32) -> Vec<u32> {
+    let context = set.context(index);
+    let code: Vec<WideInstruction> = set.instructions(index);
     let effects: Vec<Effect> = code.iter().map(|&instruction| effect(instruction, context)).collect();
     // Forward, a must-analysis: the atoms stored on every path into each pc (`None` before any path reaches it).
     let mut stored: Vec<Option<Vec<u32>>> = vec![None; code.len()];

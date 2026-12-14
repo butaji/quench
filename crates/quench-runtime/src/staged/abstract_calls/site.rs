@@ -1,8 +1,8 @@
 //! Bind a call site once, before its arguments and effects are specialized.
 use super::{Abstract, AbstractFrame, Call, Invocation, Slot};
-use crate::staged::{Callee, DecodeContext, Receiver, abstract_objects::undefined};
+use crate::staged::{Callee, Receiver, abstract_objects::undefined};
 
-impl<'a> Call<'a> {
+impl Call {
     /// A native can invoke the callback repeatedly at one bytecode PC.
     pub(super) fn callback(self, callee: Slot, this: Slot) -> Self {
         Self {
@@ -16,7 +16,6 @@ impl<'a> Call<'a> {
 
     pub(super) fn at(
         stage: &mut Abstract,
-        context: DecodeContext<'a>,
         (caller, frame): (u32, &AbstractFrame),
         site: &Invocation,
     ) -> Self {
@@ -24,7 +23,6 @@ impl<'a> Call<'a> {
             .then(|| receiver_slot(stage, frame, site.receiver));
         let (callee, known) = target(stage, frame, site.callee, this);
         Self {
-            context,
             caller,
             at: frame.at,
             entry_edge: stage.entry_edge(frame.at),

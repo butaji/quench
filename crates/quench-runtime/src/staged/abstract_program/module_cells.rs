@@ -27,21 +27,21 @@ pub fn project_exporting(
     seeds: &[ModuleSeed],
     exports: &[u16],
 ) -> (Vec<Option<Solved>>, Vec<ExportedCell>) {
-    project_exporting_set(stage, &ProgramSet::single(program), context, entry, seeds, exports)
+    project_exporting_set(stage, &ProgramSet::single(program, context), entry, seeds, exports)
 }
 
-/// `project_exporting` over the programs of `set`, solved as one closed world. `context` decodes the entry file.
+/// `project_exporting` over the programs of `set`, solved as one closed world. Each body decodes under its own
+/// file's context (`ProgramSet::context`).
 #[cold]
 pub fn project_exporting_set(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
-    context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
     seeds: &[ModuleSeed],
     exports: &[u16],
 ) -> (Vec<Option<Solved>>, Vec<ExportedCell>) {
     let calls = Calls::new(set.function_count(), true);
-    let (mut solved, cells) = propagate(stage, set, context, entry, calls, seeds, exports);
+    let (mut solved, cells) = propagate(stage, set, entry, calls, seeds, exports);
     scalarize::time_values(stage, set, &mut solved);
     stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
     if stage.scalar_calls {

@@ -237,16 +237,11 @@ impl Calls {
     /// Only constructors need this proof. Decode each reached constructor
     /// once and intersect the guarantees of all its possible targets.
     #[cold]
-    pub(super) fn common_fields(
-        &mut self,
-        set: &ProgramSet<'_>,
-        context: DecodeContext<'_>,
-        callees: &[u32],
-    ) -> Vec<u32> {
+    pub(super) fn common_fields(&mut self, set: &ProgramSet<'_>, callees: &[u32]) -> Vec<u32> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
             let fields = self.prefix[callee as usize]
-                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(set, callee, context));
+                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(set, callee));
             if index == 0 {
                 common.clone_from(fields);
             } else {
@@ -375,19 +370,19 @@ pub fn solve(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
-    solve_set(stage, &ProgramSet::single(program), context, entry)
+    solve_set(stage, &ProgramSet::single(program, context), entry)
 }
 
-/// `solve` over the programs of `set`, solved as one closed world. `context` decodes the entry file.
+/// `solve` over the programs of `set`, solved as one closed world. Each body decodes under its own file's
+/// context (`ProgramSet::context`).
 #[cold]
 pub fn solve_set(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
-    context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
     let calls = Calls::new(set.function_count(), false);
-    propagate(stage, set, context, entry, calls, &[], &[]).0
+    propagate(stage, set, entry, calls, &[], &[]).0
 }
 
 /// One summary per residual body. A Direct effect names its summary, and
@@ -437,7 +432,6 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
 fn propagate(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
-    context: DecodeContext<'_>,
     (entry, mut frame): (u32, AbstractFrame),
     mut calls: Calls,
     seeds: &[ModuleSeed],
@@ -461,11 +455,11 @@ fn propagate(
         let body = bodies[source as usize].get_or_insert_with(|| {
             stage.prepare_scope(set, source as usize);
             let function = set.record(source);
-            Box::new(Body::new(function, context, function.instructions().collect()))
+            Box::new(Body::new(function, set.context(source), set.instructions(source).into()))
         });
         let function = body.solve(
             stage,
-            context,
+            set.context(source),
             (source, entry),
             Some((set, index as u32, &mut calls)),
         );

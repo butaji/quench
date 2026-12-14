@@ -1,6 +1,7 @@
 //! A set of residual programs the abstract solver solves as one closed world, without
 //! concatenating them. Each file keeps its own tables; the set numbers the functions globally
-//! (`function`, `global`) and unifies the atom names across files (`atom`, `names`).
+//! (`function`, `global`), unifies the atom names across files (`atom`, `names`), and gives each
+//! body the decode tables and instructions of its own file (`context`, `instructions`).
 //!
 //! ## Inventory: where the solver reads a `ResidualProgram`
 //!
@@ -17,18 +18,22 @@
 //! and `abstract_program/module_cells.rs`.
 //! - Not routed: `abstract_modules.rs` `local_slots` reads one file's own root (`functions.first()`) for
 //!   its module records, which are per file (F).
-//! - Closure allocations: `Allocation::in_set` (`allocation.rs`), applied where `abstract_flow.rs`
+//! - Closure allocations: `Allocation::in_set` (`allocation.rs`), applied where `abstract_flow/rows.rs`
 //!   `decoded` decodes a row, maps `Allocation::Closure { function }` to `sibling(source, function)`.
-//!   The interpreter's `protocol_literals.rs` (`LiteralStep::Closure`) keeps the local id: the solver
-//!   never reaches it, since `MakeClosure` decodes through `Decoder::Literal` (`Allocation::decode`).
 //!
-//! ### B. Constant pool (program-global; instructions carry pool indices). NOT ROUTED
-//! - `program.constants.iter()`, `abstract_keys.rs:36` (`string_keys`): the pool index is the key.
-//! - `program.constants.iter().position` / `.get`, `abstract_host.rs:165,262`. The host's literal
-//!   names (`bare.strings`) are the entry file's constants; a row of another file reads its own pool.
-//! - `program.constants.get`, `abstract_host/numbers.rs:84`, `abstract_objects/host_calls.rs:126`.
-//! - `DecodeContext::constant` (`abstract_flow.rs`): the constants come from the caller, which
-//!   builds the context outside the solver (`DecodeContext::of` carries none).
+//! ### B. Decode tables (per file; a body decodes under its own file's). ROUTED
+//! - `context(global)` is the decode context of a global function: its file's method sites and its
+//!   file's constants (`Constant::from_pool` of its own pool, or the caller's for `single`). The solver
+//!   takes each body's context from here (`abstract_program.rs` `propagate`, `common_fields`,
+//!   `receiver_prefix`), so `DecodeContext::constant` and `DecodeContext::method_site` read the owning file.
+//! - `instructions(global)` numbers each atom immediate (`Op::immediate_names_atom`) globally, so every
+//!   decoded row yields global atoms: field and name atoms, and the `Effect::Store(atom)` of
+//!   `abstract_prefix.rs`. The method sites' atoms and receiver paths are numbered the same way.
+//! - NOT ROUTED: string constants. A string value is identified by its pool index (`Constant::text`)
+//!   alone, so a string of a non-entry file is not told apart from the entry's:
+//!   `abstract_keys.rs` `string_keys` (built from the entry in `Objects::of`, `abstract_objects/store.rs`),
+//!   `abstract_arith.rs:115`, and the host reads of `program.constants` in `abstract_host.rs`,
+//!   `abstract_host/numbers.rs` and `abstract_objects/host_calls.rs`.
 //!
 //! ### C. Atom table (program-global names; records carry atom ids)
 //! - `program.atoms.iter()`, `abstract_objects/store.rs` (`Objects::of`, the name table): ROUTED,
@@ -37,28 +42,20 @@
 //!   read through `ProgramSet::atom(file, local)`, and each root's slot rules come from its file.
 //! - Host bindings (`abstract_host.rs` `bind_globals`): ROUTED. A header's name is read through
 //!   `ProgramSet::atom(file, local)`, and a body is its file's root's child.
-//! - NOT ROUTED: `abstract_modules.rs:366` (a root's local names, per file, see F); the atoms of
-//!   `root_slot_rule` are per file (routed through scopes above).
-//! - NOT ROUTED: atoms read through a row's own file. The solver decodes every body with the one
-//!   `DecodeContext` the caller gives (the entry file's): field sites' atoms (`results.rs`
-//!   `RegisterMasks::of`), method sites (`DecodeContext::method_sites`), the `Effect::Store(atom)` of
-//!   `abstract_prefix.rs`, and `Function::name` / `local_atoms` of a non-entry record. Each needs the
-//!   owning file at the read, which the context does not carry.
-//! - NOT ROUTED: string keys (`abstract_keys.rs` `string_keys`, `abstract_arith.rs:115`): indexed by
-//!   the constant index of the owning file.
+//! - Object literal keys (`store.rs` `Objects::literals`): ROUTED through `ProgramSet::atom`.
+//! - Field sites (`program.field_sites`, `abstract_flow/results.rs` `dead_after`): the solver reads no
+//!   atom of them; liveness reads only their registers, from the body's own file.
+//! - NOT ROUTED: `abstract_modules.rs:366` (a root's local names, per file, see F).
 //!
 //! ### D. Site and argument tables (program-global; instructions carry indices)
 //! - `program.object_sites`, `abstract_objects/store.rs` (`Objects::literals`): ROUTED. Each file's
 //!   object sites follow the previous file's (`object_site`), and `Allocation::in_set` globalizes the
 //!   sites of an object row.
-//! - `program.field_sites`, `abstract_flow/results.rs` (`RegisterMasks::of`): NOT ROUTED (see C).
-//! - `program.superinstructions`, `abstract_flow/results.rs` (`RegisterMasks::of`): NOT ROUTED.
 //! - `program.method_arguments`, 6 reads. ROUTED for the calling function: `abstract_calls.rs` (`passed`)
 //!   reads the window from the caller's own file, `set.function(source).0`, and `realize` hands that file
 //!   to the host rows: `abstract_host/numbers.rs`, `abstract_objects/host_calls.rs`,
 //!   `abstract_objects/delegation.rs`. A window is a range into its own file's table.
-//! - `program.method_sites`: no direct read in the solver set; it enters through
-//!   `DecodeContext::of` (`decode.rs`), built by callers (see C).
+//! - `program.superinstructions`, `abstract_flow/results.rs` (`RegisterMasks::of`): the body's own file.
 //! - `program.regexp_literal_sites`, `program.cache_sites`: not read by the solver set.
 //!
 //! ### E. Per-program scalars (must agree across the set)
@@ -73,23 +70,21 @@
 //!
 //! ### G. Entry points
 //! - Set-based: `Abstract::bind_program`, `Bindings::of`, `Objects::of`, `Scopes::of`, `bind_globals`,
-//!   `solve_set`, `project_exporting_set`, and `propagate`; `Body::solve` and the `program` slot of
-//!   `abstract_flow.rs` / `results.rs` carry `Option<(&ProgramSet, u32, &mut Calls)>`.
+//!   `solve_set`, `project_exporting_set`, and `propagate`. The set carries the entry file's decode
+//!   context (the caller's, for `single`; the file's own pool, for `new`).
 //! - Single-program wrappers, unchanged for callers: `solve`, `project`, `project_seeded` and
-//!   `project_exporting`, each building `ProgramSet::single(program)` once.
-//! - Host rows take the caller's own file as `&ResidualProgram` (constants, argument windows).
+//!   `project_exporting`, each building `ProgramSet::single(program, context)` once.
 //!
 //! ### Counts
 //! Routed through the set: 19 of the 20 function-table reads (the twentieth, `abstract_modules.rs`,
-//! reads one file's own root for its module records), and the 6 `method_arguments` windows. Closure
-//! allocations and object-site allocations are globalized at decode. Scopes, host bindings and the
-//! object literals read per file. Not routed: the constant pool (5 reads), the row-scoped atoms and
-//! string keys (C), and the module records (F).
+//! reads one file's own root for its module records), the 6 `method_arguments` windows, and the decode
+//! tables and atoms of every row. Not routed: the string constants (B) and the module records (F).
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::{Constant, DecodeContext};
 use crate::ResidualProgram;
-use crate::bytecode::{Function, FunctionHeader};
+use crate::bytecode::{Function, FunctionHeader, MethodSite, ReceiverPath, WideInstruction};
 
 /// Why several programs cannot be solved as one closed world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +92,9 @@ pub enum SetError {
     /// File `file` keys its dynamic properties by a rule the entry file does not.
     KeyRule { file: usize },
 }
+
+/// The constant each pool index of a file types, as the file's rows decode it (`DecodeContext::constant_at`).
+type ConstantAt<'a> = Box<dyn Fn(usize) -> Option<Constant> + 'a>;
 
 /// Several residual programs, numbered as one. A file's functions and object sites follow the
 /// previous file's, and a file's atoms are unified by name with the atoms of the files before it.
@@ -110,42 +108,63 @@ pub struct ProgramSet<'a> {
     names: Vec<Rc<str>>,
     /// Per file, each local atom's global atom.
     atoms: Vec<Vec<u32>>,
+    /// Per file, its method sites with their atoms global, as its rows decode them.
+    method_sites: Vec<Vec<MethodSite>>,
+    /// Per file, the constant each pool index types.
+    constants: Vec<ConstantAt<'a>>,
 }
 
 impl<'a> ProgramSet<'a> {
     /// The set of `files`, in order. One key rule serves the whole solve, so every file must share
-    /// the entry file's.
+    /// the entry file's. Each file's constants are its own pool's (`Constant::from_pool`).
+    #[cfg(not(stencil_build))]
     pub fn new(files: Vec<&'a ResidualProgram>) -> Result<Self, SetError> {
         let rule = files.first().map(|program| program.key_rule);
-        match files.iter().position(|program| Some(program.key_rule) != rule) {
-            Some(file) => Err(SetError::KeyRule { file }),
-            None => Ok(Self::build(files)),
+        if let Some(file) = files.iter().position(|program| Some(program.key_rule) != rule) {
+            return Err(SetError::KeyRule { file });
         }
+        let sites = files.iter().map(|&program| DecodeContext::of(program).method_sites).collect();
+        let constants = files.iter().map(|&program| pool(program)).collect();
+        Ok(Self::build(files, sites, constants))
     }
 
-    /// A set of one program, whose global ids and atoms are its own.
-    pub fn single(program: &'a ResidualProgram) -> Self {
-        Self::build(vec![program])
+    /// A set of one program, whose global ids and atoms are its own. Its rows decode under `context`,
+    /// the caller's tables unchanged.
+    pub fn single(program: &'a ResidualProgram, context: DecodeContext<'a>) -> Self {
+        let constants: ConstantAt<'a> = Box::new(move |index| context.constant(index));
+        Self::build(vec![program], vec![context.method_sites], vec![constants])
     }
 
-    /// The numbering of `files`, which the constructors have checked.
-    fn build(files: Vec<&'a ResidualProgram>) -> Self {
+    /// The numbering of `files`, which the constructors have checked. `sites` and `constants` hold
+    /// each file's method sites and constants, in file order.
+    fn build(
+        files: Vec<&'a ResidualProgram>,
+        sites: Vec<&'a [MethodSite]>,
+        constants: Vec<ConstantAt<'a>>,
+    ) -> Self {
         let mut bases = Vec::with_capacity(files.len());
         let mut object_bases = Vec::with_capacity(files.len());
-        let (mut functions, mut sites) = (0u32, 0u32);
+        let (mut functions, mut objects) = (0u32, 0u32);
         for program in &files {
             bases.push(functions);
-            object_bases.push(sites);
+            object_bases.push(objects);
             functions += program.function_count() as u32;
-            sites += program.object_sites.len() as u32;
+            objects += program.object_sites.len() as u32;
         }
         let (names, atoms) = unify_atoms(&files);
+        let method_sites: Vec<Vec<MethodSite>> = sites
+            .iter()
+            .zip(&atoms)
+            .map(|(file_sites, map)| file_sites.iter().map(|site| global_site(site, map)).collect())
+            .collect();
         Self {
             files,
             bases,
             object_bases,
             names,
             atoms,
+            method_sites,
+            constants,
         }
     }
 
@@ -188,6 +207,38 @@ impl<'a> ProgramSet<'a> {
         file.functions[local as usize].header()
     }
 
+    /// The decode context of global function `global`: its file's method sites and constants, the
+    /// tables its rows decode against.
+    pub fn context(&self, global: u32) -> DecodeContext<'_> {
+        let file = self.file(global);
+        DecodeContext {
+            constants: &[],
+            constant_at: Some(&*self.constants[file]),
+            method_sites: self.method_sites[file].as_slice(),
+        }
+    }
+
+    /// The instructions of global function `global`, with each atom immediate numbered as the set
+    /// numbers its file's atoms, so a decode of them names global atoms.
+    pub fn instructions(&self, global: u32) -> Vec<WideInstruction> {
+        let file = self.file(global);
+        let (program, local) = self.function(global);
+        program
+            .function(local as usize)
+            .instructions()
+            .map(|instruction| self.renumber(file, instruction))
+            .collect()
+    }
+
+    /// `instruction`, its atom immediate (where it names one) replaced by the global atom of file `file`.
+    fn renumber(&self, file: usize, instruction: WideInstruction) -> WideInstruction {
+        if instruction.op().immediate_names_atom(instruction.b()) {
+            instruction.with_imm(self.atom(file, instruction.imm()))
+        } else {
+            instruction
+        }
+    }
+
     /// The global id of function `local` of the file that defines global function `global`.
     pub fn sibling(&self, global: u32, local: u32) -> u32 {
         global - self.function(global).1 + local
@@ -211,6 +262,23 @@ impl<'a> ProgramSet<'a> {
     /// The global atom names, by global atom.
     pub fn names(&self) -> &[Rc<str>] {
         &self.names
+    }
+}
+
+/// The constants of `program`, each pool index typed as `Constant::from_pool` types it.
+#[cfg(not(stencil_build))]
+fn pool(program: &ResidualProgram) -> ConstantAt<'_> {
+    Box::new(move |index| Constant::from_pool(program, index))
+}
+
+/// `site` with the atoms it names (its own, and its receiver path's) as the set numbers them, through
+/// `atoms`, its file's atom map.
+fn global_site(site: &MethodSite, atoms: &[u32]) -> MethodSite {
+    let path = site.receiver_path.get().map(|(atom, cache)| (atoms[atom as usize], cache));
+    MethodSite {
+        atom: atoms[site.atom as usize],
+        receiver_path: ReceiverPath::from(path),
+        ..*site
     }
 }
 

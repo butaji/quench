@@ -67,7 +67,7 @@ pub(super) fn external_effect(stage: &Abstract, callee: Slot) -> Option<Effect> 
 /// A call the solve cannot enter: an external function's call is released as any other, and answers what
 /// its exporter proved it returns (`Abstract::external_returned`).
 #[cold]
-pub(super) fn external_or_released(stage: &mut Abstract, call: &Call<'_>, passed: &Passed) -> Slot {
+pub(super) fn external_or_released(stage: &mut Abstract, call: &Call, passed: &Passed) -> Slot {
     let returned = stage.external_returned(call.callee);
     let answer = released(stage, call, passed);
     returned.unwrap_or(answer)
