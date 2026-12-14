@@ -29,6 +29,7 @@ impl Heap {
             (ArenaKind::PromiseRecords, self.promise_records.image_bytes()),
             (ArenaKind::IteratorRecords, self.iterator_records.image_bytes()),
             (ArenaKind::SymbolRecords, self.symbol_records.image_bytes()),
+            (ArenaKind::SmallStringRecords, self.small_strings.image_bytes()),
         ];
         writer.arena_sections(self.side_arenas(), &images);
         write_rare_table(writer, &self.extras_arena)?;
@@ -111,11 +112,8 @@ impl Heap {
         })?;
         write_image_index(writer, &self.symbol_records);
         write_image_index(writer, &self.string_records);
-        // Every small string was written out above: each is kept as its text.
-        write_records(writer, &self.small_strings, |writer, record| {
-            let _: () = record.written_text().write_snapshot(writer);
-            Ok(())
-        })?;
+        // Every small string was written out above, so each record names its text's run.
+        write_image_index(writer, &self.small_strings);
         Ok(())
     }
 
@@ -233,11 +231,7 @@ impl Heap {
         read_image_index(reader, &mut heap.symbol_records, &images.symbols)?;
         heap.string_parts.get_mut().clear();
         read_image_index(reader, &mut heap.string_records, &images.strings)?;
-        read_records(reader, &mut heap.small_strings, |reader| {
-            Ok(small_strings::SmallParts::written(JsString::read_snapshot(
-                reader,
-            )?))
-        })?;
+        read_image_index(reader, &mut heap.small_strings, &images.small)?;
         Ok(())
     }
 
@@ -387,6 +381,7 @@ struct RecordSections {
     promises: ArenaSection,
     iterators: ArenaSection,
     symbols: ArenaSection,
+    small: ArenaSection,
 }
 
 impl RecordSections {
@@ -400,6 +395,7 @@ impl RecordSections {
             promises: take_section(sections, ArenaKind::PromiseRecords)?,
             iterators: take_section(sections, ArenaKind::IteratorRecords)?,
             symbols: take_section(sections, ArenaKind::SymbolRecords)?,
+            small: take_section(sections, ArenaKind::SmallStringRecords)?,
         })
     }
 }

@@ -61,8 +61,8 @@ pub(super) struct ParallelSweepResult {
 /// The string family's sweep in a full collection, run on a mark-pool worker while the
 /// collector sweeps the other families (`collect_with_object_roots`). It touches only the
 /// string records, the small strings and `StringAtoms`, which no other family's sweep reads. A dead
-/// string's run is not freed here: the worker lists it, and the collector returns it to its arena
-/// (`StringArenas::release`) once the sweep joins, so no worker writes an arena.
+/// string's run, flat or small, is not freed here: the worker lists it, and the collector returns it
+/// to its arena (`StringArenas::release`) once the sweep joins, so no worker writes an arena.
 pub(super) struct StoppedStringSweep<'a> {
     pub(super) records: &'a mut StringRecordSpace,
     pub(super) parts: &'a mut string_parts::StringParts,
@@ -78,23 +78,17 @@ pub(super) struct StringSweepOutput {
     /// Units of the surviving strings, summed by full sweeps only.
     pub(super) live_bytes: usize,
     pub(super) dead_bytes: usize,
-    /// Dead small strings holding a written text, for the collector thread to drop.
-    pub(super) rc_small: Vec<SmallParts>,
-    /// Dead flat texts, whose runs the collector releases to their arenas after the join.
+    /// Dead texts, flat and small, whose runs the collector releases to their arenas after the join.
     pub(super) dead_texts: Vec<crate::staged::string_layout::StringText>,
 }
 
 // SAFETY: the job holds exclusive borrows of the string records, small strings and atoms, which
 // no other code reads until the scope joins, with the mutator stopped. It writes no arena: the
-// runs it kills are listed in `dead_texts` and released by the collector after the join. On a worker
-// it drops only small strings whose drop writes no reference count (`SmallParts::drop_is_local`),
-// so no count is written off the collector thread.
+// runs it kills are listed in `dead_texts` and released by the collector after the join.
 unsafe impl Send for StoppedStringSweep<'_> {}
-// SAFETY: as above; `rc_small` is only moved across the join, never touched on the worker.
-unsafe impl Send for StringSweepOutput {}
 
 impl StoppedStringSweep<'_> {
-    pub(super) fn run(self, on_worker: bool) -> StringSweepOutput {
+    pub(super) fn run(self) -> StringSweepOutput {
         let mut out = StringSweepOutput::default();
         let atoms = self.atoms;
         let parts = self.parts;
@@ -119,9 +113,7 @@ impl StoppedStringSweep<'_> {
                     RecordSweep::Keep(_, parts) => out.live_bytes += parts.text_bytes(),
                     RecordSweep::Dead(_, parts) => {
                         out.dead_bytes += parts.text_bytes();
-                        if on_worker && !parts.drop_is_local() {
-                            out.rc_small.push(parts);
-                        }
+                        out.dead_texts.extend(parts.text());
                     }
                 });
         out.live = live + small_live;

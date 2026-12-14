@@ -269,6 +269,9 @@ pub(crate) enum ArenaKind {
     IteratorRecords,
     /// The symbol record space's records, verbatim (`records::image`).
     SymbolRecords,
+    /// The small string record space's records, verbatim (`records::image`): each names its
+    /// text's run in the Latin-1 arena.
+    SmallStringRecords,
     /// Object extras: the out-of-line parts of an object record.
     Extras,
     /// Array element backings.

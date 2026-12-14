@@ -136,8 +136,6 @@ impl Heap {
         let string_worker = self.string_sweep_worker(full);
         let (mut string_out, records_live) =
             self.sweep_beside_strings(string_worker, flags, lists, live_payload_bytes);
-        // The small strings that share an `Rc` die on the collector thread.
-        drop(std::mem::take(&mut string_out.rc_small));
         for text in std::mem::take(&mut string_out.dead_texts) {
             self.string_arenas.release(text);
         }
@@ -253,11 +251,11 @@ fn sweep_on_worker(
     match string_worker {
         Some(pool) => pool.in_place_scope(|scope| {
             let out = &mut *string_out;
-            scope.spawn(move |_| *out = strings.run(true));
+            scope.spawn(move |_| *out = strings.run());
             records.sweep_all()
         }),
         None => {
-            *string_out = strings.run(false);
+            *string_out = strings.run();
             records.sweep_all()
         }
     }

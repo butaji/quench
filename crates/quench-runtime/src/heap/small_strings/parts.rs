@@ -1,8 +1,11 @@
-//! The parts of a small string: its string ids and Numbers in 12 bytes, and the text
-//! a written one owns (`WRITTEN`).
+//! The parts of a small string: its string ids and Numbers in 12 bytes, and, once written, the
+//! run of its text in the Latin-1 arena (`WRITTEN`). The record holds no address, so it is
+//! `Relocatable` and a snapshot keeps the space as an image.
 
 use super::records::STRING_RECORD_CAPACITY;
 use super::*;
+use crate::heap::side_arena::Relocatable;
+use crate::staged::string_layout::{KIND_ASCII, StringText};
 use crate::vm::wtf16::MAX_PARTS;
 
 /// The bits of `SmallParts::head` and `tail` that hold a string id.
@@ -27,35 +30,37 @@ const SHAPE_WIDE_LAST: u32 = 5;
 /// around the Number, which may be any double, in `tail` (low) and `extra`.
 const SHAPE_WIDE_MIDDLE: u32 = 6;
 /// `SmallParts::head`'s flag once the text has been made: the bits below it hold the text's
-/// length, and `tail` (low) with `extra` one word (`written_word`): the address `Rc::into_raw`
-/// gave for its storage over `VIEW_BITS`, and below them the slot of its latest view
-/// (`SmallViews`), which may be stale.
+/// length, `tail` holds the text's run in the Latin-1 arena (`StringArenas`), and `extra` the
+/// slot of its latest view (`SmallViews`), which may be stale.
 const WRITTEN: u32 = 1 << 31;
-/// Bits of the written word holding the view slot.
-const VIEW_BITS: u32 = 19;
-pub(super) const VIEW_MASK: u64 = (1 << VIEW_BITS) - 1;
-/// No view yet, or a slot the word cannot hold.
-pub(super) const NO_VIEW: u32 = VIEW_MASK as u32;
-/// Low bits a text storage address always has clear (its `Rc` is word aligned).
-const TEXT_ALIGN_BITS: u32 = 3;
+/// No view yet.
+pub(super) const NO_VIEW: u32 = u32::MAX;
 /// The index of a string of three parts' last part, and the two-text count of a string of parts.
 const LAST_PART_INDEX: usize = 2;
 const TWO_TEXTS: usize = 2;
 const _: () =
     assert!(STRING_RECORD_CAPACITY as u32 <= NO_TEXT && SHAPE_WIDE_MIDDLE << SHAPE_SHIFT < WRITTEN);
-const _: () = assert!(VIEW_COLLECTION_LIMIT < NO_VIEW && 48 - TEXT_ALIGN_BITS + VIEW_BITS <= 64);
+const _: () = assert!(VIEW_COLLECTION_LIMIT < NO_VIEW);
 
 /// The parts of a string of parts (`Parts`: two or three, at most one a Number) in 12 bytes:
 /// string ids in `head` (below its shape) and `tail`, and a third id or an int32 Number in
 /// `extra`; a Number beside one string may be any double, in `tail` and `extra`. Once read, the
-/// record owns its text instead (`WRITTEN`).
+/// record names its text's run instead (`WRITTEN`).
 #[repr(C)]
 pub struct SmallParts {
     head: u32,
-    pub(super) tail: u32,
+    tail: u32,
     extra: u32,
 }
 const _: () = assert!(size_of::<SmallParts>() == 12);
+
+// SAFETY: `SmallParts` is three `u32`s in `repr(C)`, with no padding and no drop glue: it owns
+// nothing, and its written text is a run of the Latin-1 arena that the sweep releases (`text`).
+// Every bit pattern is a valid record. It holds no address: an unwritten record names its
+// template by index (`SmallTemplates`), which only the templates of a heap hold, so a snapshot
+// writes every small string out first (`write_out_all_strings`) and the image holds only written
+// records, each naming its run by id.
+unsafe impl Relocatable for SmallParts {}
 
 impl SmallParts {
     /// The record of the parts of a `Parts` string: its string ids in order, the first `texts`
@@ -125,24 +130,19 @@ impl SmallParts {
         }
     }
 
-    /// A record that owns `text`, already made (`WRITTEN`).
-    pub(in crate::heap) fn written(text: JsString) -> Self {
-        let text = text.into_shared_ascii();
-        let length = u32::try_from(text.len())
-            .ok()
-            .filter(|length| length & WRITTEN == 0)
-            .expect("a short text");
-        let address = Rc::into_raw(text).cast::<u8>() as u64;
-        debug_assert!(address.trailing_zeros() >= TEXT_ALIGN_BITS && address >> 48 == 0);
-        let word = address >> TEXT_ALIGN_BITS << VIEW_BITS | u64::from(NO_VIEW);
+    /// A record that names `text`, already made (`WRITTEN`): a flat ASCII run of the Latin-1 arena
+    /// (`StringArenas::store`), which the record owns and the sweep releases.
+    pub(in crate::heap) fn written(text: StringText) -> Self {
+        debug_assert!(text.kind == KIND_ASCII && !text.is_rope());
+        assert!(text.len < WRITTEN, "a short text");
         Self {
-            head: WRITTEN | length,
-            tail: word as u32,
-            extra: (word >> u32::BITS) as u32,
+            head: WRITTEN | text.len,
+            tail: text.run,
+            extra: NO_VIEW,
         }
     }
 
-    /// `tail` and `extra` as one word: a wide Number's bits, or a written text's address and view.
+    /// `tail` and `extra` as one word: a wide Number's bits.
     #[inline(always)]
     fn word(&self) -> u64 {
         u64::from(self.tail) | u64::from(self.extra) << u32::BITS
@@ -151,7 +151,13 @@ impl SmallParts {
     /// The slot of a written record's latest view, possibly stale (`NO_VIEW` for none).
     #[inline(always)]
     pub(super) fn view_slot(&self) -> u32 {
-        (self.word() & VIEW_MASK) as u32
+        self.extra
+    }
+
+    /// Names `slot` as the latest view of a written record, a hint (`view_slot`).
+    #[inline(always)]
+    pub(super) fn set_view_slot(&mut self, slot: u32) {
+        self.extra = slot.min(NO_VIEW);
     }
 
     /// Whether its text has been made.
@@ -160,29 +166,12 @@ impl SmallParts {
         self.head & WRITTEN != 0
     }
 
-    /// Whether dropping it writes no reference count: it holds no text yet (a written
-    /// text's `Rc` may have been cloned out through a view).
-    pub(in crate::heap) fn drop_is_local(&self) -> bool {
-        !self.is_written()
-    }
-
-    /// Its text's storage, once made, still owned by the record.
+    /// The run of its text, once made: the text the record owns, released by the sweep when the
+    /// record dies (`StringArenas::release`).
     #[inline(always)]
-    pub(super) fn text(&self) -> Option<ManuallyDrop<Rc<str>>> {
-        self.is_written().then(|| {
-            let address = (self.word() >> VIEW_BITS) << TEXT_ALIGN_BITS;
-            let bytes = std::ptr::slice_from_raw_parts(
-                address as *const u8,
-                (self.head & !WRITTEN) as usize,
-            );
-            // SAFETY: `written` kept this storage's `Rc::into_raw`, and the record still owns it.
-            ManuallyDrop::new(unsafe { Rc::from_raw(bytes as *const str) })
-        })
-    }
-
-    /// A string of its text, which it has; for a snapshot.
-    pub(in crate::heap) fn written_text(&self) -> JsString {
-        JsString::from_shared_text(&self.text().expect("the small string was written out"))
+    pub(in crate::heap) fn text(&self) -> Option<StringText> {
+        self.is_written()
+            .then(|| StringText::flat(KIND_ASCII, self.head & !WRITTEN, self.tail))
     }
 
     /// Bytes of its text, once made: what the payload ledger counts.
@@ -238,10 +227,3 @@ impl SmallParts {
     }
 }
 
-impl Drop for SmallParts {
-    fn drop(&mut self) {
-        if let Some(text) = self.text() {
-            drop(ManuallyDrop::into_inner(text));
-        }
-    }
-}

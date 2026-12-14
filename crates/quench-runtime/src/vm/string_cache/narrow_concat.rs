@@ -156,7 +156,7 @@ impl Vm {
                 super::super::wtf16::Units::Ascii(bytes)
                 | super::super::wtf16::Units::Latin1(bytes),
             )) => put_text(out, at, bytes),
-            Some(crate::heap::FlatText::Small(small)) => put_text(out, at, small.as_bytes()),
+            Some(crate::heap::FlatText::Small(small)) => put_text(out, at, small),
             _ => unreachable!("`narrow_part_len` measured this part as flat ASCII or Latin-1"),
         }
     }
