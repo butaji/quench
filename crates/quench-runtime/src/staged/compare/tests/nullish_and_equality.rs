@@ -132,7 +132,7 @@ fn a_loose_nullish_test_holds_for_both_nullish_values_and_leaves_a_cell_that_may
                 matches!(step, Step::Control(edge) if edge == if equal { Edge::Following } else { Edge::Target }),
                 "{value:?}"
             );
-            assert_eq!(frame.refined, [(0, Type::NULLISH, Edge::Following)]);
+            assert_refined_edges(&frame, Type::NULLISH, Edge::Following);
         }
         let mut frame = Probe::of(&[cell, Value::NULL]);
         assert!(matches!(
@@ -177,10 +177,14 @@ fn a_type_that_decides_a_nullish_test_folds_it() {
         nullish_test(ValueType::Null, true, false),
         false,
     );
+    assert_refined_edges(&frame, Type::language(ValueType::Null), Edge::Target);
+}
+
+fn assert_refined_edges(frame: &Probe, matched: Type, equal: Edge) {
+    let other = if equal == Edge::Target { Edge::Following } else { Edge::Target };
     assert_eq!(
-        frame.refined.len(),
-        1,
-        "an undecided type is tested by its tag"
+        frame.refined,
+        [(0, matched, equal), (0, matched.complement_languages(), other)]
     );
 }
 
@@ -279,11 +283,7 @@ fn assert_strict_nullish_edges(expected: ValueType, constant: Value) {
             } else {
                 Edge::Following
             };
-            assert_eq!(
-                frame.refined,
-                [(0, Type::language(expected), equal_edge)],
-                "the equal edge carries the exact type"
-            );
+            assert_refined_edges(&frame, Type::language(expected), equal_edge);
             assert!(frame.calls.is_empty());
         }
     }

@@ -11,6 +11,14 @@ use crate::vm::operations::{
     NumberRelation, NumberUnary, PartialOrderStage, int32_bitwise_bits,
 };
 
+/// What the row established about a completed operand pair. An int32 operation
+/// needs no feedback. A widened result can come from two int32s on overflow.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OperandObservation {
+    Widened,
+    GeneralComparison,
+}
+
 /// The representation both operands and the result of a Number operation have.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Domain {

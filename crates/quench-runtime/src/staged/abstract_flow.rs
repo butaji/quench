@@ -45,11 +45,11 @@ pub struct Solved {
 pub fn solve_open(
     stage: &mut Abstract,
     function: &crate::bytecode::Function,
+    code: &[WideInstruction],
     context: DecodeContext<'_>,
     (index, entry): (u32, AbstractFrame),
 ) -> Solved {
-    let code: Vec<WideInstruction> = function.instructions().collect();
-    solve_code(stage, function, &code, context, (index, entry), None)
+    solve_code(stage, function, code, context, (index, entry), None)
 }
 
 /// The solve runs once per compilation, off the per-operation path (`#[cold]` here and on the

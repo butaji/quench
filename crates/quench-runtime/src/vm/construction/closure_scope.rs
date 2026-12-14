@@ -1,9 +1,5 @@
-//! A closure of a function over the scope chain of the activation making it: the `with` objects
-//! it captures past those its environment carries, its prototype object, and its `length`,
-//! `name` and `prototype` properties, defined one by one the first time and under the recorded
-//! shapes after (`ClosureShapes`).
+//! Closure creation from a shared function layout and the prototype required by the declaration.
 use super::*;
-
 
 /// What a closure of function `id` in `realm` is made of apart from its environment.
 struct ClosureParts {
@@ -17,8 +13,13 @@ struct ClosureParts {
     plan_name: Option<Atom>,
     /// Neither async, a generator nor a class constructor: its properties take the recorded shapes.
     ordinary: bool,
-    /// The `ClosureShapes` slot of its kind: whether it has a prototype object.
-    shapes_key: usize,
+}
+
+/// Shapes for the function and, when present, its prototype's constructor backlink.
+#[derive(Clone, Copy)]
+struct ClosureLayout {
+    shape: u32,
+    backlink: Option<u32>,
 }
 
 impl Vm {
@@ -42,21 +43,21 @@ impl Vm {
         }
         let env = self.with_scope_environment(env, with_objects);
         let parts = self.closure_parts(plan, id, realm);
-        let recorded_shapes = self.shape.closure[parts.shapes_key].filter(|_| parts.ordinary);
-        let (function, named_shape) = self.alloc_closure(&parts, env, recorded_shapes);
-        // A class constructor's closure is a class evaluation, which makes the class's private
-        // homes: the closure and its prototype object. No template makes one: only an ordinary
-        // closure records its shapes.
+        let layout = self.closure_layout(&parts);
+        let (function, named_shape) = self.alloc_closure(&parts, env, layout);
         if plan.is_class_constructor {
             self.note_class_evaluation(id, function, parts.prototype);
         }
         self.record_top_level_closure(p, plan, id, function);
-        match recorded_shapes {
-            Some(shapes) => {
-                let template_shape = named_shape.filter(|_| plain_scope);
-                self.complete_recorded_closure(p, function, plan, &parts, (shapes, template_shape));
+        if let Some(ClosureLayout { backlink, .. }) = layout {
+            if let (Some(prototype), Some(shape)) = (parts.prototype, backlink) {
+                self.heap.property_add(prototype, function, shape);
             }
-            None => self.define_closure_properties(function, plan, &parts)?,
+            if plain_scope {
+                self.store_closure_template(p, plan, &parts, backlink, named_shape);
+            }
+        } else {
+            self.finish_closure_prototype(function, plan, &parts)?;
         }
         Ok(function)
     }
@@ -133,7 +134,6 @@ impl Vm {
             name_value,
             plan_name,
             ordinary: !plan.is_async && !plan.is_generator && !plan.is_class_constructor,
-            shapes_key: usize::from(prototype.is_some()),
         }
     }
 
@@ -162,41 +162,47 @@ impl Vm {
         self.heap.alloc_object(Self::empty_object(parent))
     }
 
-    /// The closure of `parts` over `env`, and the shape its own properties are named under where
-    /// `recorded_shapes` made it finished: an ordinary closure's own properties and its
-    /// prototype's `constructor` take the shapes the first one recorded, and a recorded closure
-    /// is allocated finished (`finished_closure_object`), its `length`, `name` and `prototype` as
-    /// the adds would leave them. Every other closure defines them one by one.
+    fn closure_layout(&self, parts: &ClosureParts) -> Option<ClosureLayout> {
+        if !parts.ordinary {
+            return None;
+        }
+        let shapes = &self.shape.closure;
+        if parts.prototype.is_some() {
+            let (shape, backlink) = shapes.constructor?;
+            Some(ClosureLayout {
+                shape,
+                backlink: Some(backlink),
+            })
+        } else {
+            Some(ClosureLayout {
+                shape: shapes.info?,
+                backlink: None,
+            })
+        }
+    }
+
     fn alloc_closure(
         &mut self,
         parts: &ClosureParts,
         env: Value,
-        recorded_shapes: Option<ClosureShapes>,
-    ) -> (Value, Option<u32>) {
-        let finished = recorded_shapes.map(|shapes| match (parts.prototype, shapes.prototype) {
-            (Some(prototype), Some((with_prototype, _))) => (with_prototype, Some(prototype)),
-            _ => (shapes.name, None),
-        });
-        let mut named_shape = None;
-        let object = match finished {
-            Some((shape, own_prototype)) => {
-                let named = self
-                    .function_name_shape(shape, parts.plan_name.unwrap_or(self.atom.runtime.empty));
-                named_shape = Some(named);
-                self.finished_closure_object(
-                    parts.function_object_prototype,
-                    named,
-                    [parts.length_value, parts.name_value],
-                    own_prototype,
-                )
+        layout: Option<ClosureLayout>,
+    ) -> (Value, u32) {
+        let (shape, prototype) = match layout {
+            Some(ClosureLayout { shape, .. }) => {
+                let name = parts.plan_name.unwrap_or(self.atom.runtime.empty);
+                (self.function_name_shape(shape, name), parts.prototype)
             }
-            None => Self::empty_object(parts.function_object_prototype),
+            None => (self.function_info_shape(), None),
         };
+        let object = self.finished_closure_object(
+            parts.function_object_prototype,
+            shape,
+            [parts.length_value, parts.name_value],
+            prototype,
+        );
         let kind = FunctionKind::User(self.active.program, parts.id);
-        (
-            self.alloc_function_in(FunctionRecord { object, kind, env }, parts.realm),
-            named_shape,
-        )
+        let function = self.alloc_function_in(FunctionRecord { object, kind, env }, parts.realm);
+        (function, shape)
     }
 
     /// Records `function`, a closure of a non-module program's top level, as found again by plan
@@ -262,35 +268,6 @@ impl Vm {
         !p.is_module() && (top_level() || named())
     }
 
-    /// Adds the `constructor` of a recorded closure's prototype, and for a plain-scope closure of
-    /// a nested function records its template: a nested function's closures are found by none of
-    /// its plans, so a template makes the next ones the same way. A prototype the recorded shapes
-    /// do not hold leaves the template unmade.
-    fn complete_recorded_closure(
-        &mut self,
-        p: &ResidualProgram,
-        function: Value,
-        plan: &crate::bytecode::FunctionHeader,
-        parts: &ClosureParts,
-        (shapes, template_shape): (ClosureShapes, Option<u32>),
-    ) {
-        let constructor = match (parts.prototype, shapes.prototype) {
-            (Some(prototype), Some((_, constructor))) => {
-                self.heap.property_add(prototype, function, constructor);
-                Some(constructor)
-            }
-            _ => None,
-        };
-        if plan
-            .parent
-            .is_some_and(|parent| parent != crate::vm::ROOT_FUNCTION_ID)
-            && parts.prototype.is_some() == constructor.is_some()
-            && let Some(shape) = template_shape
-        {
-            self.store_closure_template(p, plan, parts, constructor, shape);
-        }
-    }
-
     /// Stores the template the closures of a nested function's plain-scope closure are made from,
     /// under the headers `shape` and the prototype's `constructor` give.
     fn store_closure_template(
@@ -301,17 +278,21 @@ impl Vm {
         constructor: Option<u32>,
         shape: u32,
     ) {
+        if plan
+            .parent
+            .is_none_or(|parent| parent == crate::vm::ROOT_FUNCTION_ID)
+        {
+            return;
+        }
+        let prototype = parts.function_object_prototype;
         self.call.closure_templates[closure_template_index(self.active.program, parts.id)] =
             Some(ClosureTemplate {
                 program: self.active.program,
                 function: parts.id,
                 realm: parts.realm,
-                function_prototype: parts.function_object_prototype,
-                header: crate::heap::InlineObjectHeader::of(parts.function_object_prototype, shape),
-                run_header: crate::heap::InlineObjectHeader::of_run(
-                    parts.function_object_prototype,
-                    shape,
-                ),
+                function_prototype: prototype,
+                header: crate::heap::InlineObjectHeader::of(prototype, shape),
+                run_header: crate::heap::InlineObjectHeader::of_run(prototype, shape),
                 length: parts.length_value,
                 name: parts.name_value,
                 kind: FunctionKind::User(self.active.program, parts.id),
@@ -346,56 +327,27 @@ impl Vm {
             })
     }
 
-    /// Defines `function`'s own `length`, `name` and `prototype` one by one, and records the
-    /// shapes they step through for the closures that follow where they are all shared.
-    fn define_closure_properties(
+    /// Only the prototype additions depend on the declaration. Reuse their layouts
+    /// for ordinary constructors once the two objects have shared shapes.
+    fn finish_closure_prototype(
         &mut self,
         function: Value,
         plan: &crate::bytecode::FunctionHeader,
         parts: &ClosureParts,
     ) -> Result<(), JsError> {
-        let length = self.atom.length;
-        self.set_property_with_attributes(
-            function,
-            length,
-            parts.length_value,
-            PropertyAttributes::READ_ONLY,
-        )?;
-        let length_shape = self.closure_shape(function);
-        let name = self.atom.runtime.name;
-        self.set_property_with_attributes(
-            function,
-            name,
-            parts.name_value,
-            PropertyAttributes::READ_ONLY,
-        )?;
-        let name_shape = self.closure_shape(function);
-        let prototype_atom = self.known_prototype_atom();
-        let prototype_shapes =
-            self.define_closure_prototype(function, plan, parts.prototype, prototype_atom)?;
-        let recorded = ClosureShapes {
-            length: length_shape,
-            name: name_shape,
-            prototype: prototype_shapes,
-        };
-        self.record_shared_closure_shapes(parts, prototype_atom, recorded);
+        let atom = self.known_prototype_atom();
+        let shapes = self.define_closure_prototype(function, plan, parts.prototype, atom)?;
+        if parts.ordinary
+            && self.shape.closure.info.is_some()
+            && atom.is_some()
+            && let Some((shape, backlink)) = shapes
+            && !self.shape_is_dictionary(shape)
+            && !self.shape_is_dictionary(backlink)
+        {
+            self.shape.closure.constructor = shapes;
+        }
         self.capture_fresh_closure_name(function, parts.plan_name);
         Ok(())
-    }
-
-    /// Records `recorded` as the shapes of the closures `parts` describes, when they are ordinary and shared.
-    fn record_shared_closure_shapes(
-        &mut self,
-        parts: &ClosureParts,
-        prototype_atom: Option<Atom>,
-        recorded: ClosureShapes,
-    ) {
-        if parts.ordinary
-            && (parts.prototype.is_none() || prototype_atom.is_some())
-            && self.closure_shapes_shared(recorded)
-        {
-            self.shape.closure[parts.shapes_key] = Some(recorded);
-        }
     }
 
     /// Defines `function`'s own `prototype` as `prototype`, and for a non-generator its
@@ -431,13 +383,71 @@ impl Vm {
         )))
     }
 
-    /// Whether none of the shapes a closure's properties stepped through is a dictionary.
-    fn closure_shapes_shared(&self, recorded: ClosureShapes) -> bool {
-        let shared = |shape: u32| !self.shape_is_dictionary(shape);
-        shared(recorded.length)
-            && shared(recorded.name)
-            && recorded
-                .prototype
-                .is_none_or(|(function, prototype)| shared(function) && shared(prototype))
+    pub(in crate::vm) fn named_native_function(
+        &mut self,
+        kind: Native,
+        env: Value,
+        name: &str,
+        length: f64,
+    ) -> Value {
+        let atom = self.intern_atom(name);
+        self.native_with_info(kind, env, self.realm.globals, length, Some(atom))
+    }
+
+    /// A fresh callback has the same own properties as an ordinary closure without
+    /// a prototype. Inline so anonymous callbacks omit the original-name transition.
+    #[inline(always)]
+    pub(in crate::vm) fn native_with_info(
+        &mut self,
+        kind: Native,
+        env: Value,
+        realm: Value,
+        length: f64,
+        original: Option<Atom>,
+    ) -> Value {
+        let prototype = self.realm_function_prototype(realm);
+        let mut shape = self.function_info_shape();
+        if let Some(name) = original {
+            shape = self.function_name_shape(shape, name);
+        }
+        let name = self.atom_string(original.unwrap_or(self.atom.runtime.empty));
+        let object =
+            self.finished_closure_object(prototype, shape, [Value::number(length), name], None);
+        self.alloc_function_in(
+            FunctionRecord {
+                object,
+                kind: FunctionKind::Native(kind),
+                env,
+            },
+            realm,
+        )
+    }
+
+    #[inline(always)]
+    fn function_info_shape(&mut self) -> u32 {
+        self.shape
+            .closure
+            .info
+            .unwrap_or_else(|| self.derive_function_info_shape())
+    }
+
+    /// Derive the layout from the two property additions once per shape table.
+    #[cold]
+    fn derive_function_info_shape(&mut self) -> u32 {
+        let empty = Self::empty_object(Value::NULL).shape();
+        let length = self.transition_data_property_shape(
+            empty,
+            PropertyKey::string(self.atom.length),
+            FUNCTION_INFO_ATTRIBUTES,
+        );
+        let name = self.transition_data_property_shape(
+            length,
+            PropertyKey::string(self.atom.runtime.name),
+            FUNCTION_INFO_ATTRIBUTES,
+        );
+        if !self.shape_is_dictionary(length) && !self.shape_is_dictionary(name) {
+            self.shape.closure.info = Some(name);
+        }
+        name
     }
 }

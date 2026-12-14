@@ -69,8 +69,8 @@ const JIT_PROOF_RULES: [JitProofRule; 7] = [
         mode: JitMode::NoJit,
         jit_mode: "interpreter",
         environment: None,
-        argv: ArgvRule::Unconstrained,
-        proof: "no guest JIT path",
+        argv: ArgvRule::Contains("--no-jit"),
+        proof: crate::engines::INTERPRETER_PROOF,
     },
     JitProofRule {
         engine: "quickjs",

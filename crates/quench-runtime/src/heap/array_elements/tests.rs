@@ -282,10 +282,9 @@ fn young_runs_admit_reads_and_copy_out_on_write_clone_or_survival() {
     assert_ne!(copy.as_ptr(), original.as_ptr());
     let mut survivor = young();
     survivor.survive_nursery();
-    assert_eq!(
-        (survivor.is_young(), survivor.owner_count(), &*survivor),
-        (false, 1, &values[..])
-    );
+    assert!(!survivor.is_young());
+    assert_eq!(survivor.owner_count(), 1);
+    assert_eq!(survivor.values_cow().as_ref(), &values[..]);
     survivor.survive_nursery();
     assert_eq!(survivor.owner_count(), 1, "an allocation stays where it is");
     drop((original, young()));

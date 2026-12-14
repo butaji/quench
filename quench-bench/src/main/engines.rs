@@ -1,5 +1,9 @@
 use crate::*;
 
+#[path = "interpreter_probe.rs"]
+mod interpreter_probe;
+pub(crate) use interpreter_probe::INTERPRETER_PROOF;
+
 impl EngineSpec {
     pub(crate) fn record(&self) -> EngineRecord {
         EngineRecord {
@@ -181,6 +185,10 @@ pub(crate) fn quickjs_engine(options: &Options) -> EngineSpec {
 }
 
 pub(crate) fn quench_engine(options: &Options) -> EngineSpec {
+    quench_at(options, "quench", &options.quench)
+}
+
+fn quench_at(options: &Options, name: &'static str, path: &Path) -> EngineSpec {
     let jit_enabled = options.jit_mode == JitMode::Jit;
     let argv = if jit_enabled {
         Vec::new()
@@ -188,20 +196,18 @@ pub(crate) fn quench_engine(options: &Options) -> EngineSpec {
         vec!["--no-jit".into()]
     };
     let environment = quench_environment(options);
-    let mut quench = spec("quench", &options.quench, argv, environment);
+    let mut quench = spec(name, path, argv, environment);
     let execution_tier = if jit_enabled { "JIT" } else { "interpreter" };
     quench.version = format!(
         "Quench shared-VM {execution_tier} build; package {}",
         env!("CARGO_PKG_VERSION")
     );
-    quench.jit_proof_command = vec![quench.executable.display().to_string()];
     if jit_enabled {
+        quench.jit_proof_command = vec![quench.executable.display().to_string()];
         quench.jit_mode = "enabled-by-default";
         quench.jit_proof = default_jit_proof(options);
     } else {
-        quench.jit_proof =
-            "the measured shared VM executes interpreter bytecode; no guest JIT path is enabled"
-                .into();
+        interpreter_probe::prove(&mut quench);
     }
     quench
 }
@@ -274,25 +280,11 @@ pub(crate) fn with_experiment_notes(options: &Options, proof: String) -> String 
 }
 
 pub(crate) fn prepare_quench_pair(options: &Options) -> Vec<EngineSpec> {
-    let mut baseline = spec("quench_baseline", &options.quench, vec![], BTreeMap::new());
-    let mut candidate = spec(
-        "quench_candidate",
-        options.quench_peer.as_ref().expect("pair mode has a peer"),
-        vec![],
-        BTreeMap::new(),
-    );
-    let version = format!(
-        "Quench shared-VM interpreter build; package {}",
-        env!("CARGO_PKG_VERSION")
-    );
-    for engine in [&mut baseline, &mut candidate] {
-        engine.version.clone_from(&version);
-        engine.jit_proof_command = vec![engine.executable.display().to_string()];
-        engine.jit_proof =
-            "the measured shared VM executes interpreter bytecode; no guest JIT path is enabled"
-                .into();
-    }
-    vec![baseline, candidate]
+    let peer = options.quench_peer.as_ref().expect("pair mode has a peer");
+    vec![
+        quench_at(options, "quench_baseline", &options.quench),
+        quench_at(options, "quench_candidate", peer),
+    ]
 }
 
 pub(crate) fn spec(

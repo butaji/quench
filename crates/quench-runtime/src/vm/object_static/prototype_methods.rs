@@ -259,8 +259,6 @@ impl Vm {
         native: Native,
         realm: Option<Value>,
     ) -> Result<(), JsError> {
-        let function = self.realm_native_value_optional(native, realm);
-        self.set_builtin_function_name(function, name)?;
-        self.set_builtin_value_named(object, name, function)
+        self.install_native_method(object, name, native, realm.map(|global| (Value::NULL, global)))
     }
 }

@@ -14,6 +14,8 @@ use crate::typed_ir::Type;
 struct Probe {
     registers: Vec<u64>,
     records: u64,
+    chain: Option<u64>,
+    span: Option<elements::DenseView<u64>>,
     fact: Type,
     log: Vec<&'static str>,
 }
@@ -80,7 +82,29 @@ impl PropertyFrame<Concrete> for Probe {
 
 impl ElementFrame<Concrete> for Probe {
     fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        self.span.is_none().then_some(self.records)
+    }
+
+    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
         Some(self.records)
+    }
+
+    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        self.chain
+    }
+
+    fn proved_view(
+        &mut self,
+        _stage: &mut Concrete,
+        _base: (Register, u64),
+        _writable: bool,
+    ) -> Option<elements::DenseView<u64>> {
+        self.span
+    }
+
+    fn array_store_gate(&mut self, _: &mut Concrete, _: u64, value: u64, _: ()) -> Option<()> {
+        self.log.push("gate");
+        (!Value::from_bits(value).is_heap()).then_some(())
     }
 }
 
@@ -131,6 +155,8 @@ fn array_of(heap: &mut Heap, elements: &[Value]) -> Value {
 fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {
     Probe {
         registers: registers.map(Value::to_bits).to_vec(),
+        chain: None,
+        span: None,
         records: heap.array_record_base().map_or(0, |base| base as u64),
         fact,
         log: Vec::new(),
@@ -284,4 +310,38 @@ fn the_element_instructions_decode_to_their_rows() {
             strict: false
         })
     ));
+}
+
+#[test]
+fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
+    use crate::heap::{ArrayElements, ArrayStorageProofs, LaneProofScope};
+    let mut heap = Heap::new();
+    let proto = heap.alloc_object(Object::new(Value::NULL));
+    let mut backing = ArrayElements::from_slice(&[Value::integer(1)]);
+    backing.make_mut().reserve(4);
+    let array = heap.alloc_array(ArrayObject::fresh(proto, backing));
+    let mut proofs = Box::new(ArrayStorageProofs::new());
+    let _scope = LaneProofScope::enter();
+    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    let (values, length, origin) = proofs.span(0, array, true).unwrap();
+    let value = Value::number(1.5);
+    let mut frame = probe(&heap, [array, Value::integer(1), value], Type::ANY);
+    frame.span = Some(elements::DenseView {
+        values: values.as_ptr() as u64,
+        length: length as u64,
+        origin: Some(origin.into()),
+        double: None,
+        uncounted: false,
+        within: false,
+        packed: false,
+    });
+    frame.chain = Some(Object::new(proto).proto_link().bits().into());
+    assert_eq!(run(&mut frame, WRITE), Some(value));
+    assert_eq!(frame.log, ["gate"]);
+    frame.registers[1] = Value::integer(2).to_bits();
+    assert_eq!(run(&mut frame, WRITE), Some(value));
+    frame.registers[1] = Value::integer(3).to_bits();
+    frame.chain = Some(0);
+    assert_eq!(run(&mut frame, WRITE), None);
+    assert_eq!(heap.array(array).unwrap().elements().len(), 3);
 }

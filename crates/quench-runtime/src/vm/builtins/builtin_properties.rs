@@ -38,8 +38,33 @@ impl Vm {
         name: &str,
         native: Native,
     ) -> Result<(), JsError> {
-        let function = self.native_value(native);
-        self.set_builtin_function_value_named(object, name, function)
+        self.install_native_method(object, name, native, None)
+    }
+
+    /// A shared alias keeps its function and original name. A fresh method with
+    /// a declared arity can be born with both properties, including in another
+    /// realm. Private methods supply their own (environment, realm) pair.
+    pub(in crate::vm) fn install_native_method(
+        &mut self,
+        object: Value,
+        name: &str,
+        native: Native,
+        private: Option<(Value, Value)>,
+    ) -> Result<(), JsError> {
+        if private.is_none()
+            && let Some(function) = self.native.table.get(native)
+        {
+            return self.set_builtin_function_value_named(object, name, function);
+        }
+        let info = crate::vm::promise::native_length(native)
+            .map(|length| (self.intern_atom(name), length));
+        let function = self.create_builtin(native, private, info);
+        match info {
+            Some((atom, _)) => {
+                self.set_property_with_attributes(object, atom, function, PropertyAttributes::BUILTIN)
+            }
+            None => self.set_builtin_function_value_named(object, name, function),
+        }
     }
 
     pub(in crate::vm) fn set_builtin_function_value_named(

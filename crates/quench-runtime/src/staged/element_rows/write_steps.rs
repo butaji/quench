@@ -35,6 +35,25 @@ fn write_typed<S: NumericStage, F: ElementFrame<S>>(
     Some(number)
 }
 
+/// Replacement and addition have the same owner and value. Prove the barrier
+/// once before branching since neither path can call into the VM between stores.
+#[inline(always)]
+fn admit_store<S: NumericStage, F: ElementFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    fact: Type,
+    object: S::Word,
+    word: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    if fact.is_subtype(Type::IMMEDIATE) {
+        let open = stage.immediate_store_open();
+        stage.guard(open, miss)
+    } else {
+        frame.array_store_gate(stage, object, word, miss)
+    }
+}
+
 /// The present dense element of `object` replaced in place with `word`, where the array owns its
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
 #[cfg_attr(not(stencil_build), inline)]
@@ -42,24 +61,18 @@ fn write_typed<S: NumericStage, F: ElementFrame<S>>(
 fn store_present<S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    fact: Type,
-    (base, key): (Register, Operand),
+    (base, key, tagged_key): (Register, Operand, S::Word),
     (object, word): (S::Word, S::Word),
     general: S::Miss,
 ) -> Option<()> {
-    if fact.is_subtype(Type::IMMEDIATE) {
-        // An immediate needs no log unless old records keep counts (`Stage::immediate_store_open`).
-        let open = stage.immediate_store_open();
-        stage.guard(open, general)?;
-    } else {
-        frame.array_store_gate(stage, object, word, general)?;
-    }
-    let view = match frame.proved_view(stage, base, true) {
-        Some(view) => view,
-        None => dense_view(stage, frame, object, true, general)?,
+    let (view, index) = match frame.proved_view(stage, (base, object), true) {
+        Some(view) => span_access(stage, view, tagged_key),
+        None => {
+            let view = dense_view(stage, frame, object, true, general)?;
+            let index = frame.index_key(stage, key, general)?;
+            (view, stage.uextend32(index))
+        }
     };
-    let index = frame.index_key(stage, key, general)?;
-    let index = stage.uextend32(index);
     replace_present(stage, view, index, word, general)
 }
 
@@ -73,9 +86,8 @@ fn store_added<S: NumericStage, F: ElementFrame<S>>(
     (object, key, word): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
-    let records = frame.array_records(stage)?;
+    let records = frame.addition_records(stage)?;
     let chain = frame.index_free_chain(stage)?;
-    frame.array_store_gate(stage, object, word, miss)?;
     super::super::elements::store_added(stage, records, chain, (object, key, word), miss)
 }
 
@@ -129,14 +141,14 @@ pub(super) fn write<S: NumericStage, F: ElementFrame<S>>(
     // Every operand's tagged word is made before the paths split, so the join sees only words
     // both paths dominate.
     let tagged_key = frame.key_word(stage, key)?;
+    admit_store(stage, frame, fact, object, word, miss)?;
+    let access = (base, key, tagged_key);
     frame.stored(
         stage,
         Owner::Register(base),
         miss,
         #[inline(always)]
-        |stage, frame, general| {
-            store_present(stage, frame, fact, (base, key), (object, word), general)
-        },
+        |stage, frame, general| store_present(stage, frame, access, (object, word), general),
         #[inline(always)]
         |stage, frame, miss| store_added(stage, frame, (object, tagged_key, word), miss),
     )?;

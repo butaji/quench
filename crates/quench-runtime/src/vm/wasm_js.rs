@@ -398,10 +398,13 @@ impl Vm {
             .ok_or_else(|| JsError::validation("not a Wasm callable".into()))?
             .params
             .len();
-        let wrapper = self.native_with_env(Native::WasmExportedFunction, function);
         let name = index.map_or_else(String::new, |index| index.to_string());
-        self.set_builtin_function_name(wrapper, &name)?;
-        self.set_builtin_function_length(wrapper, length as f64)?;
+        let wrapper = self.named_native_function(
+            Native::WasmExportedFunction,
+            function,
+            &name,
+            length as f64,
+        );
         let handle = self
             .heap
             .weak_handle(wrapper)

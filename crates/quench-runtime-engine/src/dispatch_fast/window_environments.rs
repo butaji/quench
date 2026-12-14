@@ -249,7 +249,7 @@ pub(super) fn planned_receiver_in_lane(
     if let Some(index) = construct_plan_index(callee)
         && let Some(callee_layout) = vm.function_prototype_layout(callee)
     {
-        vm.lane_stack.construct_plans[index] = ConstructPlan {
+        let plan = ConstructPlan {
             callee,
             callee_layout,
             prototype,
@@ -258,7 +258,8 @@ pub(super) fn planned_receiver_in_lane(
             ..EMPTY_CONSTRUCT_PLAN
         }
         .finish();
-        watch_construct_plan(vm, index, true, &[callee, prototype]);
+        vm.lane_stack.construct_plans.install(index, plan);
+        watch_construct_plan(vm, index, &[callee, prototype]);
     }
     Some(this)
 }

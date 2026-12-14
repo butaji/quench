@@ -6,52 +6,6 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let io_tbl = cx.create_bare_object();
-    for &(k, h) in &[
-        ("write", "\0host:qlua_io_write"),
-        ("flush", "\0host:qlua_io_flush"),
-        ("read", "\0host:qlua_io_read"),
-    ] {
-        bind(cx, globals, io_tbl, k, h)?;
-    }
-    set_global(cx, globals, "io", io_tbl)?;
-
-    let os_tbl = cx.create_bare_object();
-    for &(k, h) in &[
-        ("clock", "\0host:qlua_os_clock"),
-        ("time", "\0host:qlua_os_time"),
-        ("getenv", "\0host:qlua_os_getenv"),
-        ("exit", "\0host:qlua_os_exit"),
-    ] {
-        bind(cx, globals, os_tbl, k, h)?;
-    }
-    set_global(cx, globals, "os", os_tbl)?;
-
-    let u8_tbl = cx.create_bare_object();
-    for &(k, h) in &[
-        ("char", "\0host:qlua_utf8_char"),
-        ("len", "\0host:qlua_utf8_len"),
-        ("codepoint", "\0host:qlua_utf8_codepoint"),
-        ("codes", "\0host:qlua_utf8_codes"),
-    ] {
-        bind(cx, globals, u8_tbl, k, h)?;
-    }
-    set_global(cx, globals, "utf8", u8_tbl)
-}
-
-fn bind(cx: &mut NativeContext<'_>, g: RootId, t: RootId, k: &str, h: &str) -> Result<(), RootedError> {
-    let kh = cx.string_rooted(h);
-    let fv = cx.raw_get(g, kh);
-    let kp = cx.string_rooted(k);
-    cx.raw_set(t, kp, fv)
-}
-
-fn set_global(cx: &mut NativeContext<'_>, g: RootId, name: &str, val: RootId) -> Result<(), RootedError> {
-    let k = cx.string_rooted(name);
-    cx.raw_set(g, k, val)
-}
-
 pub(crate) fn host_io_write(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let mut buf = Vec::new();
     for (idx, &arg) in args.iter().enumerate() {

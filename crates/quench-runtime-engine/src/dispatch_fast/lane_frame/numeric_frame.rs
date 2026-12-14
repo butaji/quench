@@ -86,7 +86,12 @@ macro_rules! lane_arith_frame {
                 self.frame_general_decision(stage, binary)
             }
             #[inline(always)]
-            fn note_beyond_int32(&mut self, stage: &mut Concrete, left: Operand, right: Operand) {
+            fn observe_operands(
+                &mut self,
+                stage: &mut Concrete,
+                [left, right]: [Operand; 2],
+                fact: quench_runtime::staged::OperandObservation,
+            ) {
                 let Some((cx, ip)) = self.feedback else {
                     return;
                 };
@@ -95,15 +100,14 @@ macro_rules! lane_arith_frame {
                     Value::from_bits(self.operand_word(stage, left).unwrap_or(unread)),
                     Value::from_bits(self.operand_word(stage, right).unwrap_or(unread)),
                 );
-                // SAFETY: `feedback` names this arithmetic record of the running view, which has a feedback byte.
-                unsafe {
-                    crate::dispatch_fast::operand_feedback::note_unless_int32(
-                        cx,
-                        ip,
-                        pair,
-                        Value::UNDEFINED,
-                    )
-                };
+                if fact == quench_runtime::staged::OperandObservation::GeneralComparison
+                    && Value::int_pair(pair.0, pair.1).is_some()
+                {
+                    return;
+                }
+                // SAFETY: the frame holds feedback only for a record with an operand byte.
+                unsafe { crate::dispatch_fast::operand_feedback::note_widened(cx, ip, pair) };
+                self.feedback = None;
             }
             /// A register's word, or the constant or local the record names.
             #[inline(always)]

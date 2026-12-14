@@ -12,14 +12,21 @@ mod string_methods;
 mod string_text_units;
 mod value_native;
 
+impl crate::bytecode::Function {
+    #[inline(always)]
+    pub fn numeric_body(&self) -> bool {
+        self.dispatch == crate::bytecode::DispatchClass::Numeric
+    }
+}
+
 impl Vm {
     /// Whether function `id` of `program` has a numeric body (`DispatchClass::Numeric`).
     #[inline(always)]
     pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
         self.programs
             .residual(program)
-            .and_then(|code| code.function_get(id as usize).map(|body| body.dispatch))
-            == Some(crate::bytecode::DispatchClass::Numeric)
+            .and_then(|code| code.function_get(id as usize))
+            .is_some_and(crate::bytecode::Function::numeric_body)
     }
 
     pub fn call_primitive_native(

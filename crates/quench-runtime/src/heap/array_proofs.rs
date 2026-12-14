@@ -222,9 +222,7 @@ impl ArrayStorageProofs {
         array: bool,
         replaces: bool,
     ) -> (NonNull<Value>, usize, usize) {
-        // A bound below 2^31 lets an int32 key reach `element` and `replace` as its u32 bits
-        // (`ElementFrame::index_offset`): a negative key lands at or above 2^31, past
-        // every bound, so the bounds test is also the sign test. No dense backing is that long.
+        // `span_access` uses this bound for its combined tag, sign and range check.
         // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
         let length = if object.elements_where(array).is_encoded() {
             0
@@ -418,6 +416,11 @@ impl Heap {
 #[thread_local]
 static ARMED_PROOFS: std::cell::Cell<*mut ArrayStorageProofs> =
     std::cell::Cell::new(std::ptr::null_mut());
+
+#[inline(always)]
+pub fn index_free_chain_link() -> u64 {
+    INDEX_FREE_CHAIN_LINK.get()
+}
 
 /// The address of the thread's armed-proofs word (`ARMED_PROOFS`), which a stencil row reads
 /// through `JsStepDispatch::armed_array_proofs`: the word is null while no lane run's proofs

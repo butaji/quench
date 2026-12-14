@@ -323,7 +323,16 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame<ACC> {
     /// The array records of the heap an element row reads (`row_frame` binds it).
     #[inline(always)]
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+        // A span replaces the per-access proof. Additions still need the live record.
+        if self.element_span.is_some() {
+            return None;
+        }
+        self.addition_records(stage)
+    }
+
+    #[inline(always)]
+    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
         // SAFETY: the heap is the lane's, live for the row.
         // The live table: a direct array receiver proves it reserved, and any other receiver
         // leaves at the access's family test before it is addressed.
@@ -342,9 +351,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
     #[inline(always)]
     fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        let address = quench_runtime::tier_surface::index_free_chain_link_address();
-        // SAFETY: the address is the running thread's own word, live for the thread.
-        Some(unsafe { *(address as *const u64) })
+        Some(quench_runtime::tier_surface::index_free_chain_link())
     }
 
     /// The lane keeps no views: a read takes the element of any backing in place.
@@ -360,16 +367,16 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     }
 
     /// The array a proof of the lane's span gives (`proof_span`), where the row is one a proof names (`FLAG_SET`);
-    /// `None` where the slot does not prove the array, which proves it on the access's own check.
+    /// `None` where the slot does not prove the array, which the protocol row then checks.
     #[inline(always)]
     fn proved_view(
         &mut self,
         _stage: &mut Concrete,
-        base: Register,
+        (base, object): (Register, u64),
         writable: bool,
     ) -> Option<quench_runtime::staged::elements::DenseView<u64>> {
         let cx = self.element_span?;
-        let object = self.read_value(base);
+        let object = Value::from_bits(object);
         // SAFETY: the context and its proofs are the running lane's, live for the row.
         let (values, length, origin) =
             unsafe { super::super::proof_span(cx.cast(), base, object, writable) }?;
@@ -416,9 +423,14 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
         value: u64,
         _miss: (),
     ) -> Option<()> {
+        let value = Value::from_bits(value);
+        // The span establishes the record family. Only a reference needs its mark bit.
+        if self.element_span.is_some() && !value.is_heap() {
+            return Some(());
+        }
         // SAFETY: as `array_records`.
         let heap = unsafe { &*self.heap? }.heap_reads();
-        heap.array_store_unlogged(Value::from_bits(base), Value::from_bits(value))
+        heap.array_store_unlogged(Value::from_bits(base), value)
             .then_some(())
     }
 }

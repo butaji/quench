@@ -46,11 +46,8 @@ impl Vm {
         else {
             return None;
         };
-        let index = env
-            .as_int()
-            .and_then(|i| usize::try_from(i).ok())
-            .or_else(|| self.host_operation_index(*env).map(|i| i as usize))?;
-        self.host.host_function_intrinsic(index)
+        let index = self.host_operation_index(*env)?;
+        self.host.host_function_intrinsic(index as usize)
     }
 
     fn try_numeric_or_return_intrinsic(

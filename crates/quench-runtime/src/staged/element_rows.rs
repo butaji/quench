@@ -105,6 +105,20 @@ fn dense_view<S: Stage, F: ElementFrame<S>>(
     prove_and_keep(stage, frame, base, writable, miss)
 }
 
+/// The distance from the tagged key to the int32 tag is the index. After subtracting
+/// origin (0 or 1), a negative int32 still lands at or beyond i32::MAX. Every other
+/// tag lands farther away. The span's unsigned bounds check therefore proves all
+/// three facts together, provided the distance stays full width until that check.
+#[inline(always)]
+pub(super) fn span_access<S: Stage>(
+    stage: &mut S,
+    view: DenseView<S::Word>,
+    key: S::Word,
+) -> (DenseView<S::Word>, S::Word) {
+    let index = super::value::int_payload(stage, key);
+    (DenseView { within: false, ..view }, index)
+}
+
 /// `base[key]` of a frame that keeps no views: the element of any backing in place, else the
 /// host read.
 #[cfg_attr(not(stencil_build), inline)]
@@ -204,8 +218,12 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
     let object = frame.tagged(stage, base);
     let view = match frame.kept_view(stage, object, false) {
         Some(view) => view,
-        None => match frame.proved_view(stage, base, false) {
-            Some(view) => ElementView::Dense(view),
+        None => match frame.proved_view(stage, (base, object), false) {
+            Some(view) => {
+                let word = frame.key_word(stage, key)?;
+                let (view, index) = span_access(stage, view, word);
+                return read_element(stage, view, index, miss);
+            }
             // A frame that keeps no views reads the element of any backing in place.
             None if frame.reads_any_backing() => {
                 return read_any_backing(stage, frame, object, key, miss);
@@ -218,8 +236,7 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
 /// (`ElementFrame::element_load`).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn read_step<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,

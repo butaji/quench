@@ -357,17 +357,10 @@ impl Vm {
 
     /// Whether `index` lies past the length of `target` while its `length` is read-only, so that
     /// no new element can be added there.
-    fn index_past_read_only_length(&self, target: Value, index: usize) -> bool {
-        let current_len = self.heap.array(target).map_or(0, |array| {
-            self.heap
-                .sparse_length(target)
-                .unwrap_or(0)
-                .max(array.element_len())
-        });
-        index >= current_len
+    pub(in crate::vm) fn index_past_read_only_length(&self, target: Value, index: usize) -> bool {
+        self.own_array_length(target).is_some_and(|length| index >= length)
             && self
-                .descriptors
-                .get(&(target, PropertyKey::string(self.atom.length)))
+                .property_attributes(target, PropertyKey::string(self.atom.length))
                 .is_some_and(|attributes| !attributes.writable)
     }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reports how many symbols of a trained link order still name functions in a binary.
-# The order names symbols without crate hashes (`Cs_`), as tools/ordered-ld/ld.lld resolves
+# The order names symbols without crate hashes (`Cs_`), as tools/ordered-ld/cc resolves
 # them at link time. Fails below the minimum share (percent, default 90).
 #
 #   tools/check-link-order.sh target/release/quench crates/quench/link/x86_64-linux.order

@@ -1,9 +1,7 @@
-//! The host-operation catalog's compile-time projections: name order, ABI hash, the
-//! bit set of operations that run beside activations, and name-to-identity resolution.
+//! Compile-time projections of host operations into name order, ABI hash and name lookup.
 
 use super::catalog::OPERATION_DESCRIPTORS;
 use quench_runtime::HostFunctionId;
-use quench_runtime::property_names::same_text;
 
 const ABI_HASH_OFFSET: u64 = 0xcbf29ce484222325;
 const ABI_HASH_PRIME: u64 = 0x100000001b3;
@@ -36,29 +34,9 @@ pub(super) const fn bootstrap_abi(words: &[u64]) -> u64 {
     hash
 }
 
-pub(super) const fn operation_bits<const WORDS: usize>(policies: &[bool]) -> [u64; WORDS] {
-    let mut words = [0; WORDS];
-    let mut index = 0;
-    while index < policies.len() {
-        if policies[index] {
-            words[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize);
-        }
-        index += 1;
-    }
-    words
-}
-
 /// Resolve host-owned literal names at Rust binding time, before any VM exists.
 pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
-    let mut position = 0;
-    while position < OPERATION_DESCRIPTORS.len() {
-        if same_text(OPERATION_DESCRIPTORS[position].name, name) {
-            assert!(position <= u32::MAX as usize);
-            return HostFunctionId(position as u32);
-        }
-        position += 1;
-    }
-    panic!("unregistered Node operation")
+    quench_runtime::host_functions!(@id OPERATION_DESCRIPTORS, name)
 }
 
 /// Every operation's identity in name order, catalog order among equal names: the index that
