@@ -12,6 +12,7 @@ use super::abstract_bindings::Stored;
 use super::abstract_calls::{Passed, entered};
 use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
+use super::abstract_modules::ModuleSeed;
 use super::abstract_stage::Abstract;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
@@ -374,6 +375,7 @@ pub fn solve(
         context,
         entry,
         Calls::new(program.functions.len(), false),
+        &[],
     )
 }
 
@@ -386,8 +388,20 @@ pub fn project(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
+    project_seeded(stage, program, context, entry, &[])
+}
+
+/// `project`, with the entry body's module environment starting as `seeds` says (`ModuleSeed`).
+#[cold]
+pub fn project_seeded(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    context: DecodeContext<'_>,
+    entry: (u32, AbstractFrame),
+    seeds: &[ModuleSeed],
+) -> Vec<Option<Solved>> {
     let calls = Calls::new(program.functions.len(), true);
-    let mut solved = propagate(stage, program, context, entry, calls);
+    let mut solved = propagate(stage, program, context, entry, calls, seeds);
     scalarize::time_values(stage, program, &mut solved);
     stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
     if stage.scalar_calls {
@@ -419,12 +433,14 @@ fn propagate(
     stage: &mut Abstract,
     program: &ResidualProgram,
     context: DecodeContext<'_>,
-    (entry, frame): (u32, AbstractFrame),
+    (entry, mut frame): (u32, AbstractFrame),
     mut calls: Calls,
+    seeds: &[ModuleSeed],
 ) -> Vec<Option<Solved>> {
     let functions = program.functions.len();
     stage.bind_program(program);
     stage.enter_once(entry);
+    seed_entry(stage, &mut frame, entry, seeds);
     stage.readers.pending = BitSet::new(functions);
     let mut bodies: Vec<_> = (0..functions).map(|_| None).collect();
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
@@ -455,6 +471,16 @@ fn propagate(
     }
     stage.readers = Readers::default();
     solved
+}
+
+/// Binds each seed of the entry body's module environment, and marks the slots it initialized in `frame`.
+fn seed_entry(stage: &mut Abstract, frame: &mut AbstractFrame, entry: u32, seeds: &[ModuleSeed]) {
+    for seed in seeds {
+        let binding = stage.seed_slot(entry, seed.slot, seed.value);
+        if seed.stored {
+            frame.remember(Stored::Binding(binding));
+        }
+    }
 }
 
 /// A function whose closure was released may be called by anything with anything.

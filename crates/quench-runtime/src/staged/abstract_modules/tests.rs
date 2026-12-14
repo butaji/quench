@@ -179,3 +179,29 @@ fn a_request_naming_no_file_is_a_gap() {
         })
     );
 }
+
+#[test]
+fn every_import_is_seeded_unknown_and_initialized() {
+    let linked = file(
+        &[1],
+        vec![
+            named(2, 0, "x"),
+            LinkedImport {
+                slot: 3,
+                request: 0,
+                imported: ImportedName::Namespace,
+            },
+        ],
+        &[],
+        Vec::new(),
+    );
+    let seeds = seeds_of(&linked);
+    let any = crate::staged::abstract_frame::Slot::ANY;
+    assert_eq!(
+        seeds,
+        vec![
+            ModuleSeed { slot: 2, value: any, stored: true },
+            ModuleSeed { slot: 3, value: any, stored: true },
+        ]
+    );
+}

@@ -8,6 +8,7 @@
 //! runtime's `local_slots` takes it (`vm/module_graph.rs`). A namespace object, a source-phase,
 //! deferred or typed import, and a name no file provides are `LinkGap`s, never a guessed cell.
 
+use super::abstract_frame::Slot;
 use crate::bytecode::{
     ModuleImportBinding, ModuleImportName, ModuleLinkPlan, ModuleReexport, ModuleRequestPhase,
     ResidualProgram,
@@ -86,6 +87,30 @@ pub enum LinkGap {
     UnknownRequest { source: String },
     /// A local that the module body's root function holds no slot for.
     UnknownLocal { local: String },
+}
+
+/// A module-environment slot the entry body starts with. The solve binds `value` to the slot before
+/// the body's first row; `stored` marks it initialized on every path, so no read sees its start.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModuleSeed {
+    pub slot: u16,
+    pub value: Slot,
+    pub stored: bool,
+}
+
+/// The seeds of the import slots of `file`. An import reads its exporter's cell, but the exporter's
+/// exported closures run later from this file, with any arguments, and write any value that no solve of
+/// either file sees. So each import is seeded ANY, and initialized because its exporter's body ran first
+/// (the order `closed_world::initialization_order` gives, which the caller must hold).
+pub fn seeds_of(file: &LinkedFile) -> Vec<ModuleSeed> {
+    file.imports
+        .iter()
+        .map(|import| ModuleSeed {
+            slot: import.slot,
+            value: Slot::ANY,
+            stored: true,
+        })
+        .collect()
 }
 
 /// The exporter cell of every import slot of a set of files.

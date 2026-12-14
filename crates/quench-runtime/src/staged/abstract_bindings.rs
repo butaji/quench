@@ -106,6 +106,14 @@ impl Abstract {
         self.bind(binding, value);
     }
 
+    /// Binds environment `slot` of the entry body `entry` to `value` before its first row (`ModuleSeed`),
+    /// returning the binding it names.
+    pub(super) fn seed_slot(&mut self, entry: u32, slot: u16, value: Slot) -> Binding {
+        let binding = self.bindings().scopes.slot(entry, slot);
+        self.bind(binding, value);
+        binding
+    }
+
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
     pub(super) fn host_lacks(&self, atom: u32) -> bool {
         let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom as usize))
