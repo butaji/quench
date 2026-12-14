@@ -1,6 +1,7 @@
 use super::super::declared::EntryGuard;
 use super::*;
 use crate::compiled::Refusal;
+use quench_rows::guard::{Assumes, Shape, Unassumed};
 
 /// An entry row: its stencil and hole values, and where its miss goes. A Number guard's miss is its
 /// taken successor; a declared test's (`Heap::Declared`) is its exit 0. Either leaves to the failed entry.
@@ -249,12 +250,15 @@ fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
             [u64::from(*register) * SLOT, u64::from(*languages), 0],
         )?);
     }
+    // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.
+    let entry = Assumes::NONE;
     for proto in &layout.prototypes {
         let receiver =
             u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
-        rows.push(object_row(
+        rows.push(shape_row(
             Heap::Prototype,
             [u64::from(proto.register) * SLOT, receiver, 0],
+            entry.check::<Shape>(),
         )?);
     }
     for proto in &layout.shapes {
@@ -263,12 +267,23 @@ fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
         } else {
             Heap::Shape
         };
-        rows.push(object_row(
+        rows.push(shape_row(
             heap,
             [u64::from(proto.register) * SLOT, u64::from(proto.shape), 0],
+            entry.check::<Shape>(),
         )?);
     }
     Ok(rows)
+}
+
+/// The entry row of a shape check (`Heap::Prototype`, `Heap::Shape`, `Heap::ShapeFlat`): `object_row` of the heap, which only
+/// an unassumed shape's token lets a row test (`Assumes::check`), so a check of a shape a residual assumes does not type.
+fn shape_row<const N: usize>(
+    heap: Heap,
+    holes: [u64; N],
+    _shape: Unassumed<Shape>,
+) -> Result<EntryRow, Refusal> {
+    object_row(heap, holes)
 }
 
 /// The stores word the body's entry tests, when its stores are admitted, then the captured identities it tests.

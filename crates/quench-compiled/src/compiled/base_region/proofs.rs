@@ -408,9 +408,29 @@ fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Optio
             row.proven && matches!(row.heap, Some(Heap::SiteStore)) && (held.stores || row.recheck);
         if row.class_read
             && let Some(register) = row.a.and_then(register_of)
-            && held.shapes.contains(&register)
         {
-            constant_read(row, Assumes::NONE.assume::<Shape>());
+            match ShapeWitness::of(held.shapes.contains(&register)) {
+                ShapeWitness::Proved(shape) => constant_read(row, shape),
+                ShapeWitness::Unproved(_) => {}
+            }
+        }
+    }
+}
+
+/// A receiver's shape at a site, as the proofs settle it: `Proved` where the residual assumes the shape (`Proved::shapes`),
+/// so the held read's shape check is not emitted; `Unproved` where nothing assumes it, so the check is emitted with the
+/// token `Assumes::check` mints.
+enum ShapeWitness {
+    Proved(Assumes<Cons<Shape, Nil>>),
+    Unproved(Assumes<Nil>),
+}
+
+impl ShapeWitness {
+    fn of(proven: bool) -> Self {
+        if proven {
+            Self::Proved(Assumes::NONE.assume::<Shape>())
+        } else {
+            Self::Unproved(Assumes::NONE)
         }
     }
 }

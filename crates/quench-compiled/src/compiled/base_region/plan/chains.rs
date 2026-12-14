@@ -2,16 +2,19 @@
 
 use super::*;
 use crate::compiled::Refusal;
+use quench_rows::guard::{Shape, Unassumed};
 
 /// The prototype-held entries of a method site (`Known::reads`): each load that one holder value a `folded_read` takes,
 /// as a Held row over the receiver (`Heap::Held`: the receiver's exact shape and prototype link, then the value the holder
 /// held at compile time, into `scratch`). The holder is listed in `Layout::holders`, so a change of its values retires the
 /// body; a call's direct row compares the value by identity. Empty where the receiver is not framed, or the site records none.
+/// `_shape` is the unassumed token of the Held row's shape check: a call's receiver is no proved row, so the caller mints it.
 pub fn chain_reads(
     layout: &Layout,
     receiver: Register,
     cache: u16,
     scratch: Register,
+    _shape: Unassumed<Shape>,
 ) -> Result<Vec<ChainRead>, Refusal> {
     let Some(reads) = layout.reads else {
         return Ok(Vec::new());
