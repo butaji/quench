@@ -8,7 +8,6 @@ use crate::engine_prelude::*;
 #[cfg(not(feature = "lane"))]
 use crate::ext_traits::*;
 use quench_runtime::Value;
-use quench_runtime::vm::engine_types::Admission;
 use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
 use quench_runtime::compile::liveness::RegisterMasks;
 #[cfg(not(feature = "lane"))]

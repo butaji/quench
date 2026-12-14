@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal};
+use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal, LoopSiteCounters};
 use quench_runtime::vm::specializations::Specializations;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
