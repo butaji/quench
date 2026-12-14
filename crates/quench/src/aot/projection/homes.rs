@@ -3,7 +3,7 @@
 //! a Number here and a string there keeps both), read with the solve's slot before the step (so the rows fold every
 //! guard the facts decide, and the slot's class picks the home), written in the home of the value's class.
 use quench_layers::engine::closed::{Homes, Rep, rep_slot};
-use quench_layers::engine::closed_code::frontend::{FunctionBuilder, Variable};
+use quench_layers::engine::closed_code::frontend::{Builder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
@@ -205,7 +205,7 @@ impl Reps {
 pub(super) type Vars = [Option<(Variable, Rep)>; CLASSES];
 
 /// Declares a variable for each home of `reps`.
-pub(super) fn declare(builder: &mut FunctionBuilder<'_>, reps: Reps) -> Vars {
+pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
     reps.classes.map(|rep| {
         let rep = rep?;
         machine(rep).map(|ty| (builder.declare_var(ty), rep))
@@ -233,11 +233,11 @@ pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
 /// home beside it (an int32 widened, a binary64 narrowed), so whichever home a later read's slot names holds the value.
 /// A narrowed binary64 is read only where the solve proves the value an int32, so the truncation is exact; a copy no
 /// read takes is dead code. `Err` names the home a value of another class reaches.
-pub(super) fn define(builder: &mut FunctionBuilder<'_>, vars: &Vars, value: ir::Value, rep: Rep) -> Result<(), Rep> {
+pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, rep: Rep) -> Result<(), Rep> {
     let Some((variable, home)) = var_for(vars, rep) else {
         return Ok(());
     };
-    let converted = |builder: &mut FunctionBuilder<'_>, home: Rep| match (rep, home) {
+    let converted = |builder: &mut Builder<'_>, home: Rep| match (rep, home) {
         (rep, home) if rep == home => Ok(value),
         (Rep::Int32, Rep::Float64) => Ok(code::widen(builder, value)),
         (Rep::Float64, Rep::Int32) => Ok(code::narrow(builder, value)),
@@ -313,7 +313,7 @@ impl Registers<'_> {
     /// fold by fact). `None` where the register holds no such value here.
     fn held(
         &self,
-        builder: &mut FunctionBuilder<'_>,
+        builder: &mut Builder<'_>,
         register: Register,
     ) -> Option<Option<(ir::Value, Rep)>> {
         let (_, home) = self.home(register)?;
@@ -336,7 +336,7 @@ impl Registers<'_> {
     /// The word and representation of the program's constant `index`.
     fn constant(
         &self,
-        builder: &mut FunctionBuilder<'_>,
+        builder: &mut Builder<'_>,
         index: usize,
     ) -> Option<(ir::Value, Rep)> {
         let constant = super::module::constant_at(self.program, index)?;
@@ -365,7 +365,7 @@ impl Registers<'_> {
 }
 
 impl Homes for Registers<'_> {
-    fn this(&mut self, _builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> {
+    fn this(&mut self, _builder: &mut Builder<'_>) -> Option<ir::Value> {
         self.this
     }
 
@@ -387,7 +387,7 @@ impl Homes for Registers<'_> {
 
     fn read(
         &mut self,
-        builder: &mut FunctionBuilder<'_>,
+        builder: &mut Builder<'_>,
         operand: Operand,
     ) -> Option<(ir::Value, Rep)> {
         match operand.kind()? {
@@ -406,7 +406,7 @@ impl Homes for Registers<'_> {
 
     fn write(
         &mut self,
-        builder: &mut FunctionBuilder<'_>,
+        builder: &mut Builder<'_>,
         register: Register,
         value: ir::Value,
         rep: Rep,
@@ -432,7 +432,7 @@ impl Homes for Registers<'_> {
 
     fn copy(
         &mut self,
-        builder: &mut FunctionBuilder<'_>,
+        builder: &mut Builder<'_>,
         destination: Register,
         source: Register,
     ) -> Option<ir::Value> {
@@ -447,7 +447,7 @@ impl Homes for Registers<'_> {
 
     fn grow(
         &mut self,
-        _builder: &mut FunctionBuilder<'_>,
+        _builder: &mut Builder<'_>,
         _grow: quench_layers::engine::closed::ElementGrow,
         _word: ir::Value,
     ) {
@@ -456,7 +456,7 @@ impl Homes for Registers<'_> {
 
     fn grown_values(
         &mut self,
-        builder: &mut FunctionBuilder<'_>,
+        builder: &mut Builder<'_>,
         _register: Register,
     ) -> ir::Value {
         self.refused = Some("a growing array".into());

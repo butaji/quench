@@ -73,7 +73,7 @@ pub fn emit(
     namespace: &str,
     target: &super::ImageTarget,
 ) -> Result<NativeJsModule, String> {
-    let isa = crate::jit_backend::relocatable_isa(target)?;
+    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
     let isa = &*isa;
     let mut functions = vec![NativeFunction::Import {
         name: quench_runtime::NATIVE_JS_ABI_SYMBOL.into(),
@@ -248,7 +248,7 @@ fn definition(
                 targets.of(reloc.namespace, reloc.key, reloc.addend)?;
             Ok(NativeReloc {
                 offset: reloc.offset as u32,
-                kind: crate::jit_backend::relocatable_code::code_generator_kind(reloc.kind),
+                kind: quench_emit::jit_backend::relocatable_code::code_generator_kind(reloc.kind),
                 namespace,
                 index,
                 addend,

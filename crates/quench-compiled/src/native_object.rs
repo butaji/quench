@@ -99,7 +99,7 @@ pub fn emit_native_module_for(
     data: Vec<NativeData>,
     target: &quench_runtime::vm::native_code::NativeTarget,
 ) -> Result<Vec<u8>, String> {
-    let isa = crate::jit_backend::relocatable_isa(target)?;
+    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
     leaves::inline_leaves(&mut functions, &*isa)?;
     emit_native_module_with_sites(module_name, functions, data, isa, None)
 }
@@ -136,7 +136,7 @@ pub fn emit_native_module_with_sites(
 }
 
 /// The site table of one defined function, by its declaration index.
-type DefinedSites = (u32, crate::jit_backend::code_sites::CodeSites);
+type DefinedSites = (u32, quench_emit::jit_backend::code_sites::CodeSites);
 
 /// Defines each function of `functions` in declaration order: code as it is, and the IR definitions compiled on
 /// workers (`parallel`), but a definition that folds into an earlier one (`fold`). The defined functions' site
@@ -206,7 +206,7 @@ fn define_compiled(
 fn record_code_sites(data: &mut [NativeData], sites: Option<usize>, code_sites: &[DefinedSites]) {
     if let Some(record) = sites.and_then(|at| data.get_mut(at)) {
         let (bytes, addresses) =
-            crate::jit_backend::code_sites::site_table(code_sites);
+            quench_emit::jit_backend::code_sites::site_table(code_sites);
         record.bytes = bytes;
         record.function_addresses = addresses
             .into_iter()

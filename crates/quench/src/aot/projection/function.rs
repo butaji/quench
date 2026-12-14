@@ -17,7 +17,7 @@ use super::homes::{self, Registers, Reps, Vars};
 use super::module::Module;
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
-    FunctionBuilder, FunctionBuilderContext,
+    Builder, FunctionBuilderContext,
 };
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
@@ -219,7 +219,7 @@ pub(super) fn leaders(code: &[WideInstruction]) -> Vec<bool> {
 struct Definer<'m, 'b, 'f> {
     module: &'m Module<'m>,
     index: u32,
-    builder: &'b mut FunctionBuilder<'f>,
+    builder: &'b mut Builder<'f>,
     signature: Signature,
     vars: Vec<Vars>,
     blocks: Vec<Option<ir::Block>>,
@@ -242,7 +242,7 @@ pub(super) fn define(
         .ok_or("a function without its declaration")?;
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
     let mut function = ir::Function::with_name_signature(name, module.abi(&signature));
-    let mut builder = FunctionBuilder::new(&mut function, context);
+    let mut builder = Builder::new(&mut function, context);
     let code: Vec<WideInstruction> = module
         .program
         .function(index as usize)

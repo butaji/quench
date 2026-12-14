@@ -1,5 +1,5 @@
 //! The interpreter's lane handlers (`dispatch_fast`) and the compiled tiers (`compiled`,
-//! `js_compiled`, `jit_backend`): a layer crate above the VM core (`quench_runtime::vm::layer_hooks`).
+//! `js_compiled`): a layer crate above the VM core (`quench_runtime::vm::layer_hooks`).
 //! They hold most of the runtime's generated code, so they build in their own crate.
 #![deny(warnings)]
 // Without the base JIT the compiled tiers are unreachable: an image of static support interprets.
@@ -21,7 +21,7 @@ mod build_id;
 #[cfg(feature = "jit")]
 pub use quench_compiled::regexp_native;
 pub use quench_compiled::{
-    aot_image, compiled, compiled_ext_traits, compiled_prelude, jit_backend, js_compiled, lifted,
+    aot_image, compiled, compiled_ext_traits, compiled_prelude, js_compiled, lifted,
     native_object, native_program, symbol_words,
 };
 pub mod dispatch_fast;

@@ -314,7 +314,7 @@ pub fn closed_code(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     ceiling: Option<usize>,
 ) -> Option<Vec<u8>> {
-    use crate::jit_backend::{NativeCompileRejection, compile_function};
+    use quench_emit::jit_backend::{NativeCompileRejection, compile_function};
     compile_function(function, isa, ceiling, |compiled, _| {
         if !compiled.buffer.relocs().is_empty() {
             return Err(NativeCompileRejection::Relocations);

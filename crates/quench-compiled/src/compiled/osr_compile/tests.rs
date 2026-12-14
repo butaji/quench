@@ -1,10 +1,10 @@
 use crate::compiled::diagnostics::{DumpSite, dump_native_code, native_dump_directory};
-use crate::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 use crate::compiled::lane_method_ext::publish_body;
 use quench_runtime::vm::program_store;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::base_region::function::{Body, BodySpec, build_region};
 use crate::compiled::lane_compile::LaneDependencies;

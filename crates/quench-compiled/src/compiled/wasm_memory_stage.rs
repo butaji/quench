@@ -46,7 +46,7 @@ impl WasmMemory for Emitter<'_, '_> {
             _ => {
                 let context = self.body.core.context;
                 wasm_table_rules::load_word(
-                    self,
+                    self.machine(),
                     Width::I64,
                     MemFlagsData::trusted(),
                     context,
@@ -63,13 +63,13 @@ impl WasmMemory for Emitter<'_, '_> {
     fn memory_load(&mut self, access: Access, index: ir::Value, offset: u32) -> ir::Value {
         let host = self.host_address(index, offset);
         let flags = self.load_flags();
-        wasm_table_rules::load_access(self, access, flags, host)
+        wasm_table_rules::load_access(self.machine(), access, flags, host)
     }
 
     fn memory_load_vector(&mut self, index: ir::Value, offset: u32) -> ir::Value {
         let host = self.host_address(index, offset);
         let flags = self.load_flags();
-        wasm_table_rules::raw_load(self, Lane::V128, flags, host, 0)
+        wasm_table_rules::raw_load(self.machine(), Lane::V128, flags, host, 0)
     }
 }
 
@@ -77,7 +77,7 @@ impl WasmMemoryWrite for Emitter<'_, '_> {
     fn memory_store(&mut self, access: Access, index: ir::Value, offset: u32, value: ir::Value) {
         let host = self.host_address(index, offset);
         let flags = self.flags(Region::LinearMemory);
-        wasm_table_rules::store_access(self, access, flags, host, value);
+        wasm_table_rules::store_access(self.machine(), access, flags, host, value);
     }
 
     /// A guarded vector store keeps the trap code of a load (`load_flags`): a proven access
@@ -85,14 +85,14 @@ impl WasmMemoryWrite for Emitter<'_, '_> {
     fn memory_store_vector(&mut self, index: ir::Value, offset: u32, value: ir::Value) {
         let host = self.host_address(index, offset);
         let flags = self.load_flags();
-        wasm_table_rules::store_word(self, flags, value, host, 0);
+        wasm_table_rules::store_word(self.machine(), flags, value, host, 0);
     }
 
     fn memory_fill(&mut self, index: ir::Value, byte: ir::Value, length: ir::Value) {
         let address = self.operate(Binary::Add, Width::I64, self.base, index);
         let byte = self.convert(Conversion::ExtendI32Unsigned, byte);
         wasm_table_rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::MemoryFill,
             &[address, byte, length],
         );
@@ -101,7 +101,7 @@ impl WasmMemoryWrite for Emitter<'_, '_> {
     fn memory_copy(&mut self, destination: ir::Value, source: ir::Value, length: ir::Value) {
         let destination = self.operate(Binary::Add, Width::I64, self.base, destination);
         let source = self.operate(Binary::Add, Width::I64, self.base, source);
-        wasm_table_rules::call_leaf(self,
+        wasm_table_rules::call_leaf(self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::MemoryCopy,
             &[destination, source, length],
         );
@@ -129,7 +129,7 @@ impl WasmMemoryGrow for Emitter<'_, '_> {
         let context = self.body.core.context;
         let roots = self.root();
         let before = wasm_table_rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::MemoryGrow,
             &[context, delta],
         );

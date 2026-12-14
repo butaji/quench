@@ -26,7 +26,7 @@ impl Emitter<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        integer_binary(self, operator, width, left, right).unwrap_or_else(|never| match never {})
+        integer_binary(self.machine(), operator, width, left, right).unwrap_or_else(|never| match never {})
     }
 
     /// Lowers `operation`; whether control continues to the next instruction.
@@ -41,13 +41,13 @@ impl Emitter<'_, '_> {
         let value = match operation {
             WasmOperation::FloatBinary { operator, float } => {
                 let right = self.read_typed(instruction.c(), float.ty());
-                float_binary(self, operator, float, left, right)
+                float_binary(self.machine(), operator, float, left, right)
             }
             WasmOperation::FloatUnary { operator, float } => {
                 self.operate_float_unary(operator, float, left)
             }
             WasmOperation::Convert { operator } => {
-                convert(self, operator, left).unwrap_or_else(|never| match never {})
+                convert(self.machine(), operator, left).unwrap_or_else(|never| match never {})
             }
             _ => self.integer_value(instruction, operation, left),
         };

@@ -84,7 +84,7 @@ impl Absent {
             && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
     }
 
-    pub(super) fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
+    pub(super) fn materialize(self, builder: &mut Builder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
             Absent::Nan => closed_code::number(builder, f64::NAN),
@@ -112,7 +112,7 @@ pub enum SlotAt {
 pub struct ElementWrite {
     pub place: staged::sealed::Place,
     pub widen: bool,
-    pub kept: Option<cranelift_frontend::Variable>,
+    pub kept: Option<quench_emit::Variable>,
 }
 
 /// An indexed store into a closed array literal (`SetIndex`) at a key its fact bounds into the literal: the

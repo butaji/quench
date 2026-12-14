@@ -27,6 +27,7 @@ tier-stress = ["quench-runtime/tier-stress", "quench-layers/tier-stress"]
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-compiled = { path = "../quench-compiled", default-features = false }
+quench-emit = { path = "../quench-emit" }
 quench-regexp = { path = "../quench-regexp" }
 quench-lua = { path = "../quench-lua" }
 quench-layers = { path = "../quench-layers", default-features = false }

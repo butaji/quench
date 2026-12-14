@@ -1,11 +1,9 @@
-//! The scalar family of the machine: `MachineScalar` as Cranelift arithmetic by op row, and the
-//! Wasm operator layer (`MachineStage`) of the Wasm tier composed from those rows. Every rule
+//! The scalar family of the machine: `MachineScalar` as Cranelift arithmetic by op row. Every rule
 //! written over the operators (traps, their order, NaN canonicalization) is the interpreter's
 //! (`staged::wasm`, `staged::wasm_float`); this file only says what one operator is on the machine.
 
-use quench_runtime::staged::machine::Staged;
-use super::super::{Emitter, scalar_ir};
-use super::{Builds, machine_type, of_in_lane};
+use crate::builder::Builder;
+use super::{machine_type, of_in_lane};
 use cranelift_codegen::ir::{
     self, InstBuilder, MemFlagsData,
     condcodes::{FloatCC, IntCC},
@@ -13,21 +11,7 @@ use cranelift_codegen::ir::{
     types,
 };
 use cranelift_frontend::FunctionBuilder;
-use quench_runtime::staged::machine::{
-    Binary, Lane, MachineScalar, MachineStage, Order, Relation, Unary,
-};
-use quench_runtime::staged::wasm::Width;
-use quench_runtime::staged::wasm_float::{Float, Truncation};
-use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
-use quench_runtime::wasm::float::{
-    F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary,
-};
-use quench_runtime::wasm::integer::{
-    I64BinaryOperator as IntegerBinary, I64UnaryOperator as IntegerUnary,
-};
-use std::convert::Infallible;
-#[path = "scalar/stage.rs"]
-mod stage;
+use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Order, Relation, Staged, Unary};
 /// The width of a 64-bit integer, which a constant's bits are compared and shifted against.
 const WIDE_INTEGER_BITS: u32 = 64;
 
@@ -79,46 +63,6 @@ fn float_condition(relation: Relation) -> Option<FloatCC> {
         Order::Unordered => FloatCC::Unordered,
         Order::UnorderedEqual => FloatCC::UnorderedOrEqual,
     })
-}
-
-/// The relation of each Wasm float comparison operator.
-const FLOAT_RELATIONS: [(FloatBinary, Relation); 6] = [
-    (FloatBinary::Equal, Relation::FloatEqual),
-    (FloatBinary::NotEqual, Relation::FloatNotEqual),
-    (FloatBinary::Less, Relation::FloatLess),
-    (FloatBinary::Greater, Relation::FloatGreater),
-    (FloatBinary::LessEqual, Relation::FloatLessEqual),
-    (FloatBinary::GreaterEqual, Relation::FloatGreaterEqual),
-];
-
-/// The row of each Wasm float arithmetic operator.
-const FLOAT_ROWS: [(FloatBinary, Binary); 7] = [
-    (FloatBinary::Add, Binary::FloatAdd),
-    (FloatBinary::Subtract, Binary::FloatSub),
-    (FloatBinary::Multiply, Binary::FloatMul),
-    (FloatBinary::Divide, Binary::FloatDiv),
-    (FloatBinary::Minimum, Binary::FloatMin),
-    (FloatBinary::Maximum, Binary::FloatMax),
-    (FloatBinary::CopySign, Binary::FloatCopySign),
-];
-
-/// The row of each Wasm float unary operator.
-const FLOAT_UNARIES: [(FloatUnary, Unary); 7] = [
-    (FloatUnary::Absolute, Unary::FloatAbsolute),
-    (FloatUnary::Negate, Unary::FloatNegate),
-    (FloatUnary::Ceiling, Unary::Ceiling),
-    (FloatUnary::Floor, Unary::Floor),
-    (FloatUnary::Truncate, Unary::Truncate),
-    (FloatUnary::Nearest, Unary::Nearest),
-    (FloatUnary::SquareRoot, Unary::SquareRoot),
-];
-
-/// What `key` maps to in `table`.
-fn row<K: PartialEq, R: Copy>(table: &[(K, R)], key: K) -> Option<R> {
-    table
-        .iter()
-        .find(|(candidate, _)| *candidate == key)
-        .map(|&(_, row)| row)
 }
 
 fn constant(builder: &mut FunctionBuilder<'_>, lane: Lane, bits: i64) -> ir::Value {
@@ -383,7 +327,7 @@ fn float_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value
     }
 }
 
-crate::compiled::emit_machine::for_each_builder!(MachineScalar {
+impl<'b> MachineScalar for Builder<'b> {
     fn raw_lane(&mut self, _staged: Staged, value: ir::Value) -> Lane {
         of_in_lane(self.function_builder().func.dfg.value_type(value))
     }
@@ -430,48 +374,5 @@ crate::compiled::emit_machine::for_each_builder!(MachineScalar {
     fn raw_unary(&mut self, _staged: Staged, operation: Unary, a: ir::Value) -> ir::Value {
         unary(self.function_builder(), operation, a)
     }
-});
-
-/// The row of a conversion between a Wasm integer and float, to the lane `result`; a trapping
-/// truncation's input is in range, so it converts as the saturating one does.
-fn numeric_conversion(operator: Conversion, result: Lane) -> Unary {
-    match operator {
-        Conversion::TruncateF32SignedI32
-        | Conversion::TruncateF64SignedI32
-        | Conversion::TruncateF32SignedI64
-        | Conversion::TruncateF64SignedI64
-        | Conversion::SaturateF32SignedI32
-        | Conversion::SaturateF64SignedI32
-        | Conversion::SaturateF32SignedI64
-        | Conversion::SaturateF64SignedI64 => Unary::ToSignedSaturating(result),
-        Conversion::TruncateF32UnsignedI32
-        | Conversion::TruncateF64UnsignedI32
-        | Conversion::TruncateF32UnsignedI64
-        | Conversion::TruncateF64UnsignedI64
-        | Conversion::SaturateF32UnsignedI32
-        | Conversion::SaturateF64UnsignedI32
-        | Conversion::SaturateF32UnsignedI64
-        | Conversion::SaturateF64UnsignedI64 => Unary::ToUnsignedSaturating(result),
-        Conversion::ConvertI32SignedF32
-        | Conversion::ConvertI64SignedF32
-        | Conversion::ConvertI32SignedF64
-        | Conversion::ConvertI64SignedF64 => Unary::FromSigned(result),
-        _ => Unary::FromUnsigned(result),
-    }
 }
 
-/// The row of a Wasm conversion, to the lane `result`.
-fn conversion_row(operator: Conversion, result: Lane) -> Unary {
-    match operator {
-        Conversion::WrapI64 => Unary::Narrow(result),
-        Conversion::ExtendI32Signed => Unary::SignExtend(result),
-        Conversion::ExtendI32Unsigned => Unary::ZeroExtend(result),
-        Conversion::PromoteF32 => Unary::Promote,
-        Conversion::DemoteF64 => Unary::Demote,
-        Conversion::ReinterpretF32I32
-        | Conversion::ReinterpretF64I64
-        | Conversion::ReinterpretI32F32
-        | Conversion::ReinterpretI64F64 => Unary::Bitcast(result),
-        _ => numeric_conversion(operator, result),
-    }
-}

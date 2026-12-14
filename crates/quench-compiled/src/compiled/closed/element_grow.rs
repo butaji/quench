@@ -2,7 +2,7 @@
 //! growth edge (`Homes::grow`), and the write goes on among the values the header then holds. The store row's two
 //! paths (in place, and grown) share the write (`write_element`).
 use super::*;
-use crate::compiled::emit_machine::raw;
+
 use crate::compiled::object_slots::Emit;
 
 /// A growing array's store past its length: the growth edge `edge` makes room for the 64-bit `key` (an int32 key
@@ -44,8 +44,8 @@ pub(super) fn store_past_length<H: Homes>(
     place: staged::sealed::Place,
     word: ir::Value,
 ) {
-    let within = staged::closed_access::wide_in_bounds(raw(stage.builder), grow.key, grow.length);
-    let index = staged::closed_access::narrowed_index(raw(stage.builder), grow.key);
+    let within = staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length);
+    let index = staged::closed_access::narrowed_index(stage.builder, grow.key);
     let (in_place, past, settled) = (
         stage.builder.create_block(),
         stage.builder.create_block(),
@@ -61,7 +61,7 @@ pub(super) fn store_past_length<H: Homes>(
         place.offset, 0,
         "a growing array's element is the word its key indexes"
     );
-    let element = staged::closed_access::element_word(raw(stage.builder), place.held, word);
+    let element = staged::closed_access::element_word(stage.builder, place.held, word);
     homes.grow(stage.builder, grow, element);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(settled);

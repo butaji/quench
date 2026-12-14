@@ -1,11 +1,11 @@
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use cranelift_codegen::ir::{AliasRegion, AliasRegionData, MemFlagsData};
 use quench_runtime::staged::region::{Access, Mutability, Region};
 
-use crate::compiled::regions::*;
+use quench_emit::regions::*;
 
 #[test]
 fn every_access_is_trusted_and_tagged_with_its_region_number() {

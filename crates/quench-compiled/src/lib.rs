@@ -14,7 +14,6 @@
 
 pub mod aot_image;
 pub mod compiled;
-pub mod jit_backend;
 pub mod js_compiled;
 pub mod lifted;
 pub mod native_object;

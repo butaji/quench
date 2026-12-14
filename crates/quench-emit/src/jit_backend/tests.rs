@@ -1,5 +1,5 @@
 //! The tests of `jit_backend`: the lowering of a probe function, the code budget and publication failures.
-use quench_compiled::jit_backend::*;
+use quench_emit::jit_backend::*;
 
 type TargetIsa = dyn cranelift_codegen::isa::TargetIsa;
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, types};

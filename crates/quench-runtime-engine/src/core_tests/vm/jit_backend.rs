@@ -2,6 +2,6 @@
 #[allow(unused_imports)]
 pub(crate) use super::*;
 #[allow(unused_imports)]
-pub(crate) use quench_compiled::jit_backend::*;
+pub(crate) use quench_emit::jit_backend::*;
 #[cfg(feature = "jit")]
 mod select;

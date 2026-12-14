@@ -1,56 +1,8 @@
 //! Register views the Wasm analysis derives: widths, view types and the facts at each bytecode position.
 
 use super::*;
+pub(super) use quench_emit::types::{Kind, scalar_ir};
 
-/// A value's width inside compiled code. Each register has an integer and a
-/// float view per width (`View`); a write defines both, so the analysis
-/// tracks only the width and a reinterpretation is free.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[quench_macros::test_visible]
-pub(super) enum Kind {
-    I32,
-    I64,
-    /// A reference (funcref, externref, anyref, GC references). Its Wasm bits are its Value bits,
-    /// held in a 64-bit word like an `I64`; the analysis keeps it apart so only reference
-    /// operations read it, and the frame roots its registers across calls (`wasm_roots`).
-    Reference,
-}
-
-impl Kind {
-    #[inline]
-    pub(super) fn of(ty: quench_runtime::WasmType) -> Option<Self> {
-        match ty {
-            quench_runtime::WasmType::I32 | quench_runtime::WasmType::F32 => Some(Self::I32),
-            quench_runtime::WasmType::I64 | quench_runtime::WasmType::F64 => Some(Self::I64),
-            quench_runtime::WasmType::Reference { .. } => Some(Self::Reference),
-            _ => None,
-        }
-    }
-
-    #[quench_macros::test_visible]
-    pub(super) fn ir(self) -> ir::Type {
-        match self {
-            Self::I32 => types::I32,
-            Self::I64 | Self::Reference => types::I64,
-        }
-    }
-
-    /// The Wasm type of the register's integer view: a reference's bits live in the `I64` view.
-    pub(super) fn integer(self) -> quench_runtime::WasmType {
-        match self {
-            Self::I32 => quench_runtime::WasmType::I32,
-            Self::I64 | Self::Reference => quench_runtime::WasmType::I64,
-        }
-    }
-
-    pub(super) fn lane(self) -> quench_runtime::staged::machine::Lane {
-        use quench_runtime::staged::machine::Lane;
-        match self {
-            Self::I32 => Lane::I32,
-            Self::I64 | Self::Reference => Lane::I64,
-        }
-    }
-}
 
 /// The Value of a Wasm word `bits` of type `ty`, as the callout ABI carries it: an i32 from its
 /// low word, a 64-bit number boxed where its payload does not fit, and a reference as its Value
@@ -94,16 +46,6 @@ pub(super) fn view_ir(ty: quench_runtime::WasmType, extension: Int32Extension) -
     }
 }
 
-/// The machine type of a scalar Wasm type.
-pub(super) fn scalar_ir(ty: quench_runtime::WasmType) -> ir::Type {
-    match ty {
-        quench_runtime::WasmType::I32 => types::I32,
-        quench_runtime::WasmType::I64 => types::I64,
-        quench_runtime::WasmType::F32 => types::F32,
-        quench_runtime::WasmType::F64 => types::F64,
-        _ => unreachable!("compiled values are numeric scalars"),
-    }
-}
 
 /// The type of the other view of the same bits.
 pub(super) fn counterpart(ty: quench_runtime::WasmType) -> quench_runtime::WasmType {

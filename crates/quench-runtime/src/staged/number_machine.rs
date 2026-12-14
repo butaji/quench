@@ -1,7 +1,7 @@
 //! The Number operations of `vm::operations` as machine primitives, written once for every
 //! machine: each operation's row (`NumberRelation`, `NumberArithmetic`, `NumberBitwise`) maps to
 //! the primitive rows of `machine` here, and a backend only supplies those
-//! (`vm/compiled/emit_machine`). A Number is a binary64 word, or an int32 word where `Domain`
+//! (`quench-emit/src/machine`). A Number is a binary64 word, or an int32 word where `Domain`
 //! says so.
 
 use super::machine::Staged;

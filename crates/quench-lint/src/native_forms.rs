@@ -22,7 +22,7 @@
 //!   tests) builds by hand (`.ins()`), the volume of operation meaning written beside the
 //!   handler it mirrors rather than derived from the staged operation (`staged/`). Each is a
 //!   hand lowering to move into the operation table or replace by a call of the shared slow
-//!   path. `vm/compiled/emit_machine/` is the one sanctioned home of Cranelift instructions:
+//!   path. `quench-emit/src/machine/` is the one sanctioned home of Cranelift instructions:
 //!   it is the Machine primitive backend the derived layers emit through, so its `.ins()` are
 //!   not counted; the measure is hand IR outside it.
 //!
@@ -54,8 +54,8 @@ const JIT_DIRECTORIES: &[&str] = &[
 const JIT_ROOTS: &[&str] = &[
     "quench-compiled/src/compiled.rs",
 ];
-/// The Machine primitive backend, the sanctioned home of the instruction builder.
-const MACHINE_HOME: &str = "quench-compiled/src/compiled/emit_machine/";
+/// The Machine primitive backend (`quench-emit`), the sanctioned home of the instruction builder.
+const MACHINE_HOME: &str = "quench-emit/src/machine/";
 /// The decoder of the allocation rows the lane lowers (`lane_region/allocations.rs`).
 const ALLOCATION: &str = "staged/allocation.rs";
 const REFUSALS: &str = "quench-runtime/src/vm/engine_types/lane_instructions.rs";

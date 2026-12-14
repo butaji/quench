@@ -28,6 +28,6 @@ pub use arithmetic::{
     sum, truncated,
 };
 mod calls;
-pub use calls::{call, protected_call, table_call};
+pub use calls::{call, table_call};
 mod memory;
 pub use memory::{data_address, slot_address};

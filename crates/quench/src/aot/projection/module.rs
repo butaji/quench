@@ -228,7 +228,7 @@ pub(super) fn object(
     target: &NativeTarget,
     entry_path: &str,
 ) -> Result<Vec<u8>, String> {
-    let isa = quench_compiled::jit_backend::relocatable_isa(target)?;
+    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
     let entry = module_body(program);
     let constants = |index: usize| constant_at(program, index);
     let context = DecodeContext {
