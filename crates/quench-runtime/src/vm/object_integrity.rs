@@ -336,7 +336,7 @@ impl Vm {
         let Some(data) = self.object_data(target) else {
             return Ok(Value::TRUE);
         };
-        if data.is_extensible() {
+        if data.is_extensible(&self.heap.extras_arena) {
             return Ok(Value::FALSE);
         }
         let shape = data.shape();

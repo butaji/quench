@@ -130,12 +130,15 @@ impl Vm {
         proto: Value,
     ) -> Result<bool, JsError> {
         let _stack = self.enter_stack()?;
-        if let Some(Cell::Proxy {
-            target: underlying,
-            handler,
-            ..
-        }) = self.heap.get(target).cloned()
-        {
+        let proxy = match self.heap.get(target) {
+            Some(Cell::Proxy {
+                target: underlying,
+                handler,
+                ..
+            }) => Some((*underlying, *handler)),
+            _ => None,
+        };
+        if let Some((underlying, handler)) = proxy {
             return self.proxy_set_prototype_of(p, target, underlying, handler, proto);
         }
         if self.is_wasm_gc_object(target) {
@@ -147,7 +150,7 @@ impl Vm {
         if self.same_value(data.proto(), proto) {
             return Ok(true);
         }
-        if target == self.proto.object || !data.is_extensible() {
+        if target == self.proto.object || !data.is_extensible(&self.heap.extras_arena) {
             return Ok(false);
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);

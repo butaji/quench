@@ -45,11 +45,11 @@ impl Vm {
             return Some(ApplyValues::new());
         }
         let object = self.heap.array(list)?;
-        if object.has_indexed_descriptors() || self.heap.sparse_length(list).is_some() {
+        if object.has_indexed_descriptors(&self.heap.extras_arena) || self.heap.sparse_length(list).is_some() {
             return None;
         }
         let elements = object.elements_if_backed()?;
-        let length = if object.is_arguments_object() {
+        let length = if object.is_arguments_object(&self.heap.extras_arena) {
             let attributes =
                 self.property_attributes(list, PropertyKey::string(self.atom.length))?;
             if attributes.accessor {
@@ -84,8 +84,8 @@ impl Vm {
             return None;
         }
         let elements = array.elements_if_backed()?;
-        let length = if array.is_arguments_object() {
-            if array.has_indexed_descriptors() {
+        let length = if array.is_arguments_object(&self.heap.extras_arena) {
+            if array.has_indexed_descriptors(&self.heap.extras_arena) {
                 return None;
             }
             usize::try_from(self.arguments_object_length(list)?.as_int()?).ok()?

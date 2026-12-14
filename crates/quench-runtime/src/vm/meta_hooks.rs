@@ -187,7 +187,7 @@ impl Vm {
     /// Reports whether an object admits a cached property add transition under current hook state.
     #[inline(always)]
     pub(in crate::vm) fn object_admits_cached_add(&self, data: &Object) -> bool {
-        data.admits_cached_add() && !(self.meta_newindex_installed() && self.has_metatable(data))
+        data.admits_cached_add(&self.heap.extras_arena) && !(self.meta_newindex_installed() && self.has_metatable(data))
     }
 
     #[inline(always)]

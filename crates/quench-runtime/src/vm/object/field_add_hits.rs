@@ -200,7 +200,7 @@ impl Vm {
         if self
             .heap
             .object_record_by_id(record_id)
-            .admits_plain_append(slot, value)
+            .admits_plain_append(&self.heap.extras_arena, slot, value)
             && self
                 .heap
                 .record_property_append_plain(record_id, slot, value, shape)
@@ -311,9 +311,9 @@ impl Vm {
     fn receiver_admits_cached_add(&self, receiver: &Object) -> bool {
         self.object_admits_cached_add(receiver)
             && !(receiver.has_extras()
-                && (receiver.boxed_primitive().is_some()
-                    || receiver.stack_data().is_some()
-                    || receiver.has_error_data()))
+                && (receiver.boxed_primitive(&self.heap.extras_arena).is_some()
+                    || receiver.stack_data(&self.heap.extras_arena).is_some()
+                    || receiver.has_error_data(&self.heap.extras_arena)))
     }
 
     /// The add entry of `site` for a receiver of `(shape, layout)` that `proved_field_define_hit`

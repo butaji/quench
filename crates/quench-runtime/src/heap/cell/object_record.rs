@@ -196,6 +196,14 @@ pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_BASE: u32 = PROTO_OBJECT_RE
 pub(in crate::heap) const NATIVE_OBJECT_PROTO_RECORD_END: u32 = PROTO_ARRAY_RECORD_BASE;
 
 impl Object {
+    /// The object of stored `words` (`stored_words`): a bitwise copy that shares its record's
+    /// extras and owns nothing, for a copy to `duplicate` (`Heap::object_copy`).
+    pub(crate) fn from_stored_words(payload: u64, layout: u32) -> Self {
+        Self {
+            head: ObjectHead { payload, layout },
+        }
+    }
+
     /// A copy of this object: the word copies bit for bit, and a copy with extras owns a new
     /// record and rare slot (`ExtrasArena::duplicate`). Objects own their extras, so there is no
     /// `Clone` for them, and no `Drop`: a dead object's record is released by its sweep

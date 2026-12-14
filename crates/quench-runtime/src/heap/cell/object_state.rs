@@ -37,7 +37,7 @@ impl Object {
             .is_some_and(|rare| rare.structured_transfer_forbidden)
     }
 
-    pub(crate) fn has_error_data(&self) -> bool {
+    pub(crate) fn has_error_data(&self, extras: &ExtrasArena) -> bool {
         self.brand(extras) == ObjectBrand::Error
     }
 
@@ -284,15 +284,15 @@ impl Object {
     }
     #[quench_macros::test_visible]
     #[inline]
-    pub(crate) fn is_extensible(&self) -> bool {
+    pub(crate) fn is_extensible(&self, extras: &ExtrasArena) -> bool {
         self.properties(extras).is_extensible()
     }
     /// Whether a cached add transition (`FieldAddCache`) applies to this object as to the
     /// ordinary object that recorded it: it is extensible, and no arguments object or module
     /// namespace, whose exotic own properties its shape does not describe.
     #[inline(always)]
-    pub(crate) fn admits_cached_add(&self) -> bool {
-        self.is_extensible() && !self.has_exotic_access()
+    pub(crate) fn admits_cached_add(&self, extras: &ExtrasArena) -> bool {
+        self.is_extensible(extras) && !self.has_exotic_access()
     }
     /// Whether the object's property access is not the ordinary one its shape describes: an
     /// arguments object, a module namespace or a proxy's own object. A header bit, so fast
@@ -343,7 +343,7 @@ impl Object {
         }
     }
     /// The parameter argument `index` aliases, which is `index` itself while it stays mapped.
-    pub(crate) fn mapped_argument_slot(&self, index: usize) -> Option<usize> {
+    pub(crate) fn mapped_argument_slot(&self, extras: &ExtrasArena, index: usize) -> Option<usize> {
         self.arguments_map(extras)?.contains(index).then_some(index)
     }
     /// Maps the first `count` arguments to the parameters of the same index.
@@ -367,7 +367,7 @@ impl Object {
             && !self.element_facts(extras).has(ElementFacts::NOT_ORDINARY)
     }
     #[inline]
-    pub fn is_arguments_object(&self) -> bool {
+    pub fn is_arguments_object(&self, extras: &ExtrasArena) -> bool {
         self.brand(extras) == ObjectBrand::Arguments
     }
     #[inline]
@@ -382,14 +382,14 @@ impl Object {
     }
     /// Whether the object ever held sparse elements (`mark_sparse_elements`).
     #[inline(always)]
-    pub(crate) fn has_sparse_elements(&self) -> bool {
+    pub(crate) fn has_sparse_elements(&self, extras: &ExtrasArena) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SPARSE_ELEMENTS)
     }
     pub(crate) fn mark_sparse_elements(&mut self, extras: &mut ExtrasArena) {
         self.mark_element_fact(extras, ElementFacts::SPARSE_ELEMENTS);
     }
-    pub(crate) fn has_length_descriptor(&self) -> bool {
+    pub(crate) fn has_length_descriptor(&self, extras: &ExtrasArena) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::LENGTH_DESCRIPTOR)
     }
@@ -399,7 +399,7 @@ impl Object {
     /// Whether the VM's descriptor table may hold an entry for this object: lookups of an
     /// object without one need not probe the table.
     #[inline(always)]
-    pub(crate) fn has_side_descriptors(&self) -> bool {
+    pub(crate) fn has_side_descriptors(&self, extras: &ExtrasArena) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SIDE_DESCRIPTORS)
     }
@@ -409,7 +409,7 @@ impl Object {
         self.note_prototype_layout_change(extras);
         self.mark_element_fact(extras, ElementFacts::SIDE_DESCRIPTORS);
     }
-    pub(crate) fn is_raw_json(&self) -> bool {
+    pub(crate) fn is_raw_json(&self, extras: &ExtrasArena) -> bool {
         self.brand(extras) == ObjectBrand::RawJson
     }
     pub(crate) fn set_raw_json(&mut self, extras: &mut ExtrasArena) {
@@ -428,7 +428,7 @@ impl Object {
     /// A namespace is exotic (`set_module_namespace`), so the flag in the object's own word
     /// rules out every other object without reading its extras.
     #[inline(always)]
-    pub fn is_module_namespace(&self) -> bool {
+    pub fn is_module_namespace(&self, extras: &ExtrasArena) -> bool {
         self.has_exotic_access() && self.brand(extras) == ObjectBrand::ModuleNamespace
     }
     /// A proxy's own object: the handler answers every access, so no shape a cache records
@@ -471,7 +471,11 @@ impl Object {
             + self.rare(extras).map_or(0, RareExtras::allocated_bytes)
     }
 
-    pub(crate) fn module_binding(&self, atom: Atom) -> Option<(ProgramId, u16)> {
+    pub(crate) fn module_binding(
+        &self,
+        extras: &ExtrasArena,
+        atom: Atom,
+    ) -> Option<(ProgramId, u16)> {
         self.module_bindings(extras)
             .iter()
             .find_map(|(name, program, slot)| (*name == atom).then_some((*program, *slot)))

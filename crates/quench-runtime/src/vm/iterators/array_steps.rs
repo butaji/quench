@@ -158,8 +158,8 @@ impl Vm {
     /// a hole leaves the steps to run one by one.
     fn present_values_from(&self, source: Value, position: usize) -> Option<Vec<Value>> {
         let array = self.heap.array(source)?;
-        if array.has_indexed_descriptors()
-            || array.is_arguments_object()
+        if array.has_indexed_descriptors(&self.heap.extras_arena)
+            || array.is_arguments_object(&self.heap.extras_arena)
             || self.heap.sparse_length(source).is_some()
         {
             return None;

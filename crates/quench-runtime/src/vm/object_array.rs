@@ -27,7 +27,7 @@ impl Vm {
         if let Some(object) = self.heap.record_array(target)
             && !object.is_one_based()
             && (!object.has_extras()
-                || (!object.has_sparse_elements() && !object.is_arguments_object()))
+                || (!object.has_sparse_elements(&self.heap.extras_arena) && !object.is_arguments_object(&self.heap.extras_arena)))
         {
             return Some(object.element_len());
         }
@@ -42,7 +42,7 @@ impl Vm {
             None => self.heap.array(target)?,
         };
         let dense_len = object.element_len();
-        (!object.is_arguments_object() && !object.is_one_based()).then(|| {
+        (!object.is_arguments_object(&self.heap.extras_arena) && !object.is_one_based()).then(|| {
             self.heap
                 .sparse_length(target)
                 .unwrap_or(0)
@@ -58,9 +58,9 @@ impl Vm {
         let dense = length > 0
             && self.heap.sparse_length(object).is_none()
             && self.heap.array(object).is_some_and(|data| {
-                data.is_extensible()
-                    && !data.is_arguments_object()
-                    && !data.has_indexed_descriptors()
+                data.is_extensible(&self.heap.extras_arena)
+                    && !data.is_arguments_object(&self.heap.extras_arena)
+                    && !data.has_indexed_descriptors(&self.heap.extras_arena)
                     && data
                         .elements_if_backed()
                         .is_some_and(|elements| {

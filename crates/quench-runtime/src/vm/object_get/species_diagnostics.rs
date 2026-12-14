@@ -128,7 +128,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn module_binding_value(&self, object: Value, atom: Atom) -> Option<Value> {
-        let (program, slot) = self.object_data(object)?.module_binding(atom)?;
+        let (program, slot) = self.object_data(object)?.module_binding(&self.heap.extras_arena, atom)?;
         if let Some(value) =
             self.module_import_value(program, super::super::ROOT_FUNCTION_ID, usize::from(slot))
         {

@@ -73,7 +73,7 @@ impl Vm {
                 {
                     return Some(self.chain_slot_read(object, data, slot));
                 }
-                _ if data.has_side_descriptors() || self.needs_meta_index_fallback(data) => {
+                _ if data.has_side_descriptors(&self.heap.extras_arena) || self.needs_meta_index_fallback(data) => {
                     return Some(ChainRead::Exotic(object));
                 }
                 _ => {}
@@ -101,7 +101,7 @@ impl Vm {
             return self.ordinary_chain_read(object, atom);
         }
         // A proof's shape is an ordinary one; side descriptors could name the key off it.
-        let inherits = !data.has_side_descriptors() && !self.needs_meta_index_fallback(data);
+        let inherits = !data.has_side_descriptors(&self.heap.extras_arena) && !self.needs_meta_index_fallback(data);
         if let Some(read) = self.proved_answer(data, key, inherits)? {
             return Some(read);
         }

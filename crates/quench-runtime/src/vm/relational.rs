@@ -269,7 +269,7 @@ impl Vm {
         if self
             .atom_class(atom)
             .contains(super::object::AtomClass::ARRAY_INDEX)
-            || self.heap.ordinary_object(object)?.is_arguments_object()
+            || self.heap.ordinary_object(object)?.is_arguments_object(&self.heap.extras_arena)
         {
             return None;
         }
@@ -354,13 +354,13 @@ impl Vm {
         let mut current = object;
         loop {
             let data = self.heap.ordinary_object(current)?;
-            if data.is_module_namespace() || self.heap.object_deferred_module(current).is_some() {
+            if data.is_module_namespace(&self.heap.extras_arena) || self.heap.object_deferred_module(current).is_some() {
                 return None;
             }
             if self.property_shape_slot(data.shape(), property).is_some() {
                 return Some(true);
             }
-            if data.has_side_descriptors() && self.descriptors.contains_key(&(current, property)) {
+            if data.has_side_descriptors(&self.heap.extras_arena) && self.descriptors.contains_key(&(current, property)) {
                 return None;
             }
             current = data.proto();
@@ -377,7 +377,7 @@ impl Vm {
     pub(super) fn proved_has(&mut self, object: Value, key: PropertyKey) -> Option<bool> {
         use super::symbol_load_proof::SymbolLoadAnswer;
         let data = self.heap.ordinary_object(object)?;
-        let (layout, side) = (data.layout_id(), data.has_side_descriptors());
+        let (layout, side) = (data.layout_id(), data.has_side_descriptors(&self.heap.extras_arena));
         match self.proof.symbol_load.answer(layout, key) {
             Some(SymbolLoadAnswer::Own(_)) => Some(true),
             Some(SymbolLoadAnswer::Absent) if !side => Some(false),

@@ -107,7 +107,7 @@ impl Heap {
     }
 
     /// Whether the object `value` was used as a prototype (`Object::was_used_as_prototype`).
-    pub(crate) fn object_was_used_as_prototype(&self, value: Value) -> bool {
+    pub fn object_was_used_as_prototype(&self, value: Value) -> bool {
         self.object(value)
             .is_some_and(|object| object.was_used_as_prototype(&self.extras_arena))
     }
@@ -179,6 +179,45 @@ impl Heap {
     pub(crate) fn object_brand(&self, value: Value) -> ObjectBrand {
         self.object(value)
             .map_or(ObjectBrand::Ordinary, |object| object.brand(&self.extras_arena))
+    }
+
+    /// Whether the object `value` is an arguments object (`Object::is_arguments_object`); false for a value that is no object.
+    pub fn object_is_arguments(&self, value: Value) -> bool {
+        self.object(value)
+            .is_some_and(|object| object.is_arguments_object(&self.extras_arena))
+    }
+
+    /// Whether the object `value` is a module namespace (`Object::is_module_namespace`); false for a value that is no object.
+    pub fn object_is_module_namespace(&self, value: Value) -> bool {
+        self.object(value)
+            .is_some_and(|object| object.is_module_namespace(&self.extras_arena))
+    }
+
+    /// Whether the object `value` is extensible (`Object::is_extensible`); false for a value that is no object.
+    pub fn object_is_extensible(&self, value: Value) -> bool {
+        self.object(value)
+            .is_some_and(|object| object.is_extensible(&self.extras_arena))
+    }
+
+    /// A copy of the object `value` that a reader may hold while the heap changes: the object's
+    /// `duplicate`, which `release_object_copy` frees. `None` for a value that is no object.
+    pub(crate) fn object_copy(&mut self, value: Value) -> Option<Object> {
+        let (payload, layout) = self.object(value)?.stored_words();
+        let alias = Object::from_stored_words(payload, layout);
+        Some(alias.duplicate(&mut self.extras_arena))
+    }
+
+    /// Releases a copy from `object_copy`: its own extras record and rare slot. The copy does not
+    /// own the values or elements it shares with the object.
+    pub(crate) fn release_object_copy(&mut self, copy: &Object) {
+        if let Some(id) = copy.extras_id() {
+            self.extras_arena.release(id);
+        }
+    }
+
+    /// The subject of the watched object `value` (`Object::watched_subject`).
+    pub fn object_watched_subject(&self, value: Value) -> Option<u32> {
+        self.object(value)?.watched_subject(&self.extras_arena)
     }
 
     // Writers. Each returns `None` for a value that is no object.

@@ -55,7 +55,7 @@ impl Vm {
     /// descriptors outside its shape, which its shape alone does not answer.
     pub fn own_plain_data(&self, object: Value, atom: Atom) -> Option<Option<Value>> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors() {
+        if data.has_side_descriptors(&self.heap.extras_arena) {
             return None;
         }
         let Some(slot) = self.shape_slot(data.shape(), atom) else {
@@ -73,20 +73,20 @@ impl Vm {
     /// `None` leaves every other receiver to the generic algorithms.
     pub fn dense_array_length(&self, this: Value) -> Option<usize> {
         let object = self.heap.array(this)?;
-        if object.holds_ordinary_elements() {
+        if object.holds_ordinary_elements(&self.heap.extras_arena) {
             return Some(object.element_len());
         }
-        if object.has_indexed_descriptors()
-            || object.is_frozen()
-            || !object.is_extensible()
-            || object.is_arguments_object()
+        if object.has_indexed_descriptors(&self.heap.extras_arena)
+            || object.is_frozen(&self.heap.extras_arena)
+            || !object.is_extensible(&self.heap.extras_arena)
+            || object.is_arguments_object(&self.heap.extras_arena)
             || self.heap.sparse_length(this).is_some()
         {
             return None;
         }
         let length = object.element_len();
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
-        if object.has_length_descriptor()
+        if object.has_length_descriptor(&self.heap.extras_arena)
             && self
                 .property_attributes(this, PropertyKey::string(self.atom.length))
                 .is_some_and(|attributes| !attributes.writable)

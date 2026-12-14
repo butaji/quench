@@ -66,7 +66,7 @@ impl Vm {
 
     fn mapped_argument_index(&self, arguments: Value, slot: usize) -> Option<usize> {
         self.object_data(arguments)
-            .and_then(|object| object.mapped_argument_slot(slot))
+            .and_then(|object| object.mapped_argument_slot(&self.heap.extras_arena, slot))
     }
 
     pub fn store_mapped_argument(&mut self, arguments: Value, slot: usize, value: Value) {
@@ -79,7 +79,7 @@ impl Vm {
     pub(super) fn sync_mapped_argument(&mut self, object: Value, index: usize, value: Value) {
         let slot = self
             .object_data(object)
-            .and_then(|object| object.mapped_argument_slot(index));
+            .and_then(|object| object.mapped_argument_slot(&self.heap.extras_arena, index));
         self.sync_mapped_argument_slot(object, slot, value);
     }
 

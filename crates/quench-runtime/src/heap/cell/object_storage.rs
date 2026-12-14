@@ -370,8 +370,8 @@ impl Object {
     /// so it was never a prototype, and its storage takes the value without moving: a narrow
     /// value into a free inline slot, or any value into its arena range's spare capacity.
     #[inline(always)]
-    pub(crate) fn admits_plain_append(&self, slot: usize, value: Value) -> bool {
-        debug_assert!(self.admits_cached_add());
+    pub(crate) fn admits_plain_append(&self, extras: &ExtrasArena, slot: usize, value: Value) -> bool {
+        debug_assert!(self.admits_cached_add(extras));
         if self.has_extras() {
             return false;
         }
@@ -386,8 +386,13 @@ impl Object {
     /// (`ValueArena::reserved_room`): the receiver of a constructor whose learned field count
     /// reserved that run (`Heap::reserve_receiver_run`).
     #[inline(always)]
-    pub(crate) fn admits_reserved_append(&self, properties: &ValueArena, slot: usize) -> bool {
-        debug_assert!(self.admits_cached_add());
+    pub(crate) fn admits_reserved_append(
+        &self,
+        extras: &ExtrasArena,
+        properties: &ValueArena,
+        slot: usize,
+    ) -> bool {
+        debug_assert!(self.admits_cached_add(extras));
         !self.has_extras()
             && self.meta() & OBJECT_INLINE_STORAGE == 0
             && properties.reserved_room(self.properties_plain(), slot + 1)
@@ -406,7 +411,7 @@ impl Object {
         referent: Referent,
     ) {
         properties.note_shape_value(shape, slot, value, referent);
-        debug_assert!(self.admits_reserved_append(properties, slot));
+        debug_assert!(self.admits_reserved_append(extras, properties, slot));
         // SAFETY: `admits_reserved_append` found the reservation's room for the value.
         unsafe { properties.push_reserved(self.properties_plain(), slot, value) };
         self.set_shape(shape, properties, extras);
@@ -425,7 +430,7 @@ impl Object {
         referent: Referent,
     ) {
         properties.note_shape_value(shape, slot, value, referent);
-        debug_assert!(self.admits_plain_append(slot, value));
+        debug_assert!(self.admits_plain_append(extras, slot, value));
         match value
             .to_narrow()
             .filter(|_| self.meta() & OBJECT_INLINE_STORAGE != 0)

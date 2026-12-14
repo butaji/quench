@@ -145,8 +145,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let bigint = self.bigint_value_of(p, this)?;
-        let Some(Cell::BigInt(value)) = self.heap.get(bigint).cloned() else {
-            return Err(self.type_error(p, "invalid BigInt receiver".into()));
+        let value = match self.heap.get(bigint) {
+            Some(Cell::BigInt(value)) => value.clone(),
+            _ => return Err(self.type_error(p, "invalid BigInt receiver".into())),
         };
         let radix = args
             .first()

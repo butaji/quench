@@ -55,7 +55,7 @@ impl Vm {
         let elements = object.elements_if_backed()?;
         let length = elements.len();
         let room = elements.capacity();
-        if !object.holds_ordinary_elements()
+        if !object.holds_ordinary_elements(&self.heap.extras_arena)
             || length >= MAX_ARRAY_LENGTH
             || !self.link_chain_holds_no_index(object.proto_link())
         {

@@ -175,7 +175,7 @@ impl Heap {
     /// As for `property_get_flat`.
     #[inline(always)]
     pub(crate) unsafe fn holder_property_get_flat(&self, holder: &Object, slot: usize) -> Value {
-        if let Some(start) = holder.extras_storage_start() {
+        if let Some(start) = holder.extras_storage_start(&self.extras_arena) {
             debug_assert!(
                 !holder.properties(&self.extras_arena).is_dictionary(),
                 "the caller matched an exact shape"

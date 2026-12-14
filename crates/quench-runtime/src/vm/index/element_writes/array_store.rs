@@ -90,7 +90,7 @@ impl Vm {
     fn integrity_refuses_store(&self, object: Value, existing: bool) -> bool {
         let integrity = self.object_data(object);
         integrity.is_some_and(Object::is_frozen)
-            || integrity.is_some_and(|object| !object.is_extensible()) && !existing
+            || integrity.is_some_and(|object| !object.is_extensible(&self.heap.extras_arena)) && !existing
     }
 
     /// The stores of index `index` needing no [[Set]] step past an object's own elements:
@@ -108,7 +108,7 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_indexed_descriptors() || data.is_frozen() {
+        if data.has_indexed_descriptors(&self.heap.extras_arena) || data.is_frozen(&self.heap.extras_arena) {
             return false;
         }
         let is_array = data.is_array();
@@ -120,7 +120,7 @@ impl Vm {
             return self.inherited_index_unclaimed(object, index);
         }
         if slot < data.element_len_where(is_array) {
-            !data.is_arguments_object()
+            !data.is_arguments_object(&self.heap.extras_arena)
                 && self.inherited_index_unclaimed(object, index)
                 && self.set_array_element(object, index, value)
         } else {
@@ -136,7 +136,7 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_indexed_descriptors() || data.is_frozen() {
+        if data.has_indexed_descriptors(&self.heap.extras_arena) || data.is_frozen(&self.heap.extras_arena) {
             return false;
         }
         let is_array = data.is_array();

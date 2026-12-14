@@ -13,7 +13,7 @@ impl Vm {
     /// function): every receiver of the shape then holds its own getter there, read at each hit.
     fn own_accessor_holds(&self, receiver: &Object, slot: usize, stores: bool) -> bool {
         slot < FIELD_CACHE_SLOT_CAPACITY
-            && !receiver.has_side_descriptors()
+            && !receiver.has_side_descriptors(&self.heap.extras_arena)
             && self.slot_holds_accessor_part(receiver, slot, stores)
     }
 
@@ -151,7 +151,7 @@ impl Vm {
         let mut depth = 0u8;
         loop {
             let data = self.heap.ordinary_object(link)?;
-            if data.is_arguments_object() || self.shape_property_lookup(link, atom).is_none() {
+            if data.is_arguments_object(&self.heap.extras_arena) || self.shape_property_lookup(link, atom).is_none() {
                 return None;
             }
             depth = depth.checked_add(1)?;
@@ -243,7 +243,7 @@ impl Vm {
         let layout = receiver.layout_id();
         let word = self.proof.symbol_load.word(layout, key32)?;
         let kind = word.kind();
-        if !(KIND_GETTER..=KIND_GETTER_PAIR).contains(&kind) || receiver.has_side_descriptors() {
+        if !(KIND_GETTER..=KIND_GETTER_PAIR).contains(&kind) || receiver.has_side_descriptors(&self.heap.extras_arena) {
             return None;
         }
         let holder = if word.hops() == 0 {

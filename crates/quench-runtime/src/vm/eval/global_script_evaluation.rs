@@ -330,7 +330,7 @@ impl Vm {
         if self.own_property(globals, atom).is_none() {
             if self
                 .object_data(globals)
-                .is_some_and(|object| !object.is_extensible())
+                .is_some_and(|object| !object.is_extensible(&self.heap.extras_arena))
             {
                 return Err(self.type_error(p, format!("cannot define global {name}")));
             }

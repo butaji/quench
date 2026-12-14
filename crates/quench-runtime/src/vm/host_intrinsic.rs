@@ -246,8 +246,8 @@ impl Vm {
         if !arr.is_one_based()
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
-            || arr.has_indexed_descriptors()
-            || arr.is_frozen()
+            || arr.has_indexed_descriptors(&self.heap.extras_arena)
+            || arr.is_frozen(&self.heap.extras_arena)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;
@@ -267,9 +267,9 @@ impl Vm {
         if !arr.is_one_based()
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
-            || arr.has_indexed_descriptors()
-            || arr.is_frozen()
-            || !arr.is_extensible()
+            || arr.has_indexed_descriptors(&self.heap.extras_arena)
+            || arr.is_frozen(&self.heap.extras_arena)
+            || !arr.is_extensible(&self.heap.extras_arena)
             || self.heap.sparse_length(tbl).is_some()
         {
             return None;

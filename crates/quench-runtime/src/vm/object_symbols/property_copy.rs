@@ -300,10 +300,10 @@ impl Vm {
     /// non-dictionary shape, not an arguments object, module namespace or one with side
     /// descriptors.
     fn plain_copy_accepts_target(&self, target_data: &Object) -> bool {
-        target_data.is_extensible()
-            && !target_data.is_arguments_object()
-            && !target_data.is_module_namespace()
-            && !target_data.has_side_descriptors()
+        target_data.is_extensible(&self.heap.extras_arena)
+            && !target_data.is_arguments_object(&self.heap.extras_arena)
+            && !target_data.is_module_namespace(&self.heap.extras_arena)
+            && !target_data.has_side_descriptors(&self.heap.extras_arena)
             && !self.shape_is_dictionary(target_data.shape())
     }
 

@@ -14,7 +14,7 @@ impl Vm {
         };
         let data = &record.object;
         if self.property_shape_slot(data.shape(), key).is_some()
-            || (data.has_side_descriptors() && self.descriptors.contains_key(&(iterator, key)))
+            || (data.has_side_descriptors(&self.heap.extras_arena) && self.descriptors.contains_key(&(iterator, key)))
         {
             return false;
         }

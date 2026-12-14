@@ -151,9 +151,9 @@ impl Vm {
     fn concat_segment(&mut self, item: Value, symbol: Value) -> Option<ConcatSegment> {
         let array = self.heap.array(item)?;
         if array.has_extras()
-            || array.is_arguments_object()
-            || array.has_indexed_descriptors()
-            || array.has_side_descriptors()
+            || array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_indexed_descriptors(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return None;
@@ -244,8 +244,8 @@ impl Vm {
         let Some(array) = self.heap.array(item) else {
             return false;
         };
-        if array.is_arguments_object()
-            || array.has_side_descriptors()
+        if array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return false;

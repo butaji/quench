@@ -109,8 +109,8 @@ impl FunctionRecord {
     /// The creation realm this function carries when it is not the VM's main realm; `None`
     /// means the main realm (`Vm::record_realm`).
     #[inline]
-    pub(crate) fn realm_override(&self) -> Option<Value> {
-        self.object.function_realm_override()
+    pub(crate) fn realm_override(&self, extras: &ExtrasArena) -> Option<Value> {
+        self.object.function_realm_override(extras)
     }
 
     /// The record with `realm` stored as its creation realm, whatever `realm` is (`Value::NULL`

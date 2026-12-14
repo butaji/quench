@@ -17,7 +17,7 @@ impl Vm {
     #[inline(always)]
     pub fn typed_array_geometry_read_inline(&mut self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.virtual_field_view(object)?;
-        if data.has_side_descriptors() {
+        if data.has_side_descriptors(&self.heap.extras_arena) {
             return None;
         }
         let layout = data.layout_id();
@@ -90,7 +90,7 @@ impl Vm {
         let mut link = prototype;
         for depth in 1.. {
             let data = self.heap.ordinary_object(link)?;
-            if data.has_side_descriptors() && self.descriptors.contains_key(&(link, key)) {
+            if data.has_side_descriptors(&self.heap.extras_arena) && self.descriptors.contains_key(&(link, key)) {
                 return None;
             }
             // A dictionary link proves the name absent as any shape does: adding it moves

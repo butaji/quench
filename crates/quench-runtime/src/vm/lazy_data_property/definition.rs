@@ -8,7 +8,7 @@ impl Vm {
         // A lazy data property's accessor is its getter and its setter, so a holder whose
         // shape holds no such accessor, and no indexed descriptor, has none.
         if let Some(object) = self.object_data(holder)
-            && !object.has_indexed_descriptors()
+            && !object.has_indexed_descriptors(&self.heap.extras_arena)
             && !self.shape_may_have_accessor_pairs(object.shape())
         {
             return None;
@@ -38,7 +38,7 @@ impl Vm {
 
     /// A member's key as a property key: its string's atom, or the symbol itself.
     pub(super) fn lazy_member_key(&mut self, key: Value) -> Result<PropertyKey, JsError> {
-        match self.heap.get(key).cloned() {
+        match self.heap.get(key).is_some() {
             _ if let Some(atom) = self.string_key_atom(key) => Ok(PropertyKey::string(atom)),
             _ if self.heap.is_symbol(key) => Ok(PropertyKey::symbol(key)),
             _ => Err(JsError(

@@ -166,8 +166,8 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
         .unwrap()
         .set_integrity(Integrity::Extensible(false));
     let deleted = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::DELETED]);
-    assert!(heap.object(packed).unwrap().inline_properties().is_some());
-    assert!(heap.object(arena).unwrap().inline_properties().is_none());
+    assert!(heap.object(packed).unwrap().inline_properties(&heap.extras_arena).is_some());
+    assert!(heap.object(arena).unwrap().inline_properties(&heap.extras_arena).is_none());
     heap.track_slot_representations(&layouts);
     let nullable = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
     assert_eq!(heap.slot_type(1, 0), nullable);

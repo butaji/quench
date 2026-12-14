@@ -86,7 +86,7 @@ impl Vm {
     pub(super) fn template_headers(&self, this: Value) -> Option<(u32, InlineObjectHeader)> {
         let data = self.object_data(this)?;
         let (prototype, shape) = (data.proto(), data.shape());
-        if data.inline_properties().is_none()
+        if data.inline_properties(&self.heap.extras_arena).is_none()
             || data.has_extras()
             || data.has_exotic_access()
             || self.shape_is_dictionary(shape)

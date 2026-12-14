@@ -189,7 +189,7 @@ impl Vm {
         }
         if self
             .object_data(object)
-            .is_some_and(|data| !data.is_extensible())
+            .is_some_and(|data| !data.is_extensible(&self.heap.extras_arena))
         {
             let verb = if define { "define" } else { "add" };
             return self.type_error(

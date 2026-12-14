@@ -79,8 +79,8 @@ impl Vm {
         position: usize,
     ) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
-        if array.has_indexed_descriptors()
-            || array.is_arguments_object()
+        if array.has_indexed_descriptors(&self.heap.extras_arena)
+            || array.is_arguments_object(&self.heap.extras_arena)
             || self.heap.sparse_length(source).is_some()
         {
             return None;

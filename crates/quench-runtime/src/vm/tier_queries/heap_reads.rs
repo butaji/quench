@@ -132,6 +132,12 @@ heap_reads! {
     fn typed_view_directory() -> (*const usize, usize);
     /// The Wasm GC record arena's base (`Heap::wasm_gc_record_base`).
     fn wasm_gc_record_base() -> Option<*const WasmGcRecord>;
+    /// Whether the object `value` is an arguments object (`Heap::object_is_arguments`).
+    fn object_is_arguments(value: Value) -> bool;
+    /// Whether the object `value` is a module namespace (`Heap::object_is_module_namespace`).
+    fn object_is_module_namespace(value: Value) -> bool;
+    /// Whether the object `value` is extensible (`Heap::object_is_extensible`).
+    fn object_is_extensible(value: Value) -> bool;
 }
 
 impl<'a> HeapReads<'a> {

@@ -20,10 +20,10 @@ impl Vm {
         // Only an array marked as having held sparse elements (`Object::mark_sparse_elements`,
         // which every side-table insert sets first) can have a side-table entry: an unmarked
         // one is decided by its header, without the side table's hash probe.
-        let sparse = || object.has_sparse_elements() && self.heap.sparse_length(this).is_some();
+        let sparse = || object.has_sparse_elements(&self.heap.extras_arena) && self.heap.sparse_length(this).is_some();
         (!object.is_inline_elements()
-            && !object.has_indexed_descriptors()
-            && !object.is_arguments_object()
+            && !object.has_indexed_descriptors(&self.heap.extras_arena)
+            && !object.is_arguments_object(&self.heap.extras_arena)
             && !sparse())
             .then(|| object.elements())
     }

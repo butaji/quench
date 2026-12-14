@@ -96,7 +96,7 @@ pub(super) fn outgrow_inline_storage(
     value: Value,
 ) {
     debug_assert_eq!(slot, INLINE_PROPERTY_COUNT);
-    let inline = data.inline_properties().expect("inline storage");
+    let inline = data.inline_properties(extras).expect("inline storage");
     let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
     grown[..INLINE_PROPERTY_COUNT].copy_from_slice(&inline);
     let moved = properties.with_values(shape, &grown);
@@ -198,7 +198,7 @@ pub(super) fn store_by_storage(
         }
         // A prototype's store of the value it holds changes nothing its readers took. SAFETY: as above.
         ExactStorage::Extended { .. }
-            if data.was_used_as_prototype()
+            if data.was_used_as_prototype(extras)
                 && unsafe { read_exact_slot(data, properties, extras, slot) } == value => {}
         ExactStorage::Extended { inline } => {
             data.note_value_write(slot);

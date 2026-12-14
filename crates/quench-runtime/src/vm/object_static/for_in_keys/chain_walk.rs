@@ -115,7 +115,7 @@ impl Vm {
     fn chain_provable(&self, chain: &[(Value, u32)]) -> bool {
         chain.iter().all(|&(object, _)| {
             self.object_data(object).is_some_and(|data| {
-                !data.has_side_descriptors() && !self.shape_is_dictionary(data.shape())
+                !data.has_side_descriptors(&self.heap.extras_arena) && !self.shape_is_dictionary(data.shape())
             })
         })
     }

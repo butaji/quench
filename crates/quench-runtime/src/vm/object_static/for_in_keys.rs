@@ -359,7 +359,7 @@ impl Vm {
             return false;
         };
         self.object_data(object)
-            .filter(|data| !data.has_side_descriptors())
+            .filter(|data| !data.has_side_descriptors(&self.heap.extras_arena))
             .and_then(|data| listed.keys(data.shape(), self.heap.collection_epoch()))
             == Some(keys)
     }
@@ -369,8 +369,8 @@ impl Vm {
     #[inline(always)]
     fn shape_keyed_object(&self, object: Value) -> Option<&Object> {
         self.heap.ordinary_object(object).filter(|data| {
-            !data.has_side_descriptors()
-                && !data.is_module_namespace()
+            !data.has_side_descriptors(&self.heap.extras_arena)
+                && !data.is_module_namespace(&self.heap.extras_arena)
                 && self.heap.object_boxed_primitive(object).is_none()
                 && self.heap.object_deferred_module(object).is_none()
         })
@@ -405,7 +405,7 @@ impl Vm {
             .all(|(index, &(walked_object, shape))| {
                 self.object_data(walked_object).is_some_and(|data| {
                     data.shape() == shape
-                        && !data.has_side_descriptors()
+                        && !data.has_side_descriptors(&self.heap.extras_arena)
                         && chain
                             .get(index + 1)
                             .is_none_or(|&(next, _)| data.proto() == next)

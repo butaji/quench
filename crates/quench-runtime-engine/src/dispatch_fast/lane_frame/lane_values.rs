@@ -177,9 +177,8 @@ pub(super) unsafe fn delete_value_in_lane(
     let code = unsafe { &*(*cx).code };
     let plain = base.direct_object_index().is_some()
         && vm.heap_reads().string(key).is_some()
-        && vm
-            .object_data(base)
-            .is_some_and(|data| !data.is_module_namespace() && !data.is_arguments_object());
+        && !vm.heap_reads().object_is_module_namespace(base)
+        && !vm.heap_reads().object_is_arguments(base);
     (plain
         && vm
             .object_delete_property(code, &[base, key])

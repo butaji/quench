@@ -213,11 +213,11 @@ impl Vm {
             return false;
         };
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
-        let length_descriptor = object.has_length_descriptor();
+        let length_descriptor = object.has_length_descriptor(&self.heap.extras_arena);
         let plain = index < MAX_ARRAY_LENGTH
-            && object.is_extensible()
-            && !object.has_indexed_descriptors()
-            && !object.is_arguments_object()
+            && object.is_extensible(&self.heap.extras_arena)
+            && !object.has_indexed_descriptors(&self.heap.extras_arena)
+            && !object.is_arguments_object(&self.heap.extras_arena)
             && (!length_descriptor
                 || self
                     .descriptors

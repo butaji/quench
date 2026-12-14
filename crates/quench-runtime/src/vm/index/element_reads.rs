@@ -144,7 +144,7 @@ impl Vm {
     /// namespace, proxy), a boxed primitive, or no array or ordinary object (a typed array).
     pub(in crate::vm) fn own_state_decides_index(&self, holder: Value, data: &Object) -> bool {
         data.has_exotic_access()
-            || data.has_indexed_descriptors()
+            || data.has_indexed_descriptors(&self.heap.extras_arena)
             || self.heap.object_boxed_primitive(holder).is_some()
             || self.heap.object_deferred_module(holder).is_some()
             || self.heap.object_has_value_keys(holder)

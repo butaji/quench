@@ -39,8 +39,9 @@ fn apply_departure(heap: &mut Heap, object: Value, change: Change) {
         Change::Replace => heap.initialize_object_properties(object, 2, &[Value::integer(3)]),
         Change::Copy => {
             let source = heap.alloc_object_with_properties(Value::NULL, 2, &[Value::integer(3)]);
-            let source = heap.object(source).unwrap().clone();
-            assert!(heap.copy_property_storage(&source, object));
+            let copy = heap.object_copy(source).unwrap();
+            assert!(heap.copy_property_storage(&copy, object));
+            heap.release_object_copy(&copy);
         }
         Change::Append => heap.property_add(object, Value::integer(3), 3),
         Change::Remap => heap.remap_live_object_shapes(
@@ -64,7 +65,7 @@ fn check_shape_departure(change: Change, inline: bool) {
     // shape assumption (physical storage needs its own proof).
     heap.set_object_shape(object, 1);
     let (data, arena, extras) = heap.object_and_arena_mut(object).unwrap();
-    data.set_properties(data.properties(), arena);
+    data.set_properties(data.properties(extras), arena, extras);
     assert!(reader.is_published());
     apply_departure(&mut heap, object, change);
     assert!(!reader.is_published(), "{change:?}, inline={inline}");
@@ -273,7 +274,7 @@ fn check_held_write(prototype: bool) {
 
 /// A value replacement preserves this proof until the prototype changes layout.
 fn hold_layout(heap: &Heap, object: Value) -> Rc<dyn DependentCode> {
-    let subject = heap.object(object).unwrap().watched_subject().unwrap();
+    let subject = heap.object_watched_subject(object).unwrap();
     let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
     assert!(heap.dependencies().hold_layouts(&[subject], &reader));
     reader

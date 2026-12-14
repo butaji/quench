@@ -147,7 +147,7 @@ impl Vm {
         } else if let Some(brand) = boxed_brand {
             brand
         } else if let Some(object) = self.heap.array(value) {
-            if object.is_arguments_object() {
+            if object.is_arguments_object(&self.heap.extras_arena) {
                 "Arguments"
             } else {
                 "Array"

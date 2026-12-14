@@ -126,7 +126,7 @@ impl LiveCensus {
     fn count_object_header(&mut self, heap: &Heap, object: &Object) {
         self.composition.sparse_array_sidecar_bytes +=
             object.sparse().map_or(0, SparseElements::allocated_bytes);
-        let width = heap.properties.len(object.properties());
+        let width = heap.properties.len(object.properties(&heap.extras_arena));
         self.composition.object_headers += 1;
         self.composition.embedded_object_headers += 1;
         add_at_width(
@@ -134,8 +134,9 @@ impl LiveCensus {
             width,
             1,
         );
-        if !object.properties().has_inline_property_storage() {
-            let (used, capacity) = heap.properties.vector_stats(object.properties());
+        if !object.properties(&heap.extras_arena).has_inline_property_storage() {
+            let (used, capacity) =
+                heap.properties.vector_stats(object.properties(&heap.extras_arena));
             let composition = &mut self.composition;
             composition.live_property_used_values += used;
             composition.live_property_capacity_values += capacity;
@@ -273,9 +274,9 @@ fn live_payload_bytes(
     string: Option<&JsString>,
 ) -> usize {
     if flags.object {
-        object_record.map_or(0, Object::allocated_extra_bytes)
+        object_record.map_or(0, |object| object.allocated_extra_bytes(&heap.extras_arena))
     } else if let Some(array) = array {
-        array.allocated_extra_bytes()
+        array.allocated_extra_bytes(&heap.extras_arena)
             + array
                 .elements_if_backed()
                 .map_or(0, |elements| elements.capacity() * size_of::<Value>())
@@ -284,7 +285,7 @@ fn live_payload_bytes(
     } else if let Some(string) = string {
         string.existing_capacity()
     } else {
-        cell.map_or(0, Heap::cell_payload_bytes)
+        cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, &heap.extras_arena))
     }
 }
 
@@ -293,10 +294,10 @@ fn live_payload_bytes(
 fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Option<usize> {
     let bytes = if flags.function {
         heap.function(identity)
-            .map_or(0, |function| function.object.allocated_extra_bytes())
+            .map_or(0, |function| function.object.allocated_extra_bytes(&heap.extras_arena))
     } else if flags.promise {
         heap.promise(identity)
-            .map_or(0, |promise| promise.object.allocated_extra_bytes())
+            .map_or(0, |promise| promise.object.allocated_extra_bytes(&heap.extras_arena))
     } else if flags.wasm_gc {
         heap.wasm_gc(identity)
             .map_or(0, WasmGcRecord::allocated_bytes)
@@ -306,10 +307,11 @@ fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Op
             .map_or(0, |description| description.len())
     } else if flags.iterator {
         heap.iterator(identity)
-            .map_or(0, |iterator| iterator.object.allocated_extra_bytes())
+            .map_or(0, |iterator| iterator.object.allocated_extra_bytes(&heap.extras_arena))
     } else if flags.collection {
         heap.collection(identity).map_or(0, |collection| {
-            collection.object.allocated_extra_bytes() + collection.entries.payload_bytes()
+            collection.object.allocated_extra_bytes(&heap.extras_arena)
+                + collection.entries.payload_bytes()
         })
     } else {
         return None;

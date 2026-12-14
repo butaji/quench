@@ -24,7 +24,7 @@ impl Vm {
     /// for a Proxy, whose target (or revocation) `is_array` follows.
     pub fn steady_is_array(&self, value: Value) -> Option<bool> {
         if let Some(object) = self.heap.array(value) {
-            return Some(!object.is_arguments_object());
+            return Some(!object.is_arguments_object(&self.heap.extras_arena));
         }
         (!matches!(self.heap.get(value), Some(Cell::Proxy { .. }))).then_some(false)
     }

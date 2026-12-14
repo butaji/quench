@@ -96,10 +96,10 @@ impl Vm {
             return false;
         };
         let dense = object.element_len();
-        let plain = object.is_extensible()
-            && !object.is_frozen()
-            && !object.has_indexed_descriptors()
-            && !object.is_arguments_object();
+        let plain = object.is_extensible(&self.heap.extras_arena)
+            && !object.is_frozen(&self.heap.extras_arena)
+            && !object.has_indexed_descriptors(&self.heap.extras_arena)
+            && !object.is_arguments_object(&self.heap.extras_arena);
         if !plain || !self.chain_from_holds_no_index(Some(object.proto())) {
             return false;
         }

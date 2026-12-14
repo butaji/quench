@@ -49,7 +49,7 @@ impl Vm {
                 PropertyKey::Symbol(_) | PropertyKey::Private(..) => None,
             })
             .collect::<Vec<_>>();
-        if data.is_module_namespace() {
+        if data.is_module_namespace(&self.heap.extras_arena) {
             entries.sort_by(|(left, _), (right, _)| {
                 self.atom_value(*left).order(&self.atom_value(*right))
             });

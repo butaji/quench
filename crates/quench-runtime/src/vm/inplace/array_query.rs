@@ -56,7 +56,7 @@ impl Vm {
     /// array stores no new reference. The array is looked up once.
     pub fn plain_array_reverse(&mut self, receiver: Value, _args: &[Value]) -> Option<Value> {
         let array = self.heap.array_store_mut(receiver, Value::UNDEFINED)?;
-        if !array.holds_ordinary_elements() {
+        if !array.holds_ordinary_elements(&self.heap.extras_arena) {
             return None;
         }
         super::super::index::mutable_array_elements(array.elements_mut())
