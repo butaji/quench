@@ -14,7 +14,9 @@ impl Vm {
         if let Some(text) = self.heap.string(value) {
             return Ok(self.exact_int64(text.len() as i64));
         }
-        if let Some(method) = self.raw_meta_hook(value, MetaHook::Len) {
+        if self.meta_hook_reachable(MetaHook::Len, value)
+            && let Some(method) = self.raw_meta_hook(value, MetaHook::Len)
+        {
             return self.call_value(p, method, Value::UNDEFINED, &[value, value]);
         }
         if self.object_data(value).is_none() {
