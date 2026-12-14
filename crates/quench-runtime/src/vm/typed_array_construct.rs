@@ -1,6 +1,6 @@
 use super::*;
 
-mod buffer_views;
+pub(crate) mod buffer_views;
 mod species;
 
 const BYTE_OFFSET_ARGUMENT: usize = 1;

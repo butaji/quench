@@ -56,16 +56,61 @@ fn exact_realm_reads_supply_the_immediate_to_emit() {
 }
 
 #[test]
-fn observing_the_backing_revokes_only_that_views_dimensions() {
-    let source = "function f() {
+fn releasing_the_backing_revokes_only_that_views_dimensions() {
+    let source = "function f(opaque) {
         const a = new Uint32Array(7);
         const b = new Uint32Array(9);
         const size = a.byteLength;
-        const backing = a.buffer;
+        opaque(a.buffer);
         return size;
     }";
     let result = common::solved(source, "f").returned;
     assert_eq!(result.value.word.as_constant(), None);
     let other = source.replace("a.buffer", "b.buffer");
     common::returns(&other, "f", 28);
+}
+
+#[test]
+fn windows_use_the_full_original_buffer() {
+    for (expression, expected) in [
+        ("a.length", 16),
+        ("b.length", 2),
+        ("b.byteOffset", 4),
+        ("b.byteLength", 8),
+        ("new Float64Array(b.buffer).length", 2),
+        ("new Int16Array(b.buffer, 16).length", 0),
+    ] {
+        let source = format!("function f() {{
+            const a = new Uint8Array(16);
+            const b = new Uint32Array(a.buffer, 4.9, 2);
+            return {expression};
+        }}");
+        common::returns(&source, "f", expected);
+    }
+}
+
+#[test]
+fn invalid_windows_never_fold() {
+    for args in ["", ", 1", ", 4, 2", ", 8, 0", ", -4", ", 0, -1"] {
+        let source = format!("function f() {{
+            const a = new Uint8Array(7);
+            return new Uint32Array(a.buffer{args}).length;
+        }}");
+        assert_eq!(common::solved(&source, "f").returned.value.word.as_constant(), None);
+    }
+}
+
+#[test]
+fn releasing_a_window_invalidates_siblings_and_root() {
+    for field in ["a.length", "c.byteOffset", "c.length"] {
+        let source = format!("function f(opaque) {{
+            const a = new Uint8Array(16);
+            const b = new Uint16Array(a.buffer, 4);
+            const c = new Uint32Array(b.buffer, 8);
+            const result = {field};
+            opaque(b);
+            return result;
+        }}");
+        assert_eq!(common::solved(&source, "f").returned.value.word.as_constant(), None);
+    }
 }
