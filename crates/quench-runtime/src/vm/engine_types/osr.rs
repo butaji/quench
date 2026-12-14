@@ -159,6 +159,7 @@ pub enum Place {
 }
 
 /// Where a region's code can be re-entered: the resume thunk and, sorted by PC, each stub.
+#[derive(Default)]
 pub struct ResumeTable {
     pub thunk: u32,
     pub pcs: Box<[u32]>,

@@ -41,19 +41,21 @@ pub(crate) fn accumulator_at(own: &LaneView, pc: usize) -> Option<u16> {
         .filter(|&register| register != NO_ACCUMULATOR)
 }
 
-/// A loop residual a leave enters: its site and region, and the entry its checks built over the
-/// live registers, so entering it cannot decline.
+/// A loop residual a leave enters: its site and region, the code published for the facts before
+/// entry (`loop_ready_in_lane`), and the entry its checks built over the live registers, so entering
+/// it cannot decline.
 pub(crate) struct Entered<'a> {
     site: &'a LoopSite,
     region: std::rc::Rc<crate::compiled::LoopRegion>,
+    code: std::rc::Rc<crate::compiled::CompiledOsrRegion>,
     entry: crate::compiled::LoopEntry,
-    views: crate::compiled::ElementViews,
 }
 
 /// The target of a leave at `pc` of `own`'s function on registers `r`: the published code of the
 /// innermost loop whose region re-enters at `pc` (`resumable_site`), when that code reads no
-/// accumulator at `pc` and its entry checks pass over `r`; else the interpreter
-/// (`Target::Unspecialized`, `spec(p, ∅)`). A residual named here is valid for these facts.
+/// accumulator at `pc`, its entry checks pass over `r` and its tier holds code for the entry's views
+/// (`loop_ready_in_lane`); else the interpreter (`Target::Unspecialized`, `spec(p, ∅)`). A residual
+/// named here is valid for these facts, so entering it runs its code.
 pub(crate) fn target<'a>(
     cx: *mut LaneContext,
     r: Registers,
@@ -68,9 +70,17 @@ pub(crate) fn target<'a>(
         return Target::Unspecialized;
     }
     let mut entry = crate::compiled::LoopEntry::new();
-    match loop_entry_checked_in_lane(cx, r, &region, &mut entry) {
-        Ok(views) => Target::Residual(Entered { site, region, entry, views }),
-        Err(_) => Target::Unspecialized,
+    let Ok(views) = loop_entry_checked_in_lane(cx, r, &region, &mut entry) else {
+        return Target::Unspecialized;
+    };
+    match loop_ready_in_lane(cx, r, site, &region, views) {
+        Ok(code) => Target::Residual(Entered { site, region, code, entry }),
+        Err(continuation) => {
+            if matches!(continuation, LoopContinuation::Jump) {
+                site.note_decline();
+            }
+            Target::Unspecialized
+        }
     }
 }
 
@@ -89,8 +99,11 @@ pub(crate) fn resume_residual(
     entered: Entered<'_>,
     pc: u32,
 ) -> LaneBodyLeft {
-    let Entered { site, region, mut entry, views } = entered;
-    let continuation = loop_run_in_lane(cx, r, site, &region, &mut entry, views, pc);
+    let Entered { site, region, code, mut entry } = entered;
+    let continuation = match loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, pc) {
+        Ok(run) => loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run),
+        Err(continuation) => continuation,
+    };
     count_continuation(cx, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
@@ -111,7 +124,8 @@ fn continuation_left(
     let at = |pc: u32| unsafe { (*cx).base.add(pc as usize) };
     let script = |next| LaneBodyLeft::Resume(r, next, Carried::script(cx));
     match continuation {
-        LoopContinuation::Jump | LoopContinuation::Compiling => script(at(pc)),
+        // A run the entered code declined at its entry (`loop_native_run_in_lane`) continues in the interpreter at `pc`.
+        LoopContinuation::Jump => script(at(pc)),
         LoopContinuation::Resume(next) | LoopContinuation::Exit(next) => script(at(next)),
         // The backward jump's own record polls the interrupt.
         LoopContinuation::Safepoint => script(at(region.backedge)),

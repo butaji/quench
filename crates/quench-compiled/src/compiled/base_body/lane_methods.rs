@@ -72,6 +72,7 @@ fn base_lane_method(
         invalidation,
         _code: Some(memory),
         entry,
+        resumes: body.resumes,
         recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&body.frames), body.scratch),
         fault_poll: base_fault_poll(&direct),
         names_shapes: body.names_shapes || !direct.is_empty(),

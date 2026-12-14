@@ -84,6 +84,9 @@ pub struct LaneMethod {
     /// Its code, none for a body the system linker placed in the executable (`of_linked_base`).
     pub _code: Option<CodeMemory>,
     pub entry: BodyEntry,
+    /// Where its code re-enters at each PC a control may enter (`base_region::resume`): the stub of each PC with a
+    /// row of its own, by code offset from `_code`. Empty for a body whose code has no stubs (Cranelift code).
+    pub resumes: ResumeTable,
     /// Where its scalar entry lies in the same code (`lane_region::scalar`), which a native call
     /// that proves its numeric arguments calls by the entry cell's `scalar` word.
     pub scalar: Option<usize>,

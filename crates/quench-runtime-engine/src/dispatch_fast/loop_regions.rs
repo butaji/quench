@@ -16,25 +16,38 @@ pub(super) fn loop_run_in_lane(
     views: crate::compiled::ElementViews,
     from: u32,
 ) -> LoopContinuation {
-    let mut tier = site.tier.borrow_mut();
-    if !tier.select(site.tiers, views) {
-        return site.declined(RegionDecline::Views);
-    }
-    if let Err(continuation) = loop_tier_ready_in_lane(cx, r, site, region, &mut tier) {
-        return continuation;
-    }
-    // The code alone is held for the run (its publication is the tier's): one count, not two.
-    let code = tier
-        .code
-        .as_ref()
-        .and_then(|publication| publication.lease())
-        .expect("compiled above");
-    drop(tier);
+    let code = match loop_ready_in_lane(cx, r, site, region, views) {
+        Ok(code) => code,
+        Err(continuation) => return continuation,
+    };
     let run = match loop_native_run_in_lane(cx, r, site, region, entry, &code, from) {
         Ok(run) => run,
         Err(continuation) => return continuation,
     };
     loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
+}
+
+/// The published code of `site`'s region for the element `views` its entry proved: `Err` where the
+/// facts the tier holds before any run decline it (a view mismatch, no compile, a compile not yet
+/// published), with the continuation the interpreter takes (`loop_run_in_lane`).
+pub(super) fn loop_ready_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: &LoopSite,
+    region: &crate::compiled::LoopRegion,
+    views: crate::compiled::ElementViews,
+) -> Result<std::rc::Rc<crate::compiled::CompiledOsrRegion>, LoopContinuation> {
+    let mut tier = site.tier.borrow_mut();
+    if !tier.select(site.tiers, views) {
+        return Err(site.declined(RegionDecline::Views));
+    }
+    loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
+    // The code alone is held for the run (its publication is the tier's): one count, not two.
+    Ok(tier
+        .code
+        .as_ref()
+        .and_then(|publication| publication.lease())
+        .expect("compiled above"))
 }
 
 /// Compiles the region of `site` into `tier` when it has no published code.
@@ -62,7 +75,7 @@ fn loop_tier_ready_in_lane(
 
 /// Runs the published `code` of `region` from `from` on the lane's activation, diagnosing the run
 /// under `site.diagnostics`. Where the lane admits no run, the continuation the interpreter takes.
-fn loop_native_run_in_lane(
+pub(super) fn loop_native_run_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     site: &LoopSite,
@@ -114,7 +127,7 @@ fn region_probe_pointers(cx: *mut LaneContext) -> (*mut Vm, ProgramId, *const Ex
 }
 
 /// Where the lane continues after the native run `run` of `region`'s code (`loop_run_in_lane`).
-fn loop_run_left_in_lane(
+pub(super) fn loop_run_left_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     site: &LoopSite,
