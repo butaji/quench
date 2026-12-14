@@ -195,6 +195,9 @@ script_handler! {
             if const { form_facts(FORM).left_register } {
                 std::hint::assert_unchecked(Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
             }
+            if const { form_facts(FORM).left_constant } {
+                std::hint::assert_unchecked(Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Constant));
+            }
             if const { form_facts(FORM).right_register } {
                 std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
             }
@@ -213,7 +216,7 @@ script_handler! {
                 sibling!(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN).dispatch(), r, ip, view)
             }
             let general = lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS);
-            requicken(cx, ip, general);
+            requicken(cx, ip, general, rewrite::Rule::Widen);
             sibling!(general.dispatch(), r, ip, view)
         }
         let (left, right) = (Operand(i.b), Operand(i.c));
@@ -223,7 +226,7 @@ script_handler! {
             quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         };
         let Some(number) = number else {
-            requicken(cx, ip, generic);
+            requicken(cx, ip, generic, rewrite::Rule::Widen);
             sibling!(generic.dispatch(), r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
@@ -261,15 +264,18 @@ script_handler! {
                     {
                         const NOTED_REGISTERS: u8 = OPERANDS_REGISTERS | OPERANDS_NOTED;
                         const NOTED_REGISTER_CONSTANT: u8 = OPERANDS_REGISTER_CONSTANT | OPERANDS_NOTED;
+                        const NOTED_CONSTANT_REGISTER: u8 = OPERANDS_CONSTANT_REGISTER | OPERANDS_NOTED;
                         const NOTED_ANY: u8 = OPERANDS_ANY | OPERANDS_NOTED;
                         let twin: LaneRow = if const { form_facts(FORM).twin == NOTED_REGISTERS } {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTERS>; OP, ACC, OPERATOR, NOTED_REGISTERS)
                         } else if const { form_facts(FORM).twin == NOTED_REGISTER_CONSTANT } {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT>; OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT)
+                        } else if const { form_facts(FORM).twin == NOTED_CONSTANT_REGISTER } {
+                            lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER>; OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER)
                         } else {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_ANY>; OP, ACC, OPERATOR, NOTED_ANY)
                         };
-                        requicken(cx, ip, twin);
+                        requicken(cx, ip, twin, rewrite::Rule::Quicken);
                     }
                 }
                 next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
@@ -291,7 +297,7 @@ script_handler! {
                     // A pair the pure binary leaves too runs guest code: this execution takes the general step.
                     resume!(cx, general_step(cx, r, ip, view))
                 };
-                requicken(cx, ip, widened);
+                requicken(cx, ip, widened, rewrite::Rule::Widen);
                 sibling!(widened.dispatch(), r, ip, view)
             }
         }

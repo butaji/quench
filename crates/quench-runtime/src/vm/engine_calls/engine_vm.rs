@@ -151,7 +151,7 @@ pub trait EngineVm {
         args: &[Value],
     ) -> Option<Result<Value, JsError>>;
     fn execution_mode(&self) -> ExecutionMode;
-    fn load_ahead_images(&mut self, images: AheadImages) -> ();
+    fn load_ahead_images(&mut self, images: AheadImages) -> Result<(), String>;
     fn set_execution_mode(&mut self, mode: ExecutionMode) -> ();
     fn enable_lane_methods(&mut self) -> ();
     fn compile_wasm_eagerly(&mut self) -> ();

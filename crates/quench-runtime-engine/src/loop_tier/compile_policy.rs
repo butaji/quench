@@ -62,21 +62,16 @@ pub(crate) fn loop_compile_in_lane(
     count_compilation(tier, site);
     // SAFETY: the lane's VM is live, and nothing borrows it across the call.
     let machine = unsafe { vm(cx) };
-    // The tier of this compile: b-jit first, u-jit once the loop's native iterations repay it (`base_region`).
-    // A loop whose iterations leave natively takes the stencil tier alone (`LoopRegion::stencil_only`), never promoted.
-    let base = compiles_base(machine.programs.tiers(), site, region, tier);
-    tier.base = false;
     let _mark = quench_runtime::trace::CompileMark::begin(
-        if base { "b-jit" } else { "u-jit" },
+        "b-jit",
         "region",
         site.function(),
         region.header,
         || site.span() as usize,
     );
-    tier.promote_at = promotion_at(machine.programs.tiers(), site, region, tier);
     machine.host.before_native_compilation();
-    let observation = region_facts(cx, machine, r, region, site.function(), base);
-    let started = start_region(cx, machine, site, region, tier, base, &observation);
+    let observation = region_facts(cx, machine, r, region, site.function());
+    let started = start_region(cx, machine, site, region, tier, &observation);
     if let Ok(pending) = &started {
         let (watch, callees) = pending.native_calls();
         machine.programs.note_pending_native_calls(&watch, callees);
@@ -94,14 +89,13 @@ fn region_facts(
     r: Registers,
     region: &crate::compiled::LoopRegion,
     function: u32,
-    base: bool,
 ) -> crate::compiled::Observation {
     // SAFETY: the program's views outlive the lane run.
     let own = unsafe { &*(*cx).views }
         .get(function as usize)
         .and_then(quench_runtime::vm::program_store::derived_lane_view);
     crate::compiled::Observation {
-        native_field_loads: native_field_loads(machine, own.filter(|_| !base), region),
+        native_field_loads: native_field_loads(machine, None, region),
         store_loads: native_store_loads(machine, region, r),
         entry_types: entry_types(region, r),
         string_entries: string_registers(machine, r, region),
@@ -116,9 +110,8 @@ fn region_facts(
     }
 }
 
-/// The registers holding strings where a region's compile begins: its entry registers, the bases of
-/// its unfielded arrays, and the bases of its field reads. These observations do not
-/// establish an indexed backing. Entry proves those separately in `loop_arrays_in_lane`.
+/// Only field bases need string observations. Their reads follow the string
+/// prototype and cannot establish an object shape (`loop_shapes`).
 fn string_registers(
     machine: &Vm,
     r: Registers,
@@ -130,47 +123,29 @@ fn string_registers(
             _ => None,
         }
     });
-    region
-        .entry_registers()
-        .chain(
-            region
-                .arrays
-                .iter()
-                .filter(|array| array.field.is_none())
-                .map(|array| array.register),
-        )
-        .chain(field_bases)
+    field_bases
         .filter(|register| machine.heap_reads().is_string(r.get(*register)))
         .collect()
 }
 
-/// Starts the region's compile from its observed facts: a b-jit region for `base`, else a u-jit one.
+/// Starts the BaseJIT compile from the observed facts.
 fn start_region(
     cx: *mut LaneContext,
     machine: &mut Vm,
     site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     tier: &LoopTier,
-    base: bool,
     observation: &crate::compiled::Observation,
 ) -> Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal> {
     let program = machine.programs.get(machine.active.program);
     let program = program.as_deref();
     let function = site.function();
-    let (calls, stores) = region_plans(cx, machine, program, function, base);
-    let admitted =
-        crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest {
-            kind: crate::compiled::admission::UnitKind::Region(
-                machine.heap_reads().memory_policy(),
-            ),
-            facts: Default::default(),
-        })
-        .compiled()
-        .is_some();
     let program = program.ok_or(crate::compiled::Refusal::NoUnit)?;
-    if !admitted {
+    if !crate::compiled::loop_tier_compiles(machine.heap_reads().memory_policy()) {
         return Err(crate::compiled::Refusal::NoTier);
     }
+    let calls = region_calls(cx, machine, program, function);
+    let stores = machine.specialized && program.specialized;
     crate::compiled::start_osr_region(crate::compiled::LoopCompile {
         region,
         views: tier.views,
@@ -183,69 +158,5 @@ fn start_region(
         widened: &tier.widened,
         stores,
         calls,
-        base,
-        online: online_constants(cx, base),
     })
-}
-
-/// The calls and the in-place store atoms a region's compile plans from. A b-jit region inlines the
-/// calls its sites recorded, a Cranelift region calls the callees its sites reached by their entries,
-/// and stores run in place while the VM and the program run specialized.
-fn region_plans(
-    cx: *mut LaneContext,
-    machine: &mut Vm,
-    program: Option<&ResidualProgram>,
-    function: u32,
-    base: bool,
-) -> (crate::compiled::RegionCalls, bool) {
-    let calls = program
-        .map(|program| {
-            if base {
-                region_calls(cx, machine, program, function)
-            } else {
-                unit_region_calls(cx, machine, program, function)
-            }
-        })
-        .unwrap_or_default();
-    let stores = program.is_some_and(|program| machine.specialized && program.specialized);
-    (calls, stores)
-}
-
-/// The constants a u-jit region folds Stable facts over, under its code's dependencies, as a lane
-/// body does (`Division::Online`); a b-jit region folds none.
-fn online_constants(cx: *mut LaneContext, base: bool) -> Option<crate::compiled::OsrOnline> {
-    if base {
-        return None;
-    }
-    Some(crate::compiled::OsrOnline {
-        constants: unsafe { vm(cx) }
-            .programs
-            .constants(unsafe { vm(cx) }.active.program)
-            .to_vec(),
-    })
-}
-/// Whether the site's next compile is a b-jit region: the stencil tier's own loop, a demoted site (`LoopTier::demoted`),
-/// or one not yet repaid at u-jit (`loop_model::base_region`); a site BaseJIT declined in the default mode compiles as a
-/// u-jit region (`LoopTier::stencil_declined`).
-fn compiles_base(
-    tiers: &quench_runtime::vm::tier_policy::Tiers,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    tier: &LoopTier,
-) -> bool {
-    region.stencil_only
-        || (!tier.stencil_declined
-            && (tier.demoted
-                || crate::compiled::loop_model::base_region(tiers, site.span(), tier.iterations)))
-}
-/// The iterations at which the site's b-jit region moves to u-jit (`loop_model::promotion_taken`): never for the stencil
-/// tier's own loop, nor for a demoted site, which keeps its b-jit region (`LoopTier::demotes`).
-fn promotion_at(
-    tiers: &quench_runtime::vm::tier_policy::Tiers,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    tier: &LoopTier,
-) -> Option<u64> {
-    crate::compiled::loop_model::promotion_taken(tiers, site.span())
-        .filter(|_| !region.stencil_only && !tier.demoted)
 }

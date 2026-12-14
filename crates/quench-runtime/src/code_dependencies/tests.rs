@@ -1,6 +1,7 @@
 //! The dependency table's and the fuses' own tests.
 use super::readers::CodeReaders;
 use super::*;
+use crate::typed_ir::Referent;
 use crate::{Value, value_vec::ValueArena};
 use std::cell::Cell;
 
@@ -105,20 +106,21 @@ fn slot_widening_and_census_reset_retire_owner_readers() {
     arena.track();
     arena.register_derived_shape(1, 1, None);
     arena.register_derived_shape(2, 2, Some((1, 1)));
-    arena.note_slot_value(1, 0, Value::integer(1));
+    arena.note_slot_value(1, 0, Value::integer(1), Referent::Unseen);
     let code: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
     let dependency = SlotDependency {
         shape: 2,
         slot: 0,
         ty: Type::INT32,
+        layout: None,
     };
     assert!(arena.subscribe_slot(dependency, &code));
-    arena.note_slot_value(1, 0, Value::integer(2));
+    arena.note_slot_value(1, 0, Value::integer(2), Referent::Unseen);
     assert!(
         code.is_published(),
         "compatible parent-owner writes retain code"
     );
-    arena.note_slot_value(2, 0, Value::number(0.5));
+    arena.note_slot_value(2, 0, Value::number(0.5), Referent::Unseen);
     assert!(!code.is_published(), "child writes retire the shared owner");
     let newer: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
     assert!(

@@ -237,6 +237,14 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             _ => None,
         }
     }
+    fn stored_optional(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+    ) -> Option<ir::Value> {
+        let (word, rep) = self.operand(stage, Operand::register(register))?;
+        super::representation::convert(stage.builder, word, rep, Rep::Optional).ok()
+    }
     /// A binary64 place takes the Number word of an int32 or binary64 register, and the Number-or-undefined binary64 of
     /// a value that may be `undefined` (an int32-or-absent word, `undefined`'s word), which keeps it apart from NaN.
     fn stored_number(

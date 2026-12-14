@@ -137,7 +137,7 @@ unsafe extern "Rust" {
     #[link_name = "quench_lane_lane_view_note_caller"]
     pub safe fn lane_view_note_caller(view: &LaneView, caller: &LaneView);
     #[link_name = "quench_lane_lane_view_loop_work"]
-    pub safe fn lane_view_loop_work(view: &LaneView) -> u64;
+    pub safe fn lane_view_loop_work(view: &LaneView, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> u64;
     #[link_name = "quench_lane_lane_view_entry_loop_work"]
     pub safe fn lane_view_entry_loop_work(view: &LaneView) -> u64;
     #[link_name = "quench_lane_lane_view_demand_body"]

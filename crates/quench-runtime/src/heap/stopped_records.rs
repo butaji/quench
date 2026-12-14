@@ -2,6 +2,7 @@
 //! the survivors that a compaction or the young-run evacuation after the sweep needs
 //! (`collect_sweep`). The strings sweep beside them on a pool worker (`StoppedStringSweep`).
 
+use super::collection_entries::CollectionArenas;
 use super::*;
 
 /// What the record sweeps list for the phases after them.
@@ -39,6 +40,7 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) v128_records: &'a mut V128RecordSpace,
     pub(super) iterator_records: &'a mut IteratorRecordSpace,
     pub(super) collection_records: &'a mut CollectionRecordSpace,
+    pub(super) collection_arenas: &'a mut CollectionArenas,
     pub(super) array_records: &'a mut ArrayRecordSpace,
     pub(super) properties: &'a mut ValueArena,
     pub(super) payload_bytes: &'a mut usize,
@@ -184,7 +186,7 @@ impl StoppedRecordSweep<'_> {
     }
 
     /// The collection records: a full sweep sums the payload of the survivors, and lists their
-    /// compact property ranges for a compaction.
+    /// compact property ranges for a compaction. A dead one returns its entries' runs to the arenas.
     fn sweep_collections(&mut self) -> (usize, usize) {
         let SweepFlags {
             full,
@@ -208,6 +210,7 @@ impl StoppedRecordSweep<'_> {
                 RecordSweep::Dead(_record_id, collection) => {
                     self.properties
                         .release_ordinary(collection.object.properties());
+                    collection.entries.record().release(self.collection_arenas);
                 }
             })
     }

@@ -99,9 +99,16 @@ fn a_nested_entry_reads_its_ancestors_dead_zone() {
 }
 
 #[test]
-fn an_empty_array_and_an_empty_object_have_named_storage() {
+fn only_empty_literals_can_omit_initial_stores() {
     use quench_runtime::staged::abstract_frame::Effect;
-    for (literal, empty) in [("{}", true), ("[]", true), ("[1]", false), ("[,]", false)] {
+    for (literal, empty) in [
+        ("{}", true),
+        ("[]", true),
+        ("[1]", false),
+        ("[,]", false),
+        ("{a: void 0}", false),
+        ("{a: void 0, b: void 0}", false),
+    ] {
         let source = format!("function step(){{var x={literal}; x.n=42; return x.n}}");
         let solved = common::solved(&source, "step");
         let record = solved
@@ -335,4 +342,68 @@ fn a_late_creation_path_can_remove_a_high_captured_slot() {
     let absent = Type::language(quench_runtime::ValueType::Undefined);
     assert!(absent.is_subtype(ty));
     assert!(!ty.is_subtype(absent));
+}
+
+#[test]
+fn a_write_reaches_a_second_read_of_the_same_prototype() {
+    use quench_runtime::ValueType;
+    let method = Type::language(ValueType::Function);
+    for (setup, definite) in [
+        ("C.prototype.f = function(){};", true),
+        ("var p=C.prototype; p.f = function(){};", true),
+        ("C.prototype.f = function(){}; flag(C);", false),
+        ("C.prototype.f = function(){}; flag(C.prototype);", false),
+        ("if (flag) C.prototype.f = function(){};", false),
+        ("C.prototype.f = function(){}; C.prototype = {};", false),
+        ("C.prototype.f = function(){}; C.prototype.f=void 0;", false),
+    ] {
+        let source = format!("function entry(flag) {{function C(){{}} {setup} return C.prototype.f;}}");
+        let read = common::solved(&source, "entry").returned;
+        assert_eq!(read.ty == method, definite, "{setup} {read:?}");
+    }
+}
+
+#[test]
+fn two_closures_created_at_one_site_have_distinct_prototypes() {
+    let source = "function entry() {
+        function make() { return function C(){}; }
+        var first = make(), second = make();
+        first.prototype.f = function(){};
+        return second.prototype.f;
+    }";
+    let read = common::solved(source, "entry").returned;
+    assert!(Type::language(quench_runtime::ValueType::Undefined).is_subtype(read.ty), "{read:?}");
+}
+
+#[test]
+fn only_one_entry_edge_can_prove_a_callees_allocations_unique() {
+    let make = "function make(){
+        function C(){} C.prototype.read=function(){return 42};
+        return C.prototype.read;
+    }";
+    let function = Type::language(quench_runtime::ValueType::Function);
+    for (calls, single) in [
+        ("return make();", true),
+        ("var f = make(); return f;", true),
+        ("make(); return make();", false),
+        ("while (flag) { make(); flag=false; } return make();", false),
+        ("do { var f=make(); } while(flag); return f;", false),
+        ("function again(){make()} var f=make(); again(); return f;", false),
+        ("var f=make(); flag(make); return f;", false),
+    ] {
+        let source = format!("function entry(flag) {{ {make} {calls} }}");
+        let read = common::solved(&source, "entry").returned;
+        assert_eq!(read.ty == function, single, "{calls} {read:?}");
+    }
+}
+
+#[test]
+fn one_array_call_can_invoke_its_callback_repeatedly() {
+    let source = "function make() {
+        function C(){} C.prototype.read=function(){return 42};
+        return C.prototype.read;
+    }
+    [1,2].map(make);";
+    let read = solved_from_script(source, "make").returned;
+    assert!(Type::language(quench_runtime::ValueType::Undefined).is_subtype(read.ty), "{read:?}");
 }

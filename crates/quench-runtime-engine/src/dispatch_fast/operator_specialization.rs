@@ -130,7 +130,7 @@ fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
         return;
     }
     if let Some(row) = fixed_unary_handler(instruction) {
-        rewrite::draft(record, row);
+        rewrite::draft(record, row, rewrite::Rule::Quicken);
     }
 }
 
@@ -159,10 +159,10 @@ fn specialize_operator_record(
         fold_int32_constant(constants, right, record);
     }
     if let Some(row) = arithmetic_row(site, edge, acc, form) {
-        rewrite::draft(record, row);
+        rewrite::draft(record, row, rewrite::Rule::Quicken);
         specialize_proven_operator(site, edge, instruction, record, (form, acc), kinds, speculating);
     } else if let Some(row) = equality_row_of(acc, instruction.binary_operator()) {
-        rewrite::draft(record, row);
+        rewrite::draft(record, row, rewrite::Rule::Quicken);
     }
 }
 
@@ -203,31 +203,37 @@ fn fold_int32_constant(
     }
 }
 
-/// The operand form of a binary operator's `left` and `right` operands: the int32 forms name a
-/// constant among the operands (`operand_form`'s register or constant arms).
+/// The operand form of a binary operator's `left` and `right` operands: each operand's kind for its form
+/// (`operand_kind`), matched to the form's shape (`plain_form_of`).
 fn operand_form(
     constants: &[Value],
     left: quench_runtime::bytecode::Operand,
     right: quench_runtime::bytecode::Operand,
 ) -> u8 {
-    use lane_frame::{
-        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
-        OPERANDS_REGISTERS,
-    };
+    lane_frame::plain_form_of(operand_kind(constants, left), operand_kind(constants, right))
+}
+
+/// The kind of `operand` for its operand form: an int32 constant is a constant that holds an int32.
+fn operand_kind(
+    constants: &[Value],
+    operand: quench_runtime::bytecode::Operand,
+) -> lane_frame::FormOperand {
+    use lane_frame::FormOperand as Kind;
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    let int32_constant = |operand: quench_runtime::bytecode::Operand| {
-        operand
-            .constant_index()
-            .and_then(|index| constants.get(usize::from(index)))
-            .is_some_and(|constant| constant.as_int().is_some())
-    };
-    match (left.kind(), right.kind()) {
-        (Some(Register), Some(Register)) => OPERANDS_REGISTERS,
-        (Some(Register), Some(Constant)) if int32_constant(right) => OPERANDS_REGISTER_INT32,
-        (Some(Register), Some(Constant)) => OPERANDS_REGISTER_CONSTANT,
-        _ if int32_constant(left) || int32_constant(right) => OPERANDS_INT32,
-        _ => OPERANDS_ANY,
+    match operand.kind() {
+        Some(Register) => Kind::Register,
+        _ if is_int32_constant(constants, operand) => Kind::Int32Constant,
+        Some(Constant) => Kind::Constant,
+        _ => Kind::Any,
     }
+}
+
+/// Whether `operand` names a constant of `constants` that holds an int32.
+fn is_int32_constant(constants: &[Value], operand: quench_runtime::bytecode::Operand) -> bool {
+    operand
+        .constant_index()
+        .and_then(|index| constants.get(usize::from(index)))
+        .is_some_and(|constant| constant.as_int().is_some())
 }
 
 /// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
@@ -257,8 +263,9 @@ const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() ->
 macro_rules! operator_forms {
     ($op:expr) => {{
         use lane_frame::{
-            OPERANDS_ANY, OPERANDS_GUARDED, OPERANDS_INT32, OPERANDS_PROVEN, OPERANDS_PROVEN_INT32,
-            OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
+            OPERANDS_ANY, OPERANDS_CONSTANT_REGISTER, OPERANDS_GUARDED, OPERANDS_INT32,
+            OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTER_CONSTANT,
+            OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
         };
         macro_rules! at {
             ($acc:expr) => {
@@ -268,6 +275,7 @@ macro_rules! operator_forms {
                     binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_CONSTANT>(),
                     binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_INT32>(),
                     binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_INT32>(),
+                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_CONSTANT_REGISTER>(),
                 ]
             };
         }
@@ -293,7 +301,7 @@ macro_rules! operator_forms {
 }
 
 /// The plain operand forms of an operator row (`operand_form`).
-const OPERAND_FORMS: usize = 5;
+const OPERAND_FORMS: usize = 6;
 /// The proven forms of an operator row: proven, proven int32 and guarded (`ACC_NONE` only).
 const PROVEN_FORMS: usize = 3;
 /// The plain forms of one operator at every accumulator.
@@ -363,7 +371,7 @@ fn specialize_proven_operator(
     if speculative {
         speculating.push((pc as u32, proven_handler, generic));
     }
-    rewrite::draft(record, proven_handler);
+    rewrite::draft(record, proven_handler, rewrite::Rule::Quicken);
 }
 
 /// The proven operand form of a record at `pc` (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`): the kinds
@@ -405,11 +413,9 @@ fn speculative_register(
     pc: usize,
     operand: quench_runtime::bytecode::Operand,
 ) -> bool {
-    operand.register_index().is_some_and(|register| {
-        kinds.is_some_and(|kinds| {
-            kinds.of(pc, register) == quench_runtime::typed_ir::BindingTime::Stable
-        })
-    })
+    operand
+        .register_index()
+        .is_some_and(|register| kinds.is_some_and(|kinds| kinds.speculating_at(pc, register)))
 }
 
 /// The guarded form of a register pair's operator record (`OPERANDS_GUARDED`): the same operator's
@@ -428,7 +434,7 @@ fn specialize_guarded_operator(
         && acc == 0
         && let Some(guarded_row) = project_operator(site, edge, ACC_NONE, OPERANDS_GUARDED, PROGRAM_TEXT)
     {
-        rewrite::draft(record, guarded_row);
+        rewrite::draft(record, guarded_row, rewrite::Rule::Quicken);
     }
 }
 
@@ -462,7 +468,7 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
             && records[pc + 1].a == records[pc].a
             && records[pc + 1].b != quench_runtime::bytecode::RETURN_NO_VALUES
         {
-            rewrite::draft(&mut records[pc], constant_return);
+            rewrite::draft(&mut records[pc], constant_return, rewrite::Rule::Quicken);
         }
     }
 }

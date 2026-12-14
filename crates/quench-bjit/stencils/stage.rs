@@ -11,6 +11,7 @@ use crate::layout::{
 };
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
+use crate::staged::machine::Machine;
 use crate::staged::{Passed, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I32, hole};
@@ -134,8 +135,13 @@ pub(crate) fn stage_site(stage: &mut StencilStage) -> u64 {
 
 crate::projection!(StencilStage => StencilStage);
 
-impl Stage for StencilStage {
+impl Machine for StencilStage {
     type Word = u64;
+
+    crate::staged::wasm_concrete::machine_operators! {}
+}
+
+impl Stage for StencilStage {
     type Proof = ();
     type Cond = bool;
     type Miss = ();

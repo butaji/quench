@@ -1,6 +1,5 @@
 //! What a gate run was asked, and where the repository and its build output are.
 
-use crate::build::AOT_TARGET;
 use std::{
     env,
     ffi::OsStr,
@@ -17,7 +16,6 @@ const DEFAULT_TARGET: &str = "target";
 const QUICK_FLAG: &str = "--quick";
 const RECORD_FLAG: &str = "--record";
 const JOBS_FLAG: &str = "--jobs";
-const PASSED_FLAG: &str = "--passed";
 const ONLY_FLAG: &str = "--only";
 const STRICT_FLAG: &str = "--strict";
 const SUITES_FLAG: &str = "--suites";
@@ -36,8 +34,6 @@ pub struct Config {
     pub quick: bool,
     /// Write ratchet entries that have no value yet (a recorded value is never changed).
     pub record: bool,
-    /// Only answer whether the checked-out tree has a full pass record.
-    pub passed: bool,
     /// Run only the named step (`--only ir-budget`, or a bare name such as `aot`), on the binaries already built.
     pub only: Option<String>,
     /// Hold the AOT step to its absolute targets, not only to its ratchets (`--strict`).
@@ -68,7 +64,6 @@ impl Config {
             jobs,
             quick: false,
             record: false,
-            passed: false,
             only: None,
             strict: false,
             suites: false,
@@ -89,7 +84,6 @@ impl Config {
         match arg {
             QUICK_FLAG => self.quick = true,
             RECORD_FLAG => self.record = true,
-            PASSED_FLAG => self.passed = true,
             STRICT_FLAG => self.strict = true,
             SUITES_FLAG => self.suites = true,
             FUNCTIONS_FLAG => self.functions = true,
@@ -127,7 +121,7 @@ impl Config {
             }
             other => {
                 return Err(format!(
-                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{FUNCTIONS_FLAG}] [{JETSTREAM_FLAG} DIR]"
+                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{FUNCTIONS_FLAG}] [{JETSTREAM_FLAG} DIR]"
                 ));
             }
         }
@@ -137,11 +131,6 @@ impl Config {
     /// The binary `name` the profile builds, or what to do when it is not built.
     pub fn binary(&self, name: &str) -> Result<PathBuf, String> {
         self.built(&self.target, name)
-    }
-
-    /// The binary `name` the AOT-enabled build produces, or what to do when it is not built.
-    pub fn aot_binary(&self, name: &str) -> Result<PathBuf, String> {
-        self.built(&self.target.join(AOT_TARGET), name)
     }
 
     /// The binary `name` a build into the target subdirectory `directory` produces.
@@ -174,11 +163,15 @@ impl Config {
 
     /// `cargo <subcommand> --profile <profile> -j<jobs>` in the repository root.
     pub fn cargo_in(&self, subcommand: &str, profile: &str) -> Command {
-        let mut command = self.command("cargo");
+        let mut command = self.cargo_jobs(subcommand);
+        command.args(["--profile", profile]);
         command
-            .arg(subcommand)
-            .args(["--profile", profile])
-            .arg(format!("-j{}", self.jobs));
+    }
+
+    /// Cargo aliases can already select their profile.
+    pub fn cargo_jobs(&self, subcommand: &str) -> Command {
+        let mut command = self.command("cargo");
+        command.arg(subcommand).arg(format!("-j{}", self.jobs));
         command
     }
 }

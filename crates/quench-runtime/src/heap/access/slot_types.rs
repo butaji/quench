@@ -1,6 +1,7 @@
 //! What a heap's slot representations record of the values its slots hold, and the
 //! admission a native writer's domain takes before it stores raw.
 use crate::heap::Heap;
+use crate::typed_ir::{Referent, SlotObservation, SlotType};
 
 impl Heap {
     /// Admit a generated writer's domain before execution. Widening retires readers
@@ -38,18 +39,28 @@ impl Heap {
         let _widened = self.properties.note_slot_type(shape, slot, ty);
     }
 
+    /// One observation supplies both the type and layout of a field. A missing
+    /// observation authorizes only a tagged value with no layout assumption.
+    pub(crate) fn slot_facts(&self, shape: u32, slot: usize) -> SlotObservation {
+        self.properties
+            .tracked_slot(shape, slot)
+            .unwrap_or_else(|| SlotObservation::new(SlotType::Tagged, Referent::Unseen))
+    }
+
     #[quench_macros::test_visible]
-    /// The recorded content type; `Type::ANY` when tracking is disabled or the slot is absent.
+    /// The recorded content type, or `Type::ANY` for an untracked or absent slot.
     pub(crate) fn slot_type(&self, shape: u32, slot: usize) -> crate::typed_ir::Type {
-        if !self.properties.tracks() || slot >= self.properties.shape_length(shape) {
-            return crate::typed_ir::Type::ANY;
-        }
-        self.properties.slot_observation(shape, slot).ty()
+        self.slot_facts(shape, slot).ty()
+    }
+
+    /// The one layout of every direct object held in the slot, when known.
+    pub fn slot_layout(&self, shape: u32, slot: usize) -> Option<u32> {
+        self.slot_facts(shape, slot).layout()
     }
 
     #[quench_macros::test_visible]
     /// The slots of live object records whose value its owner's representation does not hold
-    /// (`ValueArena::slot_observation`): zero while every write joins its value's class;
+    /// (`ValueArena::slot_observation`): checked against each live value and its current referent;
     /// zero too where representations are not kept.
     pub(crate) fn unrepresented_slots(&self) -> usize {
         if !self.properties.tracks() {
@@ -65,7 +76,8 @@ impl Heap {
                 // SAFETY: an exact, non-dictionary shape holds its registered slots.
                 let value = unsafe { self.property_get_flat(object, slot) };
                 if !value.is_deleted()
-                    && !crate::typed_ir::Type::immediate(value)
+                    && !SlotObservation::new(SlotType::of(value), self.stored_referent(value))
+                        .ty()
                         .is_subtype(self.properties.slot_observation(shape, slot).ty())
                 {
                     unrepresented += 1;

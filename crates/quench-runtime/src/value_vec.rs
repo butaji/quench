@@ -2,7 +2,7 @@ use crate::Value;
 use crate::bitset::BitSet;
 use crate::code_dependencies::{self as deps, space};
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
-use crate::typed_ir::SlotType;
+use crate::typed_ir::{Referent, SlotObservation, SlotType};
 use rustc_hash::FxHashMap;
 
 mod buffer;
@@ -33,8 +33,8 @@ pub(crate) const CONSTANT_FORM: u32 = 1 << 25;
 const SHAPE_MASK: u32 =
     !(DICTIONARY_STORAGE | EXOTIC_ACCESS | STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS);
 /// The auxiliary bit above `CONSTANT_FORM` no storage form uses (26): no shape reaches it. An
-/// array's is `DENSE_ORIGIN_ONE`; a plain object leaves it clear.
-const SHAPE_LIMIT_BITS: u32 = crate::staged::object_encoding::DENSE_ORIGIN_ONE;
+/// array's is `Origin::One`'s; a plain object leaves it clear.
+const SHAPE_LIMIT_BITS: u32 = crate::staged::encodings::Origin::One.aux_bits();
 /// Shapes are numbered below `CONSTANT_FORM`.
 const SHAPE_LIMIT: u32 = CONSTANT_FORM - 1;
 const _: () = assert!(
@@ -423,6 +423,12 @@ pub(crate) struct ValueArena {
     /// slot holds a value of its owner's type; code subscribed to the observation
     /// (`subscribe_slot_observation`) is retired before any other value lands.
     owner_types: Vec<SlotType>,
+    /// Per owner shape, the referent every object in its slots names (`Referent`), joined beside
+    /// `owner_types` by the same stores and reset with it.
+    owner_referents: Vec<Referent>,
+    /// Referent shapes an object has left since the live-slot census. A slot can still
+    /// hold that object even though no subsequent store widened its observation.
+    departed_shapes: BitSet,
     /// Whether writes join their values' classes (`ValueArena::track`): only a runtime whose
     /// native code reads representations keeps them.
     tracking: bool,
@@ -463,6 +469,8 @@ impl Default for ValueArena {
             shape_chains: Vec::new(),
             chain_owners: Vec::new(),
             owner_types: Vec::new(),
+            owner_referents: Vec::new(),
+            departed_shapes: BitSet::default(),
             tracking: false,
             owner_epoch: 0,
             prototype_shape_mutations: 0,

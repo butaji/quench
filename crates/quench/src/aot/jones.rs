@@ -42,7 +42,7 @@ pub(super) fn decide(
         report["closed_world"] = json!({"initialization_order": &order});
         return Ok(Verdict::Refused(gap.to_string()));
     }
-    let built = residual::project(entry, target)?.join();
+    let built = residual::project(entry, target, residual::ProjectionScope::Offline)?.join();
     residual_verdict(built, staged, work, report)
 }
 
@@ -70,9 +70,9 @@ fn residual_verdict(
 ) -> Result<Verdict, String> {
     let object = match built {
         Ok(Ok(object)) => object,
-        Ok(Err(reason)) => {
-            report["residual"] = json!({"status": "refused", "reason": reason});
-            return Ok(Verdict::Refused(format!("residual declined: {reason}")));
+        Ok(Err(refusal)) => {
+            report["residual"] = json!({"status": "refused", "reason": refusal.to_string()});
+            return Ok(Verdict::Refused(format!("residual declined: {refusal}")));
         }
         Err(payload) => {
             return Ok(Verdict::Refused(format!(
@@ -82,7 +82,7 @@ fn residual_verdict(
         }
     };
     super::image_link::link_object(&object, staged, work)?;
-    report["residual"] = json!({"status": "image", "compiled": residual_report::of(object.residual())});
+    report["residual"] = json!({"status": "image", "compiled": residual_report::of(object.residual().as_ref())});
     report["engine_linked"] = json!(false);
     report["execution_mode"] = json!("residual");
     report["support_variant"] = json!("residual");

@@ -13,8 +13,6 @@ pub struct LoopEntry {
     /// An inlining region's callee registers, which leaving at an inlined instruction
     /// writes back here for its activation.
     pub scratch: [std::mem::MaybeUninit<u64>; MAX_REGION_REGISTERS],
-    /// What the budget word was primed with for the current run (`set_backedge_budget`; `BACKEDGE_BUDGET` by default).
-    pub primed: i64,
 }
 
 /// The longest array a region indexes: a negative `i32` index zero-extends past it, so one
@@ -54,7 +52,6 @@ impl LoopEntry {
             words,
             length: ENTRY_CAPTURES,
             scratch: [std::mem::MaybeUninit::uninit(); MAX_REGION_REGISTERS],
-            primed: BACKEDGE_BUDGET,
         }
     }
 
@@ -63,17 +60,7 @@ impl LoopEntry {
     pub fn backedge_count(&self) -> u64 {
         // SAFETY: `new` initializes the budget word.
         let left = unsafe { self.words[ENTRY_BACKEDGE_COUNT].assume_init() } as i64;
-        (self.primed - left).max(0) as u64
-    }
-
-    /// Lets a b-jit region's run take at most `budget` backward edges (`LoopTier::backedge_budget`): the word is
-    /// primed with it, and the stencil edge that debits it to zero leaves at the jump, so a loop due to move to u-jit
-    /// leaves its stencil code mid-run. Never above `BACKEDGE_BUDGET`, the run's own bound.
-    pub fn set_backedge_budget(&mut self, budget: u64) {
-        self.primed = i64::try_from(budget)
-            .unwrap_or(BACKEDGE_BUDGET)
-            .clamp(1, BACKEDGE_BUDGET);
-        self.words[ENTRY_BACKEDGE_COUNT].write(self.primed as u64);
+        (BACKEDGE_BUDGET - left).max(0) as u64
     }
 
     /// The record's words. Native OSR may also update the private first counter word.
@@ -101,18 +88,24 @@ impl LoopEntry {
             .map(|word| Value::from_bits(unsafe { word.assume_init() }))
     }
 
+    /// A fixed-length backing cannot grow during this run.
+    pub fn push_slice<T>(&mut self, elements: &[T]) -> Option<()> {
+        let pointer = std::ptr::NonNull::from(elements).cast::<T>();
+        self.push_array(pointer, elements.len(), elements.len())
+    }
+
     /// Arrays follow the fields, in the region's order. An array longer than
     /// `MAX_INDEXED_LENGTH` declines the entry.
     pub fn push_array<T>(
         &mut self,
-        elements: *mut T,
+        elements: std::ptr::NonNull<T>,
         length: usize,
         capacity: usize,
     ) -> Option<()> {
         (length <= MAX_INDEXED_LENGTH).then_some(())?;
         let end = self.length + ARRAY_WORDS;
         self.words[self.length..end].copy_from_slice(&[
-            std::mem::MaybeUninit::new(elements.addr() as u64),
+            std::mem::MaybeUninit::new(elements.addr().get() as u64),
             std::mem::MaybeUninit::new(length as u64),
             std::mem::MaybeUninit::new(capacity.min(MAX_INDEXED_LENGTH) as u64),
         ]);

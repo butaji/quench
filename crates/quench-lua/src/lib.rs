@@ -9,7 +9,7 @@ mod numeric_for;
 pub mod parser;
 pub mod stdlib;
 
-use quench_runtime::{JitMode, Runtime};
+use quench_runtime::{EntryRuntime, ExecutionMode, JitMode, Runtime, Teardown};
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -27,14 +27,6 @@ pub fn file_chunk_name(path: &str) -> String {
 
 const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
 
-struct CliOptions {
-    mode: JitMode,
-    evals: Vec<String>,
-    script: Option<String>,
-    script_args: Vec<String>,
-    help: bool,
-}
-
 /// A Lua run's heap pacing: memory-first, which collects young objects every sixty-fourth of a
 /// live set. Against throughput pacing (AWFY harness, --no-jit, x86_64 4 vCPU, 2026-12-12, max
 /// RSS MB / wall s): Storage 13.2 / 0.15 -> 7.4 / 0.13, CD 13.4 / 0.87 -> 8.0 / 0.91, List 7.9 /
@@ -50,43 +42,74 @@ pub fn execute_bytes(
     script_args: Vec<String>,
     mode: JitMode,
 ) -> Result<(), String> {
-    mode.set_process_mode();
-    let program = compiler::compile_chunk(input, source_name)?;
-    let mut runtime = std::mem::ManuallyDrop::new(Runtime::new_bare(stdlib::LuaHost::new(
+    execute_chunk(
+        input,
         source_name,
         script_args,
-    )));
-    runtime.set_execution_mode(mode.execution_mode());
-    runtime.set_memory_policy(LUA_MEMORY_POLICY);
-    let result = runtime
+        mode.install_process_mode(),
+        Teardown::Free,
+    )
+}
+
+fn execute_chunk(
+    input: &[u8],
+    source_name: &str,
+    script_args: Vec<String>,
+    mode: ExecutionMode,
+    teardown: Teardown,
+) -> Result<(), String> {
+    let program = compiler::compile_chunk(input, source_name)?;
+    let host = stdlib::LuaHost::new(source_name, script_args);
+    let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, LUA_MEMORY_POLICY, teardown);
+    runtime
         .execute_bare(&program)
-        .map_err(|err| format!("{err}"));
-    // A chunk's heap lives until the process exits, which reclaims it without a walk of the
-    // heap; only the host ends here.
-    // SAFETY: `runtime` is ended once, here, and never used again.
-    unsafe { Runtime::end_for_process_exit(&mut runtime) };
-    result
+        .map_err(|err| format!("{err}"))
 }
 
 /// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.
 pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
-    let opts = parse_cli_args(args)?;
-    if opts.help {
+    let Some((mode, evals, remaining)) = parse_cli_args(args)? else {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
+    };
+    let mode = mode.install_process_mode();
+    let entry = remaining.split_first();
+    let script_args = entry.map_or(&[][..], |(_, tail)| tail);
+    for (index, code) in evals.iter().enumerate() {
+        let teardown = if entry.is_none() && index + 1 == evals.len() {
+            Teardown::ProcessExit
+        } else {
+            Teardown::Free
+        };
+        execute_chunk(
+            code.as_bytes(),
+            "=(command line)",
+            script_args.to_vec(),
+            mode,
+            teardown,
+        )?;
     }
-    for code in &opts.evals {
-        execute_bytes(code.as_bytes(), "=(command line)", opts.script_args.clone(), opts.mode)?;
-    }
-    if let Some(path) = opts.script {
-        let bytes = read_source_bytes(&path)?;
-        let source_name = if path == "-" { "=stdin".to_owned() } else { file_chunk_name(&path) };
-        execute_bytes(&bytes, &source_name, opts.script_args, opts.mode)?;
-    } else if opts.evals.is_empty() {
-        let bytes = read_source_bytes("-")?;
-        execute_bytes(&bytes, "=stdin", opts.script_args, opts.mode)?;
+    if entry.is_some() || evals.is_empty() {
+        let path = entry.map_or("-", |(path, _)| path.as_str());
+        execute_file(path, script_args.to_vec(), mode)?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn execute_file(path: &str, script_args: Vec<String>, mode: ExecutionMode) -> Result<(), String> {
+    let bytes = read_source_bytes(path)?;
+    let source_name = if path == "-" {
+        "=stdin".to_owned()
+    } else {
+        file_chunk_name(path)
+    };
+    execute_chunk(
+        &bytes,
+        &source_name,
+        script_args,
+        mode,
+        Teardown::ProcessExit,
+    )
 }
 
 fn read_source_bytes(path: &str) -> Result<Vec<u8>, String> {
@@ -100,63 +123,36 @@ fn read_source_bytes(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("cannot open {path}: {e}"))
 }
 
-fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
-    let mut chosen_mode = None;
+/// Borrow source and arguments until a chunk actually needs an owned host.
+type CliArgs<'a> = (JitMode, Vec<&'a str>, &'a [String]);
+
+fn parse_cli_args(mut args: &[String]) -> Result<Option<CliArgs<'_>>, String> {
+    let mut mode = None;
     let mut evals = Vec::new();
-    let mut i = 0;
-    while let Some(stop) = step_cli_arg(args, &mut i, &mut chosen_mode, &mut evals)? {
-        if stop == CliStep::Help {
-            return Ok(CliOptions { mode: JitMode::default(), evals, script: None, script_args: Vec::new(), help: true });
-        }
+    while let Some((arg, rest)) = args.split_first() {
+        args = match arg.as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--" => {
+                args = rest;
+                break;
+            }
+            "-" => break,
+            flag if JitMode::is_flag(flag) => {
+                JitMode::select(&mut mode, flag)?;
+                rest
+            }
+            "-e" => {
+                let (code, tail) = rest.split_first().ok_or("'-e' needs argument")?;
+                evals.push(code.as_str());
+                tail
+            }
+            flag if flag.starts_with("-e") => {
+                evals.push(&flag["-e".len()..]);
+                rest
+            }
+            flag if flag.starts_with('-') => return Err(format!("unrecognized option '{flag}'")),
+            _ => break,
+        };
     }
-    let script = args.get(i).cloned();
-    let script_args = if i < args.len() { args[i + usize::from(script.is_some())..].to_vec() } else { Vec::new() };
-    Ok(CliOptions { mode: chosen_mode.unwrap_or_default(), evals, script, script_args, help: false })
-}
-
-#[derive(PartialEq, Eq)]
-enum CliStep {
-    Continue,
-    Help,
-}
-
-fn step_cli_arg(
-    args: &[String],
-    i: &mut usize,
-    chosen_mode: &mut Option<JitMode>,
-    evals: &mut Vec<String>,
-) -> Result<Option<CliStep>, String> {
-    let Some(arg) = args.get(*i) else { return Ok(None); };
-    if arg == "-h" || arg == "--help" {
-        return Ok(Some(CliStep::Help));
-    }
-    if JitMode::is_flag(arg) {
-        JitMode::select(chosen_mode, arg)?;
-        *i += 1;
-    } else if let Some(inline) = take_eval_flag(args, i)? {
-        evals.push(inline);
-    } else if arg == "--" {
-        *i += 1;
-        return Ok(None);
-    } else if arg.starts_with('-') && arg != "-" {
-        return Err(format!("unrecognized option '{arg}'"));
-    } else {
-        return Ok(None);
-    }
-    Ok(Some(CliStep::Continue))
-}
-
-fn take_eval_flag(args: &[String], i: &mut usize) -> Result<Option<String>, String> {
-    let arg = &args[*i];
-    if arg == "-e" {
-        *i += 1;
-        let code = args.get(*i).ok_or_else(|| "'-e' needs argument".to_owned())?;
-        *i += 1;
-        return Ok(Some(code.clone()));
-    }
-    if let Some(rest) = arg.strip_prefix("-e") {
-        *i += 1;
-        return Ok(Some(rest.to_owned()));
-    }
-    Ok(None)
+    Ok(Some((mode.unwrap_or_default(), evals, args)))
 }

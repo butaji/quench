@@ -15,7 +15,7 @@ const EDITS: [&str; 2] = ["lowered ", "dropped "];
 
 pub fn run(config: &Config) -> Verdict {
     let lint = config.binary(LINT)?;
-    let finished = process::run(config.command(lint).arg(LOWERING_FLAG))?;
+    let finished = process::run(config.command(lint).args([LOWERING_FLAG, PACKING_REPORT]))?;
     if !finished.success {
         return Err(finished.excerpt());
     }
@@ -24,8 +24,7 @@ pub fn run(config: &Config) -> Verdict {
         .lines()
         .filter(|line| EDITS.iter().any(|edit| line.starts_with(edit)))
         .collect();
-    let packing = process::run(config.command(config.binary(LINT)?).arg(PACKING_REPORT))?;
-    let total = packing
+    let total = finished
         .stdout
         .lines()
         .find_map(|line| line.strip_prefix(PACKING_TOTAL))
@@ -35,7 +34,7 @@ pub fn run(config: &Config) -> Verdict {
         edits.len()
     )];
     report.extend(
-        packing
+        finished
             .stdout
             .lines()
             .filter(|line| line.starts_with(PACKING_LINES) && !line.starts_with(PACKING_TOTAL))

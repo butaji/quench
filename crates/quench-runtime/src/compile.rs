@@ -132,6 +132,7 @@ mod rest_alias;
 #[quench_macros::test_visible]
 mod rewrite;
 mod scratch;
+pub use scratch::estimated_instructions;
 pub(crate) use scratch::{CompileScratch, code_capacity_hint, trim_slack};
 mod checks;
 mod diagnostics;

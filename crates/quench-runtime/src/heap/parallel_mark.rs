@@ -23,6 +23,7 @@ mod rare;
 mod round;
 mod visit;
 
+use super::collection_entries::CollectionArenas;
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
@@ -65,6 +66,7 @@ macro_rules! parallel_mark_view {
         struct ParallelMarkView<'heap> {
             slots: &'heap SlotArena,
             properties: &'heap ValueArena,
+            collection_arenas: &'heap CollectionArenas,
             marks: &'heap [AtomicU64],
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
@@ -85,6 +87,7 @@ macro_rules! parallel_mark_view {
                 Self {
                     slots: &heap.slots,
                     properties: &heap.properties,
+                    collection_arenas: &heap.collection_arenas,
                     marks: &heap.marks,
                     $($view: heap.$field.parallel_marks(),)*
                     ephemerons,

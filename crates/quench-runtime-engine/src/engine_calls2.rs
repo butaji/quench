@@ -4,7 +4,7 @@ use crate::engine_prelude::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Function;
-use quench_runtime::vm::engine_types::{AheadImages, LaneView, StableFacts};
+use quench_runtime::vm::engine_types::{AheadImages, LaneView};
 
 /// Ahead images are lowered by the compiler: an execution-only build (no `jit`) loads the images
 /// a compiler emitted and lowers none itself.
@@ -50,16 +50,6 @@ fn quench_engine2_fn_pays_native_entry(body: &quench_runtime::bytecode::Function
 }
 const _: quench_runtime::vm::engine_calls2::signatures::quench_engine2_fn_pays_native_entry =
     quench_engine2_fn_pays_native_entry;
-#[unsafe(no_mangle)]
-fn quench_engine2_fn_subscribe_stable(
-    stable: &StableFacts,
-    code: &Rc<dyn quench_runtime::code_dependencies::DependentCode>,
-    facts: &mut quench_runtime::vm::tier_queries::FactWatch<'_>,
-) -> bool {
-    crate::compiled::lane_compile::dependencies::subscribe_stable(stable, code, facts)
-}
-const _: quench_runtime::vm::engine_calls2::signatures::quench_engine2_fn_subscribe_stable =
-    quench_engine2_fn_subscribe_stable;
 #[unsafe(no_mangle)]
 fn quench_engine2_fn_ahead_program_fingerprint(program: &ResidualProgram) -> u64 {
     crate::compiled::ahead_images::ahead_program_fingerprint(program)

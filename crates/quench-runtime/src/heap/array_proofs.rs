@@ -32,37 +32,21 @@ use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
-/// Proof slots of a lane run. A record reads the slot of its base register
-/// (`ArrayStorageProofs::slot`): a loop's distinct base registers rarely share one, and the
-/// lane gives no proved record to a base whose slot another of its loop's bases takes
-/// (`specialize_proved_arrays`). Eight keep a run's bounds in two 64-byte lines.
+/// A base register selects one slot; the planner avoids competing bases within a loop.
 pub(crate) const ARRAY_PROOF_SLOTS: usize = 8;
-const _: () = assert!(
-    ARRAY_PROOF_SLOTS <= u8::BITS as usize,
-    "one `declined` bit per slot"
-);
 
-/// A lane run's array storage proofs, by slot. The bounds come first and are the only words
-/// a run starts by writing; a slot's base and values are read only below a nonzero bound,
-/// which `ArrayStorageProofs::prove` writes with them.
+mod bound;
+use bound::Bound;
+
+/// Only the bounds are initialized on entry and cleared on retirement.
+/// A settled slot has a base. Only a nonempty span has a values pointer.
 #[repr(C)]
 pub struct ArrayStorageProofs {
-    /// Elements a read may reach: the array's length, zero for an unproved slot.
-    readable: [usize; ARRAY_PROOF_SLOTS],
-    /// Elements a store may replace in place: the length, or zero where the array admits
-    /// no in-place replacement.
-    writable: [usize; ARRAY_PROOF_SLOTS],
-    /// The proved array value.
+    bounds: [Bound; ARRAY_PROOF_SLOTS],
+    // The origin can load in parallel with the bound and needs no variable shift.
+    origins: [u8; ARRAY_PROOF_SLOTS],
     bases: [MaybeUninit<Value>; ARRAY_PROOF_SLOTS],
-    /// Its first element.
     values: [MaybeUninit<NonNull<Value>>; ARRAY_PROOF_SLOTS],
-    /// One bit per slot, bit `slot`: whether the run settled the slot's base as a backing no proof
-    /// spans (inline elements or binary64 words, `ArrayStorageProofs::declines`): its accesses
-    /// take their own check without proving it again. Cleared with the bounds at each retirement.
-    declined: u8,
-    /// One bit per slot, bit `slot`: whether the proved array uses 1-based indexing (`1`) or
-    /// 0-based indexing (`0`). Cleared with the bounds at each retirement.
-    one_based: u8,
 }
 
 impl Default for ArrayStorageProofs {
@@ -85,14 +69,13 @@ impl ArrayStorageProofs {
         index: usize,
         value: Value,
     ) -> bool {
-        let slot = Self::slot(register);
-        let bound = self.writable[slot];
-        if value.heap_index().is_some() || index >= bound || !self.proves(slot, bound, base) {
+        let Some((values, bound, _)) = self.span(register, base, true) else {
+            return false;
+        };
+        if value.heap_index().is_some() || index >= bound {
             return false;
         }
-        // SAFETY: as in `element`; a nonzero writable bound proves the backing this array's
-        // own and in-place replacement its whole store.
-        let values = unsafe { self.values[slot].assume_init() };
+        // SAFETY: the writable proof covers this index and owns the backing.
         if unsafe { *values.as_ptr().add(index) }.is_deleted() {
             return false;
         }
@@ -107,14 +90,12 @@ impl ArrayStorageProofs {
     #[inline(always)]
     #[quench_macros::test_visible]
     pub(crate) fn element(&self, register: u16, base: Value, index: usize) -> Option<Value> {
-        let slot = Self::slot(register);
-        let bound = self.readable[slot];
-        if index >= bound || !self.proves(slot, bound, base) {
+        let (values, bound, _) = self.span(register, base, false)?;
+        if index >= bound {
             return None;
         }
-        // SAFETY: the proof holds (module documentation): `index` is below the length of
-        // the backing whose first element `values` names.
-        let value = unsafe { *self.values[slot].assume_init().as_ptr().add(index) };
+        // SAFETY: the read proof covers this index.
+        let value = unsafe { *values.as_ptr().add(index) };
         (!value.is_deleted()).then_some(value)
     }
 
@@ -122,13 +103,10 @@ impl ArrayStorageProofs {
     #[inline(always)]
     pub const fn new() -> Self {
         Self {
-            readable: [0; ARRAY_PROOF_SLOTS],
-            writable: [0; ARRAY_PROOF_SLOTS],
-            // Initialized, so `declines` reads a never proved slot's base.
-            bases: [MaybeUninit::zeroed(); ARRAY_PROOF_SLOTS],
-            values: [MaybeUninit::new(NonNull::dangling()); ARRAY_PROOF_SLOTS],
-            declined: 0,
-            one_based: 0,
+            bounds: [Bound::EMPTY; ARRAY_PROOF_SLOTS],
+            origins: [0; ARRAY_PROOF_SLOTS],
+            bases: [MaybeUninit::uninit(); ARRAY_PROOF_SLOTS],
+            values: [MaybeUninit::uninit(); ARRAY_PROOF_SLOTS],
         }
     }
 
@@ -136,13 +114,6 @@ impl ArrayStorageProofs {
     #[inline(always)]
     pub fn slot(register: u16) -> usize {
         usize::from(register) % ARRAY_PROOF_SLOTS
-    }
-
-    /// Whether `register`'s slot proves `base` at a bound of `bound`, which is nonzero.
-    #[inline(always)]
-    fn proves(&self, slot: usize, bound: usize, base: Value) -> bool {
-        // SAFETY: a nonzero bound was written by `prove` with the slot's base.
-        bound != 0 && unsafe { self.bases[slot].assume_init() } == base
     }
 
     /// The span the proof in `register`'s slot gives an access to `base` (`ElementFrame::proved_view`):
@@ -156,100 +127,78 @@ impl ArrayStorageProofs {
         writable: bool,
     ) -> Option<(NonNull<Value>, usize, u8)> {
         let slot = Self::slot(register);
-        let bound = if writable {
-            self.writable[slot]
-        } else {
-            self.readable[slot]
-        };
-        // SAFETY: a proved slot's values were written by `prove` with its bound.
-        self.proves(slot, bound, base).then(|| {
-            (
-                unsafe { self.values[slot].assume_init() },
-                bound,
-                (self.one_based >> slot) & 1,
-            )
-        })
+        let bound = self.bounds[slot];
+        // SAFETY: only prove installs a nonempty bound, along with its base and pointer.
+        if !bound.admits(writable) || unsafe { self.bases[slot].assume_init() } != base {
+            return None;
+        }
+        Some((
+            unsafe { self.values[slot].assume_init() },
+            bound.length(),
+            self.origins[slot],
+        ))
     }
 
-    /// Whether this run settled `base` in `register`'s slot as a double backing no proof spans.
+    /// Inline and double backings use their protocol rows until retirement.
     #[inline(always)]
     pub fn declines(&self, register: u16, base: Value) -> bool {
         let slot = Self::slot(register);
-        // SAFETY: every slot's base is initialized (`new`).
-        self.declined >> slot & 1 != 0 && unsafe { self.bases[slot].assume_init() } == base
+        // SAFETY: a decline always records its base.
+        self.bounds[slot] == Bound::DECLINED && unsafe { self.bases[slot].assume_init() } == base
     }
 
-    /// Whether `register`'s slot proves `base`, whether or not an access through it hit.
+    /// Whether the slot already holds a readable proof of this base.
     #[inline(always)]
     pub fn holds(&self, register: u16, base: Value) -> bool {
-        let slot = Self::slot(register);
-        self.proves(slot, self.readable[slot], base)
+        self.span(register, base, false).is_some()
     }
 
     /// Proves the indexed store of `object`, the record `base` names (an array's where `array`),
     /// in `register`'s slot.
     fn prove(&mut self, register: u16, base: Value, object: &mut Object, array: bool) {
         let slot = Self::slot(register);
-        let replaces = !object.has_indexed_descriptors()
-            && !object.is_frozen()
-            && object.arguments_map().is_none()
-            && !object.was_used_as_prototype();
-        // An inline element array holds its elements in its payload, not a backing: declined,
-        // as a double backing is, so repeated loop iterations skip re-probing.
-        let inline = array && object.is_inline_array_elements();
-        let double = !inline && object.elements_where(array).is_double();
-        let declined = inline || double;
-        let bit = 1 << slot;
-        self.declined = self.declined & !bit | u8::from(declined) << slot;
-        let one_based = !inline && object.elements_where(array).is_one_based();
-        self.one_based = self.one_based & !bit | u8::from(one_based) << slot;
-        self.bases[slot] = MaybeUninit::new(base);
-        if declined {
-            self.readable[slot] = 0;
-            self.writable[slot] = 0;
-            return;
-        }
-        let (values, length, writable) = Self::wide_span(object, array, replaces);
-        self.readable[slot] = length;
-        self.writable[slot] = writable;
-        self.values[slot] = MaybeUninit::new(values);
+        let bound = if (array && object.is_inline_array_elements())
+            || object.elements_where(array).is_double()
+        {
+            Bound::DECLINED
+        } else {
+            let (values, bound, origin) = Self::wide_span(object, array);
+            self.origins[slot] = origin;
+            self.values[slot].write(values);
+            bound
+        };
+        self.bases[slot].write(base);
+        self.bounds[slot] = bound;
     }
 
-    /// A wide backing's span as `prove` proves it: its first element, the elements a read reaches,
-    /// and those a store replaces in place where `replaces` and the backing is the array's own.
-    fn wide_span(
-        object: &mut Object,
-        array: bool,
-        replaces: bool,
-    ) -> (NonNull<Value>, usize, usize) {
-        // `span_access` uses this bound for its combined tag, sign and range check.
-        // A narrow backing proves no index (`ArrayElements::is_narrow`): reads take the long way.
-        let length = if object.elements_where(array).is_encoded() {
-            0
-        } else {
-            object.elements_where(array).len().min(i32::MAX as usize)
-        };
-        let unique = object.elements_raw_mut_where(array).unique_values();
-        let (values, writable) = match unique.filter(|_| replaces && length != 0) {
-            Some(values) => (values, length),
-            None => match object.elements_where(array).wide_values() {
-                // SAFETY: a slice's pointer is never null.
-                Some(wide) => (
-                    unsafe { NonNull::new_unchecked(wide.as_ptr().cast_mut()) },
-                    0,
-                ),
-                None => (NonNull::dangling(), 0),
-            },
-        };
-        (values, length, writable)
+    /// A replacement can be the entire store only for a plain, mutable record.
+    fn replaces(object: &Object) -> bool {
+        !object.has_indexed_descriptors()
+            && !object.is_frozen()
+            && object.arguments_map().is_none()
+            && !object.was_used_as_prototype()
+    }
+
+    /// The lane and native entry use the same proof of a wide backing.
+    fn wide_span(object: &mut Object, array: bool) -> (NonNull<Value>, Bound, u8) {
+        let replaces = Self::replaces(object);
+        let elements = object.elements_raw_mut_where(array);
+        let origin = u8::from(elements.is_one_based());
+        if elements.is_encoded() {
+            return (NonNull::dangling(), Bound::EMPTY, origin);
+        }
+        let length = elements.len();
+        if replaces && let Some(values) = elements.unique_values() {
+            return (values, Bound::new(length, true), origin);
+        }
+        let values = NonNull::from(elements.wide_values().expect("wide backing")).cast();
+        (values, Bound::new(length, false), origin)
     }
 
     /// Proves nothing, until the next `prove`.
+    #[inline]
     pub fn retire(&mut self) {
-        self.readable = [0; ARRAY_PROOF_SLOTS];
-        self.writable = [0; ARRAY_PROOF_SLOTS];
-        self.declined = 0;
-        self.one_based = 0;
+        self.bounds = [Bound::EMPTY; ARRAY_PROOF_SLOTS];
     }
 }
 
@@ -359,11 +308,7 @@ impl Heap {
         let origin = i64::from(array.is_one_based());
         let length = array.elements().len().min(i32::MAX as usize);
         let values = array.elements().double_values()?;
-        let replaces = !array.has_indexed_descriptors()
-            && !array.is_frozen()
-            && array.arguments_map().is_none()
-            && !array.was_used_as_prototype()
-            && array.elements().owns_double_words();
+        let replaces = ArrayStorageProofs::replaces(array) && array.elements().owns_double_words();
         // SAFETY: a slice's pointer is never null.
         let words = unsafe { NonNull::new_unchecked(values.as_ptr().cast_mut().cast::<u64>()) };
         Some((words, length, if replaces { length } else { 0 }, origin))
@@ -387,23 +332,14 @@ impl Heap {
         if array.is_inline_elements() || array.elements().is_double() {
             return None;
         }
-        let origin = i64::from(array.is_one_based());
         array.widen_elements();
-        let replaces = !array.has_indexed_descriptors()
-            && !array.is_frozen()
-            && array.arguments_map().is_none()
-            && !array.was_used_as_prototype();
-        let length = array.elements().len().min(i32::MAX as usize);
-        Some(match array.unique_values().filter(|_| replaces) {
-            Some(values) => (values, length, length, origin),
-            // SAFETY: a slice's pointer is never null.
-            None => (
-                unsafe { NonNull::new_unchecked(array.elements().as_slice().as_ptr().cast_mut()) },
-                length,
-                0,
-                origin,
-            ),
-        })
+        let (values, bound, origin) = ArrayStorageProofs::wide_span(array, true);
+        let writable = if bound.admits(true) {
+            bound.length()
+        } else {
+            0
+        };
+        Some((values, bound.length(), writable, i64::from(origin)))
     }
 }
 

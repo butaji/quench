@@ -7,12 +7,16 @@
 //! slot of its immediate prototype's exact shape), which holds at every site that reads that
 //! name, and sites that read one name from many shapes (an AST walk's `node.type`) share it.
 //!
-//! It is cleared with the per-site entries (`Vm::invalidate_field_caches`, which shape
-//! compaction and every descriptor change run, and a program reset), so no entry outlives a
-//! shape id or the slot facts it was copied under.
+//! The table is owned by `Specializations`. Each entry is a reader of its receiver's shape
+//! (`Dep::shape`) in the one registry, so a shape's retirement evicts the entries that rested
+//! on it; any other retirement, and a program reset, clears the whole table.
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
+use quench_rows::lifecycle::{self, AffectedFrames, Entry, Live};
+use quench_rows::memo::Memo;
+use quench_rows::registry::Registry;
+use quench_rows::{Dep, Dependencies, Space, Stamp};
 
 /// Bits of an entry's index (`shape_key_index`).
 const FIELD_STUB_BITS: u32 = 12;
@@ -37,18 +41,28 @@ impl FieldStub {
 
 const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
 
-/// The table (`Vm::field_stubs`): empty until its first entry, and `written` while any entry
-/// may be recorded, so a clear of an untouched table writes nothing.
+/// The residue of one recorded entry in `FieldStubs::residents`: its table slot, and the receiver
+/// shape its frame rests on.
+#[derive(Clone, Copy)]
+struct Resident {
+    slot: u32,
+    shape: u32,
+}
+
+/// The table (`Specializations::stubs`): empty until its first entry, and `written` while any
+/// entry may be recorded, so a clear of an untouched table writes nothing. `residents` maps
+/// each recorded slot to the frame its entry rests on, enrolled on the receiver's shape.
 #[derive(Default)]
 pub(super) struct FieldStubs {
     entries: Box<[FieldStub]>,
     written: bool,
+    residents: Memo<u32, Resident>,
 }
 
 impl FieldStubs {
     /// The entry recorded for a read of `atom` from a receiver of exact shape `shape`, if any.
     #[inline(always)]
-    fn get(&self, shape: u32, atom: Atom) -> Option<FieldCache> {
+    pub(super) fn get(&self, shape: u32, atom: Atom) -> Option<FieldCache> {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
@@ -56,27 +70,74 @@ impl FieldStubs {
         (stub.entry.receiver == shape && stub.atom == atom).then_some(stub.entry)
     }
 
-    /// Records `entry` for reads of `atom`, in place of the entry its index held.
+    /// Records `entry` for reads of `atom`, in place of the entry its index held, enrolled as a
+    /// reader of its receiver's shape. A refused enrollment records nothing.
     #[cold]
     #[inline(never)]
-    fn insert(&mut self, atom: Atom, entry: FieldCache) {
+    pub(super) fn insert(&mut self, registry: &mut Dependencies, atom: Atom, entry: FieldCache) {
         if self.entries.is_empty() {
             self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
         }
-        if let Some(stub) =
-            self.entries
-                .get_mut(shape_key_index(entry.receiver, atom, FIELD_STUB_BITS))
-        {
+        let slot = shape_key_index(entry.receiver, atom, FIELD_STUB_BITS) as u32;
+        self.evict(registry, slot);
+        let dependency = Dep::shape(entry.receiver);
+        let stamp = Stamp { dependency, generation: registry.generation(dependency) };
+        let residue = Resident { slot, shape: entry.receiver };
+        let Ok(resident) = lifecycle::publish(residue, &[stamp], registry) else {
+            return;
+        };
+        if let Some(stub) = self.entries.get_mut(slot as usize) {
             *stub = FieldStub { atom, entry };
             self.written = true;
         }
+        self.residents.insert(slot, resident);
     }
 
-    /// Drops every entry, keeping the table's memory.
-    pub(super) fn clear(&mut self) {
+    /// Retires the entries resting on `affected`'s dependency, already retired in the registry
+    /// (`Specializations::retire`). A shape's retirement evicts the entries it rested on; any
+    /// other dependency clears the table, since a holder's descriptors do not move its shape.
+    pub(super) fn retire(&mut self, registry: &mut Dependencies, affected: &AffectedFrames) {
+        if affected.dependency.space() != Space::SHAPE {
+            return self.flush(registry);
+        }
+        for resident in self.residents.follow(affected) {
+            self.clear_slot(resident.slot);
+        }
+    }
+
+    /// Drops every entry, keeping the table's memory, and frees the frames they rest on.
+    pub(super) fn flush(&mut self, registry: &mut Dependencies) {
         if std::mem::take(&mut self.written) {
             self.entries.fill(FieldStub::EMPTY);
         }
+        for resident in self.residents.drain() {
+            release_resting(registry, &resident);
+        }
+    }
+
+    /// Empties `slot` and frees the frame its resident holds, if one does.
+    fn evict(&mut self, registry: &mut Dependencies, slot: u32) {
+        let Some(old) = self.residents.remove(&slot) else {
+            return;
+        };
+        self.clear_slot(slot);
+        release_resting(registry, &old);
+    }
+
+    fn clear_slot(&mut self, slot: u32) {
+        if let Some(stub) = self.entries.get_mut(slot as usize) {
+            *stub = FieldStub::EMPTY;
+        }
+    }
+}
+
+/// Frees the frame of `resident` if it still rests on its receiver shape. A frame the registry
+/// retired (a shape's departure, which evicts no entry of this table through it) is already
+/// free, and its number may name another frame now, so only a frame still resting is released.
+fn release_resting(registry: &mut Dependencies, resident: &Entry<Live, Resident>) {
+    let frame = resident.frame();
+    if registry.resting_on(Dep::shape(resident.residual().shape)).any(|resting| resting == frame) {
+        registry.release(frame);
     }
 }
 
@@ -102,7 +163,7 @@ impl Vm {
         if let PolymorphicHit::Own { entry, .. } | PolymorphicHit::Holder(entry) = hit
             && !self.is_private_name(atom)
         {
-            self.field.stubs.insert(atom, entry);
+            self.specializations().borrow_mut().record_field_stub(atom, entry);
         }
         Some((value, hit))
     }
@@ -128,7 +189,11 @@ impl Vm {
     #[inline(always)]
     fn field_stub_hit(&mut self, object: Value, atom: Atom) -> Option<(Value, PolymorphicHit)> {
         let receiver = self.heap.record_object_value(object)?;
-        let entry = self.field.stubs.get(receiver.exact_shape(), atom)?;
+        let entry = self
+            .specializations()
+            .borrow()
+            .stubs
+            .get(receiver.exact_shape(), atom)?;
         if entry.holder == NO_FIELD_HOLDER {
             // SAFETY: the entry is a copy of a site's own entry for this exact shape (`insert`),
             // which matches only outside dictionary storage and names a data slot the shape

@@ -128,6 +128,7 @@ macro_rules! reset_record_spaces {
 
 mod access;
 mod array_elements;
+mod element_arena;
 mod collect_finish;
 mod collect_mark;
 mod collect_sweep;
@@ -147,14 +148,12 @@ mod typed_view;
 #[allow(unused_imports)]
 pub use array_elements::{
     ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES, LEN_FLAGS_MASK,
-    LENGTH_FROM_VALUES, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT, OTHERS_FROM_VALUES, OTHERS_UNKNOWN,
+    LENGTH_FROM_VALUES, Origin, OTHERS_FROM_VALUES, OTHERS_UNKNOWN,
     UniqueElements,
 };
 use typed_view::TypedViewTable;
 pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 
-// Widened as its source is: under the feature only.
-pub(crate) use crate::staged::object_encoding::DENSE_ORIGIN_ONE_SHIFT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
@@ -198,6 +197,17 @@ pub use promise_record::{
     AbandonedHostContexts, PromiseCell, PromiseReaction, PromiseRecord, PromiseRejectionPhase,
     PromiseRejectionState, PromiseState, StoredHostContext,
 };
+mod budget;
+pub(crate) use budget::page_bytes;
+mod image_pages;
+pub(crate) use image_pages::ImagePages;
+// The arenas' users (object extras, element backings, strings, collections) join in later changes.
+#[allow(dead_code)]
+mod extras_arena;
+use extras_arena::ExtrasArena;
+#[allow(dead_code)]
+mod side_arena;
+pub(crate) use side_arena::{ArenaImage, ArenaKind};
 mod native_layout;
 mod rc_drop;
 mod record_layouts;
@@ -207,6 +217,10 @@ mod slots;
 mod snapshot;
 mod stopped_records;
 mod string_alloc;
+// Step 1 of the string move: the arenas and their text API, before any caller uses them.
+#[allow(dead_code)]
+mod string_arena;
+use string_arena::StringArenas;
 mod string_atoms;
 #[allow(unused_imports)]
 pub use record_layouts::{
@@ -225,7 +239,8 @@ mod weak;
 pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view_epoch};
 pub use cell::*;
 pub(crate) use collection_entries::{
-    CollectionEntries, CollectionEntry, Entries, WeakMapEntries, WeakSetEntries, number_key_hash,
+    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, RECORD_WORDS, WeakMapEntries,
+    WeakSetEntries, number_key_hash,
 };
 use external::array_payload_bytes;
 use records::{
@@ -342,6 +357,7 @@ impl Heap {
             bump_bits: 0,
             bump_base: 0,
             layout_id: Self::next_layout_id(),
+            string_arenas: StringArenas::new().expect("the system reserves the string arenas"),
             collect_at: std::cell::Cell::new(MemoryPolicy::default().pacing().minimum_young),
             max_threshold: MemoryPolicy::default().pacing().minimum_young,
             external_collection_budget: MemoryPolicy::default().pacing().minimum_external_budget,

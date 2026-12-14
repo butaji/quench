@@ -268,7 +268,7 @@ pub(super) fn specialize_script_calls(
         let returns = admits_returns && record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
-        rewrite::draft(record, script_call_row(argc, plain, returns));
+        rewrite::draft(record, script_call_row(argc, plain, returns), rewrite::Rule::Install);
     }
 }
 

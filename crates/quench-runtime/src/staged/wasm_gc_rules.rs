@@ -14,7 +14,7 @@ pub const OPERAND_SECTIONS: usize = 3;
 /// The bits section's index among the operand sections.
 pub const BITS_SECTION: usize = 2;
 /// The bytes of a word, which an operand block is laid out in.
-const WORD: usize = size_of::<u64>();
+pub const WORD: usize = size_of::<u64>();
 /// The bytes of one native root.
 const ROOT: usize = size_of::<Value>();
 
@@ -107,28 +107,34 @@ pub fn goto<M: MachineFlow>(m: &mut M, block: M::Block, arguments: &[M::Word]) {
     m.goto(Staged::WITNESS, block, arguments);
 }
 
-/// Spills each operand's `[register, kind, bits]` words into the operand block `slot` in three runs, then calls
-/// the callout `leaf` over `leading`, the block's address, its operand count and the result word's address. Returns
-/// the callout's status and that result address.
-pub fn operand_callout<M: MachineAccess + MachineStage>(
+/// The shared tail of GC allocation and exception construction calls.
+pub struct OperandBlock<W> {
+    pub address: W,
+    pub count: W,
+    pub out: W,
+}
+
+/// Write one read directly into the three sections of its stack slot.
+pub fn spill_operand<M: MachineAccess>(
     m: &mut M,
-    leaf: impl SlowPath,
-    leading: &[M::Word],
     slot: M::Slot,
     flags: M::Flags,
-    operands: &[[M::Word; 3]],
-) -> (M::Word, M::Word) {
-    let count = operands.len();
-    for (index, [register, kind, bits]) in operands.iter().enumerate() {
-        for (word, value) in [
-            (index, *register),
-            (count + index, *kind),
-            (BITS_SECTION * count + index, *bits),
-        ] {
-            let address = m.slot_address(Staged::WITNESS, slot, (word * WORD) as i32);
-            m.store_word(Staged::WITNESS, flags, value, address, 0);
-        }
+    (index, count): (usize, usize),
+    words: [M::Word; OPERAND_SECTIONS],
+) {
+    for (section, value) in words.into_iter().enumerate() {
+        let word = section * count + index;
+        let address = m.slot_address(Staged::WITNESS, slot, (word * WORD) as i32);
+        m.store_word(Staged::WITNESS, flags, value, address, 0);
     }
+}
+
+/// The stack slot holds the output word immediately after the operands.
+pub fn operand_block<M: MachineAccess + MachineStage>(
+    m: &mut M,
+    slot: M::Slot,
+    count: usize,
+) -> OperandBlock<M::Word> {
     let operand_address = m.slot_address(Staged::WITNESS, slot, 0);
     let count_word = m.constant(Width::I64, count as i64);
     let out = m.slot_address(
@@ -136,10 +142,11 @@ pub fn operand_callout<M: MachineAccess + MachineStage>(
         slot,
         (OPERAND_SECTIONS * count * WORD) as i32,
     );
-    let mut arguments = leading.to_vec();
-    arguments.extend([operand_address, count_word, out]);
-    let status = m.call_leaf(Staged::WITNESS, leaf, &arguments);
-    (status, out)
+    OperandBlock {
+        address: operand_address,
+        count: count_word,
+        out,
+    }
 }
 
 /// Stores `value` at root `index` of the native roots `roots`, whose `depth` names the first free root. `slots` is

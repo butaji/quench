@@ -14,6 +14,7 @@
 use super::{LaneExit, LoopRegion};
 use quench_bjit::call_record::BodyStatus;
 use quench_runtime::value::Value;
+use quench_runtime::vm::engine_types::{FrameMap, Home};
 
 pub use quench_runtime::vm::engine_types::ExitKind;
 
@@ -169,8 +170,6 @@ impl LoopRegion {
     }
 }
 
-pub use quench_runtime::vm::engine_types::Source;
-
 pub use quench_runtime::vm::engine_types::ExitSig;
 
 pub use quench_runtime::vm::engine_types::ExitSite;
@@ -198,7 +197,7 @@ impl ExitTable {
         Self {
             sigs: vec![ExitSig {
                 kind: ExitKind::At,
-                live: Box::default(),
+                live: FrameMap::default(),
             }],
             sites,
         }
@@ -232,8 +231,9 @@ impl ExitTable {
         if sig.kind != ExitKind::Inlined {
             return format!(" s{} {fact}", site.id);
         }
-        let stores = sig.live.iter().map(|value| match value.source {
-            Source::Scratch(at) => format!("{}>{at}", value.slot),
+        let stores = sig.live.live.iter().map(|&(slot, home)| {
+            let Home::Scratch(at) = home;
+            format!("{slot}>{at}")
         });
         format!(
             " s{} {fact} {}",

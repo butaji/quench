@@ -5,14 +5,13 @@
 use crate::staged::machine::Staged;
 use super::FRAME_BYTES;
 use super::{Emit, RESTORE, RegexpMachine, Resume};
-use crate::staged::machine::Lane;
 use crate::staged::machine::{Binary, Relation};
 use quench_regexp::backtrack::machine::{
     self as m, CAPTURE_REGISTERS, Cursor, Machine, Step, UNBOUNDED,
 };
-use quench_regexp::backtrack::matcher::{Admission, MatchStage};
+use quench_regexp::backtrack::matcher::Admission;
 use quench_regexp::backtrack::native::NATIVE_ASCII_UNITS;
-use quench_regexp::backtrack::native::{CASE_BIT, CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
+use quench_regexp::backtrack::native::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 use quench_regexp::backtrack::{Inst, UnitTest};
 
 impl<M: RegexpMachine> Emit<'_, M> {
@@ -37,25 +36,6 @@ impl<M: RegexpMachine> Emit<'_, M> {
             }
             Step::Branched => {}
         }
-    }
-
-    /// Whether the units `left` and `right` are one character: equal, or, when folding, case
-    /// partners where the folding says so.
-    fn unit_equal(
-        &mut self,
-        (left, right): (M::Word, M::Word),
-        (ignore_case, unicode): (bool, bool),
-    ) -> M::Word {
-        let equal = self.compare(Relation::Equal, left, right);
-        if !ignore_case {
-            return equal;
-        }
-        // An ASCII unit and its case partner are one character where folding says so.
-        let differ = self.b.raw_binary(Staged::WITNESS, Binary::Xor, left, right);
-        let partners = self.compare_constant(Relation::Equal, differ, i64::from(CASE_BIT));
-        let folds = self.in_mask(self.plan.folds[usize::from(unicode)], left);
-        let folded = self.b.raw_binary(Staged::WITNESS, Binary::And, partners, folds);
-        self.b.raw_binary(Staged::WITNESS, Binary::Or, equal, folded)
     }
 
     /// Pushes the choice frames of a class run's shorter matches, which `ends` counts, from
@@ -93,10 +73,6 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         self.store_register(register, value);
     }
 
-    fn taken_end(&mut self, test: UnitTest, from: M::Word, to: M::Word) -> M::Word {
-        self.scan(test, from, to)
-    }
-
     fn ceiling(&mut self, position: M::Word, count: u32) -> M::Word {
         if count == UNBOUNDED {
             return self.length;
@@ -132,10 +108,6 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         self.push_resume(Resume::Lazy(pc - 1), ceiling, position);
     }
 
-    fn last_passing(&mut self, test: UnitTest, floor: M::Word, end: M::Word) -> Option<M::Word> {
-        Some(self.scan_back(test, floor, end))
-    }
-
     fn keep_greedy(&mut self, pc: u32, floor: M::Word, position: M::Word) {
         self.push_greedy(pc, floor, position);
     }
@@ -169,46 +141,6 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         let within = self.compare(Relation::UnsignedLess, position, count);
         let reach = self.b.raw_binary(Staged::WITNESS, Binary::Sub, position, count);
         self.b.raw_select(Staged::WITNESS, within, zero, reach)
-    }
-
-    fn run_start(&mut self, test: UnitTest, from: M::Word, to: M::Word) -> M::Word {
-        self.scan_down(test, from, to)
-    }
-
-    fn same_units(
-        &mut self,
-        (from, to): (M::Word, M::Word),
-        at: M::Word,
-        (ignore_case, unicode): (bool, bool),
-    ) -> M::Word {
-        let (head, body, step, done) = (
-            self.b.new_block(Staged::WITNESS),
-            self.b.new_block(Staged::WITNESS),
-            self.b.new_block(Staged::WITNESS),
-            self.b.new_block(Staged::WITNESS),
-        );
-        let (expected, actual) = (
-            self.b.block_parameter(Staged::WITNESS, head, Lane::I64),
-            self.b.block_parameter(Staged::WITNESS, head, Lane::I64),
-        );
-        let same = self.b.block_parameter(Staged::WITNESS, done, Lane::I8);
-        let (held, failed) = (self.b.raw_const(Staged::WITNESS, Lane::I8, 1), self.b.raw_const(Staged::WITNESS, Lane::I8, 0));
-        self.b.goto(Staged::WITNESS, head, &[from, at]);
-        self.b.enter_open(Staged::WITNESS, head);
-        let inside = self.compare(Relation::UnsignedLess, expected, to);
-        self.b.branch_if(Staged::WITNESS, inside, (body, &[]), (done, &[held]));
-        self.b.enter_open(Staged::WITNESS, body);
-        let (left, right) = (self.unit_at(expected), self.unit_at(actual));
-        let equal = self.unit_equal((left, right), (ignore_case, unicode));
-        self.b.branch_if(Staged::WITNESS, equal, (step, &[]), (done, &[failed]));
-        self.b.enter_open(Staged::WITNESS, step);
-        let (expected, actual) = (
-            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, expected, 1),
-            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, actual, 1),
-        );
-        self.b.goto(Staged::WITNESS, head, &[expected, actual]);
-        self.b.enter_open(Staged::WITNESS, done);
-        same
     }
 
     fn push_greedy_back(&mut self, pc: u32, ceiling: M::Word, position: M::Word) {

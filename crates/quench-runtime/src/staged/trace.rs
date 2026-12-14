@@ -3,8 +3,12 @@
 //! its operand values never change; this stage is the check (the same row over two sites
 //! gives one trace, and only the hole values differ).
 
+use super::machine::Machine;
 use super::region::Access;
+use super::wasm::Width;
 use super::{Stage, Table};
+use crate::wasm::conversion::ScalarConversionOperator;
+use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
 /// An operand: a fixed constant, or the numbered hole a `site` call made.
 #[derive(Clone, Copy)]
@@ -47,8 +51,36 @@ impl Trace {
 
 crate::projection!(Trace => Concrete);
 
-impl Stage for Trace {
+/// The recorded name of an integer operator at `width`: the 64-bit names the rows have always traced.
+fn operator_name(operator: IntegerBinary, width: Width) -> String {
+    match (width, operator) {
+        (Width::I64, IntegerBinary::Add) => "add".to_owned(),
+        (Width::I64, IntegerBinary::Subtract) => "sub".to_owned(),
+        (Width::I64, IntegerBinary::And) => "and".to_owned(),
+        (Width::I64, IntegerBinary::Or) => "or".to_owned(),
+        (Width::I64, IntegerBinary::ShiftRightUnsigned) => "shr".to_owned(),
+        (width, operator) => format!("{operator:?} {width:?}"),
+    }
+}
+
+impl Machine for Trace {
     type Word = u32;
+
+    fn operate(&mut self, operator: IntegerBinary, width: Width, a: u32, b: u32) -> u32 {
+        self.word(format!("{} w{a} w{b}", operator_name(operator, width)))
+    }
+
+    fn convert(&mut self, operator: ScalarConversionOperator, value: u32) -> u32 {
+        let name = match operator {
+            ScalarConversionOperator::PromoteF32 => "f32_to_f64".to_owned(),
+            ScalarConversionOperator::DemoteF64 => "f64_to_f32".to_owned(),
+            other => format!("{other:?}"),
+        };
+        self.word(format!("{name} w{value}"))
+    }
+}
+
+impl Stage for Trace {
     type Proof = ();
     type Cond = u32;
     type Miss = ();
@@ -81,18 +113,6 @@ impl Stage for Trace {
     }
     fn load_table(&mut self, _at: Access, address: u32) -> u32 {
         self.word(format!("load_table w{address}"))
-    }
-    fn add(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("add w{a} w{b}"))
-    }
-    fn or(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("or w{a} w{b}"))
-    }
-    fn and(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("and w{a} w{b}"))
-    }
-    fn shr(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("shr w{a} w{b}"))
     }
     fn imm_word(&mut self, imm: Imm) -> u32 {
         self.word(format!("imm {}", Self::operand(imm)))
@@ -132,9 +152,6 @@ impl Stage for Trace {
     }
     fn uextend32(&mut self, a: u32) -> u32 {
         self.word(format!("uextend32 w{a}"))
-    }
-    fn sub(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("sub w{a} w{b}"))
     }
     fn select(&mut self, cond: u32, then: u32, otherwise: u32) -> u32 {
         self.word(format!("select w{cond} w{then} w{otherwise}"))
@@ -185,12 +202,6 @@ impl Stage for Trace {
     fn store_f64(&mut self, _at: Access, base: u32, offset: i32, value: u32) {
         self.ops
             .push(format!("store_f64 w{base}+{offset} w{value}"));
-    }
-    fn f32_to_f64(&mut self, a: u32) -> u32 {
-        self.word(format!("f32_to_f64 w{a}"))
-    }
-    fn f64_to_f32(&mut self, a: u32) -> u32 {
-        self.word(format!("f64_to_f32 w{a}"))
     }
     fn clamp_u8(&mut self, a: u32) -> u32 {
         self.word(format!("clamp_u8 w{a}"))

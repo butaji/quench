@@ -2,11 +2,34 @@
 //! variants at each site. Every caller asks the heap for the record it means, so the
 //! storage behind these accessors can move without touching a single call site. Each of
 //! them is a record of its own family (`Heap::collection_records`, `Heap::symbol_records`).
+//!
+//! A Map's or Set's entries are read through an `EntriesView` built from the arenas and the
+//! record's `ArenaEntries`. Changes go through `with_map_entries_mut` and `with_set_entries_mut`,
+//! which store the record back and charge the payload it grew by.
 
+use super::super::collection_entries::CollectionArenas;
 use super::super::{
-    CollectionRecord, CollectionStorage, Entries, Heap, Object, SymbolData, WasmGcRecord,
+    ArenaEntries, ArenaEntry, CollectionRecord, CollectionStorage, EntriesView, EntriesViewMut,
+    Heap, Object, SymbolData, WasmGcRecord,
 };
 use crate::value::Value;
+
+/// Runs `change` on a view of `entries`, stores the record back, and returns the result with the
+/// payload the entries grew by.
+fn change_entries<T: ArenaEntry, R, F>(
+    arenas: &mut CollectionArenas,
+    entries: &mut ArenaEntries,
+    change: F,
+) -> (R, usize)
+where
+    F: FnOnce(&mut EntriesViewMut<'_, T>) -> R,
+{
+    let before = entries.payload_bytes();
+    let mut view = EntriesViewMut::new(arenas, *entries);
+    let result = change(&mut view);
+    *entries = view.into_entries();
+    (result, entries.payload_bytes().saturating_sub(before))
+}
 
 impl Heap {
     /// A Map's or Set's record (`CollectionRecord`).
@@ -17,22 +40,16 @@ impl Heap {
         Some(unsafe { self.collection_records.get_live(record_id) })
     }
 
-    /// `collection`, mutably, past the write barrier.
-    #[inline(always)]
-    pub(crate) fn collection_mut(&mut self, value: Value) -> Option<&mut CollectionRecord> {
-        let record_id = value.direct_collection_index()?;
-        // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
-        Some(unsafe { self.collection_records.get_live_mut(record_id) })
-    }
-
-    /// The entries of a Map or Set, mutably, past the write barrier.
-    #[inline(always)]
-    pub(crate) fn collection_storage_mut(
+    /// The arenas and the entries record of the Map or Set `value`, borrowed apart; `None` for
+    /// any other value. Past the write barrier.
+    fn collection_parts(
         &mut self,
         value: Value,
-    ) -> Option<&mut CollectionStorage> {
-        self.collection_mut(value)
-            .map(|collection| &mut collection.entries)
+    ) -> Option<(&mut CollectionArenas, &mut ArenaEntries)> {
+        let record_id = value.direct_collection_index()?;
+        // SAFETY: a direct-collection Value names a live collection record; `&mut self` is exclusive.
+        let record = unsafe { self.collection_records.get_live_mut(record_id) };
+        Some((&mut self.collection_arenas, record.entries.record_mut()))
     }
 
     /// Whether `value` is a Map.
@@ -65,55 +82,151 @@ impl Heap {
         value.direct_symbol_index().is_some()
     }
 
-    /// A Map's entries.
+    /// A Map's entries, read in place.
     #[inline(always)]
-    pub(crate) fn map_entries(&self, value: Value) -> Option<&Entries<(Value, Value)>> {
-        match &self.collection(value)?.entries {
-            CollectionStorage::Map(entries) => Some(entries),
+    pub(crate) fn map_entries(&self, value: Value) -> Option<EntriesView<'_, (Value, Value)>> {
+        match self.collection(value)?.entries {
+            CollectionStorage::Map(entries) => {
+                Some(EntriesView::new(&self.collection_arenas, entries))
+            }
             CollectionStorage::Set(_) => None,
         }
     }
 
-    /// `map_entries`, mutably, past the write barrier.
+    /// A Set's entries, read in place.
     #[inline(always)]
-    pub(crate) fn map_entries_mut(&mut self, value: Value) -> Option<&mut Entries<(Value, Value)>> {
-        match self.collection_storage_mut(value)? {
-            CollectionStorage::Map(entries) => Some(entries),
-            CollectionStorage::Set(_) => None,
-        }
-    }
-
-    /// A Set's entries.
-    #[inline(always)]
-    pub fn set_entries(&self, value: Value) -> Option<&Entries<Value>> {
-        match &self.collection(value)?.entries {
-            CollectionStorage::Set(entries) => Some(entries),
+    pub(crate) fn set_entries(&self, value: Value) -> Option<EntriesView<'_, Value>> {
+        match self.collection(value)?.entries {
+            CollectionStorage::Set(entries) => {
+                Some(EntriesView::new(&self.collection_arenas, entries))
+            }
             CollectionStorage::Map(_) => None,
         }
     }
 
-    /// `set_entries`, mutably, past the write barrier.
-    #[inline(always)]
-    pub(crate) fn set_entries_mut(&mut self, value: Value) -> Option<&mut Entries<Value>> {
-        match self.collection_storage_mut(value)? {
-            CollectionStorage::Set(entries) => Some(entries),
-            CollectionStorage::Map(_) => None,
-        }
-    }
-
-    /// Changes the entries of the Map or Set `collection` through `change`, charging what
-    /// they grew toward the next collection as `alloc` charges a new collection's.
-    pub(crate) fn grow_collection_payload<R>(
+    /// Changes the entries of the Map `value` through `change`, past the write barrier, and
+    /// charges what they grew toward the next collection. `None` for any other value.
+    pub(crate) fn with_map_entries_mut<R>(
         &mut self,
-        collection: Value,
-        change: impl FnOnce(&mut CollectionStorage) -> R,
+        value: Value,
+        change: impl FnOnce(&mut EntriesViewMut<'_, (Value, Value)>) -> R,
     ) -> Option<R> {
-        let storage = self.collection_storage_mut(collection)?;
-        let before = storage.payload_bytes();
-        let result = change(&mut *storage);
-        let grown = storage.payload_bytes().saturating_sub(before);
+        let record_id = value.direct_collection_index()?;
+        // SAFETY: a direct-collection Value names a live collection record; `&mut self` is exclusive.
+        let record = unsafe { self.collection_records.get_live_mut(record_id) };
+        let CollectionStorage::Map(entries) = &mut record.entries else {
+            return None;
+        };
+        let (result, grown) =
+            change_entries::<(Value, Value), R, _>(&mut self.collection_arenas, entries, change);
         self.charge_payload_growth(grown);
         Some(result)
+    }
+
+    /// Changes the entries of the Set `value` through `change`, past the write barrier, and
+    /// charges what they grew toward the next collection. `None` for any other value.
+    pub(crate) fn with_set_entries_mut<R>(
+        &mut self,
+        value: Value,
+        change: impl FnOnce(&mut EntriesViewMut<'_, Value>) -> R,
+    ) -> Option<R> {
+        let record_id = value.direct_collection_index()?;
+        // SAFETY: a direct-collection Value names a live collection record; `&mut self` is exclusive.
+        let record = unsafe { self.collection_records.get_live_mut(record_id) };
+        let CollectionStorage::Set(entries) = &mut record.entries else {
+            return None;
+        };
+        let (result, grown) =
+            change_entries::<Value, R, _>(&mut self.collection_arenas, entries, change);
+        self.charge_payload_growth(grown);
+        Some(result)
+    }
+
+    /// Registers `iterator` with the Map or Set `collection`, returning how many are registered;
+    /// 0 for any other value.
+    pub(crate) fn register_collection_iterator(
+        &mut self,
+        collection: Value,
+        iterator: Value,
+    ) -> usize {
+        match self.collection_parts(collection) {
+            Some((arenas, entries)) => arenas.register_iterator(entries, iterator),
+            None => 0,
+        }
+    }
+
+    /// The iterators registered with the Map or Set `collection`, which the caller takes over;
+    /// `None` for any other value.
+    pub(crate) fn take_collection_iterators(&mut self, collection: Value) -> Option<Vec<Value>> {
+        let (arenas, entries) = self.collection_parts(collection)?;
+        Some(arenas.take_iterators(entries))
+    }
+
+    /// Starts (`active`) or ends a walk of the Map or Set `collection`, which holds slot positions
+    /// while it runs.
+    pub(crate) fn set_collection_walk(&mut self, collection: Value, active: bool) {
+        let Some((_, entries)) = self.collection_parts(collection) else {
+            return;
+        };
+        if active {
+            entries.begin_walk();
+        } else {
+            entries.end_walk();
+        }
+    }
+
+    /// Replaces the entries of the empty Map or Set `target` with a copy of `source`'s, of the same
+    /// kind, in new runs; its keys are already distinct and canonical, so none is hashed again.
+    /// `false`, with nothing written, when the kinds differ or `target` holds entries.
+    pub(crate) fn copy_collection_entries(&mut self, target: Value, source: Value) -> bool {
+        let (Some(source_id), Some(target_id)) = (
+            source.direct_collection_index(),
+            target.direct_collection_index(),
+        ) else {
+            return false;
+        };
+        // SAFETY: direct collection Values name live collection records.
+        let from = unsafe { self.collection_records.get_live(source_id) };
+        let to = unsafe { self.collection_records.get_live(target_id) };
+        let copy = match (&from.entries, &to.entries) {
+            (CollectionStorage::Set(from_set), CollectionStorage::Set(to_set))
+                if to_set.live_count() == 0 =>
+            {
+                Some(
+                    EntriesViewMut::<Value>::new(&mut self.collection_arenas, *from_set)
+                        .duplicate(),
+                )
+            }
+            (CollectionStorage::Map(from_map), CollectionStorage::Map(to_map))
+                if to_map.live_count() == 0 =>
+            {
+                Some(
+                    EntriesViewMut::<(Value, Value)>::new(&mut self.collection_arenas, *from_map)
+                        .duplicate(),
+                )
+            }
+            _ => None,
+        };
+        let Some(copy) = copy else {
+            return false;
+        };
+        let entries = unsafe { self.collection_records.get_live_mut(target_id) }
+            .entries
+            .record_mut();
+        let before = entries.payload_bytes();
+        entries.release(&mut self.collection_arenas);
+        *entries = copy;
+        let grown = entries.payload_bytes().saturating_sub(before);
+        self.charge_payload_growth(grown);
+        true
+    }
+
+    /// The entries of a new Set, holding `entries`: distinct keys, each with its key's hash.
+    pub(crate) fn set_entries_from_hashed(
+        &mut self,
+        entries: impl IntoIterator<Item = (Value, u64)>,
+    ) -> ArenaEntries {
+        EntriesViewMut::<Value>::from_hashed(&mut self.collection_arenas, entries)
     }
 
     /// A Symbol's data.
@@ -148,7 +261,7 @@ impl Heap {
 
     /// A new Map with `object` as its ordinary object part and `entries`.
     #[inline]
-    pub(crate) fn alloc_map(&mut self, object: Object, entries: Entries<(Value, Value)>) -> Value {
+    pub(crate) fn alloc_map(&mut self, object: Object, entries: ArenaEntries) -> Value {
         self.alloc_collection(CollectionRecord {
             object,
             entries: CollectionStorage::Map(entries),
@@ -157,7 +270,7 @@ impl Heap {
 
     /// A new Set with `object` as its ordinary object part and `entries`.
     #[inline]
-    pub(crate) fn alloc_set(&mut self, object: Object, entries: Entries<Value>) -> Value {
+    pub(crate) fn alloc_set(&mut self, object: Object, entries: ArenaEntries) -> Value {
         self.alloc_collection(CollectionRecord {
             object,
             entries: CollectionStorage::Set(entries),
@@ -187,7 +300,7 @@ impl Heap {
         let payload = record.allocated_bytes();
         self.charge_allocation(0, payload);
         let Ok(record_id) = self.wasm_gc_records.try_insert(record) else {
-            panic!("Wasm GC records exhausted: the space holds 2^28 records");
+            panic!("Wasm GC records exhausted: the space holds 2^27 records");
         };
         Value::direct_wasm_gc(record_id)
     }

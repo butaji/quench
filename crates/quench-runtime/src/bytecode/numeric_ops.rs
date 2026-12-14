@@ -1,73 +1,74 @@
-//! The numeric operator <-> opcode relation, derived from the opcode catalog. A catalog row whose
-//! meaning names a binary operator role (`AdditionOperator`, `MultiplicationOperator`) is the
-//! specialized opcode of that operator; no other table spells the pairing.
-
 use super::{ImmediateRole, Op};
-use crate::vm::operations::binary_operator;
+use crate::vm::operations::{LAST_BINARY_OPERATOR, binary_operator};
 
-/// The operator code (the parser's `BinaryOperator` discriminant, `binary_operator`) that a
-/// catalog meaning names, where it names one. The one place an operator role's code is spelled.
-pub const fn role_operator(role: ImmediateRole) -> Option<u32> {
-    match role {
-        ImmediateRole::AdditionOperator => Some(binary_operator::Addition),
-        ImmediateRole::MultiplicationOperator => Some(binary_operator::Multiplication),
-        _ => None,
-    }
-}
-
-/// The operator code of the catalog row at `index`, where that row is specialized to one.
-const fn operator_at(index: usize) -> Option<u32> {
-    match Op::from_index(index) {
-        Some(op) => role_operator(op.immediate_role()),
-        None => None,
-    }
-}
-
-/// Whether two catalog rows name one operator code, which a specialized selector cannot answer.
-const fn has_operator_collision() -> bool {
-    let mut first = 0;
-    while first < Op::COUNT {
-        let mut second = first + 1;
-        while second < Op::COUNT {
-            if let (Some(a), Some(b)) = (operator_at(first), operator_at(second))
-                && a == b
-            {
-                return true;
-            }
-            second += 1;
+impl ImmediateRole {
+    /// The catalog fixes the operator on specialized rows. Plain Binary reads its immediate.
+    // Staged handlers pass a constant role across crates. Expose it before arithmetic lowering.
+    #[inline(always)]
+    pub const fn fixed_binary_operator(self) -> Option<u32> {
+        match self {
+            Self::AdditionOperator => Some(binary_operator::Addition),
+            Self::MultiplicationOperator => Some(binary_operator::Multiplication),
+            _ => None,
         }
-        first += 1;
     }
-    false
+
+    pub(crate) const fn is_binary_operator(self) -> bool {
+        matches!(self, Self::BinaryOperator) || self.fixed_binary_operator().is_some()
+    }
 }
 
-const _: () = assert!(
-    !has_operator_collision(),
-    "two opcode rows name one numeric operator"
-);
-
-/// The specialized opcode of `operator`: the catalog row whose meaning names it, else `None`.
+/// Invert the decoder at build time. Two rows cannot claim the same operator.
 pub(crate) const fn specialized_numeric_op(operator: u32) -> Option<Op> {
-    let mut index = 0;
-    while index < Op::COUNT {
-        if let Some(code) = operator_at(index)
-            && code == operator
-        {
-            return Op::from_index(index);
+    const COUNT: usize = LAST_BINARY_OPERATOR as usize + 1;
+    const ROWS: [Option<Op>; COUNT] = {
+        let mut rows = [None; COUNT];
+        let mut index = 0;
+        while index < Op::COUNT {
+            if let Some(op) = Op::from_index(index)
+                && let Some(code) = op.immediate_role().fixed_binary_operator()
+            {
+                assert!(
+                    rows[code as usize].is_none(),
+                    "duplicate numeric specialization"
+                );
+                rows[code as usize] = Some(op);
+            }
+            index += 1;
         }
-        index += 1;
+        rows
+    };
+    if operator <= LAST_BINARY_OPERATOR {
+        ROWS[operator as usize]
+    } else {
+        None
     }
-    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oxc_ast::ast::BinaryOperator;
 
     #[test]
-    fn selector_is_derived_from_operator_rows() {
-        assert_eq!(specialized_numeric_op(8), Some(Op::NumericAdd));
-        assert_eq!(specialized_numeric_op(10), Some(Op::NumericMultiply));
-        assert_eq!(specialized_numeric_op(9), None);
+    fn selector_is_the_inverse_of_the_catalog() {
+        assert_eq!(
+            specialized_numeric_op(BinaryOperator::Addition as u32),
+            Some(Op::NumericAdd)
+        );
+        assert_eq!(
+            specialized_numeric_op(BinaryOperator::Multiplication as u32),
+            Some(Op::NumericMultiply)
+        );
+        assert_eq!(
+            specialized_numeric_op(BinaryOperator::Subtraction as u32),
+            None
+        );
+        assert_eq!(specialized_numeric_op(u32::MAX), None);
+        for code in 0..=LAST_BINARY_OPERATOR {
+            if let Some(op) = specialized_numeric_op(code) {
+                assert_eq!(op.immediate_role().fixed_binary_operator(), Some(code));
+            }
+        }
     }
 }

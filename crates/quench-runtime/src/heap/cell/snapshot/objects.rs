@@ -1,6 +1,7 @@
 //! Snapshot records of arrays, plain objects, functions, symbols and collections.
 
 use super::*;
+use crate::heap::{ArenaEntries, RECORD_WORDS};
 
 impl ArrayObject {
     #[inline]
@@ -88,54 +89,32 @@ impl CollectionRecord {
         Self::read_body(reader, map)
     }
 
-    /// The object and entries of a Map (`map`) or a Set, after its kind.
+    /// The object of a Map or a Set, then its entries record: the runs stay in the collection
+    /// arenas, which a snapshot maps verbatim, so the record's words are all that is written.
     fn write_body(&self, writer: &mut Writer) -> SnapshotResult<()> {
         write_object(writer, &self.object)?;
-        match &self.entries {
-            CollectionStorage::Map(entries) => {
-                let (slots, hashes, live, iterators) = entries.snapshot_parts()?;
-                writer.len(slots.len());
-                for (key, value) in slots {
-                    writer.value(*key);
-                    writer.value(*value);
-                }
-                hashes.iter().for_each(|&hash| writer.u32(hash));
-                writer.len(live);
-                writer.values(iterators);
-            }
-            CollectionStorage::Set(entries) => {
-                let (slots, hashes, live, iterators) = entries.snapshot_parts()?;
-                writer.values(slots);
-                hashes.iter().for_each(|&hash| writer.u32(hash));
-                writer.len(live);
-                writer.values(iterators);
-            }
+        let entries = self.entries.record();
+        if entries.is_walked() {
+            return Err(SnapshotError::unsupported("a collection being walked"));
         }
+        entries
+            .words()
+            .into_iter()
+            .for_each(|word| writer.u32(word));
         Ok(())
     }
 
     fn read_body(reader: &mut Reader<'_>, map: bool) -> SnapshotResult<Self> {
         let object = read_object(reader)?;
+        let mut words = [0; RECORD_WORDS];
+        for word in &mut words {
+            *word = reader.u32()?;
+        }
+        let entries = ArenaEntries::from_words(words);
         let entries = if map {
-            let slots = read_list(reader, |reader| Ok((reader.value()?, reader.value()?)))?;
-            let hashes = (0..slots.len())
-                .map(|_| reader.u32())
-                .collect::<SnapshotResult<_>>()?;
-            let (live, iterators) = (reader.len()?, reader.values()?);
-            CollectionStorage::Map(
-                crate::heap::CollectionEntries::from_snapshot_parts(slots, hashes, live, iterators)
-                    .into(),
-            )
+            CollectionStorage::Map(entries)
         } else {
-            let slots = reader.values()?;
-            let hashes = (0..slots.len())
-                .map(|_| reader.u32())
-                .collect::<SnapshotResult<_>>()?;
-            let (live, iterators) = (reader.len()?, reader.values()?);
-            CollectionStorage::Set(
-                crate::heap::CollectionEntries::from_snapshot_parts(slots, hashes, live, iterators)
-                    .into(),
-            )
+            CollectionStorage::Set(entries)
         };
         Ok(Self { object, entries })
     }

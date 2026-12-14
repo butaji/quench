@@ -310,7 +310,7 @@ impl EngineVm for Vm {
         quench_engine_vm_execution_mode(self)
     }
     #[inline(always)]
-    fn load_ahead_images(&mut self, images: AheadImages) {
+    fn load_ahead_images(&mut self, images: AheadImages) -> Result<(), String> {
         quench_engine_vm_load_ahead_images(self, images)
     }
     #[inline(always)]

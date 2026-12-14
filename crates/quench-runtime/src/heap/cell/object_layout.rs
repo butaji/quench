@@ -237,7 +237,7 @@ impl Object {
             ),
             bits if bits == (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) => (
                 EMPTY_POSITION,
-                self.aux() & !(crate::value_vec::INLINE_FORM | DENSE_ORIGIN_ONE),
+                self.aux() & !(crate::value_vec::INLINE_FORM | Origin::One.aux_bits()),
             ),
             _ => (self.storage_position(), self.aux()),
         };
@@ -247,7 +247,14 @@ impl Object {
     /// Stores `properties`. A change from inline to other storage overwrites the payload
     /// word that held an inline value, so callers move inline values out first.
     pub(crate) fn set_properties(&mut self, properties: ValueVec, arena: &mut ValueArena) {
-        arena.note_shape_transition(self.shape(), properties.auxiliary());
+        let previous = self.shape();
+        let next = properties.auxiliary();
+        if previous != next {
+            arena.note_shape_transition(previous, next);
+        } else if self.is_array() || self.properties().into_parts() != properties.into_parts() {
+            // Even an identical named-property descriptor can materialize inline array elements.
+            self.note_shape_layout_change();
+        }
         self.initialize_properties(properties);
     }
 

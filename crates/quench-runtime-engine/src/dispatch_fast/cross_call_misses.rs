@@ -21,7 +21,7 @@ script_handler! {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(target) = vm.linked_cross_call_entry(callee, &i.call_link) else {
-            requicken(cx, ip, script_call_handler(i.imm()));
+            requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
             sibling!(script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
@@ -52,7 +52,7 @@ script_handler! {
             // The link now proves the plain form (`PLAIN_LINK`): this callee's entry activates
             // plainly and its window takes `argc`, facts fixed for the callee in this generation.
             i.call_link.set(i.call_link.get() | PLAIN_LINK);
-            requicken(cx, ip, cross_plain_handler(argc));
+            requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
             // SAFETY: the record's window of `r` holds its values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
             let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ()));
@@ -126,7 +126,7 @@ pub(super) fn resolved_call_form(
     let cross: LaneRow =
         call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS as u16 }>();
     if vm.cross_call_entry(callee).is_some() {
-        requicken(cx, ip, cross);
+        requicken(cx, ip, cross, rewrite::Rule::Quicken);
         return Some(lane_row!(script_call_cross_miss));
     }
     let Some(target) = vm.resolve_script_call_target(code, callee) else {
@@ -147,7 +147,7 @@ pub(super) fn resolved_call_form(
     // A cross target admits no call under a refusal or in a run that makes no script calls
     // (`Admission::admits_across`), so the call leaves the lane as the target's own program's does.
     // Without this the cross miss resolves the target again and again, never admitted.
-    admits.then(|| requicken(cx, ip, cross))?;
+    admits.then(|| requicken(cx, ip, cross, rewrite::Rule::Quicken))?;
     Some(lane_row!(script_call_cross_miss))
 }
 
@@ -161,7 +161,7 @@ fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: V
     {
         let native = *native;
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
-        requicken(cx, ip, handler);
+        requicken(cx, ip, handler, rewrite::Rule::Quicken);
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.
         if !quench_runtime::staged::call_complete::concrete_returns_callee_completion(i.a) {
             native_calls::install_math_field_call(cx, ip, native);

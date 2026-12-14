@@ -116,8 +116,8 @@ macro_rules! number_arithmetic_codes {
 number_arithmetic_rows!(number_arithmetic_codes);
 
 impl NumberArithmetic {
-    /// Addition and subtraction, whose result on int32 inputs is exact in binary64.
-    pub const fn additive(self) -> bool {
+    /// Addition and subtraction preserve the exact sum of any two int32 operands in binary64.
+    pub const fn is_additive(self) -> bool {
         matches!(self, Self::Add | Self::Subtract)
     }
 

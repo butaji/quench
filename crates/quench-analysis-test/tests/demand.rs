@@ -30,7 +30,7 @@ fn wrapping(source: &str, name: &str) -> usize {
         operand.register_index().is_some_and(|register| homes.iter().any(|&(_, home)| home == register))
     };
     let wraps = staged::demand::wraps(&code, usize::from(function.registers), operation, int32);
-    wraps.wrapping.iter().filter(|&&wrapping| wrapping).count()
+    wraps.wrapping.iter().count()
 }
 
 #[test]
@@ -53,3 +53,31 @@ fn a_sum_one_reader_observes_whole_does_not_wrap() {
     assert_eq!(wrapping("function f(a, b) { var s = a + b; var t = s | 0; return s + t; } f(1, 2);", "f"), 0);
 }
 
+
+#[test]
+fn unreachable_reads_do_not_acquire_low_bits() {
+    let program = Engine::specialize(
+        "function f(a, b) { return a + b; return (a + b) | 0; }",
+        "dead.js",
+    ).unwrap();
+    let f = program.function(named(&program, "f"));
+    let code: Vec<_> = f.instructions().collect();
+    let wraps = staged::demand::wraps(
+        &code, usize::from(f.registers), |pc| Operation::number_of(code[pc]), |_, _| true,
+    );
+    let reached = quench_runtime::bytecode::reachable_from(&code, [0]);
+    assert!((0..code.len()).any(|pc| !reached.contains(pc)));
+    for pc in (0..code.len()).filter(|&pc| !reached.contains(pc)) {
+        assert!((0..f.registers).all(|reg| !wraps.reads_low(pc, reg)));
+    }
+}
+
+#[test]
+fn a_whole_reader_on_a_loop_exit_revokes_the_chain() {
+    let source = "function f(a,b,n) {
+        let s = a + b;
+        while (n--) { s = s + b; if (n === 3) return s; }
+        return s | 0;
+    }";
+    assert_eq!(wrapping(source, "f"), 0);
+}

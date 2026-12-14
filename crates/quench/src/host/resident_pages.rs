@@ -20,6 +20,7 @@ mod touched;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod tracked;
 
+pub(crate) use compile::compile_module;
 pub use compile::{
     at_compile_phase, at_native_compilation, release_after_entry_compile,
     release_before_entry_compile, release_main_text_at_phase_boundary,

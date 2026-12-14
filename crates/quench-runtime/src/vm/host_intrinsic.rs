@@ -18,6 +18,19 @@ const SLICE_MAX_ARGS: usize = 3;
 const SLICE_END_ARG: usize = 2;
 const FIRST_ONE_BASED: i64 = 1;
 const LAST_INDEX_SENTINEL: i64 = -1;
+/// `table.remove(t [, pos])` takes at most the table and the position.
+const SEQUENCE_REMOVE_MAX_ARGS: usize = 1;
+/// `table.unpack(t [, i [, j]])` takes at most the table and two bounds.
+const SEQUENCE_UNPACK_MAX_ARGS: usize = 2;
+
+/// A dense hole reads as `undefined`: the element store's deleted marker never escapes a read.
+fn hole_as_undefined(value: Value) -> Value {
+    if value.is_deleted() {
+        Value::UNDEFINED
+    } else {
+        value
+    }
+}
 
 impl Vm {
     /// Attempts to execute a `Native::HostFunction` callee directly via its declared `HostIntrinsic`
@@ -86,6 +99,8 @@ impl Vm {
             HostIntrinsic::RawNext => self.intrinsic_raw_next(args),
             HostIntrinsic::SequenceConcatOneBased => self.intrinsic_sequence_concat_one_based(args),
             HostIntrinsic::SequenceAppendOneBased => self.intrinsic_sequence_append_one_based(args),
+            HostIntrinsic::SequenceRemoveOneBased => self.intrinsic_sequence_remove_one_based(args),
+            HostIntrinsic::SequenceUnpackOneBased => self.intrinsic_sequence_unpack_one_based(args),
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
             HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
             _ => None,
@@ -232,6 +247,76 @@ impl Vm {
         self.store_validated_array_element(tbl, next_index, val);
         self.reset_extra_returns_if_set();
         Some(Value::UNDEFINED)
+    }
+
+    /// The element count of `tbl` when it is a plain one-based sequence whose border is its
+    /// whole dense run, with no metatable, value keys, sparse or indexed descriptors, and no
+    /// frozen or sealed state; anything else is the host's to run.
+    fn plain_one_based_sequence(&self, tbl: Value) -> Option<usize> {
+        let arr = self.heap.array(tbl)?;
+        if !arr.is_one_based()
+            || self.has_metatable(arr)
+            || arr.has_value_keys()
+            || arr.has_indexed_descriptors()
+            || arr.is_frozen()
+            || !arr.is_extensible()
+            || self.heap.sparse_length(tbl).is_some()
+        {
+            return None;
+        }
+        let border = usize::try_from(self.raw_sequence_border(tbl)).ok()?;
+        (border == arr.element_len()).then_some(border)
+    }
+
+    /// `table.remove(t, pos)` of a plain sequence with `1 <= pos <= #t`: the element at `pos` is
+    /// taken out and the run after it moves down by one in a single memmove.
+    fn intrinsic_sequence_remove_one_based(&mut self, args: &[Value]) -> Option<Value> {
+        let (&tbl, rest) = args.split_first()?;
+        if rest.len() > SEQUENCE_REMOVE_MAX_ARGS {
+            return None;
+        }
+        let len = self.plain_one_based_sequence(tbl)?;
+        self.heap.array(tbl)?.elements_if_backed()?;
+        let pos = match rest.first() {
+            None => i64::try_from(len).ok()?,
+            Some(&value) => self.as_exact_int64(value)?,
+        };
+        let index = usize::try_from(pos.checked_sub(FIRST_ONE_BASED)?).ok()?;
+        if index >= len {
+            return None;
+        }
+        let elements = self.heap.array_elements_mut(tbl)?;
+        let taken = super::index::mutable_array_elements(elements).remove(index);
+        Some(self.set_return_values(&[hole_as_undefined(taken)]))
+    }
+
+    /// `table.unpack(t, i, j)` of a plain sequence with `1 <= i` and `j <= #t`: its values, as
+    /// the call's returns, in one pass over the element slots.
+    fn intrinsic_sequence_unpack_one_based(&mut self, args: &[Value]) -> Option<Value> {
+        let (&tbl, rest) = args.split_first()?;
+        if rest.len() > SEQUENCE_UNPACK_MAX_ARGS {
+            return None;
+        }
+        let len = i64::try_from(self.plain_one_based_sequence(tbl)?).ok()?;
+        let start = match rest.first() {
+            None => FIRST_ONE_BASED,
+            Some(&value) => self.as_exact_int64(value)?,
+        };
+        let end = match rest.get(1) {
+            None => len,
+            Some(&value) => self.as_exact_int64(value)?,
+        };
+        if start < FIRST_ONE_BASED || end > len {
+            return None;
+        }
+        let arr = self.heap.array(tbl)?;
+        let values: Vec<Value> = (start..=end)
+            .map(|index| {
+                let slot = usize::try_from(index - FIRST_ONE_BASED).unwrap_or(0);
+                hole_as_undefined(arr.element_at(slot).unwrap_or(Value::UNDEFINED))
+            })
+            .collect();
+        Some(self.set_return_values(&values))
     }
 
     fn intrinsic_sequence_concat_one_based(&mut self, args: &[Value]) -> Option<Value> {

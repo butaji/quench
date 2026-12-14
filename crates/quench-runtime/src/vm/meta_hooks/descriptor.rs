@@ -53,14 +53,14 @@ impl Vm {
     pub(crate) fn set_string_prototype(&mut self, descriptor: Value) {
         self.proto.string_meta = descriptor;
         self.proto.string = self.primitive_meta_prototype(descriptor);
-        self.invalidate_field_caches();
+        self.retire_dependency(super::super::specializations::META_HOOKS);
     }
 
     /// `set_string_prototype` for number primitives.
     pub(crate) fn set_number_prototype(&mut self, descriptor: Value) {
         self.proto.number_meta = descriptor;
         self.proto.number = self.primitive_meta_prototype(descriptor);
-        self.invalidate_field_caches();
+        self.retire_dependency(super::super::specializations::META_HOOKS);
     }
 
     /// The prototype a primitive metatable `descriptor` gives its primitives: its `__index`
@@ -243,7 +243,7 @@ impl Vm {
         if retain_nil
             && !undefined
                 .iter()
-                .any(|&atom| self.prototype_chain_defines_atom(target, atom))
+                .any(|&atom| self.chain_may_define(target, atom))
         {
             for atom in undefined {
                 self.note_nil_retained_on_object(target, atom);
@@ -251,7 +251,7 @@ impl Vm {
             return;
         }
         for atom in self.undefined_named_atoms(target).into_iter().rev() {
-            if !retain_nil || self.prototype_chain_defines_atom(target, atom) {
+            if !retain_nil || self.chain_may_define(target, atom) {
                 self.delete_typed_named_property(target, atom);
             } else {
                 self.note_nil_retained_on_object(target, atom);
@@ -267,6 +267,14 @@ impl Vm {
         let key = PropertyKey::string(atom);
         self.atom.meta_hooks.last_deleted_named = Some((object, atom));
         self.delete_shape_slot(object, slot, key);
+    }
+
+    /// Whether `receiver`'s prototype chain defines `atom`, asked only for an atom some
+    /// prototype has held (`is_prototype_atom`, grown at every prototype's adoption and add):
+    /// any other atom no chain defines.
+    #[inline]
+    fn chain_may_define(&self, receiver: Value, atom: Atom) -> bool {
+        self.is_prototype_atom(atom) && self.prototype_chain_defines_atom(receiver, atom)
     }
 
     pub(in crate::vm) fn prototype_chain_defines_atom(&self, receiver: Value, atom: Atom) -> bool {

@@ -11,6 +11,7 @@ mod vacancy_tests;
 use crate::bitset::BitSet;
 use crate::value::Value;
 use crate::vm::wtf16::JsString;
+use crate::heap::budget::Reserved;
 use reservation::Reservation;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -211,6 +212,8 @@ pub(super) struct RecordSpace<T, const CAPACITY: usize, const HOLE: usize = 0> {
     /// else the largest power of two down to `MIN_RESERVED_RECORDS` that could
     /// (`ensure_reserved`). An id at or past it is never handed out.
     reserved: usize,
+    /// The budget's range the space maps, unmapped with the space (`MetadataBudget`).
+    range: Option<Reserved<MaybeUninit<T>>>,
     blocks: Vec<RecordBlock>,
     /// Per block, whether a record was written in it since its pages were last returned to the
     /// kernel (`return_free_pages`); a block not dirty holds no touched record page. Kept in step
@@ -265,6 +268,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Default for RecordSpace<T, CAP
             base: NonNull::dangling(),
             reservation: Reservation::Unreserved,
             reserved: 0,
+            range: None,
             blocks: Vec::new(),
             dirty: BitSet::default(),
             next_id: 0,

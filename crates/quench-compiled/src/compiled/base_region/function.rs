@@ -71,6 +71,9 @@ pub struct Body {
     /// (`StableFacts::layouts`, `StableFacts::slots`).
     pub layouts: Box<[quench_runtime::tier_surface::GlobalLayoutFact]>,
     pub slot_types: Box<[quench_runtime::code_dependencies::SlotDependency]>,
+    /// The exact shapes of the objects its typed object reads hold (`globals::held_object_shapes`): a departure of one
+    /// retires the body (`StableFacts::shapes`).
+    pub shapes: Box<[u32]>,
     /// Where a run that left a loop region at a PC re-enters it (`resume`); none for a body.
     pub resumes: ResumeTable,
     /// The registers its rows name past the function's own: its inlined callees' windows and the scratch of its
@@ -90,6 +93,23 @@ pub struct Body {
     pub number_guards: u64,
     /// Whether the activation reads its `this` (`RowEntries::uses_this`), so a direct call writes the receiver for it.
     pub uses_this: bool,
+}
+
+impl Body {
+    /// The Stable facts a base body folded, taken out of the body, which its publication subscribes.
+    pub(crate) fn take_stable(&mut self) -> quench_runtime::vm::engine_types::StableFacts {
+        use quench_runtime::vm::engine_types::StableFacts;
+        StableFacts {
+            globals: std::mem::take(&mut self.stable),
+            holders: std::mem::take(&mut self.holders),
+            chains: std::mem::take(&mut self.chains),
+            instanceofs: std::mem::take(&mut self.instanceofs),
+            layouts: std::mem::take(&mut self.layouts),
+            slots: std::mem::take(&mut self.slot_types),
+            shapes: std::mem::take(&mut self.shapes),
+            ..Default::default()
+        }
+    }
 }
 
 /// What a stitch decides its call sites by: the callees they recorded and the stitch's budget, the

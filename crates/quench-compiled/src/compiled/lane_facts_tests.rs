@@ -52,7 +52,7 @@ use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled::numeric_runs::*;
 use crate::compiled::object_slots::NativeFieldLoad;
 use crate::compiled::osr_compile::{
-        CallCode, LoopCompile, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart,
+        CallCode, LoopCompile, OsrCompile, PendingOsrRegion, RegionCalls, RegionStart,
         start_osr_region,
     };
 use crate::compiled::osr_entry_points::*;
@@ -153,11 +153,16 @@ use crate::compiled::lane_facts::*;
 
 #[test]
 fn a_straight_line_unit_repays_its_entry_from_the_tier_length() {
-    // The length threshold is `Tiers::amortizing_instructions`, checked per tier by
-    // `tier_policy`'s `each_lane_body_tier_has_its_own_amortizing_length`.
+    // The Cranelift body at `TEST_PRIORS` (share 300, entry 330, 10 ns a bytecode) repays its entry
+    // above 330 x 1000 / (10 x 700) = 47.1 bytecodes: 47 lose to the interpreter, 48 win.
     let priors = &tier_policy::TEST_PRIORS;
-    assert_eq!(
-        quench_runtime::test_support::repaying_length(priors, priors.body_share),
-        48
-    );
+    let picks_body = |work: u64| {
+        let costs = [
+            priors.interpreted_cost(work),
+            priors.compiled_cost(quench_runtime::jit_mode::Tier::Ahead, work),
+        ];
+        quench_rows::cost::pick(&costs) == quench_rows::projection::Tier::Aot
+    };
+    assert!(!picks_body(47));
+    assert!(picks_body(48));
 }

@@ -162,7 +162,7 @@ pub(crate) fn retire_this_trust(vm: &Vm) {
             .iter()
             .find(|(_, trusted)| trusted.kind() == kind)
             .map(|(plain, _)| *plain)
-    });
+    }, rewrite::Rule::Retire);
 }
 const _: [fn(&quench_runtime::vm::Vm); 2] = [retire_this_trust, crate::compiled::lane_interface::retire_this_trust];
 

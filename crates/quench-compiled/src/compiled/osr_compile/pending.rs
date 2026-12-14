@@ -2,6 +2,7 @@
 //! (`PendingOsrRegionOps1`).
 
 use super::*;
+use crate::compiled::Refusal;
 
 #[quench_macros::ext(PendingOsrRegionOps1)]
 impl PendingOsrRegion {
@@ -57,7 +58,12 @@ impl PendingOsrRegion {
                 return Ok(OsrCompile::Stale);
             }
             std::task::Poll::Ready(Some(Some(lowered))) => lowered,
-            std::task::Poll::Ready(_) => return Ok(OsrCompile::Failed),
+            // The compile's thread ended without a result: its lowering failed.
+            std::task::Poll::Ready(_) => {
+                return Ok(OsrCompile::Failed(Refusal::Rejected(
+                    NativeCompileRejection::Cranelift,
+                )));
+            }
         };
         let LoopLowered {
             plan,
@@ -68,8 +74,11 @@ impl PendingOsrRegion {
             code,
         } = lowered;
         let (mut facts, programs) = vm.fact_watch();
-        let Ok(code) = code else {
-            return Ok(OsrCompile::Failed);
+        let code = match code {
+            Ok(code) => code,
+            Err(rejection) => {
+                return Ok(OsrCompile::Failed(Refusal::Rejected(rejection)));
+            }
         };
         let Some(calls) = plan_calls(&mut self, plan, (stable, roots), &mut facts, programs) else {
             return Ok(OsrCompile::Stale);
@@ -132,7 +141,7 @@ fn publish(
         ..
     } = pending;
     let Some((memory, entry)) = publish_body(code) else {
-        return OsrCompile::Failed;
+        return OsrCompile::Failed(Refusal::Rejected(NativeCompileRejection::Publish));
     };
     super::super::entry_cell::reserve_lane_scratch(calls.window());
     dump_published(header, &memory, clif, rows);

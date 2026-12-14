@@ -135,9 +135,10 @@ struct Flow<'a> {
     blocks: &'a Blocks,
     stage: RefCell<&'a mut Abstract>,
     entry: AbstractFrame,
-    /// The blocks each block's last transfer sends to, and the frame it sends each.
-    edges: Vec<Vec<usize>>,
-    sent: Vec<Vec<AbstractFrame>>,
+    /// The driver consumes every edge of a transfer before running another.
+    /// Only its current targets and their refined frames need storage.
+    edges: Vec<usize>,
+    sent: Vec<AbstractFrame>,
     returned: Slot,
     count: Count,
     masks: &'a LiveMasks,
@@ -158,7 +159,6 @@ impl<'a> Flow<'a> {
         entry: AbstractFrame,
     ) -> Self {
         let Body { code, blocks, masks, .. } = body;
-        let count = blocks.ranges.len();
         let int32 = Int32Facts::new(code.len(), entry.slots.len());
         Self {
             code,
@@ -166,8 +166,8 @@ impl<'a> Flow<'a> {
             blocks,
             stage: RefCell::new(stage),
             entry,
-            edges: vec![Vec::new(); count],
-            sent: vec![Vec::new(); count],
+            edges: Vec::new(),
+            sent: Vec::new(),
             returned: Slot::UNSET,
             count: Count::Pending,
             masks,
@@ -207,7 +207,7 @@ impl<'a> Flow<'a> {
                 self.missed_int(frame, pc);
             }
             self.realize_effect(pc, frame);
-            if self.no_return(pc) {
+            if !self.resume(pc, frame) {
                 return Some(AbstractControl::Raise(self.code[pc].result_register()));
             }
         }
@@ -254,7 +254,10 @@ impl<'a> Flow<'a> {
         out: &AbstractFrame,
         control: Option<AbstractControl>,
     ) {
-        let (mut edges, mut sent) = (Vec::new(), Vec::new());
+        let mut edges = std::mem::take(&mut self.edges);
+        let mut sent = std::mem::take(&mut self.sent);
+        edges.clear();
+        sent.clear();
         let mut push = |target: usize, frame: AbstractFrame| {
             edges.push(target);
             sent.push(frame);
@@ -271,8 +274,8 @@ impl<'a> Flow<'a> {
             _ => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
-        self.edges[block] = edges;
-        self.sent[block] = sent;
+        self.edges = edges;
+        self.sent = sent;
     }
 
     /// The sides of the branch ending `block` its `condition` may take, each sent `out` narrowed by
@@ -424,7 +427,7 @@ fn row(
 }
 
 /// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
-/// is any word, and any cell where it writes the heap.
+/// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
 #[cold]
 fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
     let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
@@ -438,9 +441,7 @@ fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideIns
     for register in instruction.written_registers() {
         frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
     }
-    if instruction.op().writes_heap() {
-        stage.escape();
-    }
+    stage.escape_by(instruction.op().effect());
 }
 
 /// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a

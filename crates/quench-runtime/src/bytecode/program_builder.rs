@@ -18,6 +18,8 @@ pub struct FunctionDraft {
     pub params: u16,
     pub locals: u16,
     pub registers: u16,
+    /// A shared read-only register initialized to undefined at frame entry.
+    pub undefined_register: Option<Register>,
     pub rest: bool,
     pub strict: bool,
     pub parameter_atoms: Vec<Atom>,
@@ -332,6 +334,7 @@ fn draft_function(draft: FunctionDraft) -> Function {
         code: draft.code,
         wide: draft.wide,
         registers: draft.registers,
+        undefined_register: draft.undefined_register,
         // Final bytecode has the same lazy liveness derivation as a lowered function.
         register_roots: super::RegisterRoots::new(true),
         dispatch: DispatchClass::General,

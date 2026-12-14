@@ -122,3 +122,18 @@ fn a_guard_exit_comes_before_its_row() {
     let guarded = Combinator::guard(9, leaf(3)).trace(&Table);
     assert_eq!(guarded.steps(), &[Step::Atom(Effects::MAY_EXIT), Step::Atom(Effects::WRITES_HEAP)]);
 }
+
+#[test]
+fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
+    use crate::projection::{Exits, ResidualExits, certify};
+    struct Counted(Exits);
+    impl ResidualExits for Counted {
+        fn exits(&self) -> Exits {
+            self.0
+        }
+    }
+    let kept = Exits { guards: 0, statuses: 2, misses: 3 };
+    assert!(certify(Counted(kept)).is_ok());
+    let open = Exits { guards: 1, statuses: 0, misses: 0 };
+    assert_eq!(certify(Counted(open)).err(), Some(open));
+}

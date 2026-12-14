@@ -170,6 +170,38 @@ float_width!(operate_f64, operate_unary_f64, f64, u64);
 
 impl Machine for ConcreteWasm {
     type Word = u64;
+
+    #[inline(always)]
+    fn operate(&mut self, operator: Binary, width: Width, left: u64, right: u64) -> u64 {
+        match width {
+            Width::I32 => u64::from(operate_i32(operator, left as i32, right as i32) as u32),
+            Width::I64 => operate_i64(operator, left as i64, right as i64) as u64,
+        }
+    }
+
+    #[inline(always)]
+    fn convert(&mut self, operator: ScalarConversionOperator, value: u64) -> u64 {
+        use ScalarConversionOperator as Conversion;
+        // A trapping truncation's operand is in range, where it truncates as it saturates.
+        if let Some((truncation, _)) = operator.float_to_integer() {
+            return saturated(
+                widen(truncation.float, value),
+                truncation.width.bits(),
+                truncation.signed,
+            );
+        }
+        // A 32-bit word is its payload zero-extended, as `WasmValue::from_bits` reads it.
+        let low = value as u32;
+        match operator {
+            Conversion::WrapI64 | Conversion::ExtendI32Unsigned => u64::from(low),
+            Conversion::ExtendI32Signed => i64::from(low as i32) as u64,
+            Conversion::PromoteF32 => f64::from(f32::from_bits(low)).to_bits(),
+            Conversion::DemoteF64 => u64::from((f64::from_bits(value) as f32).to_bits()),
+            Conversion::ReinterpretF32I32 | Conversion::ReinterpretI32F32 => u64::from(low),
+            Conversion::ReinterpretF64I64 | Conversion::ReinterpretI64F64 => value,
+            _ => int_to_float(operator, value, low),
+        }
+    }
 }
 
 crate::projection!(ConcreteWasm => Concrete);
@@ -182,14 +214,6 @@ impl MachineStage for ConcreteWasm {
         match width {
             Width::I32 => u64::from(value as u32),
             Width::I64 => value as u64,
-        }
-    }
-
-    #[inline(always)]
-    fn operate(&mut self, operator: Binary, width: Width, left: u64, right: u64) -> u64 {
-        match width {
-            Width::I32 => u64::from(operate_i32(operator, left as i32, right as i32) as u32),
-            Width::I64 => operate_i64(operator, left as i64, right as i64) as u64,
         }
     }
 
@@ -249,29 +273,6 @@ impl MachineStage for ConcreteWasm {
         u64::from(truncated < lower || truncated >= limit)
     }
 
-    #[inline(always)]
-    fn convert(&mut self, operator: ScalarConversionOperator, value: u64) -> u64 {
-        use ScalarConversionOperator as Conversion;
-        // A trapping truncation's operand is in range, where it truncates as it saturates.
-        if let Some((truncation, _)) = operator.float_to_integer() {
-            return saturated(
-                widen(truncation.float, value),
-                truncation.width.bits(),
-                truncation.signed,
-            );
-        }
-        // A 32-bit word is its payload zero-extended, as `WasmValue::from_bits` reads it.
-        let low = value as u32;
-        match operator {
-            Conversion::WrapI64 | Conversion::ExtendI32Unsigned => u64::from(low),
-            Conversion::ExtendI32Signed => i64::from(low as i32) as u64,
-            Conversion::PromoteF32 => f64::from(f32::from_bits(low)).to_bits(),
-            Conversion::DemoteF64 => u64::from((f64::from_bits(value) as f32).to_bits()),
-            Conversion::ReinterpretF32I32 | Conversion::ReinterpretI32F32 => u64::from(low),
-            Conversion::ReinterpretF64I64 | Conversion::ReinterpretI64F64 => value,
-            _ => int_to_float(operator, value, low),
-        }
-    }
 }
 
 /// An integer converted to a float: its bits, from the operand's 32-bit payload `low` or its
@@ -306,6 +307,20 @@ macro_rules! delegated {
 #[allow(unused_imports)]
 pub(crate) use delegated;
 
+/// The integer and conversion operators of a `Machine` over `ConcreteWasm`: `operate` and `convert`.
+/// Every stage that runs `ConcreteWasm`'s operators expands it inside its `impl Machine`.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! machine_operators {
+    () => {
+        $crate::delegated! {
+                operate(operator: $crate::wasm::integer::I64BinaryOperator, width: $crate::staged::wasm::Width, left: u64, right: u64) -> u64;
+                convert(operator: $crate::wasm::conversion::ScalarConversionOperator, value: u64) -> u64;
+            }
+    };
+}
+pub(crate) use machine_operators;
+
 /// The operators of a `MachineStage` over `ConcreteWasm`: every method but `trap_when`, whose trap
 /// the stage's own `Exit` makes. `scalar_stage` and the VM's heap stage both expand it.
 #[macro_export]
@@ -314,7 +329,6 @@ macro_rules! scalar_operators {
     () => {
         $crate::delegated! {
                 constant(width: $crate::staged::wasm::Width, value: i64) -> u64;
-                operate(operator: $crate::wasm::integer::I64BinaryOperator, width: $crate::staged::wasm::Width, left: u64, right: u64) -> u64;
                 operate_unary(operator: $crate::wasm::integer::I64UnaryOperator, width: $crate::staged::wasm::Width, value: u64) -> u64;
                 operate_float(operator: $crate::wasm::float::F64BinaryOperator, float: $crate::staged::wasm_float::Float, left: u64, right: u64) -> u64;
                 operate_float_unary(operator: $crate::wasm::float::F64UnaryOperator, float: $crate::staged::wasm_float::Float, value: u64) -> u64;
@@ -322,7 +336,6 @@ macro_rules! scalar_operators {
                 float_constant(float: $crate::staged::wasm_float::Float, bits: u64) -> u64;
                 select(flag: u64, taken: u64, other: u64) -> u64;
                 truncation_overflows(truncation: $crate::staged::wasm_float::Truncation, value: u64) -> u64;
-                convert(operator: $crate::wasm::conversion::ScalarConversionOperator, value: u64) -> u64;
             }
     };
 }
@@ -334,6 +347,8 @@ macro_rules! scalar_stage {
     ($projection:ident => $($stage:ty),+) => {$(
         impl $crate::staged::machine::Machine for $stage {
             type Word = u64;
+
+            $crate::machine_operators! {}
         }
 
         $crate::projection!($stage => $projection);

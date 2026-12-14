@@ -4,7 +4,8 @@
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::Region;
-use quench_rows::{Combinator, Projection, Tier};
+use super::refusal::{ProgramRefusal, Rule};
+use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
 use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
 
@@ -40,23 +41,38 @@ const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::
 
 /// The snapshot an image is specialized against: the closed world, proven of `program` at the edge, or why the
 /// program is outside the contract.
-pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, String> {
+pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, Rule> {
     use quench_rows::snapshot::{Proof, Snapshot};
     use quench_rows::{Edge, Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
     let proof = Edge::scope(|edge| edge.check(ClosedWorld, program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)));
     match proof {
         Some(proof) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof])),
-        None => Err(format!(
-            "{} constructs code at run time: outside the image contract",
-            program.dynamic_code().unwrap_or_default()
-        )),
+        None => Err(Rule::DynamicCode(program.dynamic_code().unwrap_or_default().to_string())),
     }
 }
 
 /// A projection's plan: the relocatable object of a closed program, which nothing runs. Only the lifecycle's
 /// `specialize` makes one, and only installing it (`image_link::link_object`) makes an executable.
-pub(in crate::aot) type Plan = quench_rows::lifecycle::Plan<quench_rows::lifecycle::Pending, Vec<u8>>;
+pub(in crate::aot) type Plan = quench_rows::lifecycle::Plan<quench_rows::lifecycle::Pending, JonesOptimal<Object>>;
+
+/// The relocatable object of a closed program, which nothing runs before `image_link::link_object` links it.
+#[derive(Debug)]
+pub(in crate::aot) struct Object(Vec<u8>);
+
+impl AsRef<[u8]> for Object {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// An image keeps no exit edge: the closed solve refuses every open guard (`Missing::OpenGuard`), so no guard leaves
+/// the code, and its support edges are calls that name no exit (`residual_report::census`).
+impl ResidualExits for Object {
+    fn exits(&self) -> Exits {
+        Exits::default()
+    }
+}
 
 /// The AOT projection of `program`, for `target`, its entry script named `path`.
 pub(super) struct Aot<'a> {
@@ -70,27 +86,29 @@ quench_stack::projection!([] Aot<'_> => Emit);
 impl Projection for Aot<'_> {
     const TIER: Tier = Tier::Aot;
     type Program = ResidualProgram;
-    /// The relocatable object of the closed program, which `image_link` links to an image.
-    type Residual = Vec<u8>;
-    /// Why the projection refuses the program: the first row or fact it could not project.
-    type Refusal = String;
+    /// The relocatable object of the closed program, certified Jones-optimal before `image_link` links it.
+    type Residual = JonesOptimal<Object>;
+    /// Why the projection refuses the program: a whole-program rule, or the functions whose rows refuse.
+    type Refusal = ProgramRefusal;
 
-    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
-        Err("a combinator alone is no closed program".into())
+    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Self::Residual, ProgramRefusal> {
+        Err(ProgramRefusal::Program(Rule::CombinatorAlone))
     }
 
-    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
-        Err("a region alone is no closed program".into())
+    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Self::Residual, ProgramRefusal> {
+        Err(ProgramRefusal::Program(Rule::RegionAlone))
     }
 
     fn project_program(
         &mut self,
         program: &Self::Program,
         facts: &impl quench_rows::projection::Facts,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Self::Residual, ProgramRefusal> {
         if !facts.holds(CLOSED_WORLD) {
-            return Err("an open world".into());
+            return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        super::module::object(program, self.target, &self.path, (self.realm)(&self.path))
+        let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
+        certify(Object(object))
+            .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
     }
 }

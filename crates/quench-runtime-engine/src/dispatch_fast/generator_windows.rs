@@ -9,6 +9,7 @@ mod step_results;
 mod window_plans;
 pub(crate) use plans::window_plan;
 use quench_runtime::vm::activation::{FrameRecord, GeneratorRecord};
+use quench_runtime::vm::engine_types::frame_lens::Resume;
 pub(crate) use step_results::{
     delegate_in_place_in_lane, generator_returned_in_lane, suspend_generator_in_lane,
 };
@@ -20,20 +21,22 @@ pub(crate) use window_plans::{
 #[quench_macros::ext(ActivationOps4)]
 impl Activation {
     /// What its caller's frame resumes with when the activation becomes a frame, as the register
-    /// that takes its result and the pc: after the call record into the record's result register.
-    /// A delegate generator's step (`Completion::Delegates`) is the `yield*` itself, which resumes
-    /// at that record to read the step's result from its state register.
+    /// that takes its result and how the frame resumes: after the call record into the record's
+    /// result register. A delegate generator's step (`Completion::Delegates`) is the `yield*`
+    /// itself, which resumes at that record (`Resume::At`) to read the step's result from its
+    /// state register.
     pub(crate) fn caller_resume(
         &self,
         call_pc: usize,
-    ) -> (quench_runtime::bytecode::Register, usize) {
+    ) -> (quench_runtime::bytecode::Register, Resume) {
         // SAFETY: the call record belongs to the caller's live view.
         let call = unsafe { &*self.call };
+        let pc = call_pc as u32;
         match self.script() {
             Some(script) if script.completion == Completion::Delegates => {
-                (ImmediateLayout::register_pair(call.imm()).0, call_pc)
+                (ImmediateLayout::register_pair(call.imm()).0, Resume::At(pc))
             }
-            _ => (call.a, call_pc + 1),
+            _ => (call.a, Resume::After(pc)),
         }
     }
 }

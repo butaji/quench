@@ -159,6 +159,7 @@ impl LaneView {
         &self,
         completed: &std::cell::Cell<bool>,
         method: &quench_runtime::vm::engine_types::PublishedLaneMethod,
+        memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> bool {
         completed.set(true);
         let completions = self.entry.note_completions(1);
@@ -175,6 +176,7 @@ impl LaneView {
                 self.records.len() as u64,
                 u32::try_from(completions).unwrap_or(u32::MAX),
                 quick_ir as usize,
+                memo,
             )
         {
             self.optimize_body();

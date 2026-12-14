@@ -127,7 +127,7 @@ fn main_osr(vm: &Vm, function: usize) -> quench_runtime::vm::engine_types::OsrDi
         .get(function)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .expect("hot caller loop lane view")
-        .osr_diagnostics()
+        .osr_diagnostics(&vm.specializations().borrow())
 }
 
 #[cfg(not(quench_profiled))]
@@ -264,7 +264,7 @@ fn compiled_loop_diagnostics(
                 .get(function_id)
                 .and_then(quench_runtime::vm::program_store::derived_lane_view)
                 .expect("the function's lane view")
-                .osr_diagnostics(),
+                .osr_diagnostics(&vm.specializations().borrow()),
         ));
     }
     diagnostics

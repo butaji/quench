@@ -19,6 +19,12 @@ use crate::words::{
     hole64, slot,
 };
 
+/// One register from a packed root list or wide instruction, low lane first.
+#[inline(always)]
+pub(super) const fn register_lane(word: u64, index: usize) -> u16 {
+    (word >> (index * u16::BITS as usize)) as u16
+}
+
 /// The low 32 bits of a packed hole: the first of two 32-bit values in one word.
 #[inline(always)]
 pub(crate) const fn low(word: u64) -> u32 {

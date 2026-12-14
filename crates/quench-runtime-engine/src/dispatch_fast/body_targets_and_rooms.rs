@@ -2,7 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call::room_fits;
 use quench_runtime::staged::call_activation::step_entry_of;
+use quench_runtime::vm::engine_types::{FrameMap, Home, frame_lens};
 
 /// The script targets the call record at `pc` of `view` linked (`call_link`), newest first:
 /// its latest and its history (`LaneStack::call_sites`), each where a plain call of it binds
@@ -179,19 +181,12 @@ pub(super) fn room_admits_in_lane(
     room: LaneRecoverySpace,
     pending: usize,
 ) -> bool {
-    let vm = unsafe { vm(cx) };
     // The values past the stack's top hold the frame slots the rows write past a lane activation's
     // registers (`LaneRecoverySpace::reaching`), whether or not the code inlines an activation.
-    (room.activations == 0
-        && (!vm.lane_stack.has_frames() || vm.lane_stack.values.room() >= room.values))
-        || (vm
-            .lane_stack
-            .activation_limit
-            .get()
-            .saturating_sub(vm.lane_stack.activation_count() + pending)
-            >= room.activations
-            && vm.lane_stack.values.room() >= room.values
-            && unsafe { (*cx).script_calls })
+    room_fits(
+        &mut Concrete::new(std::ptr::null()),
+        lane_room_in_lane(cx, room, pending),
+    )
 }
 
 /// A compiled region's recovery demand may exceed the calls the lane has observed.
@@ -402,7 +397,7 @@ fn resolve_inlined_target(
 }
 
 /// Writes the values of frame `call`'s own window into `callee`'s registers, keeping the ones the
-/// frame's live registers at `at` do not hold.
+/// frame's live registers at `at` do not hold (`frame_lens::put`).
 fn restore_frame_registers(
     code: &ResidualProgram,
     call: crate::compiled::InlinedCall,
@@ -410,13 +405,41 @@ fn restore_frame_registers(
     caller_registers: u16,
     callee: Registers,
 ) {
-    let live = code.register_root_masks(call.target.function);
-    let scratch = usize::from(call.base - caller_registers);
-    Vm::scratch_in_lane(scratch, usize::from(call.registers), |register, value| {
-        if live.is_none_or(|live| live.is_live(at as usize, register)) {
-            callee.set(register, value);
-        }
+    let map = inlined_frame_map(code, call, at, caller_registers);
+    let start = call.base - caller_registers;
+    let mut window = Vec::with_capacity(usize::from(call.registers));
+    Vm::scratch_in_lane(usize::from(start), usize::from(call.registers), |_, value| {
+        window.push(value);
     });
+    // SAFETY: the callee's register file holds `call.registers` registers from its register 0, and
+    // no reference into it is live.
+    let registers = unsafe {
+        std::slice::from_raw_parts_mut(callee.0, usize::from(call.registers))
+    };
+    frame_lens::put(
+        &map,
+        |home| match home {
+            Home::Scratch(slot) => window.get(usize::from(slot - start)).copied(),
+        },
+        registers,
+    );
+}
+
+/// The registers of frame `call` live at `at`, each with its home in the entry's scratch window: the
+/// callee's register `r` is scratch slot `call.base - caller_registers + r` (`restore_frame_registers`).
+fn inlined_frame_map(
+    code: &ResidualProgram,
+    call: crate::compiled::InlinedCall,
+    at: u32,
+    caller_registers: u16,
+) -> FrameMap {
+    let live = code.register_root_masks(call.target.function);
+    let start = call.base - caller_registers;
+    let live = (0..call.registers)
+        .filter(|&register| live.is_none_or(|live| live.is_live(at as usize, register)))
+        .map(|register| (register, Home::Scratch(start + register)))
+        .collect();
+    FrameMap { live }
 }
 
 /// What an activation carries into the record at `pc` of its function's `view`: the script

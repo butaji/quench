@@ -119,7 +119,7 @@ fn store_inlined_view(
                     kind,
                     &|| masks.as_ref(),
                     sites,
-                    crate::compiled::admission::record_plan(vm),
+                    crate::compiled::admission::record_plan(vm, kind),
                     false,
                     proper_tail_calls,
                     tiers,
@@ -140,7 +140,7 @@ fn mark_unit_calls(
         // SAFETY: the marker is a record of the view, which no run has entered yet.
         let record = unsafe { &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]) };
         let row = mark_call(record, frame, code);
-        rewrite::region(&derived.records, marker, row);
+        rewrite::region(&derived.records, marker, row, rewrite::Rule::Install);
     }
 }
 

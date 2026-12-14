@@ -6,6 +6,8 @@
 //! never a controller.
 
 use crate::jit_mode::Tier;
+use quench_rows::cost::TierCost;
+use quench_rows::projection::Tier as RowTier;
 
 mod limits;
 mod modes;
@@ -262,30 +264,45 @@ impl Tiers {
     pub fn regexp_stitch_runs(&self) -> u32 {
         (self.regexp_native_runs / REGEXP_STITCH_DIVISOR).max(1)
     }
-
-    /// The length a body without loops or calls needs for one entry to pay in the lane body
-    /// `tier` compiles: none where every eligible compile is admitted (`Tiers::admits_all`), so
-    /// a fixture too short to repay one still gets its body. Each tier asks the entry's crossing
-    /// (`body_entry_ns`, the one entry driver's) over the interpretation its code saves per
-    /// bytecode (`Priors::repaying_length`): a stencil body keeps `base_body_share` of it, a
-    /// Cranelift body `body_share`.
-    pub fn amortizing_instructions(&self, tier: Tier) -> usize {
-        if self.admits_all {
-            return 0;
-        }
-        match tier {
-            Tier::Base => self.priors.repaying_length(self.priors.base_body_share),
-            Tier::Ahead => self.priors.repaying_length(self.priors.body_share),
-        }
-    }
 }
 
 impl Priors {
-    /// The fewest straight-line bytecodes whose interpretation, less the `share` per mille code
-    /// still takes of it, covers a body's entry (`body_entry_ns`): shorter, no entry repays itself.
-    pub(crate) fn repaying_length(&self, share: u64) -> usize {
-        let saved = (self.interpreter_ns * (PER_MILLE - share)).max(1);
-        (self.body_entry_ns * PER_MILLE).div_ceil(saved) as usize
+    /// The interpreter's cost of one run of `work` bytecodes of a lane body: `interpreter_ns` each.
+    /// The interpreter enters the lane's own run free, so it has no entry cost.
+    pub fn interpreted_cost(&self, work: u64) -> TierCost {
+        TierCost {
+            tier: RowTier::Interp,
+            per_run: work.saturating_mul(self.interpreter_ns),
+            entry: 0,
+            compile: 0,
+            runs: 1,
+        }
+    }
+
+    /// The cost of one run of `work` bytecodes of the lane body `tier` compiles: the share of the
+    /// interpreter's time per bytecode its code still takes (`base_body_share` for a stencil body,
+    /// `body_share` for a Cranelift body, which the AOT image shares), and each entry's crossing
+    /// (`body_entry_ns`, the one entry driver's). The compile is not a lane body's cost here: it
+    /// is paid by the program's own thread and priced by the compile model.
+    ///
+    /// Break-even against the interpreter, with `s` the share: the body wins once
+    /// `work x interpreter_ns x (1 - s) > body_entry_ns`, so the work must exceed
+    /// `body_entry_ns x PER_MILLE / (interpreter_ns x (PER_MILLE - s))`. A tie goes to the interpreter.
+    pub fn compiled_cost(&self, tier: Tier, work: u64) -> TierCost {
+        let (tier, share) = match tier {
+            Tier::Base => (RowTier::BJit, self.base_body_share),
+            Tier::Ahead => (RowTier::Aot, self.body_share),
+        };
+        TierCost {
+            tier,
+            per_run: work
+                .saturating_mul(self.interpreter_ns)
+                .saturating_mul(share)
+                / PER_MILLE,
+            entry: self.body_entry_ns,
+            compile: 0,
+            runs: 1,
+        }
     }
 }
 

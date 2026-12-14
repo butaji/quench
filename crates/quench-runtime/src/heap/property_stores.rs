@@ -1,6 +1,8 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
 use super::*;
+use super::property_writes::direct_referent;
+use crate::typed_ir::Referent;
 
 /// Bits per radix pass when ordering property owners by arena offset. Each
 /// pass counts into a table of `2^bits` buckets, which every compacting
@@ -54,8 +56,9 @@ pub(super) fn append_property(
     value: Value,
     shape: u32,
     want: usize,
+    referent: Referent,
 ) {
-    properties.note_shape_value(shape, slot, value);
+    properties.note_shape_value(shape, slot, value, referent);
     let mut vector = data.properties();
     if vector.is_narrow() {
         // An add grows the run, which only a wide run does (`ValueArena::push`).
@@ -100,7 +103,11 @@ pub(super) fn outgrow_inline_storage(
 
 /// Join an initialized object's contents at publication or a new live-heap census.
 /// Dictionary properties do not participate in shape-owned slot observations.
-pub(super) fn join_object_slot_values(object: &Object, properties: &mut ValueArena) {
+pub(super) fn join_object_slot_values(
+    object: &Object,
+    properties: &mut ValueArena,
+    records: &ObjectRecordSpace,
+) {
     let shape = object.exact_shape();
     if shape != object.shape() {
         return;
@@ -108,9 +115,7 @@ pub(super) fn join_object_slot_values(object: &Object, properties: &mut ValueAre
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
         let value = unsafe { read_exact_slot(object, properties, slot) };
-        if !value.is_deleted() {
-            properties.note_slot_value(shape, slot, value);
-        }
+        properties.note_shape_value(shape, slot, value, direct_referent(records, value));
     }
 }
 
@@ -146,10 +151,11 @@ pub(super) fn store_exact_slot(
     slot: usize,
     value: Value,
     layout: PropertyStoreLayout,
+    referent: Referent,
 ) -> bool {
     // The caller matched the exact shape, which holds the slot outside dictionary storage.
     // SAFETY: the caller matched the exact shape, which holds the slot.
-    let widened = unsafe { properties.note_exact_slot_word(data.shape(), slot, value) };
+    let widened = unsafe { properties.note_exact_slot_word(data.shape(), slot, value, referent) };
     if declines_widening(widened, layout) {
         return false;
     }

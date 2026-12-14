@@ -3,6 +3,8 @@
 //! the pop, and how the call ended (`Ended`).
 
 use super::*;
+use crate::layout::{JS_STEP_ACTIVATION_LIMIT, JS_STEP_SCRIPT_CALLS};
+use crate::staged::call::NativeStack;
 
 /// How a direct call ended.
 pub(crate) enum Ended {
@@ -16,8 +18,9 @@ pub(crate) enum Ended {
     Left(u32, u64),
 }
 
-/// Admits the call's window in the lane's values: `admit_native` over the cell's room,
-/// with the callee's recovery space (`recovery`) reserved. Returns the window's top, room and fill.
+/// Admits the call's window in the lane's room: `admit_native` over the values past the stack's top,
+/// the activations past the count (the plain depth included) and the script calls the lane runs, with
+/// the callee's recovery space (`recovery`) reserved and its own frame needed. Returns the window's top, room and fill.
 #[inline(always)]
 pub(super) fn admit_window(
     stage: &mut Concrete,
@@ -27,19 +30,20 @@ pub(super) fn admit_window(
     payload: usize,
     tops: protocol::LaneTops<u64>,
 ) -> Option<(u64, u64, u64)> {
-    let (top, end) = (
-        word_at(tops.values_at as usize, 0),
-        word_at(payload, JS_STEP_LANE_VALUES_END),
-    );
-    let reserved = word_at(recovery, RECOVERY_VALUES_AT) + FRAME_CONTEXT_WORDS as u64;
-    let (room, fill) = admit_native(
-        stage,
-        cell as u64,
-        top,
-        end,
-        reserved,
-        (),
-    )?;
+    let top = word_at(tops.values_at as usize, 0);
+    let end = word_at(payload, JS_STEP_LANE_VALUES_END);
+    let depth = word_at(tops.plain_at as usize, PLAIN_DEPTH_AT);
+    let records = word_at(word_at(payload, JS_STEP_ACTIVATION_COUNT) as usize, 0);
+    let limit = word_at(word_at(payload, JS_STEP_ACTIVATION_LIMIT) as usize, 0);
+    let stack = NativeStack {
+        values: end.saturating_sub(top) >> WORD_SHIFT,
+        activations: limit.saturating_sub(records + depth),
+        reserved: word_at(recovery, RECOVERY_VALUES_AT) + FRAME_CONTEXT_WORDS as u64,
+        need_activations: word_at(recovery, RECOVERY_ACTIVATIONS_AT) + 1,
+        // SAFETY: the head word is the address of the running lane context's `script_calls` flag.
+        script_calls: unsafe { *(word_at(payload, JS_STEP_SCRIPT_CALLS) as *const bool) },
+    };
+    let (room, fill) = admit_native(stage, cell as u64, stack, ())?;
     Some((top, room, fill))
 }
 

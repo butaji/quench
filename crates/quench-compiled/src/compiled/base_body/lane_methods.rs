@@ -68,7 +68,7 @@ fn base_lane_method(
     LaneMethod {
         entry_facts,
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
-        stable: base_stable(&mut body),
+        stable: body.take_stable(),
         invalidation,
         _code: Some(memory),
         entry,
@@ -125,19 +125,6 @@ fn place_base_body(
         body.uses_this,
     );
     Some((memory, entry, rows))
-}
-
-/// The Stable facts a base body folded, taken out of the body, which its publication subscribes.
-fn base_stable(body: &mut Body) -> StableFacts {
-    StableFacts {
-        globals: std::mem::take(&mut body.stable),
-        holders: std::mem::take(&mut body.holders),
-        chains: std::mem::take(&mut body.chains),
-        instanceofs: std::mem::take(&mut body.instanceofs),
-        layouts: std::mem::take(&mut body.layouts),
-        slots: std::mem::take(&mut body.slot_types),
-        ..Default::default()
-    }
 }
 
 /// Whether a base body of `body` pays for its entry: the bytecodes it covers and its loops run per

@@ -87,7 +87,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         for region in &regions {
             rewrite::draft(
                 &mut self.scanned.records[region.first()],
-                vector_region::region_handler(),
+                vector_region::region_handler(), rewrite::Rule::Install,
             );
             self.scanned.records[region.first()].operand = LaneOperand { region };
         }
@@ -104,7 +104,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
                     .any(|entry| self.scanned.exits.contains(entry))
             {
-                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane));
+                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), rewrite::Rule::Install);
                 self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
@@ -119,6 +119,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
+        specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         specialize_returning_binaries(
             &self.facts.decoded,
@@ -143,7 +144,11 @@ impl<'a, 'live> Lane<'a, 'live> {
             )
         };
         (self.spec.loops, self.spec.osr_rejections) =
-            self.loop_sites(function_id, sites, diagnostics);
+            self.loop_sites(function_id, sites, diagnostics, specializations);
+    }
+
+    fn native_sites(&self) -> bool {
+        matches!(self.facts.plan.loops, crate::compiled::admission::LoopPlacement::NativeSites)
     }
 
     /// The loop sites the loop tier installs in a JavaScript body, with the loops it rejects.
@@ -152,11 +157,12 @@ impl<'a, 'live> Lane<'a, 'live> {
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
+        specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> (
         Box<[LoopSite]>,
         Vec<(crate::compiled::RegionRejection, usize)>,
     ) {
-        if self.facts.wasm || !self.facts.plan.loop_sites {
+        if !self.native_sites() {
             return Default::default();
         }
         install_loop_sites(
@@ -167,6 +173,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             sites,
             self.facts.live,
             diagnostics,
+            specializations,
             &mut self.scanned.records,
         )
     }
@@ -209,12 +216,13 @@ impl<'a, 'live> Lane<'a, 'live> {
         // Wasm records fuse too (a bit-field extraction then its i32 operator).
         // Records that read the accumulator wait for the pass at the end, past the
         // accumulator hazard check, which recognizes only generated rows.
+        let native_sites = self.native_sites();
         let fused = crate::jit_routes::lane_fusion().map_or_else(Vec::new, |fuse| {
             fuse(
                 &mut self.scanned.records,
                 &self.facts.decoded,
                 live_masks(self.facts.live),
-                !self.facts.wasm,
+                native_sites,
                 self.facts.function.handlers.is_empty(),
             )
         });
@@ -259,7 +267,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 continue;
             };
             if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
-                rewrite::draft(&mut self.scanned.records[pc], plain.handler);
+                rewrite::draft(&mut self.scanned.records[pc], plain.handler, rewrite::Rule::Install);
             }
         }
     }

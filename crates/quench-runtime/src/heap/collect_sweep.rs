@@ -193,6 +193,7 @@ impl Heap {
             v128_records: &mut self.v128_records,
             iterator_records: &mut self.iterator_records,
             collection_records: &mut self.collection_records,
+            collection_arenas: &mut self.collection_arenas,
             array_records: &mut self.array_records,
             properties: &mut self.properties,
             payload_bytes: &mut self.payload_bytes,

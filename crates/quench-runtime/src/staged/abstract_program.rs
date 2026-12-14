@@ -8,13 +8,13 @@
 mod scalarize;
 
 use super::DecodeContext;
+use super::abstract_bindings::Stored;
 use super::abstract_calls::{Passed, entered};
 use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
-use crate::dataflow::widens_at;
 use std::collections::HashMap;
 
 use crate::typed_ir::Type;
@@ -75,6 +75,7 @@ const MAX_VARIANTS: usize = 8;
 /// field, and a named read can observe an earlier unknown-key write.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Location {
+    Activation(u32),
     Object(super::abstract_stage::Site),
     Binding(super::abstract_bindings::Binding),
 }
@@ -129,6 +130,8 @@ pub struct Calls {
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
     pub(super) counts: Vec<Count>,
+    /// Program-wide cells initialized on every normal exit. None until a return is reachable.
+    normal: Vec<Option<Vec<Stored>>>,
     rounds: crate::dataflow::Widening<usize>,
     pub(super) callers: Vec<Vec<u32>>,
     /// What each function's calls pass past its parameters, which its `arguments` holds.
@@ -139,23 +142,28 @@ pub struct Calls {
     prefix: Vec<Option<Vec<u32>>>,
     /// Original indices name general summaries. Extra indices name versions.
     origins: Vec<u32>,
+    /// Whether calls enter a version keyed by their literal argument (`project`). Without it,
+    /// every call of a source enters the source's one summary (`solve`).
+    versioned: bool,
     versions: Vec<Vec<(Argument, u32)>>,
 }
 
 impl Calls {
     #[cold]
-    fn new(functions: usize) -> Self {
+    fn new(functions: usize, versioned: bool) -> Self {
         Self {
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
             counts: vec![Count::Pending; functions],
+            normal: vec![None; functions],
             rounds: crate::dataflow::Widening::default(),
             callers: vec![Vec::new(); functions],
             extras: vec![Slot::UNSET; functions],
             dirty: crate::bitset::BitSet::new(functions),
             prefix: vec![None; functions],
             origins: (0..functions as u32).collect(),
-            versions: Vec::new(),
+            versioned,
+            versions: vec![Vec::new(); functions],
         }
     }
 
@@ -164,7 +172,9 @@ impl Calls {
     }
 
     /// Direct edges need an exact script target. A forwarded argument list
-    /// or a construction keeps the general summary for that function.
+    /// or a construction keeps the general summary for that function. The
+    /// edge names the summary the call enters in either mode, so readers of
+    /// `solved` and of the counts find the callee's facts there.
     #[cold]
     pub(super) fn resolve(
         &mut self,
@@ -173,16 +183,19 @@ impl Calls {
         callee: Slot,
         args: Option<&[Slot]>,
     ) -> Option<Effect> {
-        if self.versions.is_empty() {
-            return None;
-        }
         let source = known.or_else(|| closure(stage, callee))?;
-        let body = match args.and_then(|args| Argument::of(stage, args)) {
-            Some(key) => self.target(stage, source, key),
-            None => source,
-        };
+        let body = self.summary(stage, source, args);
         *known = Some(body);
         Some(Effect::Direct(body))
+    }
+
+    /// The summary a call of `source` with `args` enters: a version keyed by
+    /// the literal argument when versioned, else the source's own summary.
+    fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<&[Slot]>) -> u32 {
+        match args.filter(|_| self.versioned).and_then(|args| Argument::of(stage, args)) {
+            Some(key) => self.target(stage, source, key),
+            None => source,
+        }
     }
 
     /// Memoize before following the edge so recursive calls see the same
@@ -202,6 +215,7 @@ impl Calls {
         self.entries.push(None);
         self.returned.push(Slot::UNSET);
         self.counts.push(Count::Pending);
+        self.normal.push(None);
         self.callers.push(Vec::new());
         self.extras.push(Slot::UNSET);
         self.dirty.grow(self.origins.len());
@@ -237,18 +251,25 @@ impl Calls {
     /// Joins `frame` into the frame function `callee` is entered with; its next solve starts there
     /// where that grew.
     #[cold]
-    pub(super) fn enter(&mut self, stage: &mut Abstract, callee: u32, frame: AbstractFrame) {
+    pub(super) fn enter(
+        &mut self,
+        stage: &mut Abstract,
+        program: &ResidualProgram,
+        callee: u32,
+        mut frame: AbstractFrame,
+    ) {
+        // Frame entry initializes the reserved plain-call receiver even in a
+        // reused register file. Other scratch registers can still be stale.
+        let function = program.function(self.source(callee) as usize);
+        if function.initial_register == crate::bytecode::InitialRegister::Undefined
+            && let Some(register) = function.undefined_register
+            && let Some(slot) = frame.slots.get_mut(usize::from(register))
+        {
+            *slot = super::abstract_objects::undefined();
+        }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
-            Some(known) => {
-                let before = known.slots.clone();
-                let grew = known.join(stage, &frame);
-                known.rounds += u32::from(grew);
-                if widens_at(known.rounds) {
-                    known.widen(&before);
-                }
-                grew
-            }
+            Some(known) => known.join_round(stage, &frame, true),
             slot => {
                 *slot = Some(frame);
                 true
@@ -273,6 +294,40 @@ impl Calls {
             joined = joined.widened(before);
         }
         self.returned[index] = joined;
+        self.wake_callers(index);
+    }
+
+    /// Every new path can only remove guarantees. Activation-local and
+    /// captured slots can denote different instances back in the caller.
+    #[cold]
+    pub(super) fn normal_exit(&mut self, body: u32, frame: &AbstractFrame) {
+        let index = body as usize;
+        match &mut self.normal[index] {
+            None => {
+                self.normal[index] = Some(Stored::shared(&frame.stored).collect());
+            }
+            Some(cells) => {
+                let before = cells.len();
+                cells.retain(|cell| frame.stored.contains(cell));
+                if cells.len() == before {
+                    return;
+                }
+            }
+        }
+        self.wake_callers(index);
+    }
+
+    /// A synchronous call resumes only on a normal edge. The shared store
+    /// still determines each cell's value, including writes through aliases.
+    pub(super) fn resume(&self, body: u32, frame: &mut AbstractFrame) -> bool {
+        let Some(cells) = &self.normal[body as usize] else { return false };
+        for &cell in cells {
+            frame.remember(cell);
+        }
+        true
+    }
+
+    fn wake_callers(&mut self, index: usize) {
         for &caller in &self.callers[index] {
             self.dirty.insert(caller as usize);
         }
@@ -285,6 +340,7 @@ impl Calls {
 }
 
 /// One summary per source function for consumers of whole-function facts.
+/// A Direct effect names the source's summary, which holds its return facts.
 #[cold]
 pub fn solve(
     stage: &mut Abstract,
@@ -297,7 +353,7 @@ pub fn solve(
         program,
         context,
         entry,
-        Calls::new(program.functions.len()),
+        Calls::new(program.functions.len(), false),
     )
 }
 
@@ -310,10 +366,7 @@ pub fn project(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
-    let mut calls = Calls::new(program.functions.len());
-    calls
-        .versions
-        .resize_with(program.functions.len(), Vec::new);
+    let calls = Calls::new(program.functions.len(), true);
     let mut solved = propagate(stage, program, context, entry, calls);
     scalarize::time_values(stage, program, &mut solved);
     stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
@@ -355,7 +408,7 @@ fn propagate(
     stage.readers.pending = BitSet::new(functions);
     let mut bodies: Vec<_> = (0..functions).map(|_| None).collect();
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
-    calls.enter(stage, entry, frame);
+    calls.enter(stage, program, entry, frame);
     while let Some(index) = calls.next() {
         let Some(entry) = calls.entries[index].clone() else {
             continue;
@@ -391,10 +444,10 @@ fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut C
         rest: Slot::ANY,
     };
     for released in stage.take_released() {
-        stage.entered_again(released);
+        stage.observe_call(released, None);
         let mut any = entered(stage, program, (Slot::ANY, &anything), released);
         stage.callback_entry(released, &mut any);
-        calls.enter(stage, released, any);
+        calls.enter(stage, program, released, any);
         calls.pass_extras(stage, program, released, &anything);
     }
 }

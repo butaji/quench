@@ -272,3 +272,70 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
         }
     }
 }
+
+/// Keep the non-selected branches out of rustc's monomorphization graph.
+/// Use the table only at the generic definition, never at each handler.
+macro_rules! static_cases {
+    ($key:expr; $($pattern:pat => $body:expr,)+ ; $fallback:expr) => {
+        $(if const { matches!($key, $pattern) } { $body } else)+ { $fallback }
+    };
+}
+
+impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
+    /// A lane's name proof lives in the frame, so its decoder takes unit.
+    #[inline(always)]
+    pub(super) fn decode(self) -> Option<Operation<u64, ()>> {
+        use quench_runtime::bytecode::Decoder as D;
+        use quench_runtime::staged::{DecodeContext, Fields};
+        static_cases! { Self::OPCODE.staged();
+            Some(D::Flow) => Operation::decode_flow(self, DecodeContext::EMPTY),
+            Some(D::Local) => Operation::decode_local(self.wide()),
+            Some(D::Value) => Operation::decode_value(self.wide()),
+            Some(D::Generic) => Operation::decode_generic(self.wide()),
+            Some(D::WasmInt) => Operation::decode_wasm_int(self.wide()),
+            Some(D::WasmJump) => Operation::decode_wasm_jump(self.wide()),
+            Some(D::Names) => Operation::decode_names(self.wide()),
+            Some(D::Element) => Operation::decode_element(self.wide()),
+            Some(D::WasmFloat) => Operation::decode_wasm_float(self.wide()),
+            Some(D::WasmState) => Operation::decode_wasm_state(self, DecodeContext::EMPTY),
+            Some(D::WasmMemory) => Operation::decode_wasm_access(self, DecodeContext::EMPTY),
+            Some(D::WasmVector) => Operation::decode_wasm_vector(self, DecodeContext::EMPTY),
+            Some(D::Property) => Operation::decode_property(self.wide()),
+            Some(D::Literal) => Operation::decode_literal(self.wide(), ()),
+            Some(D::Lane) => Operation::decode_lane(self.wide()),
+            Some(D::Proved) => Operation::decode_load_name(self.wide(), ()),
+            ; None
+        }
+    }
+}
+
+/// Only the opcode and accumulator select the implementation of a step.
+/// Keep the general fallback out of line across all handler instances.
+#[inline(always)]
+pub(super) fn step_row<const OP: u16, const ACC: u8>(
+    stage: &mut Concrete,
+    frame: &mut LaneFrame<ACC>,
+    operation: Operation<u64, ()>,
+) -> Step<u64, LaneControl> {
+    use quench_runtime::staged::{self, RowStep as R};
+    static_cases! { staged::row_step(LaneFields::<OP>::OPCODE);
+        R::Flow => staged::step_flow(stage, frame, operation),
+        R::Local => staged::step_local(stage, frame, operation),
+        R::Number => staged::step_number(stage, frame, operation),
+        R::Value => staged::step_value(stage, frame, operation),
+        R::Names => staged::step_names(stage, frame, operation),
+        R::Property => staged::step_property(stage, frame, operation),
+        R::Keyed => staged::step_keyed(stage, frame, operation),
+        R::Generic => staged::step_generic(stage, frame, operation),
+        R::Literal => staged::step_literal(stage, frame, operation),
+        R::Arith => staged::step_arith(stage, frame, operation),
+        R::WasmInt => staged::step_wasm_int(stage, frame, operation),
+        R::WasmFloat => staged::step_wasm_float(stage, frame, operation),
+        R::WasmJump => staged::step_wasm_jump(stage, frame, operation),
+        R::WasmState => staged::step_wasm_state(stage, frame, operation),
+        R::WasmMemory => staged::step_wasm_access(stage, frame, operation),
+        R::WasmVector => staged::step_wasm_vector(stage, frame, operation),
+        R::Entry => staged::step_entry(stage, frame, operation),
+        ; staged::step_out_of_line(stage, frame, operation)
+    }
+}

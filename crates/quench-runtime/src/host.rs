@@ -152,13 +152,14 @@ impl ModuleSource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HostExecutionContext(pub u64);
 
-pub use interface::{Host, HostIntrinsic};
+pub use interface::{CallbackSurface, Host, HostIntrinsic};
 
 /// The host's associated functions, taken once when the VM is built for a host type, so the
 /// VM itself names no host type: every row and native in `quench-runtime` is compiled once,
 /// and only these boundary calls go through a pointer.
 #[derive(Clone, Copy)]
 pub(crate) struct HostStatics {
+    pub callback_surface: CallbackSurface,
     pub after_collection: fn(&mut crate::CollectionContext<'_>),
     pub kept_bytes_read: fn(&[u8]),
     pub initialize: fn(&mut crate::NativeContext<'_>) -> Result<(), crate::RootedError>,
@@ -186,6 +187,7 @@ pub(crate) struct HostStatics {
 impl HostStatics {
     pub(crate) fn of<T: Host>() -> Self {
         Self {
+            callback_surface: T::callback_surface(),
             after_collection: T::after_collection,
             kept_bytes_read: T::kept_bytes_read,
             initialize: T::initialize,

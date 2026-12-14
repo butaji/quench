@@ -142,7 +142,7 @@ static mut HEAP: Heap = Heap {
 /// What a site of static size reads to take a cell in line, without the bump row's call (`bump`): whether a region is
 /// open (`arena`), and each class's cells not yet handed out of the run or page it carves, the next one and the end. A
 /// site takes the next cell where the cursor, masked by `open`, is below the end, else calls the bump row. One record
-/// at one symbol (`BUMP_SYMBOL`), so a site addresses each word as a constant offset from it.
+/// at one symbol (`quench_bump`), so a site addresses each word as a constant offset from it.
 #[repr(C)]
 pub(super) struct Bump {
     /// All ones while a region is open, else zero (`arena::set_open`): a cursor masked by it is below no end while a
@@ -154,15 +154,6 @@ pub(super) struct Bump {
     cursor: [usize; KINDS],
     end: [usize; KINDS],
 }
-
-/// The symbol of the bump record, as the residual imports it.
-pub(super) const BUMP_SYMBOL: &str = "quench_bump";
-/// The offsets in the bump record of the open mask, the region arena's top, and of the first class's cursor and end: a class's word is its
-/// index's word past them.
-pub(super) const BUMP_OPEN: usize = core::mem::offset_of!(Bump, open);
-pub(super) const BUMP_REGION_TOP: usize = core::mem::offset_of!(Bump, region_top);
-pub(super) const BUMP_CURSOR: usize = core::mem::offset_of!(Bump, cursor);
-pub(super) const BUMP_END: usize = core::mem::offset_of!(Bump, end);
 
 #[unsafe(no_mangle)]
 #[allow(non_upper_case_globals)]

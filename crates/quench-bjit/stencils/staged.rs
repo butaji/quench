@@ -158,7 +158,7 @@ pub(crate) mod wasm_instance;
 #[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/wasm_memory.rs"]
 pub(crate) mod wasm_memory;
-#[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
+#[cfg(stencil_family = "wasm")]
 #[path = "../../quench-runtime/src/staged/wasm_memory_vector.rs"]
 pub(crate) mod wasm_memory_vector;
 #[cfg(not(any(stencil_family = "js", stencil_family = "regexp")))]
@@ -279,6 +279,15 @@ pub(crate) mod native_frame;
 pub(crate) mod protocol;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use protocol::CallOperation;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/call_leaf.rs"]
+pub(crate) mod call_leaf;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/call_body.rs"]
+pub(crate) mod call_body;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/body_entry.rs"]
+pub(crate) mod body_entry;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/invoke.rs"]
 pub(crate) mod invoke;

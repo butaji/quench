@@ -68,7 +68,9 @@ impl ArrayElements {
             header.as_ptr().write(Header {
                 head: ArrayHeaderHead {
                     owners: 1,
-                    len: len as u32 | NARROW_LEN | (self.header().len & ORIGIN_ONE_LEN),
+                    len: len as u32
+                        | NARROW_LEN
+                        | Origin::of_header(self.header().len).header_bits(),
                     capacity: len as u32,
                     others: self.header().others,
                 },

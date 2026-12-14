@@ -7,6 +7,26 @@ use super::*;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
 
+impl Solved {
+    /// The fact common to all reachable normal continuations of a row.
+    /// A fused return reads the post-write frame inside the same instruction.
+    pub fn normal_result(&self, pc: usize, instruction: WideInstruction, register: Register) -> Option<Slot> {
+        let index = usize::from(register);
+        if let Some(after) = self.before.get(pc)?.as_ref()?.returned.as_deref() {
+            return Some(after.slots[index]);
+        }
+        let mut result = None;
+        let mut agrees = true;
+        crate::bytecode::for_each_instruction_successor(pc, instruction, |next| {
+            if let Some(Some(after)) = self.before.get(next) {
+                let slot = after.slots[index];
+                agrees &= *result.get_or_insert(slot) == slot;
+            }
+        });
+        result.filter(|_| agrees)
+    }
+}
+
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum Count {
     #[default]
@@ -129,23 +149,24 @@ impl Flow<'_> {
             && self.dead_after(source, taken, result)
     }
 
-    /// Bottom supplies no normal continuation. The call edge already
-    /// subscribes this body to growth of either return channel.
-    pub(super) fn no_return(&self, pc: usize) -> bool {
+    /// A projected call names its body. A whole-function solve retains
+    /// the callee value and can use the same summary for a unique closure.
+    pub(super) fn resume(&self, pc: usize, frame: &mut AbstractFrame) -> bool {
         let Some((program, _, calls)) = self.program.as_ref() else {
-            return false;
+            return true;
         };
-        match self.before[pc].as_ref().and_then(|row| row.effect) {
-            Some(Effect::Abrupt) => true,
-            Some(Effect::Direct(body)) => {
-                let function = program.function(calls.source(body) as usize);
-                !function.is_async
-                    && !function.is_generator
-                    && calls.counts[body as usize] == Count::Pending
-                    && calls.returned[body as usize] == Slot::UNSET
+        let body = match self.before[pc].as_ref().and_then(|row| row.effect) {
+            Some(Effect::Abrupt) => return false,
+            Some(Effect::Direct(body)) => body,
+            Some(Effect::Callee(slot)) => {
+                let Some(body) = super::super::abstract_program::closure(&self.stage.borrow(), slot)
+                else { return true };
+                body
             }
-            _ => false,
-        }
+            _ => return true,
+        };
+        let function = program.function(calls.source(body) as usize);
+        function.is_async || function.is_generator || calls.resume(body, frame)
     }
 
     #[cold]
@@ -163,6 +184,9 @@ impl Flow<'_> {
             .unwrap_or(Slot::ANY);
         self.returned = self.returned.join(self.stage.get_mut(), slot);
         self.count = self.count.join(self.result_count(pc));
+        if let Some((_, body, calls)) = self.program.as_mut() {
+            calls.normal_exit(*body, frame);
+        }
     }
 
     /// A plain return settles the channel. A tail call passes it on.

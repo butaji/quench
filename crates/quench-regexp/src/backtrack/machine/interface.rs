@@ -11,8 +11,6 @@ pub trait Machine: MatchStage {
     fn load(&mut self, register: u32) -> Self::Pos;
     /// Writes a register with no restore entry.
     fn store(&mut self, register: u32, value: Self::Pos);
-    /// The end of the run of units from `from` to at most `to` that pass `test`.
-    fn taken_end(&mut self, test: Self::Test, from: Self::Pos, to: Self::Pos) -> Self::Pos;
     /// `position` moved on by `count` units, at most to the end; `UNBOUNDED` reaches the end.
     fn ceiling(&mut self, position: Self::Pos, count: u32) -> Self::Pos;
     /// Backtracking writes `old` back to `register`.
@@ -25,14 +23,6 @@ pub trait Machine: MatchStage {
     fn push_greedy(&mut self, pc: u32, floor: Self::Pos, position: Self::Pos);
     /// A lazy repeat ending at `position`, before `pc`, may take units of `test` up to `ceiling`.
     fn push_lazy(&mut self, pc: u32, test: Self::Test, ceiling: Self::Pos, position: Self::Pos);
-    /// The last unit in `floor..end` that passes `test`; `None` where none does, the step then
-    /// failing (an emitting machine branches to its backtracking).
-    fn last_passing(
-        &mut self,
-        test: Self::Test,
-        floor: Self::Pos,
-        end: Self::Pos,
-    ) -> Option<Self::Pos>;
     /// Backtracking a greedy repeat that can give back more keeps its entry, ending at `position`.
     fn keep_greedy(&mut self, pc: u32, floor: Self::Pos, position: Self::Pos);
     /// Backtracking a lazy repeat that can take more keeps its entry, ending at `position`.
@@ -78,16 +68,6 @@ pub trait Machine: MatchStage {
     fn minus(&mut self, left: Self::Pos, right: Self::Pos) -> Self::Pos;
     /// `position` moved back by `count` units, at least to the start; `UNBOUNDED` reaches it.
     fn reach_back(&mut self, position: Self::Pos, count: u32) -> Self::Pos;
-    /// The start of the run of units from `from` back to at least `to` that pass `test`.
-    fn run_start(&mut self, test: Self::Test, from: Self::Pos, to: Self::Pos) -> Self::Pos;
-    /// Whether the units of `span` (`from..to`) equal those from `at` on, compared as `flags`
-    /// (ignore case, unicode); the subject holds them all.
-    fn same_units(
-        &mut self,
-        span: (Self::Pos, Self::Pos),
-        at: Self::Pos,
-        flags: (bool, bool),
-    ) -> Self::Flag;
     /// A backward greedy repeat that started at `position`, before `pc`, may give back units
     /// up to `ceiling`.
     fn push_greedy_back(&mut self, pc: u32, ceiling: Self::Pos, position: Self::Pos);

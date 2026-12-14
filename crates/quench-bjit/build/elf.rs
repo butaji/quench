@@ -1,28 +1,17 @@
 //! A minimal ELF64 little-endian reader (x86-64 and AArch64 Linux): one function per section,
 //! `SHT_RELA` relocations, mapped to hole classes.
 
-use crate::bytes::{ObjectReloc, ObjectRow, c_string, is_row_name, u16_at, u32_at, u64_at};
+use crate::bytes::{ObjectReloc, ObjectRow, is_row_name};
 use crate::class::{ABS32, ABS64, BRANCH14, BRANCH19, BRANCH26, MOVW, REL32};
-use object::LittleEndian;
+use object::LittleEndian as LE;
 use object::elf::{
-    DataEncoding, ELFCLASS64, ELFDATA2LSB, EM_AARCH64, EM_X86_64, FileClass, FileHeader64, Machine,
-    R_AARCH64_ABS64,
-    R_AARCH64_CALL26, R_AARCH64_CONDBR19, R_AARCH64_JUMP26, R_AARCH64_MOVW_UABS_G0,
-    R_AARCH64_MOVW_UABS_G0_NC, R_AARCH64_MOVW_UABS_G1, R_AARCH64_MOVW_UABS_G1_NC,
-    R_AARCH64_MOVW_UABS_G2, R_AARCH64_MOVW_UABS_G2_NC, R_AARCH64_MOVW_UABS_G3, R_AARCH64_TSTBR14,
-    R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, Rela64,
-    RelocationType, SHT_RELA, SHT_SYMTAB, STB_GLOBAL, STT_FUNC, SectionHeader64, SectionType,
-    Sym64, SymbolInfo,
+    EM_AARCH64, EM_X86_64, Machine, R_AARCH64_ABS64, R_AARCH64_CALL26, R_AARCH64_CONDBR19,
+    R_AARCH64_JUMP26, R_AARCH64_MOVW_UABS_G0, R_AARCH64_MOVW_UABS_G0_NC, R_AARCH64_MOVW_UABS_G1,
+    R_AARCH64_MOVW_UABS_G1_NC, R_AARCH64_MOVW_UABS_G2, R_AARCH64_MOVW_UABS_G2_NC,
+    R_AARCH64_MOVW_UABS_G3, R_AARCH64_TSTBR14, R_X86_64_32, R_X86_64_32S, R_X86_64_64,
+    R_X86_64_PC32, R_X86_64_PLT32, RelocationType, STB_GLOBAL, STT_FUNC,
 };
-use std::mem::{offset_of, size_of};
-
-/// The ELF64 structures this reader walks, in the spec's field order (`Elf64_Ehdr`, `Elf64_Shdr`,
-/// `Elf64_Sym`, `Elf64_Rela`); their offsets are taken with `offset_of!`, their sizes with `size_of`.
-/// The layouts are `object`'s, which the build already depends on for the format constants.
-type Elf64Ehdr = FileHeader64<LittleEndian>;
-type Elf64Shdr = SectionHeader64<LittleEndian>;
-type Elf64Sym = Sym64<LittleEndian>;
-type Elf64Rela = Rela64<LittleEndian>;
+use object::read::elf::{ElfFile64, SectionHeader, Sym};
 
 /// (relocation type, class) per machine.
 const X86_64_CLASSES: [(RelocationType, u8); 5] = [
@@ -49,71 +38,6 @@ const AARCH64_CLASSES: [(RelocationType, u8); 12] = [
     (R_AARCH64_MOVW_UABS_G3, MOVW + 3),
 ];
 
-const ELF_MAGIC: &[u8] = b"\x7fELF";
-/// The class and data bytes of `e_ident` (ELF spec EI_CLASS, EI_DATA).
-const CLASS_AT: usize = 4;
-const DATA_AT: usize = 5;
-/// `ELF64_R_SYM` and `ELF64_R_TYPE` (the relocation's `r_info`).
-const SYMBOL_INDEX_SHIFT: u32 = 32;
-const RELOC_KIND_MASK: u64 = 0xffff_ffff;
-
-struct Section {
-    kind: SectionType,
-    offset: usize,
-    size: usize,
-    link: usize,
-    info: usize,
-}
-
-struct Symbol {
-    name: String,
-    section: usize,
-    value: usize,
-    info: SymbolInfo,
-}
-
-fn sections(data: &[u8]) -> Vec<Section> {
-    let (table, entry, count) = (
-        u64_at(data, offset_of!(Elf64Ehdr, e_shoff)) as usize,
-        u16_at(data, offset_of!(Elf64Ehdr, e_shentsize)),
-        u16_at(data, offset_of!(Elf64Ehdr, e_shnum)),
-    );
-    (0..count)
-        .map(|k| {
-            let at = table + k * entry;
-            Section {
-                kind: SectionType(u32_at(data, at + offset_of!(Elf64Shdr, sh_type))),
-                offset: u64_at(data, at + offset_of!(Elf64Shdr, sh_offset)) as usize,
-                size: u64_at(data, at + offset_of!(Elf64Shdr, sh_size)) as usize,
-                link: u32_at(data, at + offset_of!(Elf64Shdr, sh_link)) as usize,
-                info: u32_at(data, at + offset_of!(Elf64Shdr, sh_info)) as usize,
-            }
-        })
-        .collect()
-}
-
-fn symbols(data: &[u8], sections: &[Section]) -> Vec<Symbol> {
-    let symtab = sections
-        .iter()
-        .find(|s| s.kind == SHT_SYMTAB)
-        .expect("a symbol table");
-    let strings = &sections[symtab.link];
-    (0..symtab.size / size_of::<Elf64Sym>())
-        .map(|k| {
-            let at = symtab.offset + k * size_of::<Elf64Sym>();
-            Symbol {
-                name: c_string(
-                    data,
-                    strings.offset + u32_at(data, at + offset_of!(Elf64Sym, st_name)) as usize,
-                ),
-                section: u16_at(data, at + offset_of!(Elf64Sym, st_shndx)),
-                value: u64_at(data, at + offset_of!(Elf64Sym, st_value)) as usize,
-                info: SymbolInfo(data[at + offset_of!(Elf64Sym, st_info)]),
-            }
-        })
-        .collect()
-}
-
 /// The hole class of relocation type `kind` on `machine`.
 fn class_of(machine: Machine, row: &str, kind: RelocationType) -> u8 {
     let table: &[(RelocationType, u8)] = match machine {
@@ -128,60 +52,56 @@ fn class_of(machine: Machine, row: &str, kind: RelocationType) -> u8 {
         .1
 }
 
-fn relocations(
-    data: &[u8],
-    sections: &[Section],
-    symbols: &[Symbol],
-    row: &Symbol,
-) -> Vec<ObjectReloc> {
-    let machine = Machine(u16_at(data, offset_of!(Elf64Ehdr, e_machine)) as u16);
-    let mut relocs = Vec::new();
-    for rela in sections
-        .iter()
-        .filter(|s| s.kind == SHT_RELA && s.info == row.section)
-    {
-        for k in 0..rela.size / size_of::<Elf64Rela>() {
-            let at = rela.offset + k * size_of::<Elf64Rela>();
-            let info = u64_at(data, at + offset_of!(Elf64Rela, r_info));
-            let kind = RelocationType((info & RELOC_KIND_MASK) as u32);
-            relocs.push(ObjectReloc {
-                offset: u64_at(data, at + offset_of!(Elf64Rela, r_offset)) as usize,
-                symbol: symbols[(info >> SYMBOL_INDEX_SHIFT) as usize].name.clone(),
-                class: class_of(machine, &row.name, kind),
-                addend: u64_at(data, at + offset_of!(Elf64Rela, r_addend)) as i64,
-            });
+/// Follow the ELF reader's section index once per row. Multiple RELA sections
+/// targeting the same function form a chain in file order.
+pub fn rows(data: &[u8]) -> Vec<ObjectRow<'_>> {
+    let file = ElfFile64::<LE>::parse(data).expect("an ELF64 little-endian object");
+    let machine = file.elf_header().e_machine.get(LE);
+    let sections = file.elf_section_table();
+    let symbols = file.elf_symbol_table();
+    assert!(!symbols.is_empty(), "a symbol table");
+    let links = file.elf_relocation_sections();
+    let name_of =
+        |symbol| String::from_utf8_lossy(symbols.symbol_name(LE, symbol).expect("ELF symbol name"));
+    let mut rows = Vec::new();
+    for (index, symbol) in symbols.enumerate() {
+        if symbol.st_type() != STT_FUNC || symbol.st_bind() != STB_GLOBAL {
+            continue;
         }
+        let Some(section) = symbols
+            .symbol_section(LE, symbol, index)
+            .expect("ELF section")
+        else {
+            continue;
+        };
+        let name = name_of(symbol);
+        if !is_row_name(&name) {
+            continue;
+        }
+        assert_eq!(symbol.st_value(LE), 0, "{name}: one function per section");
+        let code = sections.section(section).unwrap().data(LE, data).unwrap();
+        let mut relocs = Vec::new();
+        let mut at = section;
+        while let Some(next) = links.get(at) {
+            at = next;
+            let (entries, _) = sections
+                .section(at)
+                .unwrap()
+                .rela(LE, data)
+                .unwrap()
+                .expect("stencil relocations have explicit addends");
+            relocs.extend(entries.iter().map(|entry| ObjectReloc {
+                offset: entry.r_offset.get(LE) as usize,
+                symbol: name_of(&symbols.symbols()[entry.r_sym(LE, false) as usize]),
+                class: class_of(machine, &name, entry.r_type(LE, false)),
+                addend: entry.r_addend.get(LE),
+            }));
+        }
+        rows.push(ObjectRow {
+            name: name.into_owned(),
+            code,
+            relocs,
+        });
     }
-    relocs
-}
-
-/// The global function symbols of the ELF64 object `data`, each with its code and relocations.
-pub fn rows(data: &[u8]) -> Vec<ObjectRow> {
-    assert!(
-        data.starts_with(ELF_MAGIC)
-            && FileClass(data[CLASS_AT]) == ELFCLASS64
-            && DataEncoding(data[DATA_AT]) == ELFDATA2LSB,
-        "an ELF64 little-endian object"
-    );
-    let sections = sections(data);
-    let symbols = symbols(data, &sections);
-    let is_row = |s: &&Symbol| {
-        s.info.st_type() == STT_FUNC
-            && s.info.st_bind() == STB_GLOBAL
-            && s.section != 0
-            && is_row_name(&s.name)
-    };
-    symbols
-        .iter()
-        .filter(is_row)
-        .map(|row| {
-            assert_eq!(row.value, 0, "{}: one function per section", row.name);
-            let section = &sections[row.section];
-            ObjectRow {
-                name: row.name.clone(),
-                code: data[section.offset..section.offset + section.size].to_vec(),
-                relocs: relocations(data, &sections, &symbols, row),
-            }
-        })
-        .collect()
+    rows
 }

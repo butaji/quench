@@ -1,11 +1,15 @@
 //! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
 use super::*;
+use super::collection_entries::CollectionArenas;
+use super::element_arena::ElementArena;
 
 #[derive(Default)]
 pub struct Heap {
     pub(super) slots: SlotArena,
     pub(super) object_records: ObjectRecordSpace,
+    /// Object extras records and their rare extras.
+    pub(super) extras_arena: ExtrasArena,
     pub(super) array_records: ArrayRecordSpace,
     pub(super) function_records: FunctionRecordSpace,
     pub(super) promise_records: PromiseRecordSpace,
@@ -13,8 +17,14 @@ pub struct Heap {
     pub(super) iterator_records: IteratorRecordSpace,
     /// Maps and Sets: an object and its entries, with no legacy-slot form (`alloc_map`).
     pub(super) collection_records: CollectionRecordSpace,
+    /// The side arenas the Map and Set entries' runs live in (`CollectionArenas`). Built by
+    /// `Heap::default`, which `Heap::new` takes.
+    pub(super) collection_arenas: CollectionArenas,
     /// Strings: immutable leaves, never prototypes, with no legacy-slot form.
     pub(super) string_records: StringRecordSpace,
+    /// The out-of-line units of flat strings (`string_arena`): Latin-1 and wide runs.
+    #[allow(dead_code)]
+    pub(super) string_arenas: StringArenas,
     /// Small strings (`small_strings`): ids of the string records' hole, and the texts read.
     pub(super) small_strings: small_strings::SmallStringSpace,
     pub(super) small_views: small_strings::SmallViews,
@@ -142,6 +152,8 @@ pub struct Heap {
     pub(super) max_threshold: usize,
     pub(super) collection_state: CollectionState,
     pub(super) properties: ValueArena,
+    /// Array element backings, one run each (`element_arena`), named by `ElementRun`.
+    pub(super) element_arena: ElementArena,
     pub(super) roots: RootTable,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,

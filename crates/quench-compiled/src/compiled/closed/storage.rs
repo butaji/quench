@@ -1,11 +1,11 @@
 //! Storage is derived from the solved effects, independently of instruction
 //! encoding. A site has one contiguous run of fields in property order.
 //! Captured slots and fields share the same packing rule.
-use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
+use quench_runtime::staged::closed_numbers::{Absent, NumberHeld, absent_bytes, absent_number_bits};
 use super::representation::{join, rep_of};
 use super::{Rep, SlotAt, closed_code, ir};
 use quench_runtime::staged::abstract_flow::Solved;
-use quench_runtime::staged::abstract_frame::{Access, Effect};
+use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
 
@@ -40,8 +40,8 @@ type ElementStore = (Site, Option<Rep>);
 fn collect_element(
     stage: &Abstract,
     (elements, unplaced): (&mut Vec<ElementStore>, &mut Vec<Site>),
-    base: quench_runtime::staged::abstract_frame::Slot,
-    value: quench_runtime::staged::abstract_frame::Slot,
+    base: Slot,
+    value: Slot,
 ) {
     let sites = stage.sites(base.value);
     match rep_of(stage, value) {
@@ -50,17 +50,25 @@ fn collect_element(
     }
 }
 
-/// A packed field has no setter and cannot change an array's length.
+/// Stores constrain the payload. A read that can observe a missing integer
+/// also requires a distinct absent word, even if no store ever writes nil.
 fn collect_fields(
     stage: &Abstract,
     stores: &mut Vec<Store>,
-    base: quench_runtime::staged::abstract_frame::Slot,
-    atom: u32,
-    rep: Option<Rep>,
-) -> Result<(), &'static str> {
+    row: &Snapshot,
+    (base, atom, access): (Slot, u32, Access),
+) -> Result<(), (&'static str, String)> {
+    let (kind, rep) = match access {
+        Access::Read(_, Some(NumberHeld::Optional)) => ("read", Some(Rep::Optional)),
+        Access::Read(..) => return Ok(()),
+        Access::Store(value) => {
+            let slot = row.slots[usize::from(value)];
+            ("store", rep_of(stage, slot).map_err(|why| ("store", why))?)
+        }
+    };
     for &site in stage.sites(base.value) {
         if !stage.data_field(site, atom) {
-            return Err("a property without an ordinary data slot");
+            return Err((kind, "a property without an ordinary data slot".into()));
         }
         stores.push(((site, atom), rep));
     }
@@ -88,15 +96,9 @@ impl Storage {
                         }
                         cells[index] = join(cells[index], rep)?;
                     }
-                    Some(Effect::Field {
-                        base,
-                        atom,
-                        access: Access::Store(value),
-                    }) if stage.host_value(base).is_none() => {
-                        let rep = rep_of(stage, row.slots[usize::from(value)])
-                            .map_err(|why| at("store", why))?;
-                        collect_fields(stage, &mut stores, base, atom, rep)
-                            .map_err(|why| at("store", why.to_owned()))?;
+                    Some(Effect::Field { base, atom, access }) if stage.host_value(base).is_none() => {
+                        collect_fields(stage, &mut stores, row, (base, atom, access))
+                            .map_err(|(kind, why)| at(kind, why))?;
                     }
                     Some(Effect::Element { base, write: Some(value), .. }) if stage.host_value(base).is_none() => collect_element(stage, (&mut elements, &mut unplaced), base, value),
                     _ => {}
@@ -140,7 +142,7 @@ impl Storage {
         }
     }
 
-    /// Join every write to the same property before assigning its offset.
+    /// Join writes and observable absence before assigning a property offset.
     /// Static fields remain searchable but occupy no word in the record.
     fn seal(&mut self, stores: &mut [Store]) -> Result<(), String> {
         stores.sort_unstable_by_key(|store| store.0);
@@ -219,21 +221,30 @@ impl Storage {
         let Some(fields) = self.fields_of(site) else {
             return;
         };
-        let (mut word, mut number) = (None, None);
+        let mut missing = None;
         for place in fields.iter().filter_map(|(_, place)| *place) {
             let value = match place.held {
-                Held::Word => *word.get_or_insert_with(|| closed_code::absent(builder, Absent::Undefined)),
-                Held::Float64 => {
-                    *number.get_or_insert_with(|| closed_code::absent_number(builder, Absent::Undefined))
+                Held::Word => *missing.get_or_insert_with(|| closed_code::absent(builder, Absent::Undefined)),
+                Held::Optional => {
+                    let absent = *missing.get_or_insert_with(|| closed_code::absent(builder, Absent::Undefined));
+                    closed_code::optional_of_absent(builder, absent)
                 }
+                Held::Float64 => closed_code::absent_number(builder, Absent::Undefined),
                 Held::Int32 | Held::Byte => continue,
             };
             super::field_write(builder, address, place, value);
         }
         // An element a literal has not defined yet is `undefined` too, since a collection may run before its definition.
+        let Some(record) = self.records.get(site as usize) else {
+            return;
+        };
         if let Some(elements) = record.elements {
             let value = match elements.held {
                 Held::Word => closed_code::absent(builder, Absent::Undefined),
+                Held::Optional => {
+                    let absent = closed_code::absent(builder, Absent::Undefined);
+                    closed_code::optional_of_absent(builder, absent)
+                }
                 Held::Float64 => closed_code::absent_number(builder, Absent::Undefined),
                 Held::Int32 | Held::Byte => return,
             };
@@ -288,7 +299,10 @@ impl Storage {
 }
 
 fn pack(words: &mut usize, rep: Option<Rep>, property: Option<u32>) -> Option<Place> {
-    let held = rep.and_then(held_of)?;
+    let held = match (property, rep) {
+        (Some(_), Some(Rep::Optional)) => Held::Optional,
+        _ => rep.and_then(held_of)?,
+    };
     let place = Place {
         property,
         ..Place::word(*words, held)
@@ -304,7 +318,7 @@ fn initial(held: Held) -> Option<[u8; FIELD_BYTES]> {
     match held {
         Held::Word => Some(absent_bytes(Absent::Undefined)),
         Held::Float64 => Some(absent_number_bits(Absent::Undefined).to_le_bytes()),
-        Held::Int32 | Held::Byte => None,
+        Held::Optional | Held::Int32 | Held::Byte => None,
     }
 }
 

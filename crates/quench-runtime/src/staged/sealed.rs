@@ -8,7 +8,7 @@
 
 use super::machine::Staged;
 use super::Stage;
-use super::machine::{Lane, MachineScalar, Unary};
+use super::machine::{Lane, Machine, MachineScalar, Unary};
 use super::region::Region;
 
 /// The bytes of one field word: every field takes a word, whatever it holds.
@@ -21,6 +21,8 @@ pub enum Held {
     Int32,
     Float64,
     Word,
+    /// A sign-extended int32 or the shared absent integer sentinel.
+    Optional,
     /// A boolean: one byte, 0 or 1.
     Byte,
 }
@@ -77,7 +79,7 @@ fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) ->
     match place.held {
         Held::Int32 => stage.load_i32(at, base, place.offset),
         Held::Float64 => stage.load_f64(at, base, place.offset),
-        Held::Word => stage.load_u64(at, base, place.offset),
+        Held::Word | Held::Optional => stage.load_u64(at, base, place.offset),
         Held::Byte => stage.load_u8(at, base, place.offset),
     }
 }
@@ -88,18 +90,18 @@ fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, v
     match place.held {
         Held::Int32 => stage.store_u32(at, base, place.offset, value),
         Held::Float64 => stage.store_f64(at, base, place.offset, value),
-        Held::Word => stage.store_u64(at, base, place.offset, value),
+        Held::Word | Held::Optional => stage.store_u64(at, base, place.offset, value),
         Held::Byte => stage.store_u8(at, base, place.offset, value),
     }
 }
 
 /// The address of the word at the int32 `index` (non-negative by its fact) of the words at `base`.
 #[inline(always)]
-pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn element<S: Stage + MachineScalar>(
     stage: &mut S,
-    base: <S as Stage>::Word,
-    index: <S as Stage>::Word,
-) -> <S as Stage>::Word {
+    base: <S as Machine>::Word,
+    index: <S as Machine>::Word,
+) -> <S as Machine>::Word {
     let wide = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }
@@ -107,11 +109,11 @@ pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
 /// The address of the word at the int32 `index` of any sign, of the words at `base`: the int32 sign-extended, so a
 /// negative index steps back from `base`.
 #[inline(always)]
-pub fn element_signed<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn element_signed<S: Stage + MachineScalar>(
     stage: &mut S,
-    base: <S as Stage>::Word,
-    index: <S as Stage>::Word,
-) -> <S as Stage>::Word {
+    base: <S as Machine>::Word,
+    index: <S as Machine>::Word,
+) -> <S as Machine>::Word {
     let wide = stage.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }

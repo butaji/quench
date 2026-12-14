@@ -261,8 +261,8 @@ pub(super) enum SourceEncoding {
 }
 
 pub(super) fn read_program(path: &std::path::Path) -> Result<super::ResidualProgram, String> {
-    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-    read_program_bytes(std::rc::Rc::new(bytes))
+    let image = crate::snapshot::MappedImage::open(path).map_err(|error| error.to_string())?;
+    read_program_bytes(std::rc::Rc::new(image))
 }
 
 pub(super) fn read_program_bytes(

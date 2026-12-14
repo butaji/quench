@@ -284,7 +284,7 @@ fn site_operator(instruction: WideInstruction) -> Option<u32> {
             return Some(instruction.binary_operator());
         }
         role => {
-            if let Some(operator) = quench_runtime::bytecode::role_operator(role) {
+            if let Some(operator) = role.fixed_binary_operator() {
                 return Some(operator);
             }
         }

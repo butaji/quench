@@ -215,9 +215,128 @@ fn subscribe_publication_reader(heap: &mut Heap) -> Rc<dyn DependentCode> {
         SlotDependency {
             shape: 1,
             slot: 0,
-            ty: Type::INT32
+            ty: Type::INT32,
+            layout: None,
         },
         &reader
     ));
     reader
+}
+
+/// Exercise the actual property write. A cached value, its native reader
+/// and a live execution must all notice replacement on the same holder.
+#[test]
+fn replacing_a_held_value_retires_only_its_readers() {
+    for prototype in [false, true] {
+        check_held_write(prototype);
+    }
+}
+
+fn check_held_write(prototype: bool) {
+    use crate::code_dependencies::{Invalidation, PublishedCode};
+    let mut heap = Heap::new();
+    heap.track_slot_representations(&[(0, None), (1, None), (1, None)]);
+    let [holder, control] = [1, 2].map(|shape| {
+        let object = heap.alloc_object_with_properties(Value::NULL, shape, &[Value::integer(1)]);
+        if prototype {
+            heap.mark_prototype(object);
+        } else {
+            heap.mark_own_constant(object).unwrap();
+        }
+        let shape = heap.object(object).unwrap().exact_shape();
+        let watch = crate::heap::watch_prototype_values(shape).unwrap();
+        let flag = Invalidation::default();
+        let code = Rc::new(PublishedCode::with_invalidation(object, flag.clone()));
+        let reader: Rc<dyn DependentCode> = code.clone();
+        assert!(crate::heap::subscribe_prototype_values(shape, &reader));
+        (object, watch, flag, code)
+    });
+    let (object, watch, flag, code) = holder;
+    let layout = prototype.then(|| hold_layout(&heap, object));
+    let active = code.lease().unwrap();
+    assert!(watch.is_published() && !flag.is_set());
+    heap.property_set(object, 0, Value::integer(2));
+    assert!(flag.is_set() && !watch.is_published());
+    assert!(code.lease().is_none());
+    assert_eq!(*active, object);
+    if let Some(layout) = layout {
+        assert!(layout.is_published());
+        heap.set_object_shape(object, 2);
+        assert!(!layout.is_published());
+    }
+    let (other, watch, flag, code) = control;
+    assert!(watch.is_published() && !flag.is_set());
+    assert_eq!(*code.lease().unwrap(), other);
+    heap.property_set(other, 0, Value::integer(2));
+    assert!(flag.is_set() && !watch.is_published());
+}
+
+/// A value replacement preserves this proof until the prototype changes layout.
+fn hold_layout(heap: &Heap, object: Value) -> Rc<dyn DependentCode> {
+    let subject = heap.object(object).unwrap().watched_subject().unwrap();
+    let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
+    assert!(heap.dependencies().hold_layouts(&[subject], &reader));
+    reader
+}
+
+#[test]
+fn an_unchanged_slot_cannot_republish_a_departed_referent_shape() {
+    let mut heap = Heap::new();
+    let layouts = [(0, None), (1, None), (0, None), (0, None), (1, None)];
+    heap.register_shape_layouts(&layouts);
+    let target = heap.alloc_object_with_properties(Value::NULL, 2, &[]);
+    heap.alloc_object_with_properties(Value::NULL, 1, &[target]);
+    let stable = heap.alloc_object_with_properties(Value::NULL, 3, &[]);
+    heap.alloc_object_with_properties(Value::NULL, 4, &[stable]);
+    heap.track_slot_representations(&layouts);
+    let dependency = SlotDependency {
+        shape: 1,
+        slot: 0,
+        ty: Type::direct_object(2),
+        layout: heap.slot_layout(1, 0),
+    };
+    let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
+    assert!(heap.subscribe_slot_observation(dependency, &reader));
+    assert!(heap.subscribe_shape(2, &reader));
+    heap.set_object_shape(target, 3);
+    assert_eq!(heap.slot_type(4, 0), Type::direct_object(3));
+    assert!(!reader.is_published());
+    let later: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
+    assert!(!heap.subscribe_slot_observation(dependency, &later));
+    assert_eq!(heap.slot_type(1, 0), Type::DIRECT_OBJECT_FAMILY);
+    assert_eq!(heap.slot_layout(1, 0), None);
+    assert_eq!(heap.unrepresented_slots(), 0);
+    heap.track_slot_representations(&layouts);
+    assert_eq!(heap.slot_type(1, 0), Type::direct_object(3));
+    assert_eq!(heap.unrepresented_slots(), 0);
+}
+
+#[test]
+fn a_prototype_relink_revokes_only_the_referent_layout() {
+    let mut heap = Heap::new();
+    let layouts = [(0, None), (1, None), (0, None)];
+    heap.register_shape_layouts(&layouts);
+    let target = heap.alloc_object_with_properties(Value::NULL, 2, &[]);
+    heap.alloc_object_with_properties(Value::NULL, 1, &[target]);
+    let parent = heap.alloc_object(plain_object());
+    heap.mark_prototype(parent);
+    heap.track_slot_representations(&layouts);
+    let original = SlotDependency {
+        shape: 1,
+        slot: 0,
+        ty: Type::direct_object(2),
+        layout: heap.slot_layout(1, 0),
+    };
+    assert!(original.layout.is_some());
+    let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
+    assert!(heap.subscribe_slot_observation(original, &reader));
+    assert!(heap.subscribe_shape(2, &reader));
+    heap.object_mutation(target).unwrap().set_prototype(parent);
+    assert!(!reader.is_published());
+    assert_eq!(heap.slot_type(1, 0), original.ty);
+    assert_eq!(heap.slot_layout(1, 0), None);
+    let later: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
+    assert!(!heap.subscribe_slot_observation(original, &later));
+    let current = SlotDependency { layout: None, ..original };
+    assert!(heap.subscribe_slot_observation(current, &later));
 }

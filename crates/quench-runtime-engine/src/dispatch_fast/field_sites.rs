@@ -179,7 +179,7 @@ pub(crate) fn requicken_store_form<const OP: u16>(
         return;
     }
     if let Some(handler) = store_formed_handler::<OP>(field_site_at(script, ip), form) {
-        requicken(script, ip, handler);
+        requicken(script, ip, handler, rewrite::Rule::Quicken);
     }
 }
 

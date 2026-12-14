@@ -3,6 +3,7 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 use crate::backtrack::exhaustion::reserve_frames;
+use crate::canonical::canonical;
 
 /// The interpreter's machine: the program, the subject and the run's registers and stack.
 pub(in crate::backtrack) struct Concrete<'a, T: Text + ?Sized> {
@@ -40,6 +41,17 @@ impl<T: Text + ?Sized> MatchStage for Concrete<'_, T> {
     fn in_ranges(&mut self, unit: u32, ranges: &[(u32, u32)]) -> bool {
         in_units(unit, ranges)
     }
+
+    #[inline(always)]
+    fn unit_equal(&mut self, left: u32, right: u32) -> bool {
+        left == right
+    }
+
+    /// Under folding a unit's form is its canonical form.
+    #[inline(always)]
+    fn fold_unit(&mut self, unit: u32, unicode: bool) -> u32 {
+        canonical(unit, unicode)
+    }
 }
 
 impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
@@ -61,11 +73,6 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     #[inline]
     fn store(&mut self, register: u32, value: usize) {
         self.registers[register as usize] = value;
-    }
-
-    #[inline(always)]
-    fn taken_end(&mut self, test: UnitTest, from: usize, to: usize) -> usize {
-        self.program.run_end(test, self.text, from, to)
     }
 
     #[inline(always)]
@@ -109,18 +116,6 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
             ceiling,
             position,
         });
-    }
-
-    #[inline(always)]
-    fn last_passing(&mut self, test: UnitTest, floor: usize, end: usize) -> Option<usize> {
-        let mut at = end - 1;
-        while !self.program.test(test, self.text.unit(at)) {
-            if at == floor {
-                return None;
-            }
-            at -= 1;
-        }
-        Some(at)
     }
 
     #[inline(always)]
@@ -228,29 +223,6 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     #[inline(always)]
     fn reach_back(&mut self, position: usize, count: u32) -> usize {
         position.saturating_sub(count as usize)
-    }
-
-    #[inline(always)]
-    fn run_start(&mut self, test: UnitTest, from: usize, to: usize) -> usize {
-        self.program.run_start_back(test, self.text, from, to)
-    }
-
-    #[inline(always)]
-    fn same_units(
-        &mut self,
-        (from, to): (usize, usize),
-        at: usize,
-        (ignore_case, unicode): (bool, bool),
-    ) -> bool {
-        let distance = at.wrapping_sub(from);
-        (from..to).all(|expected| {
-            equal(
-                self.text.unit(expected),
-                self.text.unit(expected.wrapping_add(distance)),
-                ignore_case,
-                unicode,
-            )
-        })
     }
 
     #[inline(always)]

@@ -5,6 +5,7 @@
 //! site that asked for the code records it (`LoopTier::refused`) and the reports count refusals by
 //! cause and opcode instead of dropping a message. A refusal is `Copy` and allocates nothing.
 
+use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::bytecode::Op;
 
 /// The cause of a refused build.
@@ -38,6 +39,9 @@ pub enum Refusal {
     /// The unit asks for a tier that builds no code of its kind: a u-jit or inlining loop region,
     /// which only BaseJIT builds.
     NoTier,
+    /// The native compile failed to produce code: its Cranelift lowering, its relocations, its
+    /// size or its publication (`NativeCompileRejection`).
+    Rejected(NativeCompileRejection),
 }
 
 impl Refusal {
@@ -56,6 +60,7 @@ impl Refusal {
             Self::NoUnit => "no-unit",
             Self::NoJit => "no-jit",
             Self::NoTier => "no-tier",
+            Self::Rejected(why) => why.reason(),
         }
     }
 

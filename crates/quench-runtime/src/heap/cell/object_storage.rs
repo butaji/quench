@@ -5,6 +5,7 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
+use crate::typed_ir::Referent;
 
 impl Object {
     /// Releases a dead object's storage in `arena` (`ValueArena::release`), and answers
@@ -37,7 +38,6 @@ impl Object {
         // SAFETY: a tagged payload owns a live `ObjectExtras` for the object's lifetime.
         self.extras_pointer().map(|extras| unsafe { &*extras })
     }
-
     pub(super) fn extras_mut(&mut self) -> &mut ObjectExtras {
         let extras = match self.extras_pointer() {
             Some(extras) => extras,
@@ -69,6 +69,7 @@ impl Object {
             ..ObjectExtras::default()
         }));
         // Extras are never dropped while the object lives, so the bit only sets.
+        self.note_shape_layout_change();
         self.set_aux(self.aux() | crate::value_vec::EXTRAS_FORM);
         self.extras_pointer().expect("extras just installed")
     }
@@ -347,8 +348,9 @@ impl Object {
         slot: usize,
         value: Value,
         shape: u32,
+        referent: Referent,
     ) {
-        properties.note_shape_value(shape, slot, value);
+        properties.note_shape_value(shape, slot, value, referent);
         debug_assert!(self.admits_reserved_append(properties, slot));
         // SAFETY: `admits_reserved_append` found the reservation's room for the value.
         unsafe { properties.push_reserved(self.properties(), slot, value) };
@@ -364,8 +366,9 @@ impl Object {
         slot: usize,
         value: Value,
         shape: u32,
+        referent: Referent,
     ) {
-        properties.note_shape_value(shape, slot, value);
+        properties.note_shape_value(shape, slot, value, referent);
         debug_assert!(self.admits_plain_append(slot, value));
         match value
             .to_narrow()

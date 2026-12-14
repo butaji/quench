@@ -5,9 +5,17 @@ use super::*;
 
 /// The hash multiplier of `row_shard`'s pick within a family's shards.
 const SHARD_HASH_MULTIPLIER: u64 = 31;
-/// The shard modules of each many-instance row handler (`generated_rows_*`, `sharded_handler!`): about 30 row
-/// instances per codegen unit, as one unit's LLVM memory bounds how many units build at once.
-pub(crate) const ROW_SHARDS: usize = FAMILY_RUNS[FAMILY_RUNS.len() - 1];
+/// Every pick has exactly one arm in every handler family. The array length
+/// also checks the module count against the family boundaries at compile time.
+macro_rules! shard_type {
+    (@all [$($key:ident $generated:ident)*]) => {
+        #[allow(non_camel_case_types)]
+        #[derive(Clone, Copy)]
+        pub(crate) enum RowShard { $($key),* }
+        const ROW_SHARDS: [RowShard; FAMILY_RUNS[FAMILY_RUNS.len() - 1]] = [$(RowShard::$key),*];
+    };
+}
+row_shards!(shard_type);
 
 /// Drops the storage pointers a lane context resolved before a collection, as
 /// `after_nested_collection_in_lane` does after an in-place operation collected: the run's
@@ -425,7 +433,7 @@ const fn ops_family(ops: &[u16]) -> ShardFamily {
 
 /// The shard among `ROW_SHARDS` modules of a row instance over opcodes `ops` with const parameters `params`: the
 /// parameters' hash picks one within the run of its family (`FAMILY_RUNS`).
-pub(crate) const fn row_shard(ops: &[u16], params: &[u64]) -> usize {
+pub(crate) const fn row_shard(ops: &[u16], params: &[u64]) -> RowShard {
     let family = ops_family(ops) as usize;
     let (start, end) = (FAMILY_RUNS[family], FAMILY_RUNS[family + 1]);
     let mut hash = 0u64;
@@ -434,7 +442,7 @@ pub(crate) const fn row_shard(ops: &[u16], params: &[u64]) -> usize {
         hash = hash.wrapping_mul(SHARD_HASH_MULTIPLIER).wrapping_add(params[index]);
         index += 1;
     }
-    start + (hash % (end - start) as u64) as usize
+    ROW_SHARDS[start + (hash % (end - start) as u64) as usize]
 }
 
 /// The value of register field `FIELD` of a record whose accumulator field

@@ -25,6 +25,9 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
     fn value_fact(&self, register: Register) -> Type {
         self.inner.value_fact(register)
     }
+    fn stored_optional(&mut self, stage: &mut Guided<S>, register: Register) -> Option<GuidedWord<S>> {
+        self.inner.stored_optional(stage.inner(), register).map(top::<S>)
+    }
     fn stored_number(
         &mut self,
         stage: &mut Guided<S>,

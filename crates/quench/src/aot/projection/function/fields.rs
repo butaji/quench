@@ -2,10 +2,11 @@
 //! emit nothing, and a construction's record from the arena.
 use super::super::homes;
 use super::super::module::Edge;
+use super::super::refusal::Missing;
 use super::{Definer, solved};
 use quench_layers::engine::closed::{ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor};
+use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::Snapshot;
 use quench_runtime::staged::sealed::Held;
 
@@ -19,7 +20,7 @@ impl Definer<'_, '_, '_> {
         pc: usize,
         instruction: WideInstruction,
         before: &Snapshot,
-    ) -> Result<(Option<FieldAt>, Option<StoreAt>), String> {
+    ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
         use quench_runtime::staged::abstract_frame::{Access, Effect};
         let Some(Effect::Field { base, atom, access }) = before.effect else {
             return Ok((None, None));
@@ -29,9 +30,9 @@ impl Definer<'_, '_, '_> {
         let records = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object)
             .join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Function));
         if !base.ty.is_subtype(records) {
-            return Err(format!("a field access of a value that may be no record (`{}`)", name()));
+            return Err(Missing::NotRecord { name: name().to_owned() });
         }
-        if let Access::Read(destination) = access {
+        if let Access::Read(destination, _) = access {
             if self.defines_static(pc, instruction, destination)? {
                 return Ok((Some(FieldAt::Known(None)), None));
             }
@@ -40,16 +41,16 @@ impl Definer<'_, '_, '_> {
             .module
             .storage
             .place(&*self.module.stage().sites(base.value), atom)
-            .map_err(|why| format!("{why} (`{}`)", name()))?;
+            .map_err(|why| Missing::Place { name: name().to_owned(), why })?;
         match (access, place) {
-            (Access::Read(_), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
+            (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
             (Access::Store(value), None)
                 if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static) =>
             {
                 Ok((None, Some(StoreAt::Folded)))
             }
-            _ => Err(format!("a field that keeps no word used as one (`{}`)", name())),
+            _ => Err(Missing::NoWordField { name: name().to_owned() }),
         }
     }
 
@@ -91,7 +92,7 @@ impl Definer<'_, '_, '_> {
         value: ir::Value,
         rep: Rep,
         before: &Snapshot,
-    ) -> Result<(), String> {
+    ) -> Result<(), Missing> {
         let (builder, mut homes) = self.registers(before);
         homes.write(builder, register, value, rep);
         homes.refused.map_or(Ok(()), Err)
@@ -105,7 +106,7 @@ impl Definer<'_, '_, '_> {
         pc: usize,
         instruction: WideInstruction,
         before: &Snapshot,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Missing> {
         use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
         use quench_runtime::staged::abstract_frame::Effect;
         if let Some(Effect::Open(slot)) = before.effect {
@@ -133,14 +134,9 @@ impl Definer<'_, '_, '_> {
 
     /// Whether `instruction` at `pc` defines `register` with a value the build holds whole, as the solve holds it
     /// where each successor starts.
-    pub(super) fn defines_static(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<bool, String> {
+    pub(super) fn defines_static(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<bool, Missing> {
         let solved = solved(self.module, self.index)?;
-        let mut defined = None;
-        for_each_instruction_successor(pc, instruction, |successor| {
-            if let Some(Some(after)) = solved.before.get(successor) {
-                defined = Some(after.slots[usize::from(register)]);
-            }
-        });
+        let defined = solved.normal_result(pc, instruction, register);
         Ok(match defined {
             Some(slot) => homes::rep_of(&*self.module.stage(), slot)? == Some(Rep::Static),
             None => false,
@@ -149,15 +145,15 @@ impl Definer<'_, '_, '_> {
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
     /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
-    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, String> {
+    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, Missing> {
         let after = self.module.solved[self.index as usize]
             .as_ref()
             .and_then(|solve| solve.before.get(pc + 1).and_then(Option::as_ref))
-            .ok_or("a construction whose result no instruction reads")?;
+            .ok_or(Missing::Unread)?;
         let value = after.slots[usize::from(result)].value;
         let site = match *self.module.stage().sites(value) {
             [site] => site,
-            _ => return Err("a construction without a unique layout".into()),
+            _ => return Err(Missing::NoLayout),
         };
         Ok(self.record(site))
     }

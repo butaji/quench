@@ -1,6 +1,6 @@
 use super::*;
 
-/// Facts derived from shapes, which shape compaction and field-cache invalidation reset.
+/// Facts derived from shapes, which shape compaction and retirement (`Vm::retire_dependency`) reset.
 #[quench_macros::test_visible]
 pub struct ShapeLayouts {
     /// Each shape's constructor (`ShapeTransition::Constructed` on its chain), derived for
@@ -128,7 +128,7 @@ pub struct AtomState {
     pub(in crate::vm) meta_hooks: meta_hooks::MetaHookState,
 }
 
-/// Field access sites' entries: adds, accessor and megamorphic reads, stubs and holder hints.
+/// Field access sites' entries: adds, accessor and megamorphic reads, and holder hints.
 #[quench_macros::test_visible]
 pub struct FieldSites {
     pub caches: site_table::CacheSiteTable<FieldCache>,
@@ -155,14 +155,11 @@ pub struct FieldSites {
     pub(super) keyed_adds: lazy_table::LazyEntries<FieldAddCache, KEYED_ADD_ENTRIES>,
     pub(super) megamorphic_indices: site_table::CacheSiteTable<u32>,
     /// The cache sites whose per-site entries (`field_caches`, `megamorphic_field_indices`,
-    /// `field_add_indices`, `inherited_field_indices`) were written since the last
-    /// `invalidate_field_caches`, which then resets only those; `None` once they outnumber
+    /// `field_add_indices`, `inherited_field_indices`) were written since the last retirement,
+    /// which then resets only those (`reset_written`); `None` once they outnumber
     /// `FIELD_CACHE_SPARSE_RESET_SHARE` of the sites, and every site resets.
     pub(super) cache_writes: Option<Vec<u32>>,
     pub(super) megamorphic: Vec<FieldCacheSet>,
-    /// The megamorphic read stub cache (`field_stubs`): copies of the site entries that
-    /// answered reads, by receiver shape and name, shared by every site; cleared with them.
-    pub(super) stubs: field_stubs::FieldStubs,
     /// The prototype-held reads polymorphic `GetField` records keep as their hints, each
     /// record its own, by index (`Vm::holder_hint_hit`). A hint names its prototype by record
     /// id, so a collection that sweeps that prototype drops the hint's value, and one that
@@ -188,7 +185,6 @@ macro_rules! each_field_site_table {
             keyed_adds: _,
             cache_writes: _,
             megamorphic: _,
-            stubs: _,
             holder_hints: _,
         } = $sites;
         {
@@ -234,8 +230,26 @@ impl FieldSites {
             megamorphic_indices: Default::default(),
             cache_writes: Some(Vec::new()),
             megamorphic: vec![],
-            stubs: Default::default(),
             holder_hints: Default::default(),
+        }
+    }
+
+    /// Empties the per-site tables the cache sites written since the last retirement occupy, else every site, which
+    /// starts the tracking (`cache_writes`). The one sparse reset, called by the retirement path only.
+    pub(in crate::vm) fn reset_written(&mut self) {
+        // The written sites are taken out while they reset, so the tables can be borrowed whole.
+        match self.cache_writes.take() {
+            Some(mut sites) => {
+                for &site in &sites {
+                    self.reset_site(site as usize);
+                }
+                sites.clear();
+                self.cache_writes = Some(sites);
+            }
+            None => {
+                self.reset_all();
+                self.cache_writes = Some(Vec::new());
+            }
         }
     }
 

@@ -7,6 +7,7 @@
 //! same calls in the same order by construction, so no decision is replayed.
 
 use super::Stage;
+use super::machine::Machine;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use std::cell::RefCell;
@@ -109,7 +110,7 @@ impl<I: From<u32>> From<u32> for GuidedImm<I> {
 }
 
 /// A word of both halves.
-pub type GuidedWord<S> = (<S as Stage>::Word, AbstractValue);
+pub type GuidedWord<S> = (<S as Machine>::Word, AbstractValue);
 
 /// A condition of both halves.
 pub type GuidedCond<S> = (<S as Stage>::Cond, AbstractCond);

@@ -30,9 +30,23 @@ use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as F
 use crate::wasm::integer::{I64BinaryOperator as IntegerBinary, I64UnaryOperator as IntegerUnary};
 
 /// What every machine has: a word, an integer or float of some `Lane`, or a vector. A comparison's
-/// flag is a word that holds 0 or 1.
+/// flag is a word that holds 0 or 1. Every machine also runs the integer and conversion operators
+/// (`operate`, `convert`): each stage defines them once, and a `Stage` operation on 64-bit words
+/// is one of them (`Stage::add` and its kin).
 pub trait Machine: crate::projection::Sealed {
     type Word: Copy;
+    /// `operator` on `width` operands; a comparison yields an `I32` flag word. A division's divisor
+    /// is nonzero, and a signed division's quotient fits (`integer_binary` has trapped otherwise).
+    fn operate(
+        &mut self,
+        operator: IntegerBinary,
+        width: Width,
+        left: Self::Word,
+        right: Self::Word,
+    ) -> Self::Word;
+    /// `operator` on a source-typed `value`; a trapping truncation's operand is in range
+    /// (`convert` has trapped otherwise) and the machine truncates it.
+    fn convert(&mut self, operator: ScalarConversionOperator, value: Self::Word) -> Self::Word;
 }
 
 /// The Wasm operator layer of a machine that runs integer, float and conversion operators: what a
@@ -43,15 +57,6 @@ pub trait MachineStage: Machine + crate::projection::Sealed {
     /// code branches to the trap's exit.
     type Exit;
     fn constant(&mut self, width: Width, value: i64) -> Self::Word;
-    /// `operator` on `width` operands; a comparison yields an `I32` flag word. A division's divisor
-    /// is nonzero, and a signed division's quotient fits (`integer_binary` has trapped otherwise).
-    fn operate(
-        &mut self,
-        operator: IntegerBinary,
-        width: Width,
-        left: Self::Word,
-        right: Self::Word,
-    ) -> Self::Word;
     fn operate_unary(
         &mut self,
         operator: IntegerUnary,
@@ -82,9 +87,6 @@ pub trait MachineStage: Machine + crate::projection::Sealed {
     fn select(&mut self, flag: Self::Word, taken: Self::Word, other: Self::Word) -> Self::Word;
     /// The flag that the float `value` truncates outside the integers of `truncation`.
     fn truncation_overflows(&mut self, truncation: Truncation, value: Self::Word) -> Self::Word;
-    /// `operator` on a source-typed `value`; a trapping truncation's operand is in range
-    /// (`convert` has trapped otherwise) and the machine truncates it.
-    fn convert(&mut self, operator: ScalarConversionOperator, value: Self::Word) -> Self::Word;
     /// Continues where `flag` is 0; traps where it is 1.
     fn trap_when(&mut self, flag: Self::Word, trap: WasmTrap) -> Result<(), Self::Exit>;
 }

@@ -17,6 +17,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "../build_mode.rs"]
+mod build_mode;
+#[path = "../dep_info.rs"]
+mod dep_info;
 #[path = "../link_layout.rs"]
 mod link_layout;
 #[path = "build/unwind_tables.rs"]
@@ -44,11 +48,14 @@ const LINK_ORDER_OFF: &str = "off";
 fn main() {
     configure_openssl_version();
     configure_icu();
-    build_replay_support();
+    // qcheck selects the freestanding crate directly. Its sources then
+    // invalidate only that check, and the host needs no LLVM object.
+    if build_mode::BuildMode::configure() != build_mode::BuildMode::Check {
+        build_replay_support();
+    }
     discover_strict_link();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../link_layout.rs");
-    println!("cargo:rerun-if-changed={NODE_API_DYNAMIC_LIST}");
     println!("cargo:rerun-if-env-changed={LINK_ORDER_ENV}");
     configure_openssl_engine();
     link_binaries_for_target();
@@ -94,31 +101,49 @@ fn configure_openssl_engine() {
     }
 }
 
+/// Files read only by the CLI linker. Anonymous constants give rustc the
+/// binary's dependencies without embedding their bytes or rebuilding the host.
+#[derive(Default)]
+struct BinaryInputs(String);
+
+impl BinaryInputs {
+    fn track(&mut self, name: &str) -> PathBuf {
+        use std::fmt::Write;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+        writeln!(self.0, "const _: &[u8] = include_bytes!({path:?});").unwrap();
+        path
+    }
+
+    fn emit(self) {
+        let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+        std::fs::write(out.join("cli_link_inputs.rs"), self.0).expect("write CLI link inputs");
+    }
+}
+
 /// The link arguments of the binaries for the target, then the link order's export.
 fn link_binaries_for_target() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let static_runtime = link_layout::static_runtime();
+    let mut inputs = BinaryInputs::default();
     if os == "linux" {
-        link_linux_binaries(static_runtime);
+        link_linux_binaries(static_runtime, &mut inputs);
     }
-    let arguments = link_layout::link_binaries(
+    let layout = link_layout::link_binaries(
         env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF),
     );
-    if arguments
-        .iter()
-        .any(|argument| argument.starts_with(ORDER_OPTION))
-    {
+    if let Some(driver) = layout.driver() {
+        inputs.track(driver);
         align_code_to_huge_pages();
     }
-    export_link_arguments(&arguments);
+    inputs.emit();
+    export_link_arguments(layout);
 }
 
 /// The Linux link arguments: the dynamic list and the unwinder of a dynamic runtime, the
 /// deferred crypto probe, and the relocations of a static one.
-fn link_linux_binaries(static_runtime: bool) {
+fn link_linux_binaries(static_runtime: bool, inputs: &mut BinaryInputs) {
     if !static_runtime {
-        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
-            .join(NODE_API_DYNAMIC_LIST);
+        let list = inputs.track(NODE_API_DYNAMIC_LIST);
         println!(
             "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
             list.display()
@@ -188,38 +213,27 @@ fn defer_crypto_capabilities() {
 /// restore and the native entry, which the CLI's corpus never runs.
 const IMAGE_ORDER: &str = "link/x86_64-linux-image.order";
 
-/// The linker option that names a symbol order.
-const ORDER_OPTION: &str = "-Wl,--symbol-ordering-file=";
-
 /// `quench compile` links native images as this crate's binaries are linked (`aot/link.rs`),
 /// with the image start's functions laid ahead of the run order (the linker takes one order).
-fn export_link_arguments(arguments: &[String]) {
-    println!("cargo::rerun-if-changed={IMAGE_ORDER}");
+fn export_link_arguments(mut layout: link_layout::LinkLayout) {
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    let image_order =
-        Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(IMAGE_ORDER);
-    let arguments: Vec<String> = arguments
-        .iter()
-        .map(|argument| {
-            let (Some(run_order), Ok(start)) = (
-                argument.strip_prefix(ORDER_OPTION),
-                std::fs::read_to_string(&image_order),
-            ) else {
-                return argument.clone();
-            };
-            let run = std::fs::read_to_string(run_order).expect("read the run link order");
+    if let Some(order) = &mut layout.order {
+        println!("cargo::rerun-if-changed={IMAGE_ORDER}");
+        if let Ok(start) = std::fs::read_to_string(IMAGE_ORDER) {
+            let run = std::fs::read_to_string(&*order).expect("read the run link order");
             let mut seen = std::collections::HashSet::new();
-            let combined: String = start
-                .lines()
-                .chain(run.lines())
-                .filter(|symbol| seen.insert(*symbol))
-                .map(|symbol| format!("{symbol}\n"))
-                .collect();
-            let path = out.join("image.order");
-            std::fs::write(&path, combined).expect("write the image link order");
-            format!("{ORDER_OPTION}{}", path.display())
-        })
-        .collect();
+            let mut combined = String::with_capacity(start.len() + run.len());
+            for symbol in start.lines().chain(run.lines()) {
+                if seen.insert(symbol) {
+                    combined.push_str(symbol);
+                    combined.push('\n');
+                }
+            }
+            *order = out.join("image.order");
+            std::fs::write(&*order, combined).expect("write the image link order");
+        }
+    }
+    let arguments: Vec<_> = layout.arguments().collect();
     std::fs::write(
         out.join("executable_link_args.rs"),
         format!("&{arguments:?}"),
@@ -259,35 +273,30 @@ fn configure_icu() {
 /// The source an image links beside its emitted code (`src/aot/replay_support.rs`).
 const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 
-/// Compiles the images' support for this build's target to `OUT_DIR/replay_support.o`,
+/// Compiles the images' support for this build's target to `OUT_DIR/quench_replay.o`,
 /// which `quench compile` carries (`aot::image_link`): an object of `core` and C library calls
 /// alone, so an image links it with the C library and nothing else, in the time a link takes.
 fn build_replay_support() {
-    println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
-    println!("cargo:rerun-if-changed=build/unwind_tables.rs");
-    println!("cargo:rerun-if-changed=src/aot/replay_support");
-    println!("cargo:rerun-if-changed=../quench-alloc/src/region_bytes.rs");
-    println!("cargo:rerun-if-changed=src/aot/unwind.rs");
-    println!("cargo:rerun-if-changed=src/modules/readline_rules.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/value_encoding.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/float_layout.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/number_radix.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/number_shortest.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/line_terminators.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    let status = compile_replay_support(&out);
+    let manifest =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
+    let status = compile_replay_support(&manifest, &out);
     assert!(
         status.success(),
         "the strict image support failed to compile"
     );
-    unwind_tables::drop_unwind_tables(&out.join("replay_support.o"));
+    let deps = std::fs::read_to_string(out.join("quench_replay.d"))
+        .expect("read rustc dependencies for the image support");
+    let sources = dep_info::sources(&manifest, &out, &deps)
+        .expect("missing image support sources in rustc dependencies");
+    for source in sources {
+        println!("cargo:rerun-if-changed={}", source.display());
+    }
+    unwind_tables::drop_unwind_tables(&out.join("quench_replay.o"));
 }
 
-/// The `rustc` run that compiles the support object to `out/replay_support.o` for this target.
-fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
+/// The `rustc` run that compiles the support object to `out/quench_replay.o` for this target.
+fn compile_replay_support(manifest: &Path, out: &Path) -> std::process::ExitStatus {
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     std::process::Command::new(rustc)
         .args([
@@ -296,7 +305,7 @@ fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
             "--crate-type",
             "lib",
             "--emit",
-            "obj",
+            "obj,dep-info",
             "--crate-name",
             "quench_replay",
         ])
@@ -316,9 +325,9 @@ fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
         .args(["-C", support_relocation_model()])
         .arg("--target")
         .arg(env::var("TARGET").expect("Cargo sets TARGET"))
-        .arg("-o")
-        .arg(out.join("replay_support.o"))
-        .arg(Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(REPLAY_SUPPORT))
+        .arg("--out-dir")
+        .arg(out)
+        .arg(manifest.join(REPLAY_SUPPORT))
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .status()

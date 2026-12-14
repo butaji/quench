@@ -75,7 +75,7 @@ pub(super) const fn later_protocol_miss(miss: u16) -> LaneRow {
 }
 
 /// Whether opcode `op`'s protocol row (`protocol_row`) completes no record: its decoder is none of the
-/// ones `row_step!(decode ...)` decodes in a site-less protocol row, so the row leaves at its miss on
+/// ones `LaneFields::decode` decodes in a site-less protocol row, so the row leaves at its miss on
 /// every record. `Property` protocol records run with no site plan, `Call` uses its own call decoder
 /// when `call_form(MISS).is_some()`, and `WasmJump` is dispatched by `jumps.rs`.
 pub(crate) const fn protocol_row_declines(op: Op) -> bool {
@@ -125,7 +125,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
     pub(crate) fn protocol_row<OP: u16, ACC: u8, MISS: u16>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         // A plain or leaf script call's row (`call_form`) decodes by the call decoder, which the
-        // generic decode (`row_step!(decode ...)`) leaves out, and steps over a frame whose call hooks make the
+        // generic decode (`LaneFields::decode`) leaves out, and steps over a frame whose call hooks make the
         // proved call (`call_frame`, `CallFrame::call_hand_over`).
         if const { call_form(MISS).is_some() } {
             // A call row's records are JavaScript, whose view carries its context (`script_handler!`).
@@ -166,7 +166,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         }
         let fields = LaneFields::<OP>(i);
-        let Some(operation) = row_step!(decode OP, FLAG_UNREAD, fields) else {
+        let Some(operation) = fields.decode() else {
             sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         };
         let step = if const { literal_row(LaneFields::<OP>::OPCODE) } {
@@ -178,7 +178,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             if let Some(leaf) = const { return_form(MISS) } {
                 frame.returns = Some((cx, leaf));
             }
-            row_step!(LaneFields::<OP>::OPCODE, &mut Concrete::new(std::ptr::null()), &mut frame, operation)
+            step_row::<OP, _>(&mut Concrete::new(std::ptr::null()), &mut frame, operation)
         };
         match step {
             Step::Value(value) => {

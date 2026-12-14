@@ -29,7 +29,7 @@ impl ArrayElements {
         }
         let elements = Self::from_fn(len, value);
         // SAFETY: fresh allocation owned alone.
-        unsafe { (*elements.header.as_ptr()).head.len |= ORIGIN_ONE_LEN };
+        unsafe { (*elements.header.as_ptr()).head.len |= Origin::One.header_bits() };
         elements
     }
 

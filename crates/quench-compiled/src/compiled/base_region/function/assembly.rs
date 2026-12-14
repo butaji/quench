@@ -267,6 +267,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         bare: bare_run(layout, region, &rows.decoded),
         layouts: held_layouts(&rows.decoded),
         slot_types: held_slot_types(&rows.decoded),
+        shapes: held_object_shapes(&rows.decoded),
         resumes: placed.linked.resumes,
         scratch: rows.scratch,
         names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),

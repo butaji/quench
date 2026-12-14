@@ -60,6 +60,19 @@ pub enum Global {
     OperandFeedback = 3,
     /// An AOT image's closed world: fixed for every run.
     ClosedWorld = 4,
+    /// The metamethods some attached metatable has held: a set that only grows, at an attachment or a hook's
+    /// write onto a metatable. A specialization that a hook's absence decided rests on it.
+    MetaHooks = 5,
+    /// A prototype object changed after a lookup retained nil under a metatable (the epoch the nil was retained at):
+    /// a set that only gains members. A specialization that a lookup's nil decided rests on it.
+    PrototypeAfterNil = 6,
+    /// The shape ids were renumbered (shape compaction): every shape-keyed answer, whatever shape it names, is stale.
+    ShapeTable = 7,
+    /// An object's property descriptors changed in place (a side-table descriptor or an attribute of a shape-less
+    /// slot): an answer about any holder of the object may be stale, whatever its shape.
+    ObjectDescriptors = 8,
+    /// An object's prototype or module links changed in place, without a shape change.
+    PrototypeLinks = 9,
 }
 
 impl Dep {

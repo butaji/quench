@@ -273,6 +273,21 @@ impl MatchStage for Stencil {
     }
 
     #[inline(always)]
+    fn unit_equal(&mut self, left: usize, right: usize) -> bool {
+        left == right
+    }
+
+    /// A unit the folding table marks loses its case bit: the form both case partners share.
+    #[inline(always)]
+    fn fold_unit(&mut self, unit: usize, unicode: bool) -> usize {
+        if Self::mask_has(self.program.folds[usize::from(unicode)], unit) {
+            unit & !CASE_BIT
+        } else {
+            unit
+        }
+    }
+
+    #[inline(always)]
     fn in_ranges(&mut self, unit: usize, ranges: &[(u32, u32)]) -> bool {
         let unit = unit as u32;
         let mut index = 0;

@@ -3,7 +3,7 @@
 
 use super::machine::Staged;
 use super::Stage;
-use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
+use super::machine::{Binary, Lane, Machine, MachineScalar, Relation, Unary};
 use super::region::Region;
 
 /// Bytes in a wide (16-bit) code unit.
@@ -30,11 +30,11 @@ pub(crate) fn code_unit<S: Stage>(
 /// The wide code unit at the int32 `index` (non-negative and inside by its fact) of the units at `units`, as an
 /// int32: a borrowed line's unit, whose units are wide (`quench::aot`'s standard input lines).
 #[inline(always)]
-pub fn wide_unit<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn wide_unit<S: Stage + MachineScalar>(
     stage: &mut S,
-    units: <S as Stage>::Word,
-    index: <S as Stage>::Word,
-) -> <S as Stage>::Word {
+    units: <S as Machine>::Word,
+    index: <S as Machine>::Word,
+) -> <S as Machine>::Word {
     let index = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
     let unit = code_unit(stage, true, units, index);
     stage.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), unit)
@@ -44,12 +44,12 @@ pub fn wide_unit<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
 /// them (`String.prototype.charCodeAt` where no fact proves the index inside): the read takes unit 0 there, so it stays
 /// inside the units.
 #[inline(always)]
-pub fn unit_or_nan<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn unit_or_nan<S: Stage + MachineScalar>(
     stage: &mut S,
-    units: <S as Stage>::Word,
-    index: <S as Stage>::Word,
+    units: <S as Machine>::Word,
+    index: <S as Machine>::Word,
     count: i64,
-) -> <S as Stage>::Word {
+) -> <S as Machine>::Word {
     let inside = stage.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLess, index, count);
     let first = stage.raw_const(Staged::WITNESS, Lane::I32, 0);
     let read = stage.raw_select(Staged::WITNESS, inside, index, first);
@@ -62,11 +62,11 @@ pub fn unit_or_nan<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
 /// The bytes of the ASCII string of `length` bytes at `bytes` past its first `start`: none where `start` lies past them
 /// (`String.prototype.substr(start)`).
 #[inline(always)]
-pub fn suffix<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn suffix<S: Stage + MachineScalar>(
     stage: &mut S,
-    (bytes, length): (<S as Stage>::Word, <S as Stage>::Word),
+    (bytes, length): (<S as Machine>::Word, <S as Machine>::Word),
     start: i64,
-) -> (<S as Stage>::Word, <S as Stage>::Word) {
+) -> (<S as Machine>::Word, <S as Machine>::Word) {
     let start = stage.raw_const(Staged::WITNESS, Lane::I64, start);
     let past = stage.raw_compare(Staged::WITNESS, Relation::UnsignedLess, length, start);
     let skipped = stage.raw_select(Staged::WITNESS, past, length, start);
@@ -77,13 +77,13 @@ pub fn suffix<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
 /// The address of record `index` of the `count` records of `1 << shift` bytes from `records`, `outside` where the int32
 /// `index` lies outside them (`String.prototype.charAt` of a text the build holds: each record a one-unit string).
 #[inline(always)]
-pub fn record_or<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+pub fn record_or<S: Stage + MachineScalar>(
     stage: &mut S,
-    records: <S as Stage>::Word,
-    index: <S as Stage>::Word,
+    records: <S as Machine>::Word,
+    index: <S as Machine>::Word,
     (count, shift): (i64, i64),
-    outside: <S as Stage>::Word,
-) -> <S as Stage>::Word {
+    outside: <S as Machine>::Word,
+) -> <S as Machine>::Word {
     let inside = stage.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLess, index, count);
     let wide = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
     let offset = stage.raw_binary_imm(Staged::WITNESS, Binary::ShiftLeft, wide, shift);

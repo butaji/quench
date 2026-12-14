@@ -14,6 +14,7 @@ use super::host_rows::HostRow;
 use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 
+pub(in crate::staged) mod callbacks;
 mod numbers;
 mod slices;
 
@@ -23,6 +24,7 @@ pub enum HostObject {
     /// The bare realm and a host operation declared by its installation table.
     Globals,
     Operation(u32, HostRow),
+    Library(&'static str),
     /// The console and its line writer are host values, like the argument vector.
     Console,
     ConsoleLog,
@@ -46,14 +48,32 @@ pub enum Input {
     FixedArgument(u32),
 }
 
+type HostBindings = std::collections::HashMap<&'static str, HostObject>;
+
 /// The bare host supplies the global object's name and the same operation
 /// descriptors that install its functions in the concrete realm.
+#[derive(Default)]
 pub(super) struct Bare {
     bodies: &'static [crate::bytecode::GlobalBody],
     installed: std::collections::HashMap<&'static str, u32>,
     strings: &'static [(&'static str, &'static str)],
     literals: std::collections::HashMap<&'static str, u32>,
-    globals: std::collections::HashMap<&'static str, HostObject>,
+    methods: std::collections::HashMap<&'static str, HostBindings>,
+    globals: HostBindings,
+}
+
+impl Bare {
+    /// Keep only declarations with a staged row. A table can also have
+    /// other members, so an unrecognized field remains unknown.
+    fn install_methods(&mut self, host: &impl crate::Host) {
+        host.global_methods(&mut |table, key, id| {
+            if let Some(row) = host.function_row(id.0 as usize) {
+                self.globals.insert(table, HostObject::Library(table));
+                self.methods.entry(table).or_default()
+                    .insert(key, HostObject::Operation(id.0, row));
+            }
+        });
+    }
 }
 
 /// The host globals, by name.
@@ -106,20 +126,21 @@ impl Abstract {
             globals.insert(name, HostObject::ScriptArguments);
         }
         globals.insert(alias, HostObject::Globals);
-        let mut stage = Self::default();
-        if let Some(mut names) = names {
-            names.extend(globals.keys().copied());
-            names.extend(host.global_strings().iter().map(|&(name, _)| name));
-            names.extend(host.global_bodies().iter().map(|body| body.name));
-            stage.close_host(names.into_iter().map(str::to_owned));
-        }
-        stage.bare = Some(Bare {
+        let mut bare = Bare {
             globals,
             strings: host.global_strings(),
             bodies: host.global_bodies(),
-            literals: Default::default(),
-            installed: Default::default(),
-        });
+            ..Bare::default()
+        };
+        bare.install_methods(host);
+        let mut stage = Self::default();
+        if let Some(mut names) = names {
+            names.extend(bare.globals.keys().copied());
+            names.extend(bare.strings.iter().map(|&(name, _)| name));
+            names.extend(bare.bodies.iter().map(|body| body.name));
+            stage.close_host(names.into_iter().map(str::to_owned));
+        }
+        stage.bare = Some(bare);
         stage
     }
 
@@ -182,6 +203,7 @@ impl Abstract {
     pub(super) fn host_object(&mut self, object: HostObject) -> Slot {
         let allocation = match object {
             HostObject::Globals
+            | HostObject::Library(_)
             | HostObject::Operation(..)
             | HostObject::Process
             | HostObject::Console
@@ -229,6 +251,8 @@ impl Abstract {
     fn line_call(&self, callee: Slot, args: &[Slot], program: &crate::ResidualProgram) -> bool {
         match self.host_value(callee) {
             Some(HostObject::ConsoleLog) => true,
+            Some(HostObject::Operation(_, HostRow::AsciiOrIntegerLine))
+                if matches!(args, [arg] if arg.ty.int_range().is_some_and(|r| r.fits_int32())) => true,
             Some(HostObject::Operation(_, row)) => row.ascii_line(args, |slot| {
                 slot.ty == Type::language(ValueType::String)
                     && self.string_indices(&slot.value).is_some_and(|indices| {
@@ -252,7 +276,7 @@ impl Abstract {
         arguments: impl Iterator<Item = Slot>,
     ) -> Option<Slot> {
         match self.host_value(callee)? {
-            HostObject::ConsoleLog | HostObject::Operation(_, HostRow::AsciiLine) => {
+            HostObject::ConsoleLog | HostObject::Operation(_, HostRow::AsciiLine | HostRow::AsciiOrIntegerLine) => {
                 self.release(arguments);
                 Some(super::abstract_objects::undefined())
             }
@@ -287,6 +311,7 @@ impl Abstract {
         base: Slot,
         atom: u32,
         destination: crate::bytecode::Register,
+        read: Slot,
     ) -> Effect {
         if let Some(bare) = &self.bare
             && let Some(name) = self.objects.names.get(atom as usize)
@@ -303,7 +328,7 @@ impl Abstract {
         Effect::Field {
             base,
             atom,
-            access: super::abstract_frame::Access::Read(destination),
+            access: super::abstract_frame::Access::Read(destination, read.number_held()),
         }
     }
 
@@ -345,6 +370,10 @@ impl Abstract {
             (HostObject::ScriptArguments, _) => Some(super::abstract_objects::undefined()),
             (HostObject::Globals, _) if self.host_lacks(atom) => Some(super::abstract_objects::undefined()),
             (HostObject::Globals, _) => Some(self.host_global(name).unwrap_or(Slot::ANY)),
+            (HostObject::Library(table), _) => {
+                let method = self.bare.as_ref()?.methods.get(table)?.get(name).copied();
+                Some(method.map_or(Slot::ANY, |op| self.host_object(op)))
+            }
             (HostObject::Console, "log") => Some(self.host_object(HostObject::ConsoleLog)),
             (HostObject::Process, "argv") => Some(self.host_object(HostObject::Arguments)),
             (HostObject::Arguments, "length") => {

@@ -12,8 +12,8 @@
 //! adds a checked `stress` leg. `--force-guards N` adds `force-K` legs running `PATH` with
 //! `QUENCH_DEV=sync-compile,force-guard=K`: they must agree with the reference but are not checked
 //! for engagement, since a forced guard may legitimately leave every run. `--fixtures DIR` also runs
-//! every `*.js` file of DIR, sorted by name, through the same legs; a mismatch in one is saved as
-//! `mismatch-<file stem>.js`.
+//! every JS and Lua file of DIR, sorted by name, through the same legs; a mismatch in one is saved as
+//! `mismatch-<file name>`.
 
 use super::{QUENCH_DEV, TIER_RUN_TIMEOUT_MS, fail, usage};
 use quench_tier_corpus::{DEFAULT_ITERATIONS, Options, Sink, generate, program_seed};
@@ -29,7 +29,7 @@ pub(crate) const FLAG: &str = "--tier-differential";
 
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_COUNT: u64 = 20;
-const STDERR_TAIL_BYTES: usize = 400;
+const STDERR_EXCERPT_BYTES: usize = 400;
 const REFERENCE: &str = "no-jit";
 const AOT_LABEL: &str = "aot";
 const STRESS_LABEL: &str = "stress";
@@ -75,6 +75,7 @@ struct Outcome {
     code: Option<i32>,
     stdout: String,
     stderr: String,
+    declared_refusal: bool,
     /// Whether the JIT engaged, from the trace line; `None` when the line is absent.
     engaged: Option<bool>,
 }
@@ -82,12 +83,12 @@ struct Outcome {
 impl Outcome {
     /// Modes agree when they exit alike and print alike; stderr carries host noise.
     fn agrees_with(&self, other: &Self) -> bool {
-        self.code == other.code && self.stdout == other.stdout
+        self.code.is_some() && self.code == other.code && self.stdout == other.stdout
     }
 
     fn describe(&self) -> String {
         format!(
-            "exit {:?}\nengaged {:?}\nstdout: {}\nstderr tail: {}",
+            "exit {:?}\nengaged {:?}\nstdout: {}\nstderr excerpt: {}",
             self.code,
             self.engaged,
             self.stdout.trim_end(),
@@ -106,7 +107,7 @@ struct Run {
 /// What one program produced: a mismatch, an AOT refusal, and how many legs were idle.
 struct ProgramResult {
     mismatch: bool,
-    aot_refused: bool,
+    aot_failure: Option<aot::Failure>,
     idle: usize,
 }
 
@@ -179,26 +180,25 @@ fn validated(config: Config) -> Config {
     config
 }
 
-/// The unsigned number that follows `key` in `line`, when there is one.
-fn counter(line: &str, key: &str) -> Option<u64> {
-    let rest = &line[line.find(key)? + key.len()..];
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok()
+/// A process may first report a VM used for projection and then one that
+/// executed the script. Any observed entry establishes engagement.
+fn parse_engaged(stderr: &str) -> Option<bool> {
+    stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(TIER_EVENTS_MARKER))
+        .filter_map(event_engaged)
+        .reduce(|a, b| a || b)
 }
 
-/// Whether the tier-events trace line in `stderr` reports engagement; `None` when it is absent.
-fn parse_engaged(stderr: &str) -> Option<bool> {
-    let line = stderr
-        .lines()
-        .find(|line| line.contains(TIER_EVENTS_MARKER))?;
-    // The default and u-jit modes may run the whole script as its residual program instead.
-    if counter(line, "\"residual\":").is_some_and(|runs| runs > 0) {
-        return Some(true);
+fn event_engaged(json: &str) -> Option<bool> {
+    let event: serde_json::Value = serde_json::from_str(json).ok()?;
+    if let Some(runs) = event["residual"].as_u64() {
+        return Some(runs > 0);
     }
-    let entered = counter(line, "\"entered\":")?;
-    let osr_entered = counter(line, "\"osr_entered\":")?;
-    let osr_left = counter(line, "\"osr_left\":")?;
-    Some(entered > 0 || osr_entered + osr_left > 0)
+    let entered = event["entered"].as_u64()?;
+    let osr_entered = event["osr_entered"].as_u64()?;
+    let osr_left = event["osr_left"].as_u64()?;
+    Some(entered > 0 || osr_entered > 0 || osr_left > 0)
 }
 
 /// Runs `command` to completion or kills it at the timeout (reported as no exit code).
@@ -219,14 +219,24 @@ fn run_command(mut command: Command, timeout: Duration) -> Outcome {
         receiver.recv().expect("reaper thread")
     });
     let output = output.unwrap_or_else(|error| fail(&format!("wait failed: {error}")));
-    // The engagement line may sit anywhere in the full stderr, so it is parsed before truncation.
-    let engaged = parse_engaged(&String::from_utf8_lossy(&output.stderr));
-    let tail_start = output.stderr.len().saturating_sub(STDERR_TAIL_BYTES);
+    captured(output.status.code(), &output.stdout, &output.stderr)
+}
+
+/// Classify complete lines before bounding the human-readable diagnostic. Keep the
+/// first refusal reason when present, otherwise the tail of the process log.
+fn captured(code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Outcome {
+    let log = String::from_utf8_lossy(stderr);
+    let refusal = log.lines().find(|line| line.starts_with("refused: "));
+    let excerpt = match refusal {
+        Some(line) => &line[..line.floor_char_boundary(STDERR_EXCERPT_BYTES)],
+        None => &log[log.ceil_char_boundary(log.len().saturating_sub(STDERR_EXCERPT_BYTES))..],
+    };
     Outcome {
-        code: output.status.code(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr[tail_start..]).into_owned(),
-        engaged,
+        code,
+        stdout: String::from_utf8_lossy(stdout).into_owned(),
+        stderr: excerpt.into(),
+        declared_refusal: refusal.is_some(),
+        engaged: parse_engaged(&log),
     }
 }
 
@@ -275,42 +285,24 @@ fn legs(config: &Config) -> Vec<Leg> {
     legs
 }
 
-/// Compiles `file` to an executable and runs it; `None` when the binary cannot compile.
-fn run_aot(config: &Config, file: &Path) -> Option<Outcome> {
-    let image = file.with_extension("aot");
-    let mut compile = Command::new(&config.quench);
-    compile.arg("compile").arg(file).arg("-o").arg(&image);
-    let built = run_command(compile, config.timeout);
-    if built.code != Some(0) || !image.exists() {
-        eprintln!(
-            "{}: AOT compile refused or failed; the AOT mode is skipped",
-            file.display()
-        );
-    }
-    let outcome = (built.code == Some(0) && image.exists())
-        .then(|| run_command(Command::new(&image), config.timeout));
-    let _ = fs::remove_file(&image);
-    outcome
-}
+mod aot;
 
-/// Every leg's result in run order, and whether an AOT compile was refused (AOT was supported).
-fn run_all(config: &Config, file: &Path, aot: bool) -> (Vec<Run>, bool) {
+/// Attempt every input independently. A JS refusal says nothing about Lua support.
+fn run_all(config: &Config, file: &Path) -> (Vec<Run>, Option<aot::Failure>) {
     let mut runs: Vec<Run> = legs(config)
         .iter()
         .map(|leg| run_leg(config, leg, file))
         .collect();
-    let mut refused = false;
-    if aot {
-        match run_aot(config, file) {
-            Some(outcome) => runs.push(Run {
-                label: AOT_LABEL.to_string(),
-                checked: false,
-                outcome,
-            }),
-            None => refused = true,
-        }
-    }
-    (runs, refused)
+    let outcome = match aot::run(config, file) {
+        Ok(outcome) => outcome,
+        Err(reason) => return (runs, Some(reason)),
+    };
+    runs.push(Run {
+        label: AOT_LABEL.to_string(),
+        checked: false,
+        outcome,
+    });
+    (runs, None)
 }
 
 /// The labels of the legs whose outcome differs from the reference, which is the first run.
@@ -338,15 +330,22 @@ fn engagement(runs: &[Run]) -> (Vec<&str>, Vec<&str>) {
 }
 
 /// The per-program status: the verdict, then any AOT refusal, idle and unreported legs.
-fn status_text(bad: &[&str], refused: bool, idle: &[&str], unreported: &[&str]) -> String {
+fn status_text(
+    bad: &[&str],
+    failure: Option<aot::Failure>,
+    idle: &[&str],
+    unreported: &[&str],
+) -> String {
     let mut text = if bad.is_empty() {
         "ok".to_string()
     } else {
         format!("MISMATCH {}", bad.join(","))
     };
-    if refused {
-        text.push_str(" aot-refused");
-    }
+    text.push_str(match failure {
+        Some(aot::Failure::Refused) => " aot-refused",
+        Some(aot::Failure::Failed) => " aot-failed",
+        None => " aot-executed",
+    });
     if !idle.is_empty() {
         text.push_str(&format!(" idle={}", idle.join(",")));
     }
@@ -356,7 +355,7 @@ fn status_text(bad: &[&str], refused: bool, idle: &[&str], unreported: &[&str]) 
     text
 }
 
-/// Saves a mismatching program as `mismatch-NAME.js`, with a `.txt` report of every leg.
+/// Saves a mismatching program as `mismatch-NAME`, with a `.txt` report of every leg.
 fn save_failure(
     config: &Config,
     name: &str,
@@ -365,7 +364,7 @@ fn save_failure(
     runs: &[Run],
     bad: &[&str],
 ) -> PathBuf {
-    let path = config.out_dir.join(format!("mismatch-{name}.js"));
+    let path = config.out_dir.join(format!("mismatch-{name}"));
     fs::write(&path, source).unwrap_or_else(|error| fail(&format!("{}: {error}", path.display())));
     let report: String = runs
         .iter()
@@ -375,51 +374,46 @@ fn save_failure(
         "features: {features}\nmismatching modes: {}\n",
         bad.join(",")
     );
-    let _ = fs::write(path.with_extension("txt"), header + &report);
+    let _ = fs::write(
+        config.out_dir.join(format!("mismatch-{name}.txt")),
+        header + &report,
+    );
     path
 }
 
-/// A binary supports AOT when it compiles a trivial program and the image runs.
-fn probe_aot(config: &Config, scratch: &Path) -> bool {
-    let file = scratch.join("probe.js");
-    fs::write(&file, "console.log('digest', 0);\n")
-        .unwrap_or_else(|error| fail(&error.to_string()));
-    run_aot(config, &file).is_some_and(|outcome| outcome.code == Some(0))
-}
-
-/// Runs the generated programs, then every fixture; the exit status is non-zero on any mismatch.
+/// Runs the generated programs, then every fixture; mismatches and failed builds exit non-zero.
 /// Refusals and idle legs are counted in the summary but do not change the status.
 pub(crate) fn run(args: &[String]) -> i32 {
     let config = parse(args);
     fs::create_dir_all(&config.out_dir)
         .unwrap_or_else(|error| fail(&format!("{}: {error}", config.out_dir.display())));
-    let aot = probe_aot(&config, &config.out_dir);
     println!(
-        "tier differential: seed {} count {} aot {}",
-        config.seed,
-        config.count,
-        if aot { "yes" } else { "unsupported" }
+        "tier differential: seed {} count {}",
+        config.seed, config.count
     );
-    let mut results = generated_results(&config, aot);
+    let mut results = generated_results(&config);
     if let Some(dir) = &config.fixtures {
         results.extend(
             fixture_files(dir)
                 .iter()
-                .map(|path| fixture_result(&config, aot, path)),
+                .map(|path| fixture_result(&config, path)),
         );
     }
     let failures = results.iter().filter(|result| result.mismatch).count();
-    let refused = results.iter().filter(|result| result.aot_refused).count();
+    let count = |state| results.iter().filter(|r| r.aot_failure == state).count();
+    let executed = count(None);
+    let refused = count(Some(aot::Failure::Refused));
+    let failed = count(Some(aot::Failure::Failed));
     let idle: usize = results.iter().map(|result| result.idle).sum();
     println!(
-        "tier differential: {failures} mismatch(es), {refused} aot refusal(s), {idle} idle leg(s) in {} program(s)",
+        "tier differential: {failures} mismatch(es), {executed} aot execution(s), {refused} aot refusal(s), {failed} aot failure(s), {idle} idle leg(s) in {} program(s)",
         results.len()
     );
-    i32::from(failures > 0)
+    i32::from(failures > 0 || failed > 0)
 }
 
 /// The corpus programs of `config`'s seed, each run through every leg.
-fn generated_results(config: &Config, aot: bool) -> Vec<ProgramResult> {
+fn generated_results(config: &Config) -> Vec<ProgramResult> {
     let options = Options {
         iterations: config.iterations,
         sink: Sink::Print,
@@ -429,56 +423,61 @@ fn generated_results(config: &Config, aot: bool) -> Vec<ProgramResult> {
             let program = generate(program_seed(config.seed, index), options);
             let features = program.features.join(",");
             let label = format!("{index}: seed {:016x} [{features}]", program.seed);
-            let name = format!("{:016x}", program.seed);
-            run_case(config, aot, &label, &name, &program.source, &features)
+            let name = format!("{:016x}.js", program.seed);
+            run_case(config, &label, &name, &program.source, &features)
         })
         .collect()
 }
 
 /// The fixture at `path` run through every leg.
-fn fixture_result(config: &Config, aot: bool, path: &Path) -> ProgramResult {
+fn fixture_result(config: &Config, path: &Path) -> ProgramResult {
     let source = fs::read_to_string(path)
         .unwrap_or_else(|error| fail(&format!("{}: {error}", path.display())));
     let label = path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    let name = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_default();
-    run_case(config, aot, label, name, &source, "")
+    run_case(config, label, label, &source, "")
 }
 
-/// The `*.js` files of `dir`, sorted by name.
+/// The JS and Lua files of `dir`, sorted by name.
 fn fixture_files(dir: &Path) -> Vec<PathBuf> {
     let entries =
         fs::read_dir(dir).unwrap_or_else(|error| fail(&format!("{}: {error}", dir.display())));
     let mut files: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|extension| extension == "js"))
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|ext| ext.to_str()),
+                Some("js" | "lua")
+            )
+        })
         .collect();
     files.sort();
     files
 }
 
 /// Runs one program's source through every leg and prints its status line after `label`. A
-/// mismatch is saved as `mismatch-NAME.js`, with `features` in its report.
+/// mismatch is saved as `mismatch-NAME`, with `features` in its report.
 fn run_case(
     config: &Config,
-    aot: bool,
     label: &str,
     name: &str,
     source: &str,
     features: &str,
 ) -> ProgramResult {
-    let file = config.out_dir.join(format!("current-{name}.js"));
+    let file = config
+        .out_dir
+        .join(format!("current-{}-{name}", std::process::id()));
     fs::write(&file, source).unwrap_or_else(|error| fail(&error.to_string()));
-    let (runs, refused) = run_all(config, &file, aot);
+    let (runs, aot_failure) = run_all(config, &file);
     let _ = fs::remove_file(&file);
     let bad = mismatches(&runs);
     let (idle, unreported) = engagement(&runs);
-    println!("{label} {}", status_text(&bad, refused, &idle, &unreported));
+    println!(
+        "{label} {}",
+        status_text(&bad, aot_failure, &idle, &unreported)
+    );
     let mismatch = !bad.is_empty();
     if mismatch {
         let path = save_failure(config, name, source, features, &runs, &bad);
@@ -486,7 +485,7 @@ fn run_case(
     }
     ProgramResult {
         mismatch,
-        aot_refused: refused,
+        aot_failure,
         idle: idle.len(),
     }
 }

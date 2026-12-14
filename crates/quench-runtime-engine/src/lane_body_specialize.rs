@@ -11,7 +11,7 @@ type BodyAttempt = (crate::compiled::LaneBodyOutcome, u32, u8, LaneLeaves);
 /// Whether the mode compiles function bodies at all (Cranelift's tiers or `--b-jit`'s stencils): `--no-jit` compiles none.
 fn mode_compiles_bodies() -> bool {
     crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest {
-        kind: crate::compiled::admission::UnitKind::Body,
+        kind: crate::compiled::admission::UnitKind::body(),
         facts: Default::default(),
     })
     .compiled()
@@ -35,7 +35,7 @@ impl LaneView {
     /// whether it did. The full path cost a warming or unpaid recursive callee ~50 Ir a call (the mode's decline, the
     /// image lookup, the body's move out and back; k02_fib under --u-jit).
     /// The count to weigh at is found once per stretch between attempts (`weigh_at`), not per entry.
-    pub(crate) fn counted_between_attempts(&self, looped: bool) -> bool {
+    pub(crate) fn counted_between_attempts(&self, looped: bool, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> bool {
         // SAFETY: as `lane_body`.
         let LaneBody::Unspecialized { entries, .. } =
             (unsafe { &mut *self.tier().tier_lane.get() })
@@ -52,7 +52,7 @@ impl LaneView {
             *entries = next;
             return true;
         }
-        if self.attempts_at(next) || self.recurrent(next) {
+        if self.attempts_at(next) || self.recurrent(next, memo) {
             return false;
         }
         *entries = next;
@@ -95,8 +95,9 @@ impl LaneView {
         entry: LaneRow,
         looped: bool,
         work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
+        memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> bool {
-        if self.counted_between_attempts(looped) {
+        if self.counted_between_attempts(looped, memo) {
             return true;
         }
         if self.declined_by_mode() {
@@ -105,7 +106,7 @@ impl LaneView {
         self.settle_retired_body();
         // SAFETY: as `lane_body`; specializing runs no lane body, and the body is out of the view while the VM works on it.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        let (outcome, entries, recompiles, stuck) = match self.take_attempt(body, looped, work) {
+        let (outcome, entries, recompiles, stuck) = match self.take_attempt(body, looped, work, memo) {
             Ok(attempt) => attempt,
             Err(answer) => return answer,
         };
@@ -132,13 +133,14 @@ impl LaneView {
         body: &mut LaneBody,
         looped: bool,
         work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
+        memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> Result<BodyAttempt, bool> {
         match std::mem::replace(body, LaneBody::Declined) {
             LaneBody::Unspecialized {
                 entries,
                 recompiles,
                 stuck,
-            } if self.attempt_due(looped, entries) => {
+            } if self.attempt_due(looped, entries, memo) => {
                 self.compile_attempt(body, entries, recompiles, stuck, work)
             }
             LaneBody::Unspecialized {
@@ -171,10 +173,10 @@ impl LaneView {
 
     /// Whether an unspecialized body with `entries` is due its attempt: a looping caller asks
     /// at once, and otherwise at the entry counts the view weighs (`attempts_at`, `recurrent`).
-    fn attempt_due(&self, looped: bool, entries: u32) -> bool {
+    fn attempt_due(&self, looped: bool, entries: u32, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> bool {
         looped
             || self.attempts_at(entries.saturating_add(1))
-            || self.recurrent(entries.saturating_add(1))
+            || self.recurrent(entries.saturating_add(1), memo)
     }
 
     /// The compile attempt of a body that is due one: its work's outcome, or `Err(false)` with
@@ -328,9 +330,10 @@ impl LaneView {
         entry: LaneRow,
         looped: bool,
         specialize: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
+        memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         self.skip_warm_up();
-        self.specialize_lane_body(entry, looped, specialize);
+        self.specialize_lane_body(entry, looped, specialize, memo);
         // Its entries are few (the loop is what is hot): the next one compiles where this one
         // waited for its callees' bodies (`LaneBodyOutcome::Deferred`).
         self.skip_warm_up();

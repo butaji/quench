@@ -119,11 +119,7 @@ impl Abstract {
         callee: Slot,
         stored: &[Stored],
     ) -> Vec<Stored> {
-        let mut facts: Vec<_> = stored
-            .iter()
-            .copied()
-            .filter(|fact| matches!(fact, Stored::Binding(_) | Stored::Field(..)))
-            .collect();
+        let mut facts: Vec<_> = Stored::shared(stored).collect();
         if let &[site] = self.sites(callee.value)
             && self.objects.captures.contains_key(&site)
         {

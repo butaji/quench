@@ -1,6 +1,7 @@
 //! Deferred callbacks: the callbacks a lane defers to its caller and their completion.
 
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::Resume;
 
 #[quench_macros::ext(DispatchFastDeferredCallbacks)]
 impl Vm {
@@ -135,7 +136,7 @@ impl Vm {
             *boundary_frames = Some(made);
         }
         let frame = unsafe { (*cx).frame() };
-        self.frames[frame].pc = pc;
+        put_resume(&mut self.frames[frame], Resume::Exit(pc as u32));
         frame
     }
 
@@ -154,12 +155,7 @@ impl Vm {
             let frame_registers = Registers(self.frames[caller].registers.as_mut_ptr());
             (*cx).root = LaneRoot::Frame(caller);
             (*cx).registers = frame_registers;
-            let this = self.frame_lane_this(caller);
-            note_frame_this(cx, self, caller, this);
-            frame_registers.set_this(this);
-            frame_registers.set_env(Value::DELETED);
-            (*cx).registers.set_capture(std::ptr::null());
-            forget_environment_walks(&mut (*cx).walks);
+            self.put_head(cx, caller, frame_registers, self.frame_head(caller));
             (*cx).memory = MemoryView::script(cx);
         }
     }

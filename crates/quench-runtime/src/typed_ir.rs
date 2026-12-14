@@ -20,7 +20,7 @@ pub use representation::Representation;
 mod slot_type;
 pub use exact_ranges::ExactRanges;
 pub use int_range::IntRange;
-pub use slot_type::SlotType;
+pub use slot_type::{Referent, SlotObservation, SlotType};
 
 /// An element index is below its array's length, which every layout stores in 32 bits: it
 /// lies within `IntRange::EXACT`, so an index word and the Number it came from agree on it.

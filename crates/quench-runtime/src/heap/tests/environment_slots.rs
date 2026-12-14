@@ -156,9 +156,9 @@ fn environment(heap: &mut Heap, slots: EnvironmentSlots) -> Value {
 fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
     use crate::typed_ir::Type;
     let mut heap = Heap::new();
-    let layouts = [(0, None), (1, None), (2, Some((1, 1)))];
+    let layouts = [(0, None), (1, None), (2, Some((1, 1))), (0, None)];
     heap.register_shape_layouts(&layouts);
-    let link = heap.alloc_object(plain_object());
+    let link = heap.alloc_object_with_properties(Value::NULL, 3, &[]);
     let packed = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::NULL]);
     let arena = heap.alloc_object_with_properties(Value::NULL, 2, &[link, Value::number(0.5)]);
     let extras = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::UNDEFINED]);
@@ -180,12 +180,12 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
         heap.property_set(object, 0, link);
     }
     heap.track_slot_representations(&layouts);
-    assert_eq!(heap.slot_type(1, 0), Type::DIRECT_OBJECT_FAMILY);
-    // Reassign shape identities and re-establish the parent-owned slot projection.
+    assert_eq!(heap.slot_type(1, 0), Type::direct_object(3));
+    // Renumber the referent as well as the parent and child sharing its slot.
     let remapped = [(0, None), (0, None), (1, None), (2, Some((2, 1)))];
-    heap.remap_live_object_shapes(&[0, 2, 3], &remapped);
-    assert_eq!(heap.slot_type(2, 0), Type::DIRECT_OBJECT_FAMILY);
-    assert_eq!(heap.slot_type(3, 0), Type::DIRECT_OBJECT_FAMILY);
+    heap.remap_live_object_shapes(&[0, 2, 3, 1], &remapped);
+    assert_eq!(heap.slot_type(2, 0), Type::direct_object(1));
+    assert_eq!(heap.slot_type(3, 0), Type::direct_object(1));
     assert_eq!(heap.slot_type(3, 1), Type::NUMBER);
     assert_eq!(heap.unrepresented_slots(), 0);
 }

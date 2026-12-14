@@ -49,7 +49,7 @@ pub fn analyze_osr_region_detailed(
     )
 }
 
-/// Whether the loop tier compiles regions under `policy`: `admission::may_compile` for a region.
+/// Whether the loop tier compiles regions under `policy`: `admission::specialize` for a region.
 pub fn loop_tier_compiles(policy: quench_runtime::MemoryPolicy) -> bool {
     admission::specialize(admission::UnitRequest {
         kind: admission::UnitKind::Region(policy),

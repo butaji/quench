@@ -100,6 +100,10 @@ pub(crate) fn elapsed_secs(cx: &mut NativeContext<'_>) -> f64 {
 }
 
 impl Host for LuaHost {
+    fn callback_surface() -> quench_runtime::CallbackSurface {
+        quench_runtime::CallbackSurface::Opaque
+    }
+
     fn write_line(&mut self, text: &str) {
         println!("{text}");
     }
@@ -130,6 +134,10 @@ impl Host for LuaHost {
         Some(names)
     }
 
+    fn global_methods(&self, visit: &mut quench_runtime::staged::host_rows::MethodVisitor<'_>) {
+        registry::global_methods(visit);
+    }
+
     fn global_strings(&self) -> &'static [(&'static str, &'static str)] {
         GLOBAL_STRINGS
     }
@@ -139,8 +147,10 @@ impl Host for LuaHost {
     }
 
     fn function_row(&self, index: usize) -> Option<quench_runtime::staged::host_rows::HostRow> {
-        use quench_runtime::staged::host_rows::HostRow;
+        use quench_runtime::staged::host_rows::{Extremum, HostRow};
         match index {
+            i if i == registry::MIN_ID.0 as usize => Some(HostRow::Extremum(Extremum::Min)),
+            i if i == registry::MAX_ID.0 as usize => Some(HostRow::Extremum(Extremum::Max)),
             i if i == PRINT_ID.0 as usize => Some(base::PRINT_ROW),
             i if i == LOAD_ID.0 as usize => Some(HostRow::LiteralChunk),
             i if i == ERROR_ID.0 as usize => Some(HostRow::Raise),

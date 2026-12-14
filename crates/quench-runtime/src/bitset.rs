@@ -191,7 +191,8 @@ impl BitSet {
     }
 
     /// Adds every member of `other`; whether this set grew.
-    pub(crate) fn union_with(&mut self, other: &Self) -> bool {
+    pub fn union_with(&mut self, other: &Self) -> bool {
+        self.grow(other.len);
         let mut grew = false;
         for (word, other) in self.words.iter_mut().zip(&other.words) {
             let next = *word | other;
@@ -201,12 +202,11 @@ impl BitSet {
         grew
     }
 
-    /// Retain common members. An absent trailing word is empty, even if
-    /// the two sets grew to different widths.
-    pub(crate) fn intersect_with(&mut self, other: &Self) -> bool {
+    /// Retain common members, preserving the receiver's bound. Report membership changes.
+    pub fn intersect_with(&mut self, other: &Self) -> bool {
         let mut changed = false;
         for (index, word) in self.words.iter_mut().enumerate() {
-            let next = *word & other.words.get(index).copied().unwrap_or_default();
+            let next = *word & other.words.get(index).copied().unwrap_or(0);
             changed |= next != *word;
             *word = next;
         }
@@ -353,6 +353,18 @@ mod tests {
             (0..4).map(|index| set.contains(index)).collect::<Vec<_>>(),
             flags
         );
+    }
+
+    #[test]
+    fn joins_across_bounds_preserve_only_members() {
+        let mut short = BitSet::from_fn(2, |i| i == 1);
+        let long = BitSet::from_fn(193, |i| matches!(i, 0 | 64 | 192));
+        assert!(short.union_with(&long));
+        assert_eq!(short.iter().collect::<Vec<_>>(), [0, 1, 64, 192]);
+        let prefix = BitSet::from_fn(1, |_| true);
+        assert!(short.intersect_with(&prefix));
+        assert!(!short.intersect_with(&prefix));
+        assert_eq!(short.iter().collect::<Vec<_>>(), [0]);
     }
 
     #[test]

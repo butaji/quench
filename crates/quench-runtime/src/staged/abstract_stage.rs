@@ -8,6 +8,9 @@
 //! one value per (allocation site, alias region, field) joined over every store to it, which is
 //! what makes a row's own shape test decide where every record of a site has one shape.
 
+#[path = "abstract_stage/operate.rs"]
+mod operate;
+
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{Stage, Table};
@@ -39,9 +42,8 @@ pub struct Abstract {
     /// shared by every function, so a growth re-runs the readers.
     grew: bool,
     pub(super) readers: super::abstract_program::Readers,
-    /// Whether a row the stage does not run (an unresolved step that writes the heap) may have
-    /// written any cell: every load then reads any word of its width.
-    escaped: bool,
+    /// What rows the stage does not run may have written (`Escape`).
+    escaped: Escape,
     /// Each allocation site's position and what it makes, by site (`abstract_objects`).
     pub(super) sites: Vec<(super::abstract_objects::Position, super::Allocation)>,
     pub(super) site_index: HashMap<super::abstract_objects::Position, Site>,
@@ -70,6 +72,16 @@ pub struct Abstract {
 }
 
 crate::projection!(Abstract => Emit);
+
+/// What steps the stage did not run may have written, a state that only grows: nothing, the heap's
+/// records (a write that runs no guest code and names no environment storage), or every cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Escape {
+    #[default]
+    None,
+    Records,
+    All,
+}
 
 impl Abstract {
     /// The entry has no caller unless re-entered. Other bodies require
@@ -135,9 +147,15 @@ impl Abstract {
         self.objects = super::abstract_objects::Objects::of(program);
     }
 
-    /// Whether a step the stage does not run may have written any cell.
+    /// Whether a step the stage does not run may have written any heap record.
     pub(super) fn escaped(&self) -> bool {
-        self.escaped
+        self.escaped != Escape::None
+    }
+
+    /// Whether a step the stage does not run may have written any binding: only guest code it may
+    /// have run, or a write of environment storage, reaches one (`Escape::All`).
+    pub(super) fn bindings_escaped(&self) -> bool {
+        self.escaped == Escape::All
     }
 
     /// Records that a program store grew.
@@ -145,10 +163,27 @@ impl Abstract {
         self.grew = true;
     }
 
-    /// Records that a step the stage did not run may have written any cell.
+    /// Records that a step the stage did not run may have written any cell, bindings included.
     pub fn escape(&mut self) {
-        self.grew |= !self.escaped;
-        self.escaped = true;
+        self.escape_to(Escape::All);
+    }
+
+    /// Records what a step the stage did not run may have written, as its effect row says: guest
+    /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
+    pub(super) fn escape_by(&mut self, effects: super::effects::Effects) {
+        let all = effects.may_call_js || effects.writes.contains(super::region::Region::Cells);
+        if all {
+            self.escape_to(Escape::All);
+        } else if effects.writes_heap() {
+            self.escape_to(Escape::Records);
+        }
+    }
+
+    fn escape_to(&mut self, escape: Escape) {
+        if escape > self.escaped {
+            self.grew = true;
+            self.escaped = escape;
+        }
     }
 
     /// The record the allocation at `at` (function, pc) makes: its site's, one per position.
@@ -182,20 +217,6 @@ impl Abstract {
         self.undecided -= 1;
     }
 
-    fn word_op(
-        &mut self,
-        a: AbstractValue,
-        b: AbstractValue,
-        op: impl Fn(AbstractWord, AbstractWord) -> AbstractWord,
-        points: impl Fn(Points, Points, AbstractWord, AbstractWord) -> Points,
-    ) -> AbstractValue {
-        AbstractValue {
-            word: op(a.word, b.word),
-            points: points(a.points, b.points, a.word, b.word),
-            reals: Reals::ANY,
-            ints: IntRange::FULL,
-        }
-    }
 }
 
 /// A zero-extended load of a `T`: what a cell no store wrote may hold.
@@ -204,7 +225,6 @@ fn width_of<T>() -> AbstractWord {
 }
 
 impl Stage for Abstract {
-    type Word = AbstractValue;
     type Proof = ();
     type Cond = AbstractCond;
     type Miss = ();
@@ -273,21 +293,6 @@ impl Stage for Abstract {
     fn store_f64(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
         self.store(at, base, offset, value);
     }
-    fn add(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, |x, y| x + y, Points::add)
-    }
-    fn sub(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, |x, y| x - y, |a, _, _, b| a.offset_by(b, -1))
-    }
-    fn or(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, AbstractWord::or, Points::retag)
-    }
-    fn and(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, AbstractWord::and, Points::untag)
-    }
-    fn shr(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        self.word_op(a, b, |x, y| x >> y, |_, _, _, _| Points::NONE)
-    }
     fn mul_imm(&mut self, a: AbstractValue, imm: impl Into<u64>) -> AbstractValue {
         let imm = imm.into();
         AbstractValue {
@@ -332,12 +337,6 @@ impl Stage for Abstract {
             }
             None => AbstractValue::TOP,
         }
-    }
-    fn f32_to_f64(&mut self, a: AbstractValue) -> AbstractValue {
-        numeric::float_unary_word(a, |bits| f64::from(f32::from_bits(bits as u32)).to_bits())
-    }
-    fn f64_to_f32(&mut self, a: AbstractValue) -> AbstractValue {
-        numeric::float_unary_word(a, |bits| u64::from((f64::from_bits(bits) as f32).to_bits()))
     }
     fn clamp_u8(&mut self, a: AbstractValue) -> AbstractValue {
         match a.word.as_constant() {

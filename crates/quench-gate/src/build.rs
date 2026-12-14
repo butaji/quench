@@ -1,10 +1,16 @@
-//! Step 1: the workspace binaries the later steps run, built in the experiment profile, and
-//! the AOT-enabled builds (the compiler and the conformance runners) in their own target
-//! directory, so the interpreter's binaries are not replaced.
+//! Build the gate binaries together. The same host and runners select AOT at
+//! execution time, so the modes share one Cargo feature graph and target.
 
-use std::process::Command;
+#[path = "../../dep_info.rs"]
+mod dep_info;
 
-use crate::{config::Config, lint::LINT, process, step::Verdict};
+use crate::{
+    config::{Config, PROFILE},
+    lint::LINT,
+    process,
+    step::Verdict,
+};
+use std::{fs, path::Path, process::Command, time::SystemTime};
 
 /// The JavaScript host the kernels run on.
 pub const NODE: &str = "quench";
@@ -14,56 +20,85 @@ pub const TEST262_SUITE: &str = "run-all";
 pub const TEST262_CASE: &str = "run-test";
 /// The WebAssembly spec-suite runner.
 pub const WASM_SUITE: &str = "run";
-/// The packages holding the conformance runners.
-pub const TEST262_PACKAGE: &str = "quench-test262";
-pub const WASM_PACKAGE: &str = "quench-wasm-test";
-
 /// The benchmark and cross-tier differential runner (`differential`).
 pub const BENCH: &str = "quench-bench";
 
-/// The binaries the gate runs: the linter, the JavaScript host, the conformance runners and the
-/// differential runner.
-pub const BINARIES: [&str; 6] = [LINT, NODE, TEST262_SUITE, TEST262_CASE, WASM_SUITE, BENCH];
-/// The directory, under the target directory, the AOT-enabled binaries are built into.
-pub const AOT_TARGET: &str = "aot";
+/// Select only the owning packages. Selecting the whole workspace also
+/// enables unrelated crates' default features on the runtime graph.
+const PACKAGES: &[(&str, &[&str])] = &[
+    (LINT, &[LINT]),
+    (NODE, &[NODE]),
+    ("quench-test262", &[TEST262_SUITE, TEST262_CASE]),
+    ("quench-wasm-test", &[WASM_SUITE]),
+    (BENCH, &[BENCH]),
+];
 
-/// `cargo build` of `packages` into the AOT target directory.
-fn aot_build(config: &Config, packages: &[&str], bins: &[&str]) -> Command {
-    let mut command = config.cargo("build");
-    for package in packages {
-        command.args(["-p", *package]);
-    }
-    command
-        .arg("--target-dir")
-        .arg(config.target.join(AOT_TARGET));
-    for bin in bins {
-        command.args(["--bin", *bin]);
-    }
-    command
+fn modified(path: &Path) -> Option<SystemTime> {
+    path.metadata().ok()?.modified().ok()
 }
 
-/// Runs `command` to success, or reports the end of its output.
-fn build(mut command: Command) -> Result<(), String> {
-    let built = process::run(&mut command)?;
-    if built.success {
-        Ok(())
-    } else {
-        Err(built.excerpt())
+/// Cargo schedules every dependent of a dirty build script before knowing
+/// whether its output changed. Finish the stencil library first on edits so
+/// Cargo can compare its rmeta before scheduling the host. Keep cold builds
+/// parallel. The full build below always decides freshness for all binaries.
+fn stage_stencils(config: &Config) -> bool {
+    if config.binary(NODE).is_err() {
+        return false;
     }
+    let library = config.target.join(PROFILE).join("libquench_stencils.rlib");
+    let Some(built) = modified(&library) else {
+        return true;
+    };
+    let inputs = fs::read_to_string(library.with_extension("d"))
+        .ok()
+        .and_then(|rule| dep_info::sources(&config.root, &config.target, &rule));
+    inputs.is_some_and(|files| {
+        files
+            .iter()
+            .filter_map(|path| modified(path))
+            .any(|time| time > built)
+    })
+}
+
+fn build(command: &mut Command) -> Result<(), String> {
+    let built = process::run(command)?;
+    if !built.success {
+        return Err(built.excerpt());
+    }
+    Ok(())
 }
 
 pub fn run(config: &Config) -> Verdict {
-    let mut plain = config.cargo("build");
-    BINARIES.iter().for_each(|name| {
-        plain.args(["--bin", name]);
-    });
-    build(plain)?;
-    // One AOT build for all three packages: built apart, each resolved its own feature set for
-    // quench-runtime, so the runtime compiled twice more (about 25 min each at --jobs 1).
-    build(aot_build(
-        config,
-        &[NODE, TEST262_PACKAGE, WASM_PACKAGE],
-        &[NODE, TEST262_SUITE, WASM_SUITE],
-    ))?;
-    Ok(format!("{} binaries, and the AOT builds", BINARIES.len()))
+    if stage_stencils(config) {
+        build(&mut config.cargo_jobs("qstencils"))?;
+    }
+    let mut command = config.cargo("build");
+    for &(package, bins) in PACKAGES {
+        command.args(["-p", package]);
+        for &bin in bins {
+            command.args(["--bin", bin]);
+        }
+    }
+    build(&mut command)?;
+    let count: usize = PACKAGES.iter().map(|(_, bins)| bins.len()).sum();
+    Ok(format!("{count} binaries including AOT support"))
+}
+
+#[test]
+fn stage_only_changed_inputs_of_a_warm_build() {
+    let mut config = Config::parse([]).unwrap();
+    config.target =
+        std::env::temp_dir().join(format!("quench-gate-staging-{}", std::process::id()));
+    let dir = config.target.join(PROFILE);
+    fs::create_dir(&config.target).unwrap();
+    fs::create_dir(&dir).unwrap();
+    assert!(!stage_stencils(&config));
+    fs::write(dir.join(NODE), "").unwrap();
+    assert!(stage_stencils(&config));
+    let library = fs::File::create(dir.join("libquench_stencils.rlib")).unwrap();
+    fs::write(dir.join("libquench_stencils.d"), "lib: Cargo.toml").unwrap();
+    assert!(!stage_stencils(&config));
+    library.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    assert!(stage_stencils(&config));
+    fs::remove_dir_all(&config.target).unwrap();
 }

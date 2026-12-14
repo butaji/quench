@@ -74,7 +74,7 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
                     requicken_at(
                         entry,
                         entry,
-                        returning_field_first_kind::<NOT_LEAF>(vm(cx), code, &*entry),
+                        returning_field_first_kind::<NOT_LEAF>(vm(cx), code, &*entry), rewrite::Rule::Quicken,
                     )
                 };
             }
@@ -463,7 +463,7 @@ script_handler! {
             Some(value)
         });
         let Some(value) = held else {
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>());
+            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(), rewrite::Rule::Quicken);
             sibling!(get_field_getter_miss, r, ip, Carried::script(cx))
         };
         r.set(i.a, value);
@@ -477,7 +477,7 @@ const GETTER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
 
 /// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the
 /// `GetField` record at `ip`, in place of the one it holds; whether the record holds it.
-pub(crate) fn set_getter_hint(vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot: u16) -> bool {
+pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot: u16) -> bool {
     if holds_loop_site(ip) {
         return false;
     }
@@ -487,6 +487,6 @@ pub(crate) fn set_getter_hint(vm: &mut Vm, ip: Ip, atom: Atom, base: Value, slot
     let Some(index) = vm.hold_getter_hint(owned, atom, base, slot, NO_CALL_LINK) else {
         return false;
     };
-    set_record_hint(ip, GETTER_HINT, index);
+    set_record_hint(cx, ip, GETTER_HINT, index);
     true
 }

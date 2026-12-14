@@ -57,10 +57,8 @@ pub const NATIVE_FIELD_CACHE_LAYOUT: NativeFieldCacheLayout = NativeFieldCacheLa
 };
 
 pub(crate) use super::encodings::{
-    DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT,
-    OTHERS_UNKNOWN,
+    DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin, OTHERS_UNKNOWN,
 };
-pub(crate) use super::object_encoding::{DENSE_ORIGIN_ONE, DENSE_ORIGIN_ONE_SHIFT};
 /// The first id past the string records' own range: a small string's id is this base plus its bits.
 pub(crate) const STRING_RECORD_HOLE: u32 = 1 << 24;
 /// A string id whose bits under the mask are the base is small: it names no string record.
@@ -227,6 +225,10 @@ pub(crate) const JS_STEP_POP_OBSERVED_HEADER: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, pop_observed_header);
 pub(crate) const JS_STEP_ACTIVATION_COUNT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_count);
+pub(crate) const JS_STEP_ACTIVATION_LIMIT: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_limit);
+pub(crate) const JS_STEP_SCRIPT_CALLS: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, script_calls);
 /// The entry cell's run counters, and the unit a raised run adds (`entry_cell::RAISED_RUN`). The entry cell's
 /// offsets come from `staged::call`, which the Wasm rows' family does not compile (`stencil_family`).
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]

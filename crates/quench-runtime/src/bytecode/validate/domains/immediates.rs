@@ -31,9 +31,7 @@ pub(super) fn operator_immediate_in_bounds(
         R::BinaryOperator => {
             instruction.binary_operator() <= crate::vm::operations::LAST_BINARY_OPERATOR
         }
-        R::AdditionOperator | R::MultiplicationOperator => {
-            crate::bytecode::role_operator(role) == Some(instruction.binary_operator())
-        }
+        role if let Some(code) = role.fixed_binary_operator() => instruction.binary_operator() == code,
         R::UnaryOperator => unary_operator_in_bounds(instruction.unary_operator()),
         R::FunctionNamePrefix => {
             instruction.function_name_prefix() <= super::super::super::FUNCTION_NAME_PREFIX_SETTER

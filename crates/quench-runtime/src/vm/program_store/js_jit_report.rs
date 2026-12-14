@@ -4,6 +4,7 @@
 use super::*;
 use crate::vm::engine_types::RegionRejection;
 use crate::vm::engine_types::{LaneView, OsrDiagnostics};
+use crate::vm::specializations::Specializations;
 use std::fmt::Display;
 use std::io::{self, Write};
 
@@ -370,7 +371,7 @@ fn report_lane_body(
 
 impl ProgramStore {
     /// The `QUENCH_TRACE=js-jit` report, printed as the store drops.
-    pub(super) fn report_js_jit(&self) {
+    pub(in crate::vm) fn report_js_jit(&self, specializations: &Specializations) {
         let Some(diagnostics) = &self.js_jit_diagnostics else {
             return;
         };
@@ -380,7 +381,7 @@ impl ProgramStore {
         let stderr = io::stderr();
         let mut stderr = stderr.lock();
         for ((program, function), counters) in records {
-            let _ = self.write_function_stats(&mut stderr, (*program, *function), counters);
+            let _ = self.write_function_stats(&mut stderr, (*program, *function), counters, specializations);
         }
         let _ = self.write_totals(&mut stderr);
     }
@@ -414,6 +415,7 @@ impl ProgramStore {
         out: &mut impl Write,
         (program, function): (u32, u32),
         counters: &JsJitCounters,
+        specializations: &Specializations,
     ) -> io::Result<()> {
         let entry = self
             .programs
@@ -421,7 +423,7 @@ impl ProgramStore {
             .and_then(|entry| entry.as_deref());
         let osr = entry
             .and_then(|entry| entry.views_in_lane.derived(function))
-            .map(LaneView::osr_diagnostics)
+            .map(|view| view.osr_diagnostics(specializations))
             .unwrap_or_default();
         write!(
             out,

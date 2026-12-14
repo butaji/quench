@@ -54,11 +54,9 @@ impl Vm {
         self.shape.embedding_record.clear();
         self.shape.function_name.clear();
         self.shape.object.reset();
-        self.invalidate_field_caches();
+        self.retire_dependency(crate::vm::specializations::SHAPE_TABLE);
         self.field.holder_hints.clear();
         self.programs.invalidate_shape_bindings();
-        self.method.caches.clear_all();
-        self.method.megamorphic.clear();
     }
 
 }

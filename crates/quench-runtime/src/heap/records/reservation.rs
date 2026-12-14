@@ -1,15 +1,10 @@
 //! A record space's address range: reserved on its first allocation, released with it.
 
 use super::{HOLE_SPAN_FACTOR, OCCUPANCY_WORD_BITS, RECORDS_PER_BLOCK, RecordId, RecordSpace};
-use std::alloc::Layout;
+use crate::heap::budget::{MetadataBudget, PAGE_BYTES_FALLBACK, TableKind};
 use std::mem::MaybeUninit;
-use std::ptr::NonNull;
 
-/// The page size assumed where the system does not report one, which is also the alignment
-/// every mapping has.
-const PAGE_BYTES_FALLBACK: usize = 4096;
-/// Each failed mapping retries with this fraction of the range it asked for.
-const RESERVE_RETRY_DIVISOR: usize = 2;
+pub(super) use crate::heap::budget::page_bytes;
 
 /// Whether a record space has its address range: reserved on its first allocation, once;
 /// a failed reservation is not retried.
@@ -20,55 +15,13 @@ pub(super) enum Reservation {
     Failed,
 }
 
-/// Maps the address range of `layout`, lazily backed. On Linux the mapping is `MAP_NORESERVE`, so
-/// the kernel's overcommit heuristic does not charge the whole range against memory: only the
-/// pages a block touches are backed. Elsewhere the global allocator stands in.
-///
-/// # Safety
-/// `layout` is nonzero-sized, and the range is released only by `unmap_range` with the same layout.
-#[cfg(target_os = "linux")]
-unsafe fn map_range(layout: Layout) -> Option<NonNull<u8>> {
-    // SAFETY: an anonymous private mapping at an address nothing else names.
-    let mapped = unsafe {
-        quench_alloc::map_anonymous(
-            layout.size(),
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_NORESERVE,
-        )
-    };
-    if mapped == libc::MAP_FAILED {
-        return None;
-    }
-    NonNull::new(mapped.cast())
-}
-
-/// # Safety
-/// `base` and `layout` are the pair `map_range` returned.
-#[cfg(target_os = "linux")]
-unsafe fn unmap_range(base: NonNull<u8>, layout: Layout) {
-    // SAFETY: the pair names a mapping `map_range` made, which no reference still uses.
-    unsafe { libc::munmap(base.as_ptr().cast(), layout.size()) };
-}
-
-/// The kernel's page size: `return_pages` ranges are whole pages of it.
-#[cfg(target_os = "linux")]
-pub(super) fn page_bytes() -> usize {
-    // SAFETY: `sysconf` reads a constant of the system.
-    usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(PAGE_BYTES_FALLBACK)
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn page_bytes() -> usize {
-    PAGE_BYTES_FALLBACK
-}
-
 /// Gives the pages of `[start, start + bytes)` back to the kernel (`MADV_DONTNEED`): they stay
 /// mapped and read back as zero, and the next write faults them in again. Elsewhere it does
 /// nothing, and the pages stay resident.
 ///
 /// # Safety
 /// `start` is page aligned, `bytes` is a multiple of the page size, and the range lies within a
-/// mapping `map_range` made. It holds no live record: no reference into it may be used until a
+/// mapping the budget made. It holds no live record: no reference into it may be used until a
 /// record is written there again.
 #[cfg(target_os = "linux")]
 pub(super) unsafe fn return_pages(start: *mut u8, bytes: usize) {
@@ -80,22 +33,6 @@ pub(super) unsafe fn return_pages(start: *mut u8, bytes: usize) {
 /// As `return_pages` (on this platform the call does nothing).
 #[cfg(not(target_os = "linux"))]
 pub(super) unsafe fn return_pages(_start: *mut u8, _bytes: usize) {}
-
-/// # Safety
-/// `layout` is nonzero-sized.
-#[cfg(not(target_os = "linux"))]
-unsafe fn map_range(layout: Layout) -> Option<NonNull<u8>> {
-    // SAFETY: the layout is nonzero-sized (`ensure_reserved`), and `unmap_range` frees it.
-    NonNull::new(unsafe { std::alloc::alloc(layout) })
-}
-
-/// # Safety
-/// `base` and `layout` are the pair `map_range` returned.
-#[cfg(not(target_os = "linux"))]
-unsafe fn unmap_range(base: NonNull<u8>, layout: Layout) {
-    // SAFETY: the pair names a block `map_range` allocated with this layout.
-    unsafe { std::alloc::dealloc(base.as_ptr(), layout) };
-}
 
 /// The fewest records a space reserves where its whole range cannot be mapped: the prototype
 /// link window (`staged::object_encoding::PROTO_RECORD_WINDOW`), which every space kept before
@@ -120,33 +57,24 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         const { assert!(std::mem::align_of::<MaybeUninit<T>>() <= PAGE_BYTES_FALLBACK) };
         const { assert!(CAPACITY < u32::MAX as usize) };
         // The whole range where the address space allows it, else half of it, and so on down to
-        // `MIN_RESERVED_RECORDS`: a process whose address space is limited (an address-space
-        // rlimit, an instrumenting tool's own map) runs with smaller spaces rather than none.
-        // A space with a hole (`HOLE`) keeps the ids past it, so it never maps less than them.
+        // `MIN_RESERVED_RECORDS` (`MetadataBudget::reserve`). A space with a hole (`HOLE`) keeps
+        // the ids past it, so it never maps less than them.
         let floor = CAPACITY.min(MIN_RESERVED_RECORDS.max(HOLE_SPAN_FACTOR * HOLE));
-        let mut records = CAPACITY;
-        let base = loop {
-            let mapped = Layout::array::<MaybeUninit<T>>(records)
-                .ok()
-                // SAFETY: the layout is the nonzero record range; `Drop` releases it with the same layout.
-                .and_then(|layout| unsafe { map_range(layout) });
-            match mapped {
-                Some(base) => break base,
-                None if records > floor => records /= RESERVE_RETRY_DIVISOR,
-                None => {
-                    self.reservation = Reservation::Failed;
-                    return false;
-                }
-            }
+        let Some(range) =
+            MetadataBudget::reserve::<MaybeUninit<T>>(TableKind::RecordSpace, CAPACITY, floor)
+        else {
+            self.reservation = Reservation::Failed;
+            return false;
         };
-        self.base = base.cast();
-        self.reserved = records;
+        self.base = range.base();
+        self.reserved = range.capacity();
         self.reservation = Reservation::Reserved;
         // The block metadata never moves either: room for every block the range can hold
         // is taken now, as address space only, and a block's pages are touched when it is
         // made. A pointer into it (`native_mark_blocks`) stays valid for the space's life.
         self.blocks
-            .reserve_exact(records.div_ceil(RECORDS_PER_BLOCK));
+            .reserve_exact(self.reserved.div_ceil(RECORDS_PER_BLOCK));
+        self.range = Some(range);
         true
     }
 }
@@ -156,8 +84,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Drop for RecordSpace<T, CAPACI
         if !self.is_reserved() {
             return;
         }
-        let layout = Layout::array::<MaybeUninit<T>>(self.reserved)
-            .expect("record-space layout was validated at reservation");
         // The cursor's unallocated run is occupied but uninitialized: its ids are not dropped.
         let cursor = self.cursor;
         for (block_index, block) in self.blocks.iter().enumerate() {
@@ -185,7 +111,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Drop for RecordSpace<T, CAPACI
                 }
             }
         }
-        // SAFETY: this range was mapped by `ensure_reserved` with this layout.
-        unsafe { unmap_range(self.base.cast(), layout) };
+        // The range is unmapped when `range` drops, after this body (`MetadataBudget`).
     }
 }

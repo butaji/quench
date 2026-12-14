@@ -1,7 +1,12 @@
 //! The interpreter's stage: every staged operation run on machine words of live memory.
 
+use super::machine::Machine;
 use super::region::Access;
+use super::wasm::Width;
+use super::wasm_concrete::ConcreteWasm;
 use super::{Stage, Table};
+use crate::wasm::conversion::ScalarConversionOperator;
+use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
 /// Bytes in a wide (16-bit) unit.
 const CONCRETE_WIDE_UNIT_BYTES: usize = 2;
@@ -72,8 +77,21 @@ impl Concrete {
 
 crate::projection!(Concrete => Concrete);
 
-impl Stage for Concrete {
+impl Machine for Concrete {
     type Word = u64;
+
+    #[inline(always)]
+    fn operate(&mut self, operator: IntegerBinary, width: Width, left: u64, right: u64) -> u64 {
+        ConcreteWasm.operate(operator, width, left, right)
+    }
+
+    #[inline(always)]
+    fn convert(&mut self, operator: ScalarConversionOperator, value: u64) -> u64 {
+        ConcreteWasm.convert(operator, value)
+    }
+}
+
+impl Stage for Concrete {
     type Proof = ();
     type Cond = bool;
     type Miss = ();

@@ -12,12 +12,12 @@ pub fn chain_reads(
     receiver: Register,
     cache: u16,
     scratch: Register,
-) -> Vec<ChainRead> {
+) -> Result<Vec<ChainRead>, Refusal> {
     let Some(reads) = layout.reads else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     if layout.homes.place(receiver) != Place::Mem {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let row = HeapRow {
         heap: Heap::Held,
@@ -28,28 +28,32 @@ pub fn chain_reads(
     };
     reads(cache)
         .into_iter()
-        .filter_map(|load| chain_read(load, receiver, scratch, row))
+        .map(|load| chain_read(load, receiver, scratch, row))
+        .filter_map(Result::transpose)
         .take(crate::compiled::tier_policy::POLYMORPHISM)
         .collect()
 }
 
 /// The chain read one native field load answers for a method call's receiver, where the load names a
-/// holder and an inherited value of a chain (`chain_reads`).
+/// holder and an inherited value of a chain (`chain_reads`). A load that names none is no entry (`None`);
+/// a stencil the library lacks refuses the region.
 fn chain_read(
     load: NativeFieldLoad,
     receiver: Register,
     scratch: Register,
     row: HeapRow,
-) -> Option<ChainRead> {
-    let (holder, inherited) = (load.holder?, load.inherited?);
-    let ([(link, value)], Some(chain)) = (inherited.values(), inherited.chains().next()) else {
-        return None;
+) -> Result<Option<ChainRead>, Refusal> {
+    let (Some(holder), Some(inherited)) = (load.holder, load.inherited) else {
+        return Ok(None);
     };
-    if load.function_shape {
-        return None;
-    }
+    let ([(link, value)], Some(chain)) = (inherited.values(), inherited.chains().next()) else {
+        return Ok(None);
+    };
+    let Some(shape) = load.shape().filter(|_| !load.function_shape) else {
+        return Ok(None);
+    };
     let folded = Folded {
-        shape: load.shape()?,
+        shape,
         link: *link,
         holder,
         depth: chain.depth,
@@ -57,12 +61,12 @@ fn chain_read(
     let object = (u64::from(scratch) * SLOT)
         | ((u64::from(receiver) * SLOT) << numeric::site_bits::SITE_OBJECT_AT);
     let holes = padded_holes([object, folded.word(), value.to_bits(), 0, 0]);
-    Some(ChainRead {
+    Ok(Some(ChainRead {
         callee: value.to_bits(),
         holder,
-        stencil: base_rows::stencil(row).ok()?,
+        stencil: base_rows::stencil(row)?,
         holes,
-    })
+    }))
 }
 
 /// The site read of a method call's callee (`call_plan::Method`): the field cache entry `cache` answers for the

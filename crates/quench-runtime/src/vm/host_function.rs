@@ -148,6 +148,12 @@ impl Vm {
         name_override: Option<&str>,
     ) -> Value {
         let environment = self.host_function_environment(id, data, constructible);
+        if !constructible
+            && name_override.is_none()
+            && self.execution.host_statics.callback_surface == crate::CallbackSurface::Opaque
+        {
+            return self.native_with_env(Native::HostFunction, environment);
+        }
         self.named_native_function(
             Native::HostFunction,
             environment,

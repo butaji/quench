@@ -89,6 +89,40 @@ const FUSED_CHAIN_COUNT: usize = with_fused_chains!(count_fused_chains);
 /// (the record's raw mask, `staged::raw_bit`).
 pub const FUSED_CHAINS: [[u16; 4]; FUSED_CHAIN_COUNT] = with_fused_chains!(build_fused_chains);
 
+/// The family of chain `chain`, derived from its head row as `fusion_family` derives a pair's: `FUSED_WINDOW`
+/// where `window_head` holds, else `FUSED_PLAIN` (a chain has no raw family, its links are boxed or raw by row).
+pub const fn chain_family(chain: [u16; 4]) -> u8 {
+    if window_head(row_op(chain[0])) { FUSED_WINDOW } else { FUSED_PLAIN }
+}
+
+/// How many `FUSED_CHAINS` entries have family `family` (`chain_family`).
+pub const fn chain_family_count(family: u8) -> usize {
+    let mut count = 0;
+    let mut chain = 0;
+    while chain < FUSED_CHAIN_COUNT {
+        if chain_family(FUSED_CHAINS[chain]) == family {
+            count += 1;
+        }
+        chain += 1;
+    }
+    count
+}
+
+/// The `FUSED_CHAINS` indices of the entries with family `family`, in table order (`N` is `chain_family_count`).
+pub const fn chain_family_indices<const N: usize>(family: u8) -> [usize; N] {
+    let mut indices = [0; N];
+    let mut chain = 0;
+    let mut found = 0;
+    while chain < FUSED_CHAIN_COUNT {
+        if chain_family(FUSED_CHAINS[chain]) == family {
+            indices[found] = chain;
+            found += 1;
+        }
+        chain += 1;
+    }
+    indices
+}
+
 /// Whether every `FUSED_ROWS` pair and `FUSED_CHAINS` chain joins rows of one representation
 /// (`raw_representation`): a raw word is not a boxed value, so no fused record mixes them.
 /// The links a fused chain's record holds: `FUSED_CHAINS` rows and `chain` arguments are this long.

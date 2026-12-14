@@ -13,8 +13,8 @@ use quench_runtime::staged::call_activation::step_entry_of;
 /// helper that observes activations (`materialize_running_leaf_in_lane`), make the activation the
 /// push would have made, in the room the run reserved for it (`CALLEE_ACTIVATION_PENDING`),
 /// and resume as the body's prologue would (`body_concluded_in_lane`). `None`, which changes
-/// nothing, where the body does not run: the lane cannot make the activations a leave inside
-/// its inlined calls would (`body_admits_in_lane`).
+/// nothing, where the body does not run: the stack has no room for the body's recovery demand
+/// (`body_entry`'s `room_fits`), so the lane cannot make the activations a leave inside its inlined calls would.
 #[inline(never)]
 pub(super) fn enter_cell_body_in_lane(
     cx: *mut LaneContext,
@@ -28,8 +28,9 @@ pub(super) fn enter_cell_body_in_lane(
 ) -> Option<Resumed> {
     // SAFETY: the program store keeps a derived view alive with its program.
     let own = unsafe { &*target.view };
-    let window = admit_cell_window(cx, method, target, passed, argc)?;
-    begin_cell_leaf_in_lane(cx, ip, r, target, argc, this, window);
+    let (window, receiver) = enter_body_in_lane(cx, r, ip, target, method, passed, argc, this)?;
+    begin_cell_leaf_in_lane(cx, target, window, this);
+    let receiver = entered_receiver_in_lane(cx, own.binds_this(), receiver);
     // Only a body that names direct callees reads whether the run may make them (`BodyRun::direct_calls`).
     let direct_calls = method.calls.binds_frames() && direct_calls_in_lane(cx);
     let materialized =
@@ -37,40 +38,23 @@ pub(super) fn enter_cell_body_in_lane(
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
     }
-    let run = cell_body_run(cx, method, window, target, own, direct_calls, materialized);
+    let run = cell_body_run(cx, method, window, target, direct_calls, materialized, receiver);
     let exit = unsafe { vm(cx) }.run_lane_body(&run);
     let ended = cell_body_ended_in_lane(cx, window, own, target.function, method, exit);
     Some(ended)
 }
 
-/// The window of the plain call of `target` that `enter_cell_body_in_lane` runs its body on, with
-/// the `argc` values at `passed` as its parameters; `None`, which leaves the stack as it found it,
-/// where the lane cannot make the activations a leave inside the body's inlined calls would.
-fn admit_cell_window(
-    cx: *mut LaneContext,
-    method: &crate::compiled::LaneMethod,
-    target: &ScriptCallTarget,
-    passed: *const Value,
-    argc: u16,
-) -> Option<Registers> {
-    let window = fill_window_in_lane(unsafe { vm(cx) }, target, passed, argc);
-    if body_admits_in_lane(cx, method, CALLEE_ACTIVATION_PENDING) {
-        return Some(window);
-    }
-    // SAFETY: the window starts at the stack's top, which the fill moved.
-    unsafe { vm(cx).lane_stack.values.set_top(window.0) };
-    None
-}
-
-/// The run of `method`'s body over the activation `window` of `target` (`enter_cell_body_in_lane`).
+/// The run of `method`'s body over the activation `window` of `target` (`enter_cell_body_in_lane`),
+/// with the receiver `receiver` it was entered with.
+#[allow(clippy::too_many_arguments)]
 fn cell_body_run<'a>(
     cx: *mut LaneContext,
     method: &'a crate::compiled::LaneMethod,
     window: Registers,
     target: &ScriptCallTarget,
-    own: &LaneView,
     direct_calls: bool,
     materialized: bool,
+    receiver: Value,
 ) -> crate::compiled::BodyRun<'a> {
     crate::compiled::BodyRun {
         method,
@@ -78,7 +62,7 @@ fn cell_body_run<'a>(
         program: unsafe { (*cx).program },
         residual: unsafe { &*(*cx).code },
         registers: window.0,
-        receiver: entry_receiver_in_lane(cx, own.binds_this()),
+        receiver,
         captures: capture_reads(target.capture),
         lane_context: cx.cast(),
         pending: if materialized {
@@ -91,19 +75,12 @@ fn cell_body_run<'a>(
     }
 }
 
-/// Makes the call of `target` the context's running leaf (`CONTEXT_LEAF`), which holds what its
-/// activation would (`materialize_leaf_in_lane`): the callee's receiver, environment, captures,
-/// registers and records are the context's, the caller's are the leaf's; the entry is counted.
+/// Makes the call of `target` the context's running leaf on `window` (`CONTEXT_LEAF`), which holds what its
+/// activation would (`materialize_leaf_in_lane`), as the row `body_entry` wrote its words: the entry is
+/// counted and the tier records it; the receiver is noted, the leaf has no caller program, and the
+/// context runs in the callee's window and records.
 #[inline(always)]
-pub(super) fn begin_cell_leaf_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    r: Registers,
-    target: &ScriptCallTarget,
-    argc: u16,
-    this: Value,
-    window: Registers,
-) {
+fn begin_cell_leaf_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget, window: Registers, this: Value) {
     unsafe { vm(cx) }
         .programs
         .record_js_jit_lane_entry(target.program(), target.function);
@@ -112,22 +89,10 @@ pub(super) fn begin_cell_leaf_in_lane(
         .tier_events()
         .record(Event::CellCrossed);
     // SAFETY: the running lane's context, and the callee's view outlives its program.
-    // The staged leaf row (`call_leaf::enter_leaf`) writes the record, the receiver and the
-    // environment, all the callee's in `CONTEXT_LEAF`.
     unsafe {
-        lane_enter_leaf(
-            cx,
-            leaf_calls::FilledWindow,
-            window,
-            ip,
-            r,
-            target,
-            CONTEXT_LEAF,
-            argc,
-            this,
-            None,
-            false,
-        );
+        note_lane_this(vm(cx), this, || (*target.view).this_rows);
+        (*cx).leaf.caller_program = None;
+        enter_callee_frame(cx, target, window);
     }
 }
 

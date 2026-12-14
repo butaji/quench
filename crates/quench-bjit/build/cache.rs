@@ -4,6 +4,7 @@
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -30,6 +31,9 @@ const UTF8_TWO_BYTES: usize = 2;
 const UTF8_THREE_BYTES: usize = 3;
 const UTF8_FOUR_BYTES: usize = 4;
 
+/// Hex digits in one FNV-128 digest.
+const DIGEST_WIDTH: usize = 32;
+
 /// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
 /// two different inputs never share a key in practice.
 #[derive(Clone, Copy)]
@@ -51,43 +55,195 @@ impl Fnv {
 
     /// `bytes` with its length first, so the concatenation of two fields is not ambiguous.
     fn field(&mut self, bytes: &[u8]) {
-        self.bytes(&(bytes.len() as u64).to_le_bytes());
-        self.bytes(bytes);
+        self.fragments(&[bytes]);
+    }
+
+    /// The entire sequence is one field, independent of how it was split.
+    fn fragments(&mut self, parts: &[impl AsRef<[u8]>]) {
+        let length: usize = parts.iter().map(|part| part.as_ref().len()).sum();
+        self.bytes(&(length as u64).to_le_bytes());
+        for part in parts {
+            self.bytes(part.as_ref());
+        }
     }
 }
 
 /// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
-pub fn object_key(rustc: &Path, args: &[String], closure: &str) -> String {
+pub fn object_key(rustc: &Path, args: &[String], closure: &[&str]) -> String {
     let mut hash = Fnv::new();
     hash.field(rustc.as_os_str().as_encoded_bytes());
-    hash.field(&toolchain(rustc));
+    hash.field(toolchain(rustc));
     hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
     for arg in args {
         hash.field(arg.as_bytes());
     }
-    hash.field(closure.as_bytes());
-    format!("{:032x}", hash.0)
+    hash.fragments(closure);
+    format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
-/// The digest of the inputs every shard key is made of at once: the toolchain, the target, the arguments of each
-/// variant's shard command, and the contents of every file in `files` (`inputs_key` in `build.rs`).
-pub fn inputs_key(rustc: &Path, args: &[String], files: &[PathBuf]) -> String {
-    let mut hash = Fnv::new();
-    hash.field(rustc.as_os_str().as_encoded_bytes());
-    hash.field(&toolchain(rustc));
-    hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
-    for arg in args {
-        hash.field(arg.as_bytes());
-    }
-    for file in files {
-        hash.field(file.as_os_str().as_encoded_bytes());
-        let bytes = fs::read(file).unwrap_or_default();
-        match file.extension().and_then(|extension| extension.to_str()) {
-            Some("rs") => hash.field(&tokens(&bytes)),
-            _ => hash.field(&bytes),
+/// Shared within one build. Source discovery needs exact bytes, while object
+/// reuse ignores comments and spacing. Both projections read the same file.
+pub(super) struct Sources {
+    start: std::time::SystemTime,
+    files: BTreeMap<PathBuf, Source>,
+}
+
+struct Source {
+    raw: Fnv,
+    normalized: Vec<u8>,
+}
+
+impl Sources {
+    pub(super) fn new() -> Self {
+        Self {
+            start: std::time::SystemTime::now(),
+            files: BTreeMap::new(),
         }
     }
-    format!("{:032x}", hash.0)
+
+    /// Never persist a dependency graph for a moving source tree.
+    pub(super) fn stable(&self, sources: &BTreeSet<PathBuf>) -> bool {
+        sources.iter().all(|path| {
+            path.metadata()
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|time| time < self.start)
+        })
+    }
+
+    fn read(&mut self, path: &Path) -> std::io::Result<&Source> {
+        use std::collections::btree_map::Entry;
+        Ok(match self.files.entry(path.to_owned()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let bytes = fs::read(path)?;
+                let mut raw = Fnv::new();
+                raw.field(&bytes);
+                entry.insert(Source {
+                    raw,
+                    normalized: normalize(path, bytes),
+                })
+            }
+        })
+    }
+
+    pub(super) fn add(&mut self, inputs: &mut Inputs, path: &Path) {
+        let file = self
+            .read(path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        inputs.field(path, &file.normalized);
+    }
+
+    /// Bind the dependency rule itself, including the generated files rustc
+    /// read. A missing or renamed input invalidates the previous rule.
+    pub(super) fn dependencies(
+        &mut self,
+        rule: &str,
+        files: &BTreeSet<PathBuf>,
+        generated: &[(&str, PathBuf)],
+    ) -> Option<Inputs> {
+        let mut inputs = Inputs::new();
+        inputs.0.field(rule.as_bytes());
+        for (name, path) in generated {
+            inputs.field(path, name.as_bytes());
+        }
+        for path in files.iter().chain(generated.iter().map(|(_, path)| path)) {
+            inputs.field(path, &self.read(path).ok()?.raw.0.to_le_bytes());
+        }
+        Some(inputs)
+    }
+}
+
+fn normalize(path: &Path, bytes: Vec<u8>) -> Vec<u8> {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some("rs") => tokens(&bytes),
+        _ => bytes,
+    }
+}
+
+/// Copy the family digest before appending a shard's two generated sources.
+/// This local fingerprint only decides whether to repeat IR discovery. Object
+/// identity still comes from the reachable IR and the actual rustc invocation.
+#[derive(Clone, Copy)]
+pub(super) struct Inputs(Fnv);
+
+impl Inputs {
+    pub(super) fn new() -> Self {
+        Self(Fnv::new())
+    }
+
+    fn field(&mut self, file: &Path, bytes: &[u8]) {
+        self.0.field(file.as_os_str().as_encoded_bytes());
+        self.0.field(bytes);
+    }
+
+    pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
+        let Self(Fnv(hash)) = self;
+        object_key(rustc, args, &[&format!("{hash:0DIGEST_WIDTH$x}")])
+    }
+}
+
+/// The last two input-to-object mappings cover an experiment and its rollback.
+/// Each line stands alone so an interrupted write can only lose cache hits.
+pub(super) struct History {
+    current: Option<Stamp>,
+    previous: Option<Stamp>,
+}
+
+struct Stamp {
+    inputs: String,
+    key: String,
+}
+
+impl Stamp {
+    fn parse(line: &str) -> Option<Self> {
+        let (inputs, key) = line.split_once(' ')?;
+        let digest = |s: &str| s.len() == DIGEST_WIDTH && s.bytes().all(|b| b.is_ascii_hexdigit());
+        (digest(inputs) && digest(key)).then(|| Self {
+            inputs: inputs.into(),
+            key: key.into(),
+        })
+    }
+}
+
+impl History {
+    pub(super) fn read(text: &str) -> Self {
+        let mut lines = text.lines().filter_map(Stamp::parse);
+        Self {
+            current: lines.next(),
+            previous: lines.next(),
+        }
+    }
+
+    pub(super) fn lookup(&self, inputs: &str) -> Option<&str> {
+        self.current
+            .iter()
+            .chain(&self.previous)
+            .find(|stamp| stamp.inputs == inputs)
+            .map(|stamp| stamp.key.as_str())
+    }
+
+    /// Keep the displaced object live even on a warm build. A hit on the
+    /// previous version promotes it, so the next edit evicts the older one.
+    pub(super) fn record(
+        &self,
+        inputs: &str,
+        key: &str,
+        write: impl FnOnce(String),
+    ) -> Option<&str> {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|stamp| stamp.inputs == inputs)
+        {
+            return self.previous.as_ref().map(|stamp| stamp.key.as_str());
+        }
+        let mut text = format!("{inputs} {key}");
+        if let Some(old) = &self.current {
+            text.push_str(&format!("\n{} {}", old.inputs, old.key));
+        }
+        write(text);
+        self.current.as_ref().map(|stamp| stamp.key.as_str())
+    }
 }
 
 /// A Rust source's tokens as text: its comments and runs of whitespace each one space, its literals as written. A
@@ -96,25 +252,35 @@ pub fn inputs_key(rustc: &Path, args: &[String], files: &[PathBuf]) -> String {
 /// the digest, as it was, and no shard's IR is emitted again.
 pub fn tokens(source: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(source.len());
-    let mut at = 0;
+    let (mut start, mut at) = (0, 0);
     while at < source.len() {
-        let rest = &source[at..];
-        let skipped = comment(rest).or_else(|| rest[0].is_ascii_whitespace().then_some(1));
-        if let Some(width) = skipped {
-            if out.last().is_some_and(|last| *last != b' ') {
-                out.push(b' ');
+        let skip = match source[at] {
+            b'/' => comment(&source[at..]),
+            b'"' | b'\'' | b'r' => {
+                at += literal(source, at).unwrap_or(1);
+                continue;
             }
+            byte => byte.is_ascii_whitespace().then_some(1),
+        };
+        if let Some(width) = skip {
+            append_run(&mut out, &source[start..at]);
             at += width;
-            continue;
+            start = at;
+        } else {
+            at += 1;
         }
-        let width = literal(source, at).unwrap_or(1);
-        out.extend_from_slice(&source[at..at + width]);
-        at += width;
     }
-    while out.last() == Some(&b' ') {
-        out.pop();
-    }
+    append_run(&mut out, &source[start..]);
     out
+}
+
+fn append_run(out: &mut Vec<u8>, run: &[u8]) {
+    if !run.is_empty() {
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        out.extend_from_slice(run);
+    }
 }
 
 /// The width of the comment `text` starts with: a line comment through its line, a block comment through its
@@ -207,7 +373,7 @@ fn raw(text: &[u8]) -> Option<usize> {
 }
 
 /// `rustc -vV`, read once.
-fn toolchain(rustc: &Path) -> Vec<u8> {
+fn toolchain(rustc: &Path) -> &'static [u8] {
     static VERSION: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     VERSION
         .get_or_init(|| {
@@ -217,5 +383,112 @@ fn toolchain(rustc: &Path) -> Vec<u8> {
                 .map(|output| output.stdout)
                 .unwrap_or_default()
         })
-        .clone()
+        .as_slice()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_field_is_independent_of_fragment_boundaries() {
+        let mut whole = Fnv::new();
+        whole.field("row λ".as_bytes());
+        let mut parts = Fnv::new();
+        parts.fragments(&["row", "", " ", "λ"]);
+        assert_eq!(whole.0, parts.0);
+        let mut separate = Fnv::new();
+        separate.field(b"row");
+        separate.field(" λ".as_bytes());
+        assert_ne!(whole.0, separate.0);
+    }
+
+    #[test]
+    fn shard_keys_require_a_complete_matching_stamp() {
+        let input = "a".repeat(DIGEST_WIDTH);
+        let key = "b".repeat(DIGEST_WIDTH);
+        assert_eq!(
+            History::read(&format!("{input} {key}")).lookup(&input),
+            Some(key.as_str())
+        );
+        for stamp in [
+            key.clone(),
+            format!("{input} "),
+            format!("{input} 12"),
+            format!("{input} {}", "z".repeat(DIGEST_WIDTH)),
+            format!("{key} {key}"),
+        ] {
+            assert_eq!(History::read(&stamp).lookup(&input), None);
+        }
+    }
+
+    #[test]
+    fn rollback_promotes_the_previous_object_and_bounds_retention() {
+        let mut text = String::new();
+        for (input, hit, retained) in [
+            (1, false, None),
+            (2, false, Some(1)),
+            (2, true, Some(1)),
+            (1, true, Some(2)),
+            (3, false, Some(1)),
+            (2, false, Some(3)),
+        ] {
+            let history = History::read(&text);
+            let inputs = format!("{input:0DIGEST_WIDTH$x}");
+            let key = format!("{:0DIGEST_WIDTH$x}", input + 10);
+            assert_eq!(history.lookup(&inputs), hit.then_some(key.as_str()));
+            let old = history.record(&inputs, &key, |next| text = next);
+            assert_eq!(
+                old,
+                retained
+                    .map(|n| format!("{:0DIGEST_WIDTH$x}", n + 10))
+                    .as_deref()
+            );
+            assert!(text.lines().count() <= 2);
+        }
+    }
+
+    #[test]
+    fn discovery_binds_raw_source_and_generated_inputs() {
+        let path = std::env::temp_dir().join(format!("quench-input-{}.rs", std::process::id()));
+        let digest = |text, rule: &str, name: &str| {
+            fs::write(&path, text).unwrap();
+            let mut files = Sources::new();
+            let mut shard = Inputs::new();
+            files.add(&mut shard, &path);
+            let deps = files
+                .dependencies(rule, &BTreeSet::new(), &[(name, path.clone())])
+                .unwrap();
+            (shard.0.0, deps.0.0)
+        };
+        let (shard, graph) = digest("a", "rule", "instances");
+        let (same, changed) = digest("a // comment", "rule", "instances");
+        assert_eq!(shard, same);
+        assert_ne!(graph, changed);
+        assert_ne!(graph, digest("a", "changed", "instances").1);
+        assert_ne!(graph, digest("a", "rule", "calls").1);
+        fs::remove_file(&path).unwrap();
+        assert!(
+            Sources::new()
+                .dependencies("rule", &BTreeSet::from([path]), &[])
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn generated_inputs_and_flags_distinguish_siblings() {
+        let compiler = Path::new("rustc");
+        let mut family = Inputs::new();
+        let mut files = Sources::new();
+        files.add(&mut family, Path::new(file!()));
+        let mut left = family;
+        files.add(&mut left, Path::new(file!()));
+        let key = left.fingerprint(compiler, &[]);
+        assert_ne!(key, family.fingerprint(compiler, &[]));
+        assert_ne!(
+            key,
+            left.fingerprint(compiler, &["--cfg=fixed_rows".into()])
+        );
+        assert_eq!(key, left.fingerprint(compiler, &[]));
+    }
 }

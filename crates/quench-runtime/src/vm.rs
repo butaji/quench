@@ -71,7 +71,7 @@ use crate::bytecode::{
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
 };
 use crate::heap::{
-    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
+    CallSiteLocation, CallSiteName, CallSiteRecord, Cell, FunctionKind,
     FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
     IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
     WeakHandle,
@@ -374,6 +374,14 @@ pub(crate) use module_state::ModuleState;
 #[path = "vm/reuse_slots.rs"]
 mod reuse_slots;
 pub(crate) use reuse_slots::ReuseSlots;
+
+/// The `QUENCH_TRACE=js-jit` report reads the memo of loop regions, which the VM owns beside its programs, so
+/// it prints here as the VM drops, before its fields do.
+impl Drop for Vm {
+    fn drop(&mut self) {
+        self.programs.report_js_jit(&self.specializations.borrow());
+    }
+}
 
 #[quench_macros::test_visible]
 pub struct Vm {

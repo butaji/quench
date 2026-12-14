@@ -106,7 +106,7 @@ fn array_element<S: Stage>(
 }
 
 /// Element `index` of the backing whose first value is `values` and whose flagged length word
-/// is `length` (`ENCODED_LEN`, `ORIGIN_ONE_SHIFT`): an encoded backing's decoded, a wide one's
+/// is `length` (`ENCODED_LEN`, `Origin`): an encoded backing's decoded, a wide one's
 /// at its slot past the origin.
 #[inline(always)]
 fn backed_element<S: Stage>(
@@ -116,7 +116,7 @@ fn backed_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{ENCODED_LEN, LEN_FLAGS_MASK, ORIGIN_ONE_SHIFT};
+    use crate::heap::{ENCODED_LEN, LEN_FLAGS_MASK, Origin};
     let flags = stage.and_imm(length, u64::from(ENCODED_LEN));
     let encoded = stage.ne_imm(flags, 0u32);
     stage.choose_leaving(
@@ -125,7 +125,7 @@ fn backed_element<S: Stage>(
         |stage| inline_backing::encoded_element(stage, values, length, index, miss),
         #[inline(always)]
         |stage| {
-            let shifted = stage.shr_imm(length, ORIGIN_ONE_SHIFT);
+            let shifted = stage.shr_imm(length, Origin::header_shift());
             let origin = stage.and_imm(shifted, 1u32);
             let slot = stage.sub(index, origin);
             let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
@@ -247,9 +247,7 @@ pub fn plain_array_of<S: Stage>(
     link: u32,
     miss: S::Miss,
 ) -> Option<()> {
-    let edge = super::super::FactEdge::core_check_debt();
-    let record =
-        super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?.record();
+    let record = guarded_array_record(stage, record_base, base, miss)?;
     let object = stage.add_imm(
         record,
         crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64,
@@ -367,15 +365,7 @@ pub(super) fn writable_array_backing<S: Stage>(
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let edge = super::super::FactEdge::core_check_debt();
-    let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
-    let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);
-    // The length word keeps its flags: `prove_view` reads the backing's form from them.
-    let length = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ARRAY.header_length_offset as i32,
-    );
+    let (record, header, length) = plain_array_parts(stage, record_base, base, miss)?;
     owned_unfrozen(stage, record, header, miss)?;
     let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
     Some(Backing {
@@ -426,18 +416,30 @@ pub fn array_length<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    let (_, _, length) = plain_array_parts(stage, record_base, base, miss)?;
+    // A narrow or double backing flags its length's top bits (capacities stay below them): the
+    // count is the word without them, as the interpreter reads it.
+    let length = stage.and_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
+    super::super::value::length_value(stage, length, miss)
+}
+
+/// Prove the plain backing once and carry its flagged length with the header.
+#[inline(always)]
+fn plain_array_parts<S: Stage>(
+    stage: &mut S,
+    record_base: S::Word,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word, S::Word)> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    // Only an array without extras takes this read (`ArrayRecord::plain_header`).
     let edge = super::super::FactEdge::core_check_debt();
-    let header = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?
-        .plain_header(stage, miss, &edge)?;
+    let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
+    let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);
+    // The length word keeps its flags: `prove_view` reads the backing's form from them.
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
         ARRAY.header_length_offset as i32,
     );
-    // A narrow or double backing flags its length's top bits (capacities stay below them): the
-    // count is the word without them, as the interpreter reads it.
-    let length = stage.and_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
-    super::super::value::length_value(stage, length, miss)
+    Some((record, header, length))
 }

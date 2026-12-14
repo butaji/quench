@@ -15,12 +15,12 @@ use std::cell::RefCell;
 
 /// What a fact read from the program text rests on: it never changes.
 pub(super) const PROGRAM_TEXT: Dep = Dep::global(Global::ProgramText);
-/// What a form the solver's speculative operand kinds chose rests on (`IntKinds`, `BindingTime::Stable`).
-pub(super) const OPERAND_KINDS: Dep = Dep::global(Global::OperandKinds);
+/// What a form the solver's speculative operand kinds chose rests on (`IntKinds`, a `Stable` int32 fact).
+pub(super) const OPERAND_KINDS: Dep = quench_runtime::staged::region_facts::OPERAND_KINDS;
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
 pub(super) const LAYOUT_FORMS: Dep = Dep::global(Global::LayoutForms);
 /// What a site's operand feedback (the kinds its int32 row declined) rests on: the feedback byte, which only gains bits.
-pub(crate) const OPERAND_FEEDBACK: Dep = Dep::global(Global::OperandFeedback);
+pub(crate) use quench_runtime::vm::specializations::OPERAND_FEEDBACK;
 
 /// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened`).
 const ACC_SHIFT: u32 = u8::BITS;
@@ -112,6 +112,31 @@ impl Projection for Quickening {
 pub(super) struct FieldSite {
     cx: *mut LaneContext,
     pc: usize,
+}
+
+impl FieldSite {
+    /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
+    /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
+    pub(super) fn publish_shape(self, shape: u32) -> bool {
+        self.publish(Dep::shape(shape), SiteFact::Shape(shape), Observed::Shape(shape))
+    }
+
+    /// Publishes the site's target fact (`SiteFact::Target`) naming hint entry `index`, for a hint whose encoding is
+    /// no shape (`INHERITED_HINT`, `HOLDER_HINT`, ...). It rests on the program text, so only the meta assumptions
+    /// (`META_ASSUMPTIONS`) retire it.
+    pub(super) fn publish_target(self, index: u32) -> bool {
+        self.publish(PROGRAM_TEXT, SiteFact::Target(index), Observed::Target(index))
+    }
+
+    fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {
+        // SAFETY: the context's VM outlives the lane run.
+        let vm = unsafe { &*(*self.cx).vm };
+        let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(self.cx));
+        let Some(specialization) = edge.observe(self.pc, dependency, fact, seen) else {
+            return false;
+        };
+        vm.specializations().borrow_mut().publish_fact(&specialization)
+    }
 }
 
 /// The field site of the record at `ip` of the running lane's function (`cx`): its pc from the view's first record.

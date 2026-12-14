@@ -4,6 +4,9 @@ use quench_runtime::staged::abstract_flow::{Count, Solved};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Effect, Slot};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::{self, DecodeContext, abstract_program};
+use quench_runtime::{ValueType, typed_ir::Type};
+
+const NIL: Type = Type::language(ValueType::Undefined);
 
 fn project(source: &str) -> Vec<Option<Solved>> {
     let program = compiler::compile_chunk(source.as_bytes(), "returns.lua").unwrap();
@@ -39,9 +42,25 @@ fn zero_results_drop_the_last_register_and_one_nil_keeps_it() {
              local function g(a,b) return a end
              g('prefix', f())"
         ));
-        assert_eq!(bodies[1].as_ref().unwrap().count, count);
+        let callee = bodies[1].as_ref().unwrap();
+        assert_eq!(callee.count, count);
+        assert_eq!(callee.returned.ty, NIL);
+        let root = bodies[0].as_ref().unwrap();
+        assert_eq!(root.returned.ty, callee.returned.ty);
         assert_eq!(applied(&bodies), [expected]);
     }
+}
+
+#[test]
+fn specialized_callees_keep_zero_returns_and_the_reserved_nil_word() {
+    let bodies = project("local function emit(value) print(value) end emit('a') emit('b')");
+    let mut versions = 0;
+    for body in bodies.iter().flatten() {
+        assert_eq!(body.count, Count::Zero);
+        assert_eq!(body.returned.ty, NIL);
+        versions += usize::from(body.source == 1);
+    }
+    assert_eq!(versions, 2);
 }
 
 #[test]
@@ -208,10 +227,7 @@ fn installed_bodies_forward_the_rest_window_after_fixed_arguments() {
             .find(|body| body.source == 1)
             .unwrap();
         assert_eq!(key.count, Count::One);
-        assert_eq!(
-            key.returned.ty,
-            quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::String)
-        );
+        assert_eq!(key.returned.ty, Type::language(ValueType::String));
     }
 }
 
@@ -248,7 +264,6 @@ fn a_closure_captures_initialization_but_still_observes_later_writes() {
 
 #[test]
 fn sequence_length_preserves_private_fields_and_respects_hooks() {
-    use quench_runtime::typed_ir::Type;
     for operand in ["{}", "'hello'", "{label = 'ok'}"] {
         let bodies = project(&format!("local t = {operand} return #t"));
         assert_eq!(bodies[0].as_ref().unwrap().returned.ty, Type::NUMBER);
@@ -272,7 +287,6 @@ fn sequence_length_preserves_private_fields_and_respects_hooks() {
 
 #[test]
 fn sequence_concat_only_shares_compatible_number_spellings() {
-    use quench_runtime::{ValueType, typed_ir::Type};
     for (rhs, shared) in [("'b'", true), ("12", true), ("1.5", false)] {
         let bodies = project(&format!("local x = {rhs} return 'a' .. x"));
         let entry = bodies[0].as_ref().unwrap();
@@ -304,22 +318,15 @@ fn an_optional_inherited_method_keeps_its_target_without_a_direct_call() {
 
 #[test]
 fn typed_keys_stop_at_the_table_and_distinguish_numeric_spellings() {
-    use quench_runtime::{ValueType, typed_ir::Type};
     let bodies = project("local t = {} t[1] = 7 t['1'] = 'text' return t['1']");
     let entry = bodies[0].as_ref().unwrap();
     assert_eq!(entry.returned.ty, Type::language(ValueType::String));
     for key in ["length", "map", "toString"] {
         let bodies = project(&format!("local t = {{}} return t.{key}"));
-        assert_eq!(
-            bodies[0].as_ref().unwrap().returned.ty,
-            Type::language(ValueType::Undefined)
-        );
+        assert_eq!(bodies[0].as_ref().unwrap().returned.ty, NIL);
     }
     let bodies = project("local t = {} t[1] = 7 return t[arg[1]]");
-    assert_eq!(
-        bodies[0].as_ref().unwrap().returned.ty,
-        Type::NUMBER.join(Type::language(ValueType::Undefined))
-    );
+    assert_eq!(bodies[0].as_ref().unwrap().returned.ty, Type::NUMBER.join(NIL));
 }
 
 #[test]
@@ -383,10 +390,7 @@ fn missing_second_results_never_reuse_an_earlier_extra() {
              local x,y = b()
              return y"
         ));
-        assert_eq!(
-            bodies[0].as_ref().unwrap().returned.ty,
-            quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Undefined)
-        );
+        assert_eq!(bodies[0].as_ref().unwrap().returned.ty, NIL);
     }
 }
 

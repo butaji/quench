@@ -5,6 +5,7 @@ resolver = "2"
 # rebuild the oxc, regexp and runtime graph under a second feature set.
 exclude = ["vendor/oxc-parser", "vendor/oxc-regular-expression", "vendor/iana-time-zone"]
 members = [
+    "crates/quench-replay",
     "crates/quench-emit",
     "quench-bench",
     "crates/quench-gate",
@@ -57,6 +58,7 @@ default-members = [
     "crates/quench-stencils",
     "crates/quench-alloc",
     "crates/quench-regexp",
+    "crates/quench-replay",
     "crates/quench-intl",
     "crates/quench-temporal",
     "crates/quench-test262",

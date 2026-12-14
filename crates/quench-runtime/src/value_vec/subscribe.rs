@@ -36,11 +36,14 @@ impl ValueArena {
 
     /// The slot owner `dependency` now describes, or `None` where its observation changed.
     fn admits_slot_dependency(&self, dependency: SlotDependency) -> Option<u32> {
-        let SlotDependency { shape, slot, ty } = dependency;
+        let SlotDependency {
+            shape,
+            slot,
+            ty,
+            layout,
+        } = dependency;
         let slot = usize::from(slot);
-        (self.tracking
-            && slot < self.shape_length(shape)
-            && self.slot_observation(shape, slot).ty() == ty)
-            .then(|| self.slot_owner(shape, slot))
+        let observed = self.tracked_slot(shape, slot)?;
+        (observed.ty() == ty && observed.layout() == layout).then(|| self.slot_owner(shape, slot))
     }
 }

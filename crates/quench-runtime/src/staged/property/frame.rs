@@ -40,6 +40,11 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// The register converted to an int32-or-absent field word.
+    fn stored_optional(&mut self, _stage: &mut S, _register: Register) -> Option<S::Word> {
+        None
+    }
+
     /// The bound `this` a field access names; a frame whose entry proved it bound answers it
     /// without the test. An unbound `this` leaves at `miss`.
     #[inline(always)]

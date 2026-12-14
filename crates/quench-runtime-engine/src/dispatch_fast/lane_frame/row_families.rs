@@ -8,6 +8,9 @@ mod value;
 use value::*;
 
 /// `row_frame` before its accumulated register.
+///
+/// The families are tried as plain `if let` steps, not an `Option::or_else` chain: a closure per family would be a
+/// closure type and an `or_else` instance per row, which the families' own predicates do not need.
 #[inline(always)]
 pub(super) fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
     cx: *mut LaneContext,
@@ -16,24 +19,81 @@ pub(super) fn row_frame_of<const OP: u16, const ACC: u8, const FLAG: u8>(
     i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
-    wasm_return_frame::<OP, ACC>(cx, r, view)
-        .or_else(|| heap_truth_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| element_frame::<OP, ACC, FLAG>(r, view))
-        .or_else(|| name_frame::<OP, ACC, FLAG>(cx, r, ip, i, view))
-        .or_else(|| gc_frame::<OP, ACC>(cx, r, ip, view))
-        .or_else(|| names_frame::<OP, ACC, FLAG>(cx, r, ip, i, view))
-        .or_else(|| entry_frame::<OP, ACC>(cx, r, ip, view))
-        .or_else(|| string_case_frame::<OP, ACC, FLAG>(cx, r, i, view))
-        .or_else(|| hosted_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| value_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| generic_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| super_pair_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| wasm_int_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| wasm_memory_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| wasm_state_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| wasm_vector_frame::<OP, ACC>(cx, r, view))
-        .or_else(|| local_object_frame::<ACC, FLAG>(cx, r, i, view))
-        .unwrap_or_else(|| local_frame::<OP, ACC, FLAG>(cx, r, i, view))
+    if let Some(frame) = leading_family_frame::<OP, ACC, FLAG>(cx, r, ip, i, view) {
+        return frame;
+    }
+    if let Some(frame) = trailing_family_frame::<OP, ACC, FLAG>(cx, r, i, view) {
+        return frame;
+    }
+    local_frame::<OP, ACC, FLAG>(cx, r, i, view)
+}
+
+/// The first nine families of `row_frame_of`, in its order.
+#[inline(always)]
+fn leading_family_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: super::super::Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<LaneFrame<ACC>> {
+    if let Some(frame) = wasm_return_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = heap_truth_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = element_frame::<OP, ACC, FLAG>(r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = name_frame::<OP, ACC, FLAG>(cx, r, ip, i, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = gc_frame::<OP, ACC>(cx, r, ip, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = names_frame::<OP, ACC, FLAG>(cx, r, ip, i, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = entry_frame::<OP, ACC>(cx, r, ip, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = string_case_frame::<OP, ACC, FLAG>(cx, r, i, view) {
+        return Some(frame);
+    }
+    hosted_frame::<OP, ACC>(cx, r, view)
+}
+
+/// The families of `row_frame_of` after the leading nine, up to the object-local family.
+#[inline(always)]
+fn trailing_family_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<LaneFrame<ACC>> {
+    if let Some(frame) = value_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = generic_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = super_pair_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = wasm_int_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = wasm_memory_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = wasm_state_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    if let Some(frame) = wasm_vector_frame::<OP, ACC>(cx, r, view) {
+        return Some(frame);
+    }
+    local_object_frame::<ACC, FLAG>(cx, r, i, view)
 }
 
 /// A raw return completes the Wasm activation it returns to (`lane_complete_wasm_activation`).

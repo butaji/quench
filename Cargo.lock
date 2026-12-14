@@ -2174,7 +2174,6 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
- "object",
  "quench-stencils",
 ]
 
@@ -2305,6 +2304,13 @@ dependencies = [
  "memchr",
  "oxc",
  "quench-stack",
+]
+
+[[package]]
+name = "quench-replay"
+version = "0.1.0"
+dependencies = [
+ "quench-macros",
 ]
 
 [[package]]

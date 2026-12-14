@@ -9,7 +9,7 @@
 //! (`pure_collection_lookup`); their identity map is keyed by the value itself.
 
 use crate::Value;
-use crate::heap::{CollectionEntries, CollectionEntry, Heap, number_key_hash};
+use crate::heap::{ArenaEntry, EntriesView, Heap, number_key_hash};
 
 /// The SameValueZero hash of `key`, under which SameValueZero-equal keys agree: numbers by value
 /// (`number_key_hash`), strings and BigInts by content, anything else by identity
@@ -26,8 +26,8 @@ pub(crate) fn key_hash(heap: &Heap, key: Value) -> u64 {
 /// `key_hash` (from `key_hash`). `same_value_zero` decides keys spelled differently; identical
 /// bits are SameValueZero (a NaN included), so it runs only for those.
 #[inline(always)]
-pub(crate) fn probe<T: CollectionEntry>(
-    entries: &CollectionEntries<T>,
+pub(crate) fn probe<T: ArenaEntry>(
+    entries: &EntriesView<'_, T>,
     key: Value,
     key_hash: u64,
     same_value_zero: impl Fn(Value) -> bool,

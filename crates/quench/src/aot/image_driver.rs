@@ -59,6 +59,17 @@ fn native_host(
         }))
 }
 
+/// The startup snapshot the image links, aligned to a page in the executable: a snapshot's arena
+/// sections are mapped from its file at page-aligned offsets (`heap::image_pages`), so the
+/// snapshot's first byte must lie on a page boundary of the file.
+#[cfg(quench_native_bootstrap)]
+#[repr(C, align(4096))]
+struct PageAligned<T: ?Sized>(T);
+
+#[cfg(quench_native_bootstrap)]
+static NATIVE_BOOTSTRAP: &PageAligned<[u8]> =
+    &PageAligned(*include_bytes!(env!("QUENCH_NATIVE_BOOTSTRAP")));
+
 /// Runs the entry as this image links it, from the startup snapshot where there is one.
 #[cfg(quench_native_bootstrap)]
 fn execute_entry(
@@ -69,7 +80,7 @@ fn execute_entry(
         host,
         &entry,
         SUPPORT,
-        include_bytes!(env!("QUENCH_NATIVE_BOOTSTRAP")),
+        &NATIVE_BOOTSTRAP.0,
     )
 }
 

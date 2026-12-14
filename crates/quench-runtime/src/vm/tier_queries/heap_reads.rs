@@ -67,7 +67,7 @@ heap_reads! {
     /// Whether `value` is a Set (`Heap::is_set`).
     fn is_set(value: Value) -> bool;
     /// A Set's entries (`Heap::set_entries`).
-    fn set_entries(value: Value) -> Option<&'a crate::heap::Entries<Value>>;
+    fn set_entries(value: Value) -> Option<crate::heap::EntriesView<'a, Value>>;
     /// Whether `value` is a symbol (`Heap::is_symbol`).
     fn is_symbol(value: Value) -> bool;
     /// A v128 cell's bytes (`Heap::v128`).

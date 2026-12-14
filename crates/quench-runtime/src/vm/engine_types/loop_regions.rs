@@ -2,6 +2,31 @@
 
 use super::*;
 
+/// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
+/// `rewrite::loop_header_take`; read through `get`.
+pub struct HeaderRow(std::cell::Cell<LaneRow>);
+
+impl HeaderRow {
+    pub fn new(row: LaneRow) -> Self {
+        Self(std::cell::Cell::new(row))
+    }
+
+    #[inline(always)]
+    pub fn get(&self) -> LaneRow {
+        self.0.get()
+    }
+
+    #[inline(always)]
+    pub(in crate::vm) fn set(&self, row: LaneRow) {
+        self.0.set(row);
+    }
+
+    #[inline(always)]
+    pub(in crate::vm) fn replace(&self, row: LaneRow) -> LaneRow {
+        self.0.replace(row)
+    }
+}
+
 /// A loop the shared compiler may run natively: the region its backward jump
 /// closes, the jump's distance to the header record, and the tier's state for it.
 pub struct LoopSite {
@@ -15,12 +40,6 @@ pub struct LoopSite {
     pub analysis_failure: Option<RegionAnalysisFailure>,
     /// Static effectful calls that leave native code at their exact PC.
     pub call_boundary_pcs: Box<[u32]>,
-    /// The admitted region; a loop whose calls run inlined makes its region once it is hot
-    /// (`inlining_region_in_lane`), when its callees are known.
-    pub region: std::cell::OnceCell<LoopRegion>,
-    /// One guarded-inline attempt for an admitted call-boundary region, before compiling.
-    /// Failure retains the original exact-PC effect boundary.
-    pub inline_region: std::cell::OnceCell<Option<Box<LoopRegion>>>,
     /// The loop's header and backward jump PCs.
     pub header: u32,
     pub backedge: u32,
@@ -28,7 +47,7 @@ pub struct LoopSite {
     /// The header record's own handler while the site holds that record
     /// (`loop_header_miss`), which enters the loop's native code wherever control arrives at
     /// the header; `LaneRow::NONE` otherwise.
-    pub header_row: std::cell::Cell<LaneRow>,
+    pub header_row: HeaderRow,
     /// Whether the site may hold its header record (`loop_hold_header_in_lane`): one that is
     /// no call record, whose `call_link` names a call target, and the header of no other
     /// site. The record's `call_link` then names the site.
@@ -217,33 +236,9 @@ pub struct LoopTier {
     /// Runs in a row that left inside the loop before its first backward edge (`LoopTier::weigh_run`): code that
     /// pays its entry for no iteration, whose site gives up its native code past `widen_after_leaves` of them.
     pub fruitless: u16,
-    /// Whether the current code (or the compile under way) is a b-jit region the default mode
-    /// picked (`loop_model::base_region`), which moves to u-jit once its iterations repay that
-    /// compile (`promote`).
-    pub base: bool,
-    /// The iterations at which a b-jit region is due to move to u-jit (`loop_model::promotion_taken`),
-    /// where the default mode picked b-jit for the region; none where u-jit never gets ahead.
-    pub promote_at: Option<u64>,
-    /// Whether the site moves from its b-jit region to u-jit (`promote`): the stencil code runs
-    /// until the u-jit region publishes in its place.
-    pub promoting: bool,
     /// The entries up to which the site is known to repay its native code (`LoopSite::settle`):
     /// the iterations only add, so until the entries pass this count the check is not due.
     pub settle_at: u64,
-    /// The current code's native runs and those that left inside the loop: what the u-jit region a
-    /// promotion publishes is measured against (`LoopTier::weigh_run`).
-    pub tier_runs: u32,
-    pub tier_left: u32,
-    /// The current code's entries its guards declined, which ran no iteration (`LoopTier::weigh_declines`).
-    pub tier_declined: u32,
-    /// The b-jit region's share of runs that left, per mille, measured when the u-jit region took its
-    /// place; none before a promotion publishes.
-    pub base_left_permille: Option<u32>,
-    /// Whether the u-jit region left more often than the b-jit region it replaced: the site keeps the
-    /// b-jit region from then on (`loop_model::base_region` is not asked again).
-    pub demoted: bool,
-    /// Whether BaseJIT declined the site's b-jit region in the default mode: the site compiles u-jit regions only.
-    pub stencil_declined: bool,
 }
 
 /// A loop a region runs itself (`VectorRegion::looping`): its closing jump's comparison of
@@ -271,12 +266,10 @@ impl LoopRegion {
 }
 
 impl LoopSite {
+    /// The admitted region of this loop, as the memo of `specializations` holds it (`region_at`).
     #[inline]
-    pub fn active_region(&self) -> Option<&LoopRegion> {
-        self.inline_region
-            .get()
-            .and_then(|region| region.as_deref())
-            .or_else(|| self.region.get())
+    pub fn region_in(&self, specializations: &crate::vm::specializations::Specializations) -> Option<std::rc::Rc<LoopRegion>> {
+        specializations.region_at(self.function, self.header)
     }
 
     #[inline]

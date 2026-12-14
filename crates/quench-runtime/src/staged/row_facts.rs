@@ -9,9 +9,23 @@
 use super::meaning;
 use super::meaning_facts;
 use super::meaning_residual;
+use super::{NumberOperation, Operation};
 use crate::bytecode::WideInstruction;
+use crate::vm::operations::equality_operator;
 
 pub use super::CallForm;
+
+/// The register a staged row reads, by its role in the record.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reads {
+    /// No register (`void`).
+    #[default]
+    None,
+    /// The register `b` of a unary operation or a coercibility check.
+    B,
+    /// A binary operation's left operand, its `b` register where the operand is one.
+    Left,
+}
 
 /// What a record's row is, as a projection plans by it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,6 +46,10 @@ pub struct RowFacts {
     pub compare_jump_operation: bool,
     /// A binary operator record by the catalog's `Binary` meaning.
     pub binary_meaning: bool,
+    /// A binary operator record of an equality (`==`, `!=`, `===`, `!==`), which compares its operands as words.
+    pub compares_words: bool,
+    /// The register a staged row of this record reads (`Reads`).
+    pub reads: Reads,
     /// An equality or binary operation by the staged decode (a completing record by its meaning).
     pub binary: bool,
     /// A binary operation of the arithmetic family (`binary`, plus Number operations of the numeric lowering).
@@ -61,6 +79,7 @@ impl RowFacts {
     #[inline]
     pub fn of(instruction: WideInstruction) -> Self {
         let call = CallForm::of(instruction);
+        let binary_meaning = meaning_facts::is_binary_instruction(instruction);
         Self {
             call,
             plain_call: call == Some(CallForm::Plain),
@@ -69,7 +88,10 @@ impl RowFacts {
             method_call: meaning_residual::is_method_call_opcode(instruction),
             compare_jump: meaning_facts::is_compare_jump(instruction),
             compare_jump_operation: meaning::is_jump_binary_false(instruction),
-            binary_meaning: meaning_facts::is_binary_instruction(instruction),
+            binary_meaning,
+            compares_words: binary_meaning
+                && equality_operator(instruction.binary_operator()).is_some(),
+            reads: reads_of(instruction),
             binary: meaning::is_binary(instruction),
             binary_arithmetic: meaning::is_binary_arithmetic(instruction),
             numeric_binary: meaning::is_numeric_binary(instruction),
@@ -82,5 +104,20 @@ impl RowFacts {
             return_record: instruction.op().is_return(),
             get_field: meaning::is_get_field(instruction),
         }
+    }
+}
+
+/// The register the staged operation `instruction` performs reads (`Reads`): none for `void`, `b` for a unary
+/// operation or a coercibility check, and a binary's left operand otherwise.
+#[inline]
+fn reads_of(instruction: WideInstruction) -> Reads {
+    match meaning::performed(instruction) {
+        Some(Operation::Void { .. }) => Reads::None,
+        Some(
+            Operation::Unary { .. }
+            | Operation::RequireObjectCoercible { .. }
+            | Operation::Number(NumberOperation::BitwiseNot(_)),
+        ) => Reads::B,
+        _ => Reads::Left,
     }
 }

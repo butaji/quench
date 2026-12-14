@@ -34,6 +34,19 @@ pub enum Stored {
     Field(super::abstract_stage::Site, Atom),
 }
 
+impl Stored {
+    /// Only cells with the same identity in caller and callee can carry
+    /// definite initialization across a synchronous call in either direction.
+    /// Field reads recheck singleton ownership, escape and possible deletion.
+    pub(super) fn shared(cells: &[Self]) -> impl Iterator<Item = Self> + '_ {
+        cells.iter().copied().filter(|cell| match cell {
+            Self::Binding(_) | Self::Field(..) => true,
+            Self::Local(_) | Self::Captured(_) => false,
+        })
+    }
+}
+
+mod activations;
 mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
@@ -47,8 +60,7 @@ pub struct Bindings {
     /// The function the solve enters once from its edge, while no call enters it again: its
     /// environment's slots are one instance each, as a script's globals are.
     pub(super) once: Option<u32>,
-    /// PCs before the first possible backward jump target in that function.
-    pub(super) prefix: usize,
+    bodies: Vec<activations::Body>,
 }
 
 impl Bindings {
@@ -57,6 +69,7 @@ impl Bindings {
     pub fn of(program: &ResidualProgram) -> Self {
         Self {
             scopes: Scopes::of(program),
+            bodies: (0..program.functions.len()).map(|_| activations::Body::default()).collect(),
             ..Self::default()
         }
     }
@@ -73,7 +86,7 @@ impl Abstract {
     /// and writes. External and mapped arguments have no such proof.
     pub fn captured_parameter(&self, owner: u32, slot: u16) -> Option<Slot> {
         let binding = self.bindings().scopes.slot(owner, slot);
-        if self.escaped() || !matches!(self.bindings().scopes.initial(binding), Initial::Parameter) {
+        if self.bindings_escaped() || !matches!(self.bindings().scopes.initial(binding), Initial::Parameter) {
             return None;
         }
         self.bindings().cells.get(&binding).copied()
@@ -84,20 +97,6 @@ impl Abstract {
     pub(super) fn bind_local(&mut self, function: u32, slot: u16, value: Slot) {
         let binding = self.bindings().scopes.slot(function, slot);
         self.bind(binding, value);
-    }
-
-    /// Marks function `entry` as entered once, from the solve's edge (`Bindings::once`).
-    pub(super) fn enter_once(&mut self, entry: u32) {
-        self.bindings_mut().once = Some(entry);
-    }
-
-    /// A call entered `callee`: where it is the function entered once, its activations are no
-    /// longer one, and every read that took its slots as one runs again.
-    pub(super) fn entered_again(&mut self, callee: u32) {
-        if self.bindings().once == Some(callee) {
-            self.bindings_mut().once = None;
-            self.mark_grown();
-        }
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
@@ -127,7 +126,10 @@ impl Abstract {
         self.watch(Location::Binding(binding));
         let stored = self.bindings().cells.get(&binding).copied();
         let start = match self.bindings().scopes.initial(binding) {
-            _ if self.escaped() => return Slot::ANY,
+            // A global name is a property of the global object, which a record write reaches too.
+            _ if self.bindings_escaped() || (self.escaped() && matches!(binding, Binding::Name(_))) => {
+                return Slot::ANY;
+            }
             Initial::Host => match binding {
                 Binding::Name(atom) => match self.realm_global(atom) {
                     Some(realm) => realm,
@@ -261,7 +263,7 @@ impl AbstractFrame {
     }
 
     /// The slot whose tagged word `value` is: the register a row read last, else any type.
-    fn tagged_slot(&mut self, value: AbstractValue) -> Slot {
+    pub(super) fn tagged_slot(&mut self, value: AbstractValue) -> Slot {
         match self.tagged.take() {
             Some(slot) if slot.value == value => slot,
             _ => Slot {
@@ -342,14 +344,22 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         &mut self,
         stage: &mut Abstract,
         step: super::Protocol,
-        [value, object]: [Option<Register>; 2],
+        [first, second]: [Option<Register>; 2],
     ) -> Option<(AbstractValue, Type)> {
         match step {
             super::Protocol::Class(super::protocol_classes::ClassStep::DefineField {
                 atom,
                 ..
             }) => {
-                stage.define(self.operand(object), atom, self.operand(value));
+                stage.define(self.operand(second), atom, self.operand(first));
+                answer(Slot::ANY)
+            }
+            super::Protocol::Literal(super::protocol_literals::LiteralStep::DefinePropertyRecord {
+                mode, value: source,
+            }) => {
+                let descriptor = crate::api::DescriptorFields::for_definition(mode, self.slot(source));
+                stage.define_method(self.at.0, self.operand(first), self.operand(second), descriptor)?;
+                self.effect = Some(Effect::Virtual);
                 answer(Slot::ANY)
             }
             _ => None,

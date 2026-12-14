@@ -22,6 +22,9 @@ impl Vm {
         if matches!(self.call_target(callee), Ok(CallTarget::User(..))) {
             return self.try_coroutine_in_loop_user_call(p, f, i, pc, callee, this, args);
         }
+        if !self.meta_hook_reachable(MetaHook::Call, callee) {
+            return None;
+        }
         let hook = self.raw_meta_hook(callee, MetaHook::Call)?;
         if !matches!(self.call_target(hook), Ok(CallTarget::User(..))) {
             return None;

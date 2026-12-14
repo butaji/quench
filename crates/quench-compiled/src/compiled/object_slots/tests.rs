@@ -35,7 +35,7 @@ use crate::compiled::exit_protocol::{ExitTable, RegionRun};
 use crate::compiled::base_body::image_body;
 use crate::compiled::lane_facts::bind_callees as bind_region_callees;
 use crate::compiled::osr_compile::{
-    CallCode, LoopCompile, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart,
+    CallCode, LoopCompile, OsrCompile, PendingOsrRegion, RegionCalls, RegionStart,
     start_osr_region,
 };
 use quench_runtime::typed_ir;
@@ -156,6 +156,7 @@ fn shape_field_load(shape: u32) -> Option<NativeFieldLoad> {
         storage_len: 1,
         storage: None,
         ty: quench_runtime::typed_ir::Type::ANY,
+        slot_layout: None,
         inherited: None,
         function_shape: false,
         formed: None,

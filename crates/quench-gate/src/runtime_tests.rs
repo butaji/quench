@@ -111,4 +111,3 @@ pub fn tally(
         excerpt: finished.excerpt(),
     })
 }
-

@@ -69,6 +69,10 @@ struct Site {
 }
 
 impl DecisionTrees {
+    pub fn merge(&mut self, part: Self) {
+        crate::merge_sites(&mut self.0, part.0);
+    }
+
     /// Records the matches in one function's body.
     pub fn scan(&mut self, subject: &str, body: &syn::Block) {
         if crate::in_test_path(subject) {

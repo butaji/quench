@@ -145,6 +145,52 @@ macro_rules! view_handler {
     };
 }
 
+/// Shards partition identical handler definitions into LLVM units. Metadata
+/// checking needs one body per family, but still checks the full selector table.
+macro_rules! handler_modules {
+    ($vis:vis [$first:ident $($rest:ident)*] $body:tt) => {
+        $vis mod $first $body
+        $(
+            #[cfg(not(quench_check))]
+            $vis mod $rest $body
+            #[cfg(quench_check)]
+            $vis use self::$first as $rest;
+        )*
+    };
+}
+
+/// The module names are part of the trained link order. One declaration drives
+/// the shard type, ordinary rows and generated rows in exactly the same order.
+macro_rules! row_shards {
+    ($emit:ident $($input:tt)*) => {
+        $emit! { @all [
+            s0 generated_rows_0 s1 generated_rows_1 s2 generated_rows_2 s3 generated_rows_3
+            s4 generated_rows_4 s5 generated_rows_5 s6 generated_rows_6 s7 generated_rows_7
+            s8 generated_rows_8 s9 generated_rows_9 s10 generated_rows_10 s11 generated_rows_11
+            s12 generated_rows_12 s13 generated_rows_13 s14 generated_rows_14 s15 generated_rows_15
+            s16 generated_rows_16 s17 generated_rows_17 s18 generated_rows_18 s19 generated_rows_19
+            s20 generated_rows_20 s21 generated_rows_21 s22 generated_rows_22 s23 generated_rows_23
+            s24 generated_rows_24 s25 generated_rows_25 s26 generated_rows_26 s27 generated_rows_27
+            s28 generated_rows_28 s29 generated_rows_29 s30 generated_rows_30 s31 generated_rows_31
+            s32 generated_rows_32 s33 generated_rows_33 s34 generated_rows_34 s35 generated_rows_35
+            s36 generated_rows_36 s37 generated_rows_37 s38 generated_rows_38 s39 generated_rows_39
+        ] $($input)* }
+    };
+}
+
+/// Constant evaluation only needs the selected function pointer. Building an
+/// array of all the generic instances makes rustc evaluate every address.
+macro_rules! select_handler {
+    ($choice:expr, [$($key:ident $module:ident)*], $path:tt $name:ident $params:tt) => {
+        match $choice {
+            $(crate::dispatch_fast::RowShard::$key => select_handler!(@instance $path $module $name $params)),*
+        }
+    };
+    (@instance [$($path:ident)*] $module:ident $name:ident [$($param:ident),*]) => {
+        $($path::)*$module::$name::<$($param),*>
+    };
+}
+
 /// `lane_handler!` (or `script_handler!`, `$kind`) for a handler with many const instances: rustc keeps all
 /// instances of one generic function in its module's codegen unit, so the body is defined in `ROW_SHARDS` shard modules
 /// (`$mods::s*`), a run of them per staged step family (`row_shard`), and `$handler::<..>()` names the instance of the shard its parameters pick, as
@@ -153,27 +199,23 @@ macro_rules! view_handler {
 macro_rules! sharded_handler {
     (@mods $mods:ident [$($shard:ident)*] $item:tt) => {
         #[allow(non_snake_case)]
-        pub(crate) mod $mods { $(pub(crate) mod $shard { #[allow(unused_imports)] use super::super::*; sharded_handler!(@item $item); })* }
-    };
-    (@item { $($item:tt)* }) => { $($item)* };
-    (@instance $mods:ident $shard:ident $name:ident [$($param:ident),*]) => { $mods::$shard::$name::<$($param),*> };
-    (@all [$($shard:ident)*] $kind:ident, $mods:ident, $handler:ident, [$($op:ident),+]; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($($arg:ident),*) $body:block) => {
-        sharded_handler!(@mods $mods [$($shard)*] { $kind! { $(#[$meta])* pub(crate) fn $name<$($param: $ty),*>($($arg),*) $body } });
-        $vis const fn $handler<$(const $param: $ty),*>() -> Handler {
-            let shards: [Handler; crate::dispatch_fast::ROW_SHARDS] =
-                sharded_handler!(@table $mods $name [$($shard)*] [$($param),*]);
-            shards[crate::dispatch_fast::row_shard(&[$($op),+], &[$($param as u64),*])]
+        pub(crate) mod $mods {
+            handler_modules!(pub(crate) [$($shard)*] {
+                #[allow(unused_imports)]
+                use super::super::*;
+                sharded_handler!(@item $item);
+            });
         }
     };
-    (@table $mods:ident $name:ident [$($shard:ident)*] $params:tt) => {
-        [$(sharded_handler!(@instance $mods $shard $name $params)),*]
+    (@item { $($item:tt)* }) => { $($item)* };
+    (@all [$($shard:ident $generated:ident)*] $kind:ident, $mods:ident, $handler:ident, [$($op:ident),+]; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($($arg:ident),*) $body:block) => {
+        sharded_handler!(@mods $mods [$($shard)*] { $kind! { $(#[$meta])* pub(crate) fn $name<$($param: $ty),*>($($arg),*) $body } });
+        $vis const fn $handler<$(const $param: $ty),*>() -> Handler {
+            select_handler!(crate::dispatch_fast::row_shard(&[$($op),+], &[$($param as u64),*]),
+                [$($shard $shard)*], [$mods] $name [$($param),*])
+        }
     };
-    ($($handler:tt)*) => {
-        sharded_handler!(@all [
-            s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19
-            s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39
-        ] $($handler)*);
-    };
+    ($($handler:tt)*) => { row_shards!(sharded_handler $($handler)*); };
 }
 
 /// `lane_handler!` for a return record of any view that has a leaf form
@@ -260,53 +302,3 @@ macro_rules! lane_attempt {
         }
     };
 }
-
-macro_rules! table_row {
-    ($backward:literal, $acc:expr, $row:literal) => {
-        [
-            handler_for::<{ $row * TABLE_ROW }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 1 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 2 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 3 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 4 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 5 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 6 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 7 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 8 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 9 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 10 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 11 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 12 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 13 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 14 }, $backward, { $acc }>(),
-            handler_for::<{ $row * TABLE_ROW + 15 }, $backward, { $acc }>(),
-        ]
-    };
-}
-
-macro_rules! lane_table {
-    ($backward:literal, $acc:expr) => {
-        flatten_rows([
-            table_row!($backward, $acc, 0),
-            table_row!($backward, $acc, 1),
-            table_row!($backward, $acc, 2),
-            table_row!($backward, $acc, 3),
-            table_row!($backward, $acc, 4),
-            table_row!($backward, $acc, 5),
-            table_row!($backward, $acc, 6),
-            table_row!($backward, $acc, 7),
-            table_row!($backward, $acc, 8),
-            table_row!($backward, $acc, 9),
-            table_row!($backward, $acc, 10),
-            table_row!($backward, $acc, 11),
-            table_row!($backward, $acc, 12),
-            table_row!($backward, $acc, 13),
-            table_row!($backward, $acc, 14),
-            table_row!($backward, $acc, 15),
-            table_row!($backward, $acc, 16),
-            table_row!($backward, $acc, 17),
-            table_row!($backward, $acc, 18),
-        ])
-    };
-}
-

@@ -24,11 +24,6 @@ crate::vm::layer_hooks::engine_hooks! {
         program: &ResidualProgram,
     ) -> bool;
     safe fn quench_engine2_fn_pays_native_entry(body: &crate::bytecode::Function) -> bool;
-    safe fn quench_engine2_fn_subscribe_stable(
-        stable: &StableFacts,
-        code: &Rc<dyn crate::code_dependencies::DependentCode>,
-        facts: &mut crate::vm::tier_queries::FactWatch<'_>,
-    ) -> bool;
     safe fn quench_engine2_fn_ahead_program_fingerprint(program: &ResidualProgram) -> u64;
     safe fn quench_engine2_fn_reserve_lane_scratch(width: usize) -> ();
     safe fn quench_engine2_fn_is_call_rejection(opcode: u16) -> bool;
@@ -82,15 +77,6 @@ pub fn pays_native_entry(body: &crate::bytecode::Function) -> bool {
 }
 
 #[inline(always)]
-pub fn subscribe_stable(
-    stable: &StableFacts,
-    code: &Rc<dyn crate::code_dependencies::DependentCode>,
-    facts: &mut crate::vm::tier_queries::FactWatch<'_>,
-) -> bool {
-    quench_engine2_fn_subscribe_stable(stable, code, facts)
-}
-
-#[inline(always)]
 pub fn ahead_program_fingerprint(program: &ResidualProgram) -> u64 {
     quench_engine2_fn_ahead_program_fingerprint(program)
 }
@@ -125,12 +111,6 @@ pub mod signatures {
     #[allow(non_camel_case_types)]
     pub type quench_engine2_fn_pays_native_entry = fn(&crate::bytecode::Function) -> bool;
     #[allow(non_camel_case_types)]
-    pub type quench_engine2_fn_subscribe_stable = fn(
-        &StableFacts,
-        &Rc<dyn crate::code_dependencies::DependentCode>,
-        &mut crate::vm::tier_queries::FactWatch<'_>,
-    ) -> bool;
-    #[allow(non_camel_case_types)]
     pub type quench_engine2_fn_ahead_program_fingerprint = fn(&ResidualProgram) -> u64;
     #[allow(non_camel_case_types)]
     pub type quench_engine2_fn_reserve_lane_scratch = fn(usize) -> ();
@@ -145,7 +125,6 @@ pub mod signatures {
     const _: signatures::quench_engine2_fn_function_candidate =
         quench_engine2_fn_function_candidate;
     const _: signatures::quench_engine2_fn_pays_native_entry = quench_engine2_fn_pays_native_entry;
-    const _: signatures::quench_engine2_fn_subscribe_stable = quench_engine2_fn_subscribe_stable;
     const _: signatures::quench_engine2_fn_ahead_program_fingerprint =
         quench_engine2_fn_ahead_program_fingerprint;
     const _: signatures::quench_engine2_fn_reserve_lane_scratch =

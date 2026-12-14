@@ -7,7 +7,10 @@
 //! (`link/x86_64-linux*.order` of the including crate), named without crate hashes so a change of
 //! dependencies cannot silently disable it; symbols the order names but a build lacks are ignored.
 
-use std::{env, path::Path};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 /// The trained symbol orders, one per C runtime linkage, whose builds name symbols differently.
 const X86_64_LINUX_ORDER: &str = "link/x86_64-linux.order";
@@ -28,69 +31,84 @@ pub fn static_runtime() -> bool {
         .is_ok_and(|features| features.split(',').any(|feature| feature == "crt-static"))
 }
 
-/// The linker driver arguments of this target's executables; `ordered` is false when the build
-/// asks to link without the trained order. Cargo binaries get them from `link_binaries`; native
-/// images the including crate links later get the same list.
-pub fn executable_link_args(ordered: bool) -> Vec<String> {
-    println!("cargo::rerun-if-changed={X86_64_LINUX_ORDER}");
-    println!("cargo::rerun-if-changed={X86_64_LINUX_STATIC_ORDER}");
-    let mut arguments = Vec::new();
+/// Cargo and native images share the flags. An image may prepend its startup
+/// functions to the selected order before rendering the same linker options.
+#[derive(Default)]
+pub struct LinkLayout {
+    flags: Vec<String>,
+    pub order: Option<PathBuf>,
+}
+
+impl LinkLayout {
+    /// Only the ordered link reads the symbol resolution driver.
+    pub fn driver(&self) -> Option<&'static str> {
+        self.order.as_ref().map(|_| "../../tools/ordered-ld/cc")
+    }
+
+    pub fn arguments(&self) -> impl Iterator<Item = String> + '_ {
+        self.flags
+            .iter()
+            .cloned()
+            .chain(self.order.iter().flat_map(|order| {
+                [
+                    format!("-Wl,--symbol-ordering-file={}", order.display()),
+                    "-Wl,--no-warn-symbol-ordering".into(),
+                ]
+            }))
+    }
+}
+
+pub fn link_binaries(ordered: bool) -> LinkLayout {
+    let mut layout = LinkLayout::default();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
-        return arguments;
+        return layout;
     }
     let static_runtime = static_runtime();
-    // A static C runtime chooses its own executable kind.
     if static_runtime {
-        arguments.extend(
+        layout.flags.extend(
             FRAME_REGISTRATION_HOOKS
                 .iter()
                 .map(|hook| format!("-Wl,--defsym={hook}=0")),
         );
     } else {
-        arguments.push("-no-pie".into());
+        layout.flags.push("-no-pie".into());
     }
-    let order =
-        Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(if static_runtime {
+    if ordered && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+        let order = if static_runtime {
             X86_64_LINUX_STATIC_ORDER
         } else {
             X86_64_LINUX_ORDER
-        });
-    if ordered
-        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
-        && order.is_file()
-        && enable_ordering_linker(&mut arguments)
-    {
-        arguments.push("-fuse-ld=lld".into());
-        // The order's names carry no crate hashes: the linker driver resolves them (`tools/ordered-ld/cc`).
-        arguments.push(format!("-Wl,--symbol-ordering-file={}", order.display()));
-        arguments.push("-Wl,--no-warn-symbol-ordering".into());
+        };
+        layout.order = order_functions(&mut layout.flags, order);
     }
-    arguments
-}
-
-/// Emits `executable_link_args` for the including crate's binaries and returns them.
-pub fn link_binaries(ordered: bool) -> Vec<String> {
-    let arguments = executable_link_args(ordered);
-    for argument in &arguments {
+    for argument in layout.arguments() {
         println!("cargo::rustc-link-arg-bins={argument}");
     }
-    arguments
+    layout
 }
 
-/// rustc also ships LLD for native GNU/Linux links. Pass the same search
-/// directory to standalone image links, which run the C driver without rustc.
-fn enable_ordering_linker(arguments: &mut Vec<String>) -> bool {
-    if on_path(ORDERING_LINKER) {
-        return true;
+fn order_functions(flags: &mut Vec<String>, name: &str) -> Option<PathBuf> {
+    println!("cargo::rerun-if-changed={name}");
+    let order = Path::new(&env::var_os("CARGO_MANIFEST_DIR")?).join(name);
+    if !order.is_file() {
+        return None;
     }
-    let Some(directory) = bundled_linker_directory() else {
-        return false;
-    };
-    arguments.push(format!("-B{}", directory.display()));
-    true
+    if !on_path(ORDERING_LINKER) {
+        let directory = bundled_linker()?;
+        flags.push(format!("-B{}/", directory.display()));
+    }
+    flags.push("-fuse-ld=lld".into());
+    Some(order)
 }
 
-fn bundled_linker_directory() -> Option<std::path::PathBuf> {
+fn on_path(program: &str) -> bool {
+    env::var_os("PATH")
+        .is_some_and(|paths| env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+}
+
+/// Rust ships an LLD driver for GCC alongside the host libraries. Keep the
+/// system linker choice on cross builds and toolchains without that driver.
+fn bundled_linker() -> Option<std::path::PathBuf> {
     let target = env::var("TARGET").ok()?;
     if target != "x86_64-unknown-linux-gnu" || target != env::var("HOST").ok()? {
         return None;
@@ -99,18 +117,7 @@ fn bundled_linker_directory() -> Option<std::path::PathBuf> {
         .args(["--print", "target-libdir"])
         .output()
         .ok()?;
-    if !output.status.success() {
-        return None;
-    }
     let lib = std::str::from_utf8(&output.stdout).ok()?.trim();
     let directory = Path::new(lib).parent()?.join("bin/gcc-ld");
-    directory
-        .join(ORDERING_LINKER)
-        .is_file()
-        .then_some(directory)
-}
-
-fn on_path(program: &str) -> bool {
-    env::var_os("PATH")
-        .is_some_and(|paths| env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+    (output.status.success() && directory.join(ORDERING_LINKER).is_file()).then_some(directory)
 }

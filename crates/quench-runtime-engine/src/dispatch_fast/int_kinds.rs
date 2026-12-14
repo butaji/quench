@@ -20,8 +20,11 @@
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
-use quench_runtime::staged::{meaning_facts::reads_int32_facts, region_facts::RegionFacts};
-use quench_runtime::typed_ir::BindingTime;
+use quench_rows::{Dep, Stable};
+use quench_runtime::staged::{
+    meaning_facts::reads_int32_facts,
+    region_facts::{Int32Holds, OPERAND_KINDS, RegionFacts},
+};
 use quench_runtime::value::Value;
 
 pub(crate) use crate::compiled::lane_words::note_retired;
@@ -42,11 +45,12 @@ pub(crate) struct IntKinds {
 }
 
 impl IntKinds {
-    pub(crate) fn of(&self, pc: usize, register: u16) -> BindingTime {
+    /// The folding value of `register`'s int32 fact before `pc`; `None` is `Dyn`.
+    pub(crate) fn int32(&self, pc: usize, register: u16) -> Option<Stable<Int32Holds, Dep>> {
         if self.permitted.contains(usize::from(register)) {
             self.region.int32(pc, usize::from(register))
         } else {
-            BindingTime::Dynamic
+            None
         }
     }
 
@@ -56,7 +60,13 @@ impl IntKinds {
 
     /// Whether `register` holds an int32 before the instruction at `pc` while speculation stands.
     pub(crate) fn proven(&self, pc: usize, register: u16) -> bool {
-        self.of(pc, register) != BindingTime::Dynamic
+        self.int32(pc, register).is_some()
+    }
+
+    /// Whether the int32 fact of `register` before `pc` rests on the speculative operand kinds.
+    pub(crate) fn speculating_at(&self, pc: usize, register: u16) -> bool {
+        self.int32(pc, register)
+            .is_some_and(|fact| fact.dependency() == OPERAND_KINDS)
     }
 }
 
@@ -127,33 +137,42 @@ fn solve(
     RegionFacts::solve_open((function, index), context, decoded, speculate)
 }
 
-/// A handler can enter without following a solved edge. In that case one
-/// reachable, unproved position rules out the register for this entire view.
-fn register_kind(region: &RegionFacts, register: usize, pcs: usize, handlers: bool) -> BindingTime {
-    let mut kind = BindingTime::Dynamic;
+/// The strongest int32 fact of `register` over the view: one on `OPERAND_KINDS` where any position
+/// has it, else one on `PROGRAM_TEXT`, else `None`. A handler can enter without following a solved
+/// edge, so one reachable, unproved position rules out the register for the whole view.
+fn register_fact(
+    region: &RegionFacts,
+    register: usize,
+    pcs: usize,
+    handlers: bool,
+) -> Option<Stable<Int32Holds, Dep>> {
+    let mut strongest: Option<Stable<Int32Holds, Dep>> = None;
     for pc in 0..pcs {
         match region.int32(pc, register) {
-            BindingTime::Dynamic if handlers && region.reaches(pc) => return BindingTime::Dynamic,
-            BindingTime::Dynamic => continue,
-            BindingTime::Stable => kind = BindingTime::Stable,
-            fact if kind == BindingTime::Dynamic => kind = fact,
-            _ => {}
+            None if handlers && region.reaches(pc) => return None,
+            None => continue,
+            Some(fact) if strongest.is_none() || fact.dependency() == OPERAND_KINDS => {
+                strongest = Some(fact);
+            }
+            Some(_) => {}
         }
-        if !handlers && (kind == BindingTime::Stable || region.speculated().is_empty()) {
+        let settled = strongest
+            .is_some_and(|fact| fact.dependency() == OPERAND_KINDS || region.speculated().is_empty());
+        if !handlers && settled {
             break;
         }
     }
-    kind
+    strongest
 }
 
 fn kinds_of(region: RegionFacts, width: usize, pcs: usize, handlers: bool) -> Option<IntKinds> {
     let mut speculative = BitSet::new(width);
     let permitted = BitSet::from_fn(width, |register| {
-        let kind = register_kind(&region, register, pcs, handlers);
-        if kind == BindingTime::Stable {
+        let fact = register_fact(&region, register, pcs, handlers);
+        if fact.is_some_and(|fact| fact.dependency() == OPERAND_KINDS) {
             speculative.insert(register);
         }
-        kind != BindingTime::Dynamic
+        fact.is_some()
     });
     (!permitted.is_empty()).then_some(IntKinds {
         region,

@@ -24,18 +24,14 @@ impl Compiler {
             .code
             .emit_store_local(tmp, 0, 0, u32::from(env_slot));
         main_fn.next_reg = tmp;
-        let caller = self.cur_fn;
         self.fn_stack.push(main_fn);
-        self.cur_fn = self.fn_stack.len() - 1;
         let terminated = self.compile_block_stmts(&block.stmts);
         self.finish_body_and_return(terminated);
-        let draft = match self.error.take() {
-            Some(error) => Err(error),
-            None => self.take_draft(None),
-        };
-        self.fn_stack.pop();
-        self.cur_fn = caller;
-        Ok((id, draft?))
+        if let Some(error) = self.error.take() {
+            self.fn_stack.pop();
+            return Err(error);
+        }
+        self.take_draft(None)
     }
 
     /// Compiles the chunk of `call` when it is `load(text)` of one literal text that runtime `load` compiles: a

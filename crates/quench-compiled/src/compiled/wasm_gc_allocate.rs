@@ -22,15 +22,13 @@ use super::{
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
-use quench_runtime::staged::machine::MachineStage;
+use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_gc::{ArrayConstruction, GcStep};
-use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION, OPERAND_SECTIONS};
+use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION, OPERAND_SECTIONS, WORD};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::gc::ArraySegmentInput;
 use quench_runtime::wasm::i31::I31Operator;
-
-use super::wasm_exception_stage::WORD;
 
 /// The bits of one field of a packed instruction: its opcode and its three registers.
 const FIELD_BITS: u32 = 16;
@@ -306,45 +304,40 @@ impl Emitter<'_, '_> {
             ))
     }
 
-    /// Each read register's `[register, kind, bits]` words, the operands `operand_callout` spills: its index,
-    /// its kind's code and its Wasm bits (an `I32` zero-extended).
-    pub(super) fn operand_words(&mut self, reads: &[(u16, Kind)]) -> Vec<[ir::Value; 3]> {
-        reads
-            .iter()
-            .map(|(register, kind)| {
-                let bits = match kind {
-                    Kind::I32 => {
-                        let value = self.read(*register, Kind::I32);
-                        self.zero_extend(value)
-                    }
-                    Kind::I64 | Kind::Reference => self.read(*register, *kind),
-                };
-                let register_word = self.constant(Width::I64, i64::from(*register));
-                let kind_word = self.constant(Width::I64, *kind as i64);
-                [register_word, kind_word, bits]
-            })
-            .collect()
+    /// Spill one plan directly into the callout's stack slot, including the empty payload.
+    pub(super) fn spill_operands(&mut self, pc: usize) -> rules::OperandBlock<ir::Value> {
+        let plan = self.plan;
+        let reads = &plan.gc_reads[pc];
+        let slot = self.operand_block(reads.len());
+        for (index, read) in reads.iter().enumerate() {
+            let words = self.operand_words(read);
+            rules::spill_operand(self.machine(), slot, MemFlagsData::trusted(), (index, reads.len()), words);
+        }
+        rules::operand_block(self.machine(), slot, reads.len())
+    }
+
+    fn operand_words(&mut self, &(register, kind): &(u16, Kind)) -> [ir::Value; OPERAND_SECTIONS] {
+        let bits = match kind {
+            Kind::I32 => {
+                let value = self.read(register, Kind::I32);
+                self.zero_extend(value)
+            }
+            Kind::I64 | Kind::Reference => self.read(register, kind),
+        };
+        let register_word = self.constant(Width::I64, i64::from(register));
+        let kind_word = self.constant(Width::I64, kind as i64);
+        [register_word, kind_word, bits]
     }
 
     /// Lowers an allocating step as the callout `gc_allocate`, whose status propagates. Each read
     /// register is spilled with its kind (`Plan::gc_reads`), a reference or a number's Wasm bits.
     pub fn gc_allocate(&mut self, pc: usize, instruction: WideInstruction) {
-        let plan = self.plan;
-        let reads = &plan.gc_reads[pc];
-        let slot = self.operand_block(reads.len());
-        let operands = self.operand_words(reads);
+        let rules::OperandBlock { address, count, out } = self.spill_operands(pc);
         let context = self.body.core.context;
         let packed = self.constant(Width::I64, pack(instruction));
         let imm = self.constant(Width::I64, i64::from(instruction.imm()));
         let target = crate::compiled::slow_paths::EngineSlowPath::GcAllocate;
-        let (status, out) = rules::operand_callout(
-            self.machine(),
-            target,
-            &[context, packed, imm],
-            slot,
-            MemFlagsData::trusted(),
-            &operands,
-        );
+        let status = rules::call_leaf(self.machine(), target, &[context, packed, imm, address, count, out]);
         self.propagate(status);
         if let Some(kind) = allocating_result(instruction) {
             let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);

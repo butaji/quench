@@ -63,7 +63,7 @@ impl Heap {
 
     /// Whether an add of `value` at `slot` of `shape` (the add's after-shape) changes no slot
     /// observation: slot values are tracked and the slot's observed type already holds the value's
-    /// class (`ValueArena::slot_observation`), so `note_shape_value` would widen nothing.
+    /// class and the value's referent (`ValueArena::slot_observation`), so `note_shape_value` would widen nothing.
     #[inline(always)]
     pub(crate) fn add_observation_holds(&self, shape: u32, slot: usize, value: Value) -> bool {
         self.properties.tracks()
@@ -71,8 +71,11 @@ impl Heap {
             && slot < self.properties.shape_length(shape)
             && {
                 let held = self.properties.slot_observation(shape, slot);
-                held == crate::typed_ir::SlotType::Tagged
-                    || held.join(crate::typed_ir::SlotType::of(value)) == held
+                let class = held.class();
+                let referent = held.referent();
+                (class == crate::typed_ir::SlotType::Tagged
+                    || class.join(crate::typed_ir::SlotType::of(value)) == class)
+                    && referent.join(self.stored_referent(value)) == referent
             }
     }
 

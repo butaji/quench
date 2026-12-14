@@ -5,16 +5,21 @@ use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS
 
 unsafe extern "C" {
     #[link_name = "read"]
-    fn c_read(fd: i32, buf: *mut u8, n: usize) -> isize;
+    fn c_read(fd: i32, buf: *mut core::ffi::c_void, n: usize) -> isize;
     #[link_name = "write"]
-    fn c_write(fd: i32, buf: *const u8, n: usize) -> isize;
-    fn isatty(fd: i32) -> i32;
-    fn getenv(name: *const u8) -> *const u8;
+    fn c_write(fd: i32, buf: *const core::ffi::c_void, n: usize) -> isize;
     fn signal(signal: i32, handler: usize) -> usize;
     fn sigaction(signal: i32, action: *const SignalAction, old: *mut SignalAction) -> i32;
     fn _exit(status: i32) -> !;
     fn clock_gettime(clock: i32, time: *mut i64) -> i32;
-    fn mmap(address: usize, length: usize, protection: i32, flags: i32, fd: i32, offset: i64) -> usize;
+    fn mmap(
+        address: usize,
+        length: usize,
+        protection: i32,
+        flags: i32,
+        fd: i32,
+        offset: i64,
+    ) -> usize;
 }
 
 /// The shortest digits of a Number (`number_shortest`): the exact algorithm, which links no crate.
@@ -39,7 +44,16 @@ const MAP_FAILED: usize = usize::MAX;
 /// Reserves `bytes` of private memory the kernel backs as it is touched: its address, null where the system refuses.
 pub(super) fn reserve(bytes: usize) -> *mut u8 {
     // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
-    let address = unsafe { mmap(0, bytes, PROT_READ_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) };
+    let address = unsafe {
+        mmap(
+            0,
+            bytes,
+            PROT_READ_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS,
+            -1,
+            0,
+        )
+    };
     match address == MAP_FAILED {
         true => core::ptr::null_mut(),
         false => address as *mut u8,
@@ -49,9 +63,6 @@ pub(super) fn reserve(bytes: usize) -> *mut u8 {
 /// `SIGPIPE`.
 const SIGPIPE: i32 = 13;
 use super::SIG_IGN;
-
-/// The longest variable name `variable` reads, with its NUL: every name the support reads is shorter.
-const LONGEST_NAME: usize = 32;
 
 /// `SIGSEGV`, the flag that hands a handler the fault's `siginfo_t`, and the C library's
 /// `struct sigaction` (a handler, a 1024-bit mask, the flags and a restorer).
@@ -87,32 +98,14 @@ pub(super) fn ignore_sigpipe() {
 /// `bytes` must address `length` writable bytes.
 pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
     // SAFETY: the caller's contract.
-    unsafe { c_read(fd, bytes, length) }
+    unsafe { c_read(fd, bytes.cast(), length) }
 }
 
 /// # Safety
 /// `bytes` must address `length` readable bytes.
 pub(super) unsafe fn write(fd: i32, bytes: *const u8, length: usize) -> isize {
     // SAFETY: the caller's contract.
-    unsafe { c_write(fd, bytes, length) }
-}
-
-pub(super) fn is_terminal(fd: i32) -> bool {
-    // SAFETY: `isatty` reads only the descriptor number.
-    unsafe { isatty(fd) == 1 }
-}
-
-/// The bytes of the variable `name`.
-pub(super) fn variable(name: &[u8]) -> Option<&'static [u8]> {
-    let mut terminated = [0u8; LONGEST_NAME];
-    terminated
-        .get_mut(..name.len())
-        .filter(|_| name.len() < LONGEST_NAME)?
-        .copy_from_slice(name);
-    // SAFETY: `terminated` ends with a NUL.
-    let value = unsafe { getenv(terminated.as_ptr()) };
-    // SAFETY: the environment's values end with their NUL and outlive the run.
-    (!value.is_null()).then(|| unsafe { super::c_bytes(value) })
+    unsafe { c_write(fd, bytes.cast(), length) }
 }
 
 /// The process's argument count: the C library's start keeps the arguments, which a strict

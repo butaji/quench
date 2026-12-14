@@ -258,7 +258,7 @@ fn field_cache_invalidation_resets_every_written_site() {
             vm.field.cache_writes.is_none(),
             written.len() > SITES / super::super::FIELD_CACHE_SPARSE_RESET_SHARE
         );
-        vm.invalidate_field_caches();
+        vm.retire_dependency(crate::vm::specializations::META_HOOKS);
         assert!(
             field_caches_empty(&vm),
             "{} written sites reset",

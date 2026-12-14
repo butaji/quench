@@ -1,8 +1,24 @@
-//! The quench run of a fixture must match node in both JIT modes.
+//! Run a fixture under Node and both Quench execution modes.
+use std::process::Command;
 
-use std::process::Output;
-
-pub(crate) fn assert_matches_node_in_both_modes(run: fn(&str, bool) -> Output) {
+pub(crate) fn matches_node(file: &str, flags: &[&str]) {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(file);
+    let run = |binary: &str, jit: bool| {
+        let mut command = Command::new(binary);
+        if !jit && binary != "node" {
+            command.arg("--no-jit");
+        }
+        command
+            .args(flags)
+            .arg(&fixture)
+            .env_remove("NODE_OPTIONS")
+            .env("QUENCH_STARTUP_SNAPSHOT", "off")
+            .env("QUENCH_COMPILE_CACHE", "")
+            .output()
+            .unwrap_or_else(|error| panic!("{binary} {file}: {error}"))
+    };
     let expected = run("node", false);
     assert!(
         expected.status.success(),
@@ -14,10 +30,10 @@ pub(crate) fn assert_matches_node_in_both_modes(run: fn(&str, bool) -> Output) {
         assert_eq!(
             actual.status.code(),
             expected.status.code(),
-            "jit={jit}: {}",
+            "{file} jit={jit}: {}",
             String::from_utf8_lossy(&actual.stderr)
         );
-        assert_eq!(actual.stdout, expected.stdout, "jit={jit}");
-        assert_eq!(actual.stderr, expected.stderr, "jit={jit}");
+        assert_eq!(actual.stdout, expected.stdout, "{file} jit={jit}");
+        assert_eq!(actual.stderr, expected.stderr, "{file} jit={jit}");
     }
 }

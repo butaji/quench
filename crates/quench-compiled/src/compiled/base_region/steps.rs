@@ -33,7 +33,8 @@
 //!    `YieldStar`, whose generator or async record the lane resumes in the interpreter, so no native
 //!    code could continue past them; the Wasm opcodes (`Traits::WASM_OPCODE`); a call with a result flag other than the
 //!    return flag and the `this` binding; a conditional jump the helper would take backward in a loop region, which has no row that
-//!    polls the interrupt flag before it (a body has: `function::preludes`); and any instruction that
+//!    polls the interrupt flag before it (a body has: `function::preludes`); and any other instruction
+//! no step above takes (`lowering` gives it `Step::Leave`).
 //!
 //! A whole function's body (`function`) also has the steps that are the body's own: its `Return`
 //! completes the activation, an instruction that carries the return flag is its row followed by that

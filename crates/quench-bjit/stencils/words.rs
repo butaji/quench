@@ -5,12 +5,9 @@
 use crate::layout::CALL_CONTEXT_ADAPTER_PAYLOAD;
 
 pub(crate) const HIGH_SHIFT: u32 = 32;
-/// A word's size in bytes, and the width, shift and mask of a packed operand's field.
+/// A word's size in bytes.
 pub(crate) const WORD_BYTES: usize = 8;
 pub(crate) const WORD_BYTES_I32: i32 = 8;
-pub(crate) const FIELD_BITS: usize = 16;
-pub(crate) const FIELD_SHIFT: i32 = 16;
-pub(crate) const FIELD_MASK: u64 = 0xffff;
 /// The memory pins in `p`: the length's slot, and the spare pin no wasm row keeps anything in.
 pub(crate) const MEMORY_LENGTH_SLOT: usize = 2;
 pub(crate) const SPARE_PIN_SLOT: usize = 3;

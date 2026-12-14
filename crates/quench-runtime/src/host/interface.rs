@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Observable properties of a host's plain, unnamed callbacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallbackSurface {
+    /// Install the standard own name and length properties.
+    JavaScript,
+    /// The guest can call the value but cannot inspect its properties.
+    Opaque,
+}
+
 /// Language-neutral runtime intrinsics that a `Host` may map specific host function indices onto
 /// for direct VM execution without host-callback boxing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +31,12 @@ pub enum HostIntrinsic {
     RawNext,
     SequenceConcatOneBased,
     SequenceAppendOneBased,
+    /// `table.remove(t, pos)` of a plain one-based sequence: the element at `pos` is taken out
+    /// and the run after it moves down in one memmove. Other shapes are the host's.
+    SequenceRemoveOneBased,
+    /// `table.unpack(t, i, j)` of a plain one-based sequence: its values as the call's returns.
+    /// Other shapes, and ranges past the sequence, are the host's.
+    SequenceUnpackOneBased,
     StringSliceOneBased,
     /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
     /// present metatable, or an argument of another type, is left to the host function.
@@ -157,6 +172,15 @@ pub trait Host: core::any::Any {
         &[]
     }
 
+    /// Whether plain callbacks expose JavaScript's own `name` and `length`
+    /// properties. An opaque callable needs only its operation and environment.
+    fn callback_surface() -> CallbackSurface
+    where
+        Self: Sized,
+    {
+        CallbackSurface::JavaScript
+    }
+
     /// Metadata and callback projections share stable indices. Every index below
     /// this count must have a descriptor. Split catalogs may override these
     /// operations without constructing a combined address table.
@@ -209,6 +233,10 @@ pub trait Host: core::any::Any {
     fn additional_globals(&self) -> Option<Vec<&'static str>> {
         None
     }
+
+    /// Visit named methods installed on global tables. Undeclared members
+    /// remain unknown, including any constants installed alongside them.
+    fn global_methods(&self, _visit: &mut crate::staged::host_rows::MethodVisitor<'_>) {}
 
     /// Global closures whose bytecode is also available to the program.
     fn global_bodies(&self) -> &'static [crate::bytecode::GlobalBody] {

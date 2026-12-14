@@ -20,6 +20,7 @@ mod delegation;
 mod escape;
 mod host_calls;
 mod rest;
+mod store;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
@@ -91,47 +92,6 @@ pub struct Objects {
     pub(super) value_of: u32,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
-}
-
-impl Objects {
-    /// Unknown-key reads and escape follow just this record's outgoing edges.
-    pub(super) fn fields(&self, site: Site) -> impl Iterator<Item = Slot> + '_ {
-        self.cells.range((site, 0)..=(site, u32::MAX)).map(|(_, &slot)| slot)
-    }
-
-    /// The objects of `program`, none stored yet.
-    #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
-        let mut names: Vec<std::rc::Rc<str>> =
-            program.atoms.iter().map(std::rc::Rc::from).collect();
-        // The realm's own atoms a solve reads by itself: past the program's where it names none.
-        let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {
-            Some(at) => at as u32,
-            None => {
-                names.push(name.into());
-                (names.len() - 1) as u32
-            }
-        };
-        let (prototype, length) = (atom("prototype"), atom("length"));
-        let proto_atom = atom("__proto__");
-        let nullish = [atom("undefined"), atom("null")];
-        let value_of = atom("valueOf");
-        Self {
-            key_rule: program.key_rule,
-            literals: (&program.object_sites)
-                .into_iter()
-                .map(|site| site.atoms.to_vec())
-                .collect(),
-            prototype,
-            proto_atom,
-            length,
-            nullish,
-            value_of,
-            string_keys: super::abstract_keys::string_keys(program, &mut names),
-            names,
-            ..Self::default()
-        }
-    }
 }
 
 pub(super) fn undefined() -> Slot {
@@ -314,81 +274,6 @@ impl Abstract {
         }
     }
 
-    /// The VM's named store or definition of `value` as `atom` of `base`: joined into each site's
-    /// cell (a weak update: one cell for every record of the site). A store to a record of no
-    /// known site, or of a released one, releases the value.
-    #[cold]
-    pub fn named_store(&mut self, base: Slot, atom: u32, value: Slot) {
-        self.store_property(base, atom, value, false);
-    }
-
-    #[cold]
-    fn store_property(&mut self, base: Slot, atom: u32, value: Slot, initial: bool) {
-        // A store to `null` or `undefined` raises: it writes nothing.
-        if base.ty.is_subtype(Type::NULLISH) {
-            return;
-        }
-        if !records(self, base) {
-            self.release([value]);
-            return;
-        }
-        if atom == self.objects.length {
-            self.holed(base);
-        }
-        if atom == self.objects.proto_atom {
-            self.redirected(base);
-        }
-        let sites = self.sites(base.value).to_vec();
-        for site in sites {
-            if !initial && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. })
-                || matches!(self.sites[site as usize].0, Position::Rest(_)))
-                && self.objects.modified.insert_growing(site as usize)
-            {
-                self.changed(Location::Object(site));
-            }
-            self.grow((site, atom), value);
-            if self.objects.released.contains(site as usize) {
-                self.release([value]);
-            }
-        }
-    }
-
-    /// Atoms every record `record`'s sites make holds as its own from its making on: what its
-    /// constructor stores before any other code reaches it (`abstract_program::receiver_prefix`).
-    #[cold]
-    pub(super) fn definite_fields(&mut self, record: Slot, atoms: &[u32]) {
-        for site in self.sites(record.value).to_vec() {
-            for &atom in atoms {
-                if self.objects.definite.insert((site, atom)) {
-                    self.changed(Location::Object(site));
-                }
-            }
-        }
-    }
-
-    /// A definition of `atom` on a record being made, which every record of its sites then holds.
-    #[cold]
-    pub fn define(&mut self, record: Slot, atom: u32, value: Slot) {
-        for site in self.sites(record.value).to_vec() {
-            self.objects.definite.insert((site, atom));
-        }
-        self.store_property(record, atom, value, true);
-    }
-
-    /// Joins `value` into the cell `key`: the program's store, so a growth re-runs its readers.
-    fn grow(&mut self, key: (Site, u32), value: Slot) {
-        let old = self.objects.cells.get(&key).copied().unwrap_or(Slot::UNSET);
-        let mut new = old.join(self, value);
-        if new == old {
-            return;
-        }
-        if self.objects.rounds.visit(key) {
-            new = new.widened(old);
-        }
-        self.objects.cells.insert(key, new);
-        self.changed(Location::Object(key.0));
-    }
-
     /// The receiver construction `at` (function, pc) makes for the closures `callee` names: a
     /// record of the construction's site, linked to what each closure's `prototype` reads.
     #[cold]
@@ -416,22 +301,22 @@ impl Abstract {
         }
     }
 
-    /// A literal of `site`'s shape holding `values`: each its atom's cell.
+    /// Populate the literal and prove whether its initial fields require no
+    /// stores. Only typed tables treat a nil field as an absent key.
     #[cold]
-    pub(super) fn literal(&mut self, record: Slot, site: u32, values: &[Slot]) {
-        let atoms = self
-            .objects
-            .literals
-            .get(site as usize)
-            .cloned()
-            .unwrap_or_default();
-        if atoms.len() != values.len() {
-            self.release(values.iter().copied());
-            return;
+    fn literal(&mut self, record: Slot, site: u32, values: impl ExactSizeIterator<Item = Slot>) -> bool {
+        let shape = site as usize;
+        if self.objects.literals.get(shape).map(Vec::len) != Some(values.len()) {
+            self.release(values);
+            return false;
         }
-        for (atom, value) in atoms.into_iter().zip(values) {
-            self.define(record, atom, *value);
+        let mut empty = self.objects.key_rule == crate::bytecode::KeyRule::TypedValue;
+        for (index, value) in values.enumerate() {
+            let atom = self.objects.literals[shape][index];
+            empty &= value.ty == Type::UNDEFINED;
+            self.define(record, atom, value);
         }
+        empty
     }
 }
 
@@ -448,20 +333,18 @@ impl AbstractFrame {
 
     /// The objects an allocation writes at once: a literal's registers as its atoms' cells.
     #[cold]
-    pub(super) fn fill(&self, stage: &mut Abstract, record: Slot, allocation: Allocation) {
+    fn fill(&self, stage: &mut Abstract, record: Slot, allocation: Allocation) -> bool {
         match allocation {
             Allocation::ObjectPair {
                 site,
                 first,
                 second,
             } => {
-                stage.literal(record, site, &[self.slot(first), self.slot(second)]);
+                return stage.literal(record, site, [first, second].into_iter().map(|r| self.slot(r)));
             }
             Allocation::ObjectLiteral { site, window } => {
-                let values: Vec<Slot> = (0..window.count)
-                    .map(|at| self.slot(window.base + at))
-                    .collect();
-                stage.literal(record, site, &values);
+                let values = (0..window.count).map(|at| self.slot(window.base + at));
+                return stage.literal(record, site, values);
             }
             Allocation::ArrayOf { elements, .. } => {
                 for register in elements.registers() {
@@ -473,6 +356,7 @@ impl AbstractFrame {
             }
             _ => {}
         }
+        allocation.empty_kind().is_some()
     }
 }
 
@@ -488,8 +372,9 @@ impl super::NumericFrame<Abstract> for AbstractFrame {
         let read = match lookup {
             FieldLookup::Atom { atom, base, .. } => {
                 let base = self.base(stage, base);
-                self.effect = Some(stage.field_read(base, atom, destination));
-                stage.read_field(base, atom, &self.stored)
+                let read = stage.read_field(base, atom, &self.stored);
+                self.effect = Some(stage.field_read(base, atom, destination, read));
+                read
             }
             FieldLookup::Site(_) => Slot::ANY,
         };
@@ -520,13 +405,6 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
         _proof: (),
     ) -> Option<AbstractValue> {
         let value = stage.allocate(self.at, allocation);
-        if let &[site] = stage.sites(value) {
-            if allocation.empty_kind().is_some() || stage.static_descriptor(site) {
-                self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
-            } else if matches!(allocation, Allocation::Array { .. } | Allocation::ArrayOf { .. }) {
-                self.effect = Some(super::abstract_frame::Effect::Allocated(site));
-            }
-        }
         let ty = match allocation {
             Allocation::Closure { function } => {
                 stage.closure_created(function, &self.stored);
@@ -538,7 +416,14 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             Allocation::Concat { .. } => Type::language(ValueType::String),
             _ => Type::language(ValueType::Object),
         };
-        self.fill(stage, Slot { value, ty }, allocation);
+        let empty = self.fill(stage, Slot { value, ty }, allocation);
+        if let &[site] = stage.sites(value) {
+            if empty || stage.static_descriptor(site) {
+                self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
+            } else if matches!(allocation, Allocation::Array { .. } | Allocation::ArrayOf { .. }) {
+                self.effect = Some(super::abstract_frame::Effect::Allocated(site));
+            }
+        }
         self.write(stage, destination, value, ty);
         Some(value)
     }

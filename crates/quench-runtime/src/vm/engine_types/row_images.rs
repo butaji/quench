@@ -127,10 +127,17 @@ const fn chain_image(params: &[u64]) -> RowImage {
     )
 }
 
+/// Feedback collection is a handler choice above the operand class domain.
+/// Both twins prove the same class. Their row images differ above the
+/// two bytes of the semantic leaf (accumulator and operator).
+pub const OPERANDS_NOTED: u8 = u16::BITS as u8;
+const NOTED_FORM: u64 = 1 << u16::BITS;
+const _: () = assert!(quench_rows::image::GUARD_FORM_BITS > u16::BITS);
+
 /// The operand class bit of operand form `form` (`OPERANDS_*`): each form is one class of operand pair, the bit a
 /// `SiteFact::Operands` of an operator site holds.
 pub const fn operand_class(form: u8) -> u16 {
-    1 << form
+    1 << (form & !OPERANDS_NOTED)
 }
 
 /// The site fact of an operator row at operand form `form`: the one operand class it was chosen for.
@@ -151,7 +158,9 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
         return RowImage::pair(*a as u16, *b as u16, settings);
     }
     if let (true, [op, acc, operator, fact]) = (same(name, OPERATOR_FAMILY), params) {
-        return RowImage::guard(*op as u16, operand_fact(*fact), *acc << FLAG_BITS | *operator);
+        let feedback = if *fact & OPERANDS_NOTED as u64 == 0 { 0 } else { NOTED_FORM };
+        let form = feedback | *acc << FLAG_BITS | *operator;
+        return RowImage::guard(*op as u16, operand_fact(*fact), form);
     }
     if same(name, CHAIN_FAMILY) {
         return chain_image(params);

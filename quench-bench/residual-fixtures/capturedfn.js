@@ -1,12 +1,12 @@
 function callVia(callback) {
-    function invoke() {
-        callback();
-    }
-    invoke();
+  function invoke() {
+    callback();
+  }
+  invoke();
 }
 
 function line() {
-    console.log("called");
+  console.log("called");
 }
 
 callVia(line);

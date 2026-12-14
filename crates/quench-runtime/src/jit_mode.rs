@@ -1,7 +1,7 @@
 //! The JIT modes a process can run in, and the tiers each one enables: the one place the flags
 //! `--no-jit`, `--b-jit` and `--u-jit` are defined. The run-time tier is BaseJIT, the interpreter
 //! partially evaluated on bytecode (stencil rows); UltraJIT is the residual program, the staged
-//! rows projected over the closed program's facts (`quench::aot::residual`), which runs before any
+//! rows projected over the closed program's facts (`quench::aot::projection`), which runs before any
 //! engine starts. No tier lowers bytecode by hand: there is no other Cranelift tier.
 use crate::ExecutionMode;
 
@@ -15,7 +15,7 @@ pub enum JitMode {
     BaseOnly,
     /// `--u-jit`: the residual program where the analysis keeps the script, BaseJIT otherwise.
     UltraOnly,
-    /// No flag: the residual program and BaseJIT, as `--u-jit`.
+    /// No flag: project eligible scripts, falling back to the BaseJIT engine.
     #[default]
     Full,
 }
@@ -106,6 +106,12 @@ impl JitMode {
         } else {
             ExecutionMode::Interpreted
         }
+    }
+
+    /// Install the process tier policy and derive the engine mode from the same selection.
+    pub fn install_process_mode(self) -> ExecutionMode {
+        self.set_process_mode();
+        self.execution_mode()
     }
 
     /// Makes this the process's mode.

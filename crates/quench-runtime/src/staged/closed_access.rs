@@ -79,7 +79,7 @@ pub fn table_call<M: MachineAccess>(
 /// sign-extended, a binary64 its bits, a boolean its byte widened.
 pub fn element_word<M: MachineScalar>(m: &mut M, held: Held, word: M::Word) -> M::Word {
     match held {
-        Held::Word => word,
+        Held::Word | Held::Optional => word,
         Held::Float64 => m.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), word),
         Held::Int32 => m.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), word),
         Held::Byte => m.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), word),

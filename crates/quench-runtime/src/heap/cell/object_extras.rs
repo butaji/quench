@@ -46,7 +46,7 @@ impl std::ops::DerefMut for ObjectExtras {
 
 /// The extras of exotic, branded, host and module objects (`ObjectExtras::rare`).
 #[derive(Clone, Debug, Default)]
-pub(super) struct RareExtras {
+pub(crate) struct RareExtras {
     /// An arguments object's mapping of its first arguments to parameters: argument `i` aliases
     /// parameter `i` while bit `i` is set (a deletion clears it); bits past the set are unmapped.
     pub(super) arguments_map: Option<BitSet>,

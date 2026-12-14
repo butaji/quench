@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The referent of `values[index]` where the caller passed `referents`: the heap names the
+/// referents of a slice only when some value is a direct object, and an empty slice means every
+/// referent is `Unseen`.
+pub(super) fn referent_at(referents: &[Referent], index: usize) -> Referent {
+    referents.get(index).copied().unwrap_or(Referent::Unseen)
+}
+
 impl ValueArena {
     #[inline(always)]
     pub(crate) fn note_prototype_shape_mutation(&mut self) {
@@ -37,6 +44,7 @@ impl ValueArena {
         self.shape_chains.clear();
         self.chain_owners.clear();
         self.owner_types.clear();
+        self.owner_referents.clear();
         self.owner_epoch += 1;
     }
 
@@ -58,9 +66,11 @@ impl ValueArena {
         if self.shape_chains.len() <= index {
             self.shape_chains.resize(index + 1, 0);
             self.owner_types.resize(index + 1, SlotType::None);
+            self.owner_referents.resize(index + 1, Referent::Unseen);
         }
         deps::retire(space::SLOT, shape);
         self.owner_types[index] = SlotType::None;
+        self.owner_referents[index] = Referent::Unseen;
         self.owner_epoch += 1;
         let chain = self.append_owner_chain(shape, length, parent);
         self.shape_chains[index] = u32::try_from(chain).expect("slot owner chains fit u32");
@@ -106,22 +116,35 @@ impl ValueArena {
         }
     }
 
-    /// Observes a write of `value` to `slot` of an object of `shape`, where the
-    /// shape holds the slot (an ordinary shape's; a dictionary's holds none of its own).
+    /// Observes a write of `value`, whose referent is `referent`, to `slot` of an object of
+    /// `shape`, where the shape holds the slot (an ordinary shape's; a dictionary's holds none of
+    /// its own).
     #[inline(always)]
-    pub(crate) fn note_shape_value(&mut self, shape: u32, slot: usize, value: Value) {
+    pub(crate) fn note_shape_value(
+        &mut self,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        referent: Referent,
+    ) {
         if self.tracking && slot < self.shape_length(shape) && !value.is_deleted() {
-            self.note_slot_value(shape, slot, value);
+            self.note_slot_value(shape, slot, value, referent);
         }
     }
 
-    /// Observes an object's initial values, slot by slot.
-    pub(crate) fn note_shape_values(&mut self, shape: u32, values: &[Value]) {
+    /// Observes an object's initial values, slot by slot, with the referents `referents` names
+    /// (`referent_at`).
+    pub(crate) fn note_shape_values(
+        &mut self,
+        shape: u32,
+        values: &[Value],
+        referents: &[Referent],
+    ) {
         if !self.tracking {
             return;
         }
         for (slot, value) in values.iter().copied().enumerate() {
-            self.note_shape_value(shape, slot, value);
+            self.note_shape_value(shape, slot, value, referent_at(referents, slot));
         }
     }
 
@@ -130,6 +153,8 @@ impl ValueArena {
         deps::reset(space::SLOT);
         self.tracking = true;
         self.owner_types.fill(SlotType::None);
+        self.owner_referents.fill(Referent::Unseen);
+        self.departed_shapes.clear();
         self.owner_epoch += 1;
     }
 
@@ -168,8 +193,29 @@ impl ValueArena {
 
     /// The type every value `slot` of `shape` holds is of, while tracking (`owner_types`).
     #[inline(always)]
-    pub(crate) fn slot_observation(&self, shape: u32, slot: usize) -> SlotType {
-        self.owner_types[self.slot_owner(shape, slot) as usize]
+    pub(crate) fn slot_observation(&self, shape: u32, slot: usize) -> SlotObservation {
+        let owner = self.slot_owner(shape, slot) as usize;
+        let referent = match self.owner_referents[owner] {
+            Referent::Layout { shape: id, .. } | Referent::Shape(id)
+                if self.departed_shapes.contains(id as usize) => Referent::Mixed,
+            held => held,
+        };
+        SlotObservation::new(self.owner_types[owner], referent)
+    }
+
+    /// What can be published now. A layout change can leave the shape intact.
+    /// Read this at both planning and subscription so neither can revive an old layout.
+    pub(crate) fn tracked_slot(&self, shape: u32, slot: usize) -> Option<SlotObservation> {
+        if !self.tracking || slot >= self.shape_length(shape) {
+            return None;
+        }
+        let observed = self.slot_observation(shape, slot);
+        Some(match observed.referent() {
+            Referent::Layout { shape, .. } if crate::heap::Object::layout_unstable(shape) => {
+                SlotObservation::new(observed.class(), Referent::Shape(shape))
+            }
+            _ => observed,
+        })
     }
 
     /// Observe the next departure from this shape, not the contents of its slots.
@@ -188,25 +234,37 @@ impl ValueArena {
     #[inline(always)]
     pub(crate) fn note_shape_transition(&mut self, previous: u32, next: u32) {
         if previous != next {
-            deps::retire(space::SHAPE, previous);
+            // Retiring existing readers alone would let a later reader subscribe to
+            // the old shape, even if the referent changed without a slot write.
+            if self.tracking && (previous as usize) < self.shape_lengths.len() {
+                self.departed_shapes.insert_growing(previous as usize);
+            }
+            crate::heap::Object::retire_shape_layout(previous);
         }
     }
 
-    /// Joins `value`'s class into `slot` of `shape`'s representation; whether it widened. Only a
-    /// widening is out of line (`widen_owner`): an untracked store is the test alone.
+    /// Joins `value`'s class and `referent` into `slot` of `shape`'s representation; whether it
+    /// widened. Only a widening is out of line (`widen_owner`): an untracked store is the test alone.
     #[inline(always)]
-    pub(crate) fn note_slot_value(&mut self, shape: u32, slot: usize, value: Value) -> bool {
+    pub(crate) fn note_slot_value(
+        &mut self,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        referent: Referent,
+    ) -> bool {
         self.tracking && {
             let owner = self.slot_owner(shape, slot);
-            self.join_slot_owner(owner, value)
+            self.join_slot_owner(owner, value, referent)
         }
     }
 
     #[inline(never)]
-    pub(super) fn widen_owner(&mut self, owner: u32, class: SlotType) -> bool {
+    pub(super) fn widen_owner(&mut self, owner: u32, class: SlotType, referent: Referent) -> bool {
         self.owner_epoch += 1;
         deps::retire(space::SLOT, owner);
         self.owner_types[owner as usize] = class;
+        self.owner_referents[owner as usize] = referent;
         true
     }
 
@@ -221,24 +279,34 @@ impl ValueArena {
             return false;
         }
         let owner = self.slot_owner(shape, slot);
-        self.join_owner_type(owner, || SlotType::from_type(ty))
+        let class = SlotType::from_type(ty);
+        self.join_owner_type(owner, || class, Referent::unread_class(class))
     }
 
-    /// Joins `incoming` into the slot type `owner` holds; whether it widened.
+    /// Joins `incoming` into the slot type `owner` holds and `referent` into its referent; whether
+    /// either widened. A widening of either retires the owner's readers (`widen_owner`).
     #[inline(always)]
     pub(super) fn join_owner_type(
         &mut self,
         owner: u32,
         incoming: impl FnOnce() -> SlotType,
+        referent: Referent,
     ) -> bool {
         debug_assert!((owner as usize) < self.owner_types.len());
-        // SAFETY: owners come from `chain_owners`, which only names shapes `owner_types` covers.
-        let held = unsafe { *self.owner_types.get_unchecked(owner as usize) };
+        // SAFETY: owners come from `chain_owners`, which only names shapes `owner_types` covers, and
+        // `owner_referents` covers them alike.
+        let (held, held_referent) = unsafe {
+            (
+                *self.owner_types.get_unchecked(owner as usize),
+                *self.owner_referents.get_unchecked(owner as usize),
+            )
+        };
         if held == SlotType::Tagged {
             return false;
         }
         let class = held.join(incoming());
-        class != held && self.widen_owner(owner, class)
+        let joined = held_referent.join(referent);
+        (class != held || joined != held_referent) && self.widen_owner(owner, class, joined)
     }
 
     /// `get_unchecked` of a vector outside dictionary mode; `None` for a dictionary, whose

@@ -24,8 +24,6 @@ pub extern "C" fn quench_start_text_begin() -> u32 {
 
 /// The value `quench_start_text_end` returns.
 const START_TEXT_END_MARK: u32 = 2;
-/// The radix of the hexadecimal addresses and offsets in `/proc/self/maps`.
-pub(crate) const MAPS_RADIX: u32 = 16;
 
 /// The function the link order places right after the start's code.
 #[unsafe(no_mangle)]
@@ -125,17 +123,6 @@ pub fn refill_cache() {
 
 /// The executable file's offset that `address` maps, from the process's own mapping table.
 fn file_offset(address: usize) -> Option<libc::off_t> {
-    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
-    maps.lines().find_map(|line| {
-        let mut fields = line.split_whitespace();
-        let (start, end) = fields.next()?.split_once('-')?;
-        let (start, end) = (
-            usize::from_str_radix(start, MAPS_RADIX).ok()?,
-            usize::from_str_radix(end, MAPS_RADIX).ok()?,
-        );
-        let offset = usize::from_str_radix(fields.nth(1)?, MAPS_RADIX).ok()?;
-        (start..end)
-            .contains(&address)
-            .then(|| (offset + address - start) as libc::off_t)
-    })
+    quench_runtime::proc_maps::file_offset(address)
+        .and_then(|offset| libc::off_t::try_from(offset).ok())
 }

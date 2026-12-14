@@ -5,8 +5,8 @@
 # The order (`-Wl,--symbol-ordering-file=FILE`, from crates/link_layout.rs) names functions as
 # tools/link-order.sh trained them, every crate hash `Cs<hash>_` written `Cs_`: a hash moves
 # whenever a crate's dependencies or features change, and lld silently ignores a name it does not
-# find. This links once without the order, reads the output's real names, writes the order in
-# them, and links again with it. Any other link runs `cc` as it is.
+# find. Try the last resolution for this output, then resolve again from the actual symbols.
+# A changed resolution needs one corrective link. Unordered links go straight to cc.
 set -euo pipefail
 args=() order="" output="" previous=""
 for argument in "$@"; do
@@ -20,11 +20,24 @@ done
 if [ -z "$order" ] || [ -z "$output" ]; then
     exec cc "$@"
 fi
-cc "${args[@]}"
 resolved="$output.order"
-nm --defined-only "$output" | awk -v order="$order" '
+ordering=()
+if [[ -f "$resolved" && -s "$resolved" ]]; then
+    ordering=("-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering)
+fi
+cc "${args[@]}" "${ordering[@]}"
+candidate=$(mktemp "$resolved.XXXXXXXX")
+trap 'rm -f -- "$candidate"' EXIT
+# Only trained names need ordering. Rank first, then break ties between
+# crate hashes and LLVM suffixes by the same byte order as sorted nm.
+nm --no-sort --defined-only --just-symbols "$output" | awk -v order="$order" '
     function stable(name) { gsub(/Cs[0-9A-Za-z]+_/, "Cs_", name); sub(/\.llvm\.[0-9]+$/, "", name); return name }
-    FILENAME == order { if (!($1 in rank)) rank[$1] = FNR; next }
+    FILENAME == order { if (!($1 in rank)) rank[$1] = ++count; next }
     { key = stable($NF); if (key in rank) print rank[key], $NF }
-' "$order" - | sort -n -k1,1 -s | awk '{ print $2 }' >"$resolved"
+' "$order" - | LC_ALL=C sort -k1,1n -k2,2 | cut -d' ' -f2- >"$candidate"
+if cmp -s "$candidate" "$resolved"; then
+    exit 0
+fi
+mv -f -- "$candidate" "$resolved"
+trap - EXIT
 exec cc "${args[@]}" "-Wl,--symbol-ordering-file=$resolved" -Wl,--no-warn-symbol-ordering

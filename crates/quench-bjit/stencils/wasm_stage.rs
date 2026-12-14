@@ -4,7 +4,7 @@
 //! rules (every trap, check and order); here is only how a stencil moves bytes and words. Not a
 //! rows file: the rows' scanner rule does not apply to these primitives.
 
-use crate::staged::machine::MachineStage;
+use crate::staged::machine::{Machine, MachineStage};
 use crate::staged::wasm::Width;
 use crate::staged::wasm_concrete::{ConcreteWasm, delegated, scalar_stage};
 use crate::staged::wasm_float::{
@@ -311,34 +311,11 @@ impl WasmInstance for GlobalStage {
 /// stencil build cannot load a float constant (a constant-pool entry a row cannot relocate).
 pub(crate) struct ConstantFree;
 
-impl crate::staged::machine::Machine for ConstantFree {
+impl Machine for ConstantFree {
     type Word = u64;
-}
-
-crate::projection!(ConstantFree => StencilStage);
-
-impl MachineStage for ConstantFree {
-    type Exit = WasmTrap;
 
     delegated! {
-        constant(width: Width, value: i64) -> u64;
         operate(operator: Binary, width: Width, left: u64, right: u64) -> u64;
-        operate_unary(operator: Unary, width: Width, value: u64) -> u64;
-        operate_float(operator: FloatBinary, float: Float, left: u64, right: u64) -> u64;
-        operate_float_unary(operator: FloatUnary, float: Float, value: u64) -> u64;
-        float_unordered(float: Float, left: u64, right: u64) -> u64;
-        float_constant(float: Float, bits: u64) -> u64;
-        select(flag: u64, taken: u64, other: u64) -> u64;
-        trap_when(flag: u64, trap: WasmTrap) -> Result<(), WasmTrap>;
-    }
-
-    /// `ConcreteWasm::truncation_overflows`, with the bounds from bits. `trunc` is `roundsd` on the
-    /// stencil targets (x86-64-v2 and up), so it loads no constant.
-    #[inline(always)]
-    fn truncation_overflows(&mut self, truncation: Truncation, value: u64) -> u64 {
-        let truncated = core::f64::math::trunc(widen(truncation.float, value));
-        let (lower, limit) = truncation_limits(truncation.width.bits(), truncation.signed);
-        u64::from(truncated < lower || truncated >= limit)
     }
 
     /// `ConcreteWasm::convert`: the float-to-integer conversions through `saturated`, the unsigned
@@ -359,5 +336,31 @@ impl MachineStage for ConstantFree {
             ScalarConversionOperator::ConvertI64UnsignedF64 => unsigned_to_f64(value).to_bits(),
             _ => ConcreteWasm.convert(operator, value),
         }
+    }
+}
+
+crate::projection!(ConstantFree => StencilStage);
+
+impl MachineStage for ConstantFree {
+    type Exit = WasmTrap;
+
+    delegated! {
+        constant(width: Width, value: i64) -> u64;
+        operate_unary(operator: Unary, width: Width, value: u64) -> u64;
+        operate_float(operator: FloatBinary, float: Float, left: u64, right: u64) -> u64;
+        operate_float_unary(operator: FloatUnary, float: Float, value: u64) -> u64;
+        float_unordered(float: Float, left: u64, right: u64) -> u64;
+        float_constant(float: Float, bits: u64) -> u64;
+        select(flag: u64, taken: u64, other: u64) -> u64;
+        trap_when(flag: u64, trap: WasmTrap) -> Result<(), WasmTrap>;
+    }
+
+    /// `ConcreteWasm::truncation_overflows`, with the bounds from bits. `trunc` is `roundsd` on the
+    /// stencil targets (x86-64-v2 and up), so it loads no constant.
+    #[inline(always)]
+    fn truncation_overflows(&mut self, truncation: Truncation, value: u64) -> u64 {
+        let truncated = core::f64::math::trunc(widen(truncation.float, value));
+        let (lower, limit) = truncation_limits(truncation.width.bits(), truncation.signed);
+        u64::from(truncated < lower || truncated >= limit)
     }
 }

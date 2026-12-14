@@ -10,24 +10,36 @@ pub(crate) struct CollectionRecord {
     pub(crate) entries: CollectionStorage,
 }
 
-/// The entries of a `CollectionRecord`: a Map's key-value pairs or a Set's values. Most
-/// collections stay empty (jsdom-d3: 107K of 132K Maps, 152K of 153K Sets), so the record
-/// holds the entries inline beside its object.
+/// The entries of a `CollectionRecord`: a Map's key-value pairs or a Set's values, held in the
+/// collection arenas as the record names them (`ArenaEntries`).
 #[derive(Clone, Debug)]
 pub enum CollectionStorage {
-    Map(super::super::Entries<(Value, Value)>),
-    Set(super::super::Entries<Value>),
+    Map(super::super::ArenaEntries),
+    Set(super::super::ArenaEntries),
 }
 
 impl CollectionStorage {
+    /// The record naming this collection's runs and counts, whichever kind it is.
+    #[inline]
+    pub(crate) fn record(&self) -> &super::super::ArenaEntries {
+        match self {
+            Self::Map(entries) | Self::Set(entries) => entries,
+        }
+    }
+
+    /// The record naming this collection's runs and counts, mutably.
+    #[inline]
+    pub(crate) fn record_mut(&mut self) -> &mut super::super::ArenaEntries {
+        match self {
+            Self::Map(entries) | Self::Set(entries) => entries,
+        }
+    }
+
     /// The entry storage this collection owns, which allocation and live weight charge
     /// (`Cell::payload_bytes`).
     #[inline]
     pub(crate) fn payload_bytes(&self) -> usize {
-        match self {
-            Self::Map(entries) => entries.payload_bytes(),
-            Self::Set(entries) => entries.payload_bytes(),
-        }
+        self.record().payload_bytes()
     }
 }
 

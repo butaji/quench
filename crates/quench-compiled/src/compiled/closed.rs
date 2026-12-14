@@ -287,7 +287,9 @@ fn optional_int_of(
 /// (an int32-or-absent's, `Rep::Optional`) its int32 sign-extended.
 fn widened(stage: &mut Emit<'_, '_>, value: ir::Value, held: staged::sealed::Held) -> ir::Value {
     match held {
-        staged::sealed::Held::Word => staged::closed_numbers::sign_extended(stage.builder, value),
+        staged::sealed::Held::Word | staged::sealed::Held::Optional => {
+            staged::closed_numbers::sign_extended(stage.builder, value)
+        }
         _ => stage.i32_to_f64(value),
     }
 }
@@ -307,6 +309,7 @@ fn held_rep(held: staged::sealed::Held) -> Rep {
         staged::sealed::Held::Int32 => Rep::Int32,
         staged::sealed::Held::Float64 => Rep::Float64,
         staged::sealed::Held::Word => Rep::Word,
+        staged::sealed::Held::Optional => Rep::Optional,
         staged::sealed::Held::Byte => Rep::Byte,
     }
 }

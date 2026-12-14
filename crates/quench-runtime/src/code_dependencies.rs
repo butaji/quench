@@ -190,6 +190,8 @@ pub struct SlotDependency {
     pub shape: u32,
     pub slot: u16,
     pub ty: Type,
+    /// The layout every value of the slot is a direct object of, where the code relies on one.
+    pub layout: Option<u32>,
 }
 
 /// The prototypes a Stable fact was read through: the `depth` links from the prototype the encoded
@@ -227,6 +229,7 @@ impl InstanceofFact {
             shape: self.shape,
             slot: self.slot,
             ty: Type::DIRECT_OBJECT_FAMILY,
+            layout: None,
         }
     }
 }
@@ -234,7 +237,7 @@ impl InstanceofFact {
 #[path = "code_dependencies/fuses.rs"]
 mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
-mod readers;
+pub(crate) mod readers;
 pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
 
 /// The owner spaces of the thread's readers. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of

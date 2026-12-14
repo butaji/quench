@@ -311,11 +311,13 @@ impl Vm {
     /// The observed type of the global object's slot `slot` in shape `receiver`, with the code
     /// dependency on it where that type is one code folds under (`None` for any value or none).
     fn observed_slot_type(&self, receiver: u32, slot: u16) -> (Type, Option<SlotDependency>) {
-        let ty = self.heap.slot_type(receiver, usize::from(slot));
+        let observed = self.heap.slot_facts(receiver, usize::from(slot));
+        let ty = observed.ty();
         let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
             shape: receiver,
             slot,
             ty,
+            layout: observed.layout(),
         });
         (ty, dependency)
     }

@@ -5,6 +5,7 @@ fn outcome(code: i32, stdout: &str) -> Outcome {
         code: Some(code),
         stdout: stdout.into(),
         stderr: String::new(),
+        declared_refusal: false,
         engaged: None,
     }
 }
@@ -92,4 +93,43 @@ fn mismatching_modes_are_named() {
         leg("default", outcome(0, "a")),
     ];
     assert_eq!(mismatches(&runs), ["b-jit"]);
+}
+
+#[test]
+fn engagement_covers_every_vm_in_one_process() {
+    let idle = r#"QUENCH_TIER_EVENTS {"entered":0,"osr_entered":0,"osr_left":0}"#;
+    let loop_entry = r#"QUENCH_TIER_EVENTS {"entered":0,"osr_entered":292,"osr_left":100}"#;
+    let residual = r#"QUENCH_TIER_EVENTS {"residual":1}"#;
+    for active in [loop_entry, residual] {
+        assert_eq!(parse_engaged(&format!("{idle}\n{active}")), Some(true));
+        assert_eq!(parse_engaged(&format!("{active}\n{idle}")), Some(true));
+    }
+    assert_eq!(parse_engaged(&format!("{idle}\n{idle}")), Some(false));
+    assert_eq!(parse_engaged(&format!("diagnostic {residual}")), None);
+    assert_eq!(parse_engaged("QUENCH_TIER_EVENTS {}"), None);
+}
+
+#[test]
+fn only_a_confirmed_standalone_image_counts_as_aot() {
+    assert!(aot::standalone(
+        br#"{"execution_mode":"residual","engine_linked":false}"#
+    ));
+    for report in [
+        r#"{"execution_mode":"residual","engine_linked":true}"#,
+        r#"{"execution_mode":"engine","engine_linked":false}"#,
+        r#"{"execution_mode":"residual"}"#,
+        r#"{"engine_linked":false}"#,
+        "invalid",
+    ] {
+        assert!(!aot::standalone(report.as_bytes()));
+    }
+}
+
+#[test]
+fn both_fixture_languages_reach_the_same_runner() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tier-fixtures");
+    let files = fixture_files(&dir);
+    for name in ["store_input.lua", "prototype_capture.js"] {
+        assert!(files.contains(&dir.join(name)));
+    }
 }

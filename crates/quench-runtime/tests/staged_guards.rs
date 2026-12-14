@@ -4,6 +4,8 @@
 //! Each reads source text; no count is held to a recorded baseline.
 extern crate quench_layers;
 
+#[path = "../../build_input.rs"]
+mod build_input;
 #[path = "staged_guards/coverage.rs"]
 mod coverage;
 #[path = "staged_guards/knob_fact.rs"]

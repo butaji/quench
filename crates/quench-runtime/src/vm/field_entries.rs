@@ -7,9 +7,11 @@ pub struct FieldCache {
     pub receiver: u32,
     pub holder: u32,
     pub slot: u16,
-    /// The layout id of the holder (`Object::layout_id`) where the holder object was at hand when
-    /// the entry was recorded, else `NO_HOLDER_LAYOUT`. It names the holder's exact shape `holder`
-    /// (`layouts::auxiliary`), so a read may guard the holder's whole header in one compare.
+    /// The layout id (`Object::layout_id`) of the object the entry was recorded with, where that
+    /// object was at hand, else `NO_FIELD_HOLDER_LAYOUT`. For a holder read it is the holder's,
+    /// naming its exact shape `holder` (`layouts::auxiliary`), so a read may guard the holder's
+    /// whole header in one compare. For an own read it is the receiver's, naming its shape
+    /// `receiver` and its storage form, which `NativeFieldLoad::formed` carries.
     pub(in crate::vm) holder_id: u32,
 }
 
@@ -21,7 +23,26 @@ impl FieldCache {
             receiver,
             holder: NO_FIELD_HOLDER,
             slot,
-            holder_id: field_cache_layout::NO_HOLDER_LAYOUT,
+            holder_id: NO_FIELD_HOLDER_LAYOUT,
+        }
+    }
+
+    /// The entry of an own data field at `slot` of `receiver`, which keeps the receiver's layout
+    /// id beside its shape. The layout is left out where the receiver is not of its exact shape
+    /// (a dictionary or exotic receiver), since the id then names more than the entry's shape.
+    #[inline(always)]
+    pub(in crate::vm) fn own_formed(receiver: &Object, slot: u16) -> Self {
+        let shape = receiver.shape();
+        let holder_id = if receiver.exact_shape() == shape {
+            receiver.layout_id()
+        } else {
+            NO_FIELD_HOLDER_LAYOUT
+        };
+        Self {
+            receiver: shape,
+            holder: NO_FIELD_HOLDER,
+            slot,
+            holder_id,
         }
     }
 }

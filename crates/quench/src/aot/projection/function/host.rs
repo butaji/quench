@@ -2,6 +2,7 @@
 //! and the calls the support object's edges serve (`Edge`).
 use super::super::homes;
 use super::super::module::Edge;
+use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::Rep;
 use quench_layers::engine::closed_code::{self as code, ir};
@@ -16,7 +17,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn host_value(
         &mut self,
         before: &Snapshot,
-    ) -> Result<Option<(ir::Value, Rep)>, String> {
+    ) -> Result<Option<(ir::Value, Rep)>, Missing> {
         match before.effect {
             Some(Effect::Input(input)) => self.input(input, before),
             Some(Effect::TextNumber(source)) => {
@@ -76,7 +77,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         input: Input,
         before: &Snapshot,
-    ) -> Result<Option<(ir::Value, Rep)>, String> {
+    ) -> Result<Option<(ir::Value, Rep)>, Missing> {
         let index = match input {
             Input::Count => return Ok(Some((self.edge(Edge::ArgumentCount, &[])[0], Rep::Int32))),
             Input::Argument(index) => self.operand(index, Rep::Float64, before)?,
@@ -90,7 +91,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         arguments: impl Iterator<Item = Register>,
         before: &quench_runtime::staged::abstract_frame::Snapshot,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Missing> {
         for (at, argument) in arguments.enumerate() {
             if at > 0 {
                 self.edge(Edge::LineSpace, &[]);
@@ -114,7 +115,7 @@ impl Definer<'_, '_, '_> {
                     let value = self.operand(Operand::register(argument), Rep::Word, before)?;
                     self.edge(Edge::LineString, &[value]);
                 }
-                other => return Err(format!("line output of a {other:?}")),
+                other => return Err(Missing::LineOutput(other)),
             }
         }
         self.edge(Edge::LineEnd, &[]);

@@ -51,7 +51,7 @@ impl Abstract {
         width: AbstractWord,
     ) -> AbstractValue {
         let cells = self.cells(at, base, offset);
-        if cells.is_empty() || self.escaped {
+        if cells.is_empty() || self.escaped() {
             return AbstractValue::plain(width);
         }
         let mut loaded = AbstractValue::BOTTOM;

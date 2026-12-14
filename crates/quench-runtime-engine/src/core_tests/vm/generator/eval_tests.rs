@@ -40,9 +40,7 @@ fn a_direct_eval_declares_its_vars_in_the_activations_environment_for_later_read
     assert_eq!(lines, ["1999,2000,number"]);
 }
 
-#[test]
-fn a_generator_using_eval_across_yields_makes_no_frame() {
-    let (lines, made) = run(r#"
+const EVAL_ACROSS_YIELDS: &str = r#"
         function* gen() {
             var a = 1;
             yield eval("var b = a + 1; b");
@@ -51,8 +49,16 @@ fn a_generator_using_eval_across_yields_makes_no_frame() {
             yield b;
         }
         print([...gen()].join(","));
-        "#);
-    assert_eq!(lines, ["2,12,2"]);
+        "#;
+
+#[test]
+fn direct_eval_bindings_survive_yields_in_both_modes() {
+    assert_eq!(agree(EVAL_ACROSS_YIELDS), ["2,12,2"]);
+}
+
+#[test]
+fn a_generator_using_eval_across_yields_makes_no_frame() {
+    let (_, made) = run(EVAL_ACROSS_YIELDS);
     assert_eq!(made, 0, "a resume made a frame");
 }
 

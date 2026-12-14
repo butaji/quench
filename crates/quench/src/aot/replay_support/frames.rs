@@ -2,14 +2,6 @@
 //! allocation stub, the entry's registration of the site table, the roots and its frame (`quench_sites`), and the
 //! callee-saved registers a collection reads with the stack (`collector::Heap::mark_stack`).
 
-/// The collecting edge rows under the names the residual code imports them by: the rows themselves, since a
-/// collection reads the stack rather than a record of the call (`collector::Heap::mark_stack`).
-pub(super) use super::arena::arena_allocate as quench_arena_allocate;
-pub(super) use super::edges::{
-    number_fixed as quench_number_fixed, number_precision as quench_number_precision,
-    number_radix as quench_number_radix, text_string as quench_text_string,
-};
-
 /// The preserving allocation edge row's stub (`preserving::PRESERVING`): it keeps every register but the result, so the
 /// residual caller's values stay in registers across the row's cold call (Cranelift's `preserve_all` convention). The
 /// call-clobbered registers are saved around the row, the vector ones whole.

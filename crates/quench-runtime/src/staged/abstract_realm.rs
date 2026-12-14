@@ -110,17 +110,14 @@ impl Abstract {
         (position, allocation): (Position, Allocation),
         (atom, name): (u32, &str),
     ) -> Option<Slot> {
-        if let Position::Host(object) = position {
-            if let Some(own) = self.host_own(object, atom, name) {
-                return Some(own);
-            }
+        if let Position::Host(object) = position
+            && let Some(own) = self.host_own(object, atom, name)
+        {
+            return Some(own);
         }
         let prototype = atom == self.objects.prototype;
         if prototype
-            && matches!(
-                (allocation, position),
-                (Allocation::Closure { .. }, Position::Allocation(..))
-            )
+            && let (Allocation::Closure { .. }, Position::Allocation(..)) = (allocation, position)
         {
             return Some(self.closure_prototype(site));
         }
@@ -217,30 +214,90 @@ impl Abstract {
         Some(self.holder_object(holder))
     }
 
-    /// Whether every value `slot` holds is the realm's own object (a realm holder or a native's
-    /// function), which a closed build holds whole.
+    /// The prototype allocated with one local closure. The identity stays
+    /// with its owner, so a dynamic choice of objects cannot use this proof.
+    fn prototype_and_owner(&self, slot: Slot) -> Option<(Site, Site)> {
+        let &[site] = self.sites(slot.value) else { return None };
+        let Position::Prototype(owner) = self.sites[site as usize].0 else { return None };
+        (slot.ty == Type::language(ValueType::Object)).then_some((site, owner))
+    }
+
+    /// Install a method on its local prototype only when the ordinary
+    /// descriptor and the closure are known. Accessors and dynamic keys
+    /// can run guest code and must keep their full protocol.
+    pub(super) fn define_method(
+        &mut self,
+        body: u32,
+        target: Slot,
+        key: Slot,
+        descriptor: crate::api::DescriptorFields<Slot>,
+    ) -> Option<()> {
+        let (_, owner) = self.prototype_and_owner(target)?;
+        let Position::Allocation(source, _) = self.sites[owner as usize].0 else { return None };
+        if body != source || descriptor.writable != Some(true) {
+            return None;
+        }
+        let method = descriptor.value?;
+        super::abstract_program::closure(self, method)?;
+        let atom = self.property_atom(key)?;
+        self.define(target, atom, method);
+        Some(())
+    }
+
+    /// Any path that may have no address requires a representation proof
+    /// before reading an existing word home. Mixed sites count here too.
+    pub fn may_lack_address(&self, slot: Slot) -> bool {
+        self.reachable_sites(slot.value).iter().any(|&site| {
+            matches!(
+                self.sites[site as usize].0,
+                Position::Host(_) | Position::Prototype(_) | Position::Intrinsic(_) | Position::Native(_)
+            )
+        })
+    }
+
+    /// A realm holder or native held entirely by the solve.
     pub fn realm_held(&self, slot: Slot) -> bool {
-        let sites = self.sites(slot.value);
-        !sites.is_empty()
-            && sites.iter().all(|&site| {
-                matches!(
-                    self.sites[site as usize].0,
-                    Position::Intrinsic(_) | Position::Native(_)
-                )
-            })
+        let &[site] = self.sites(slot.value) else { return false };
+        let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
+        slot.ty.is_subtype(objects)
+            && matches!(self.sites[site as usize].0, Position::Intrinsic(_) | Position::Native(_))
     }
 
-    /// Whether every site `slot` names is the prototype object a closure site's functions carry
-    /// (`closure_prototype`) until a store replaces it.
+    /// A prototype needs one exact owner before its storage can be elided.
     pub fn prototype_object(&self, slot: Slot) -> bool {
-        let sites = self.sites(slot.value);
-        !sites.is_empty() && sites.iter().all(|&site| matches!(self.sites[site as usize].0, Position::Prototype(_)))
+        self.prototype_and_owner(slot).is_some()
     }
 
-    /// The fields the records of `site` hold, each with the join of every value stored there, the
-    /// stores of keys the solve does not know (`ANY_KEY`) included.
+    /// All field joins, including stores through unknown keys.
     pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
-        self.objects.cells.range((site, 0)..=(site, u32::MAX)).map(|(&(_, atom), &value)| (atom, value))
+        self.objects.cells_of(site)
+    }
+
+    /// A prototype needs no storage if every field is held whole. Walk the
+    /// graph once per proof. An edge to an unfinished site needs identity
+    /// at runtime, while a shared, finished child needs no further work.
+    pub fn prototype_held(&self, root: Slot, leaf: fn(&Self, Slot) -> bool) -> bool {
+        let Some((root, _)) = self.prototype_and_owner(root) else { return false };
+        let mut seen = crate::bitset::BitSet::default();
+        let mut done = crate::bitset::BitSet::default();
+        let mut work = smallvec::SmallVec::<[(Site, bool); 8]>::new();
+        work.push((root, false));
+        while let Some((site, exiting)) = work.pop() {
+            let index = site as usize;
+            if exiting {
+                done.insert_growing(index);
+            } else if !done.contains(index) {
+                if !seen.insert_growing(index) {
+                    return false;
+                }
+                work.push((site, true));
+                for field in self.objects.fields(site).filter(|&value| !leaf(self, value)) {
+                    let Some((child, _)) = self.prototype_and_owner(field) else { return false };
+                    work.push((child, false));
+                }
+            }
+        }
+        true
     }
 
     /// The realm natives every site `callee` names is, where each is one.
@@ -273,5 +330,56 @@ impl Abstract {
                 });
         let first = made.next()??;
         (first != Made::Opaque && made.all(|other| other == Some(first))).then_some(first)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prototype_sites_do_not_prove_presence() {
+        let mut stage = Abstract::default();
+        let root = stage.closure_prototype(0);
+        let optional = root.join(&mut stage, undefined());
+        assert_eq!(stage.sites(root.value), stage.sites(optional.value));
+        assert!(stage.prototype_held(root, |_, _| false));
+        assert!(!stage.prototype_held(optional, |_, _| false));
+        let other = stage.closure_prototype(1);
+        let mixed = root.join(&mut stage, other);
+        assert!(!stage.prototype_held(mixed, |_, _| false));
+        stage.define(root, 1, mixed);
+        assert!(!stage.prototype_held(root, |_, _| false));
+    }
+
+    #[test]
+    fn shared_prototypes_fold_until_a_field_closes_a_cycle() {
+        let mut stage = Abstract::default();
+        let [root, left, right, child] = [0, 1, 2, 3].map(|site| stage.closure_prototype(site));
+        stage.define(root, 1, left);
+        stage.define(root, 2, right);
+        stage.define(left, 1, child);
+        stage.define(right, 1, child);
+        assert!(stage.prototype_held(root, |_, _| false));
+        stage.define(child, 1, left);
+        assert!(!stage.prototype_held(root, |_, _| false));
+        assert!(!stage.prototype_held(left, |_, _| false));
+    }
+
+    #[test]
+    fn prototype_proof_follows_deep_chains_and_checks_the_leaf() {
+        let mut stage = Abstract::default();
+        let root = stage.closure_prototype(0);
+        let mut tail = root;
+        for site in 1..4096 {
+            let next = stage.closure_prototype(site);
+            stage.define(tail, 1, next);
+            tail = next;
+        }
+        stage.define(tail, 1, undefined());
+        assert!(stage.prototype_held(root, |_, field| field == undefined()));
+        assert!(!stage.prototype_held(root, |_, _| false));
+        stage.define(tail, 2, tail);
+        assert!(!stage.prototype_held(root, |_, field| field == undefined()));
     }
 }

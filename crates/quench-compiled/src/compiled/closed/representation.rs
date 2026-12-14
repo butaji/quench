@@ -12,11 +12,7 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     if slot == Slot::UNSET {
         return Ok(None);
     }
-    if closure(stage, slot).is_some()
-        || stage.host_value(slot).is_some()
-        || stage.realm_held(slot)
-        || methods_alone(stage, slot)
-    {
+    if held(stage, slot) || stage.prototype_held(slot, static_field) {
         return Ok(Some(Rep::Static));
     }
     if let Some(rep) = scalar(slot) {
@@ -24,14 +20,8 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     }
     let objects = Type::language(ValueType::Object).join(Type::NULLISH);
     if slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
-        // A host reference is held by its proof alone. A join that loses
-        // that proof cannot read a residual address from another path.
-        if stage
-            .sites(slot.value)
-            .iter()
-            .any(|&site| stage.host(site).is_some())
-        {
-            return Err("a host reference joined with another value".into());
+        if stage.may_lack_address(slot) && !stage.prototype_object(slot) {
+            return Err("a static reference joined with another value".into());
         }
         return Ok(Some(Rep::Word));
     }
@@ -41,18 +31,13 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     Err(format!("a value of type {:?} no one word holds", slot.ty))
 }
 
-/// Whether `slot` is a function's prototype object whose every field holds a value the build holds whole (its
-/// methods, constants): no word keeps it, its reads fold by fact and its stores fold. A field holding the object
-/// itself, or any other word, keeps it a record.
-fn methods_alone(stage: &Abstract, slot: Slot) -> bool {
-    let sites = stage.sites(slot.value);
-    stage.prototype_object(slot)
-        && sites.iter().all(|&site| {
-            stage.cells_of(site).all(|(_, value)| {
-                let own = stage.sites(value.value).iter().any(|named| sites.contains(named));
-                !own && matches!(rep_of(stage, value), Ok(None | Some(Rep::Static)))
-            })
-        })
+fn held(stage: &Abstract, slot: Slot) -> bool {
+    closure(stage, slot).is_some() || stage.host_value(slot).is_some() || stage.realm_held(slot)
+}
+
+/// Leaves of the prototype proof. The runtime visits prototype edges itself.
+fn static_field(stage: &Abstract, slot: Slot) -> bool {
+    slot == Slot::UNSET || held(stage, slot) || scalar(slot) == Some(Rep::Static)
 }
 
 /// A dynamic Number or `undefined`: an int32-or-absent word where its Number side is proved an int32

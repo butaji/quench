@@ -1,6 +1,7 @@
 //! Materialization: turning the lane's deferred activations back into frames.
 
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::{FrameHead, Resume};
 
 #[quench_macros::ext(DispatchFastMaterialization)]
 impl Vm {
@@ -51,8 +52,7 @@ impl Vm {
         self.shift_beside_natives(natives, before, self.frames.len() - before);
         // The call runs from the innermost activation's frame, resuming after it.
         let frame = self.frames.len() - 1;
-        self.frames[frame].pc = call_pc + 1;
-        self.frames[frame].pc_is_resume = true;
+        put_resume(&mut self.frames[frame], Resume::After(call_pc as u32));
     }
 
     /// The lane's exit (`dispatch_in_lane`'s exit record): a running leaf, whose records may
@@ -175,14 +175,39 @@ impl Vm {
         unsafe {
             (*cx).root = LaneRoot::Frame(caller);
             (*cx).registers = registers;
-            let this = self.frame_lane_this(caller);
-            note_frame_this(cx, self, caller, this);
-            registers.set_this(this);
-            registers.set_env(Value::DELETED);
+            self.put_head(cx, caller, registers, self.frame_head(caller));
             (*cx).instance = Value::DELETED;
-            (*cx).registers.set_capture(std::ptr::null());
-            forget_environment_walks(&mut (*cx).walks);
         }
+    }
+
+    /// The header a lane's leave into frame `caller` rebuilds: its receiver as the lane reads it, and its
+    /// environment reset to `Value::DELETED`.
+    fn frame_head(&self, caller: usize) -> FrameHead {
+        FrameHead {
+            this: self.frame_lane_this(caller),
+            env: Value::DELETED,
+        }
+    }
+
+    /// Writes `head` into the register file `registers` of frame `caller`: the receiver and environment
+    /// context words, the frame's captures reset, and its environment walks forgotten.
+    ///
+    /// # Safety
+    ///
+    /// `cx` must be the live lane context whose registers are `registers`.
+    pub(crate) unsafe fn put_head(
+        &self,
+        cx: *mut LaneContext,
+        caller: usize,
+        registers: Registers,
+        head: FrameHead,
+    ) {
+        note_frame_this(cx, self, caller, head.this);
+        registers.set_this(head.this);
+        registers.set_env(head.env);
+        registers.set_capture(std::ptr::null());
+        // SAFETY: as the caller guarantees.
+        unsafe { forget_environment_walks(&mut (*cx).walks) };
     }
 
     /// Makes the frame of `activation`, the `depth`th of the lane's activations from the bottom, and its
@@ -236,8 +261,8 @@ impl Vm {
     ) -> ReturnRecord {
         // SAFETY: a call record lies in its caller's view.
         let call_pc = unsafe { pc_in_view(activation.caller_base(), activation.call()) };
-        let (result, resume_pc) = activation.caller_resume(call_pc);
-        self.resume_caller_frame(run.root, depth, run.caller, resume_pc);
+        let (result, resume) = activation.caller_resume(call_pc);
+        self.resume_caller_frame(run.root, depth, run.caller, resume);
         ReturnRecord {
             caller: run.caller,
             call_pc,
@@ -254,6 +279,17 @@ impl Vm {
             self.lane_stack.boundary_frames = Some(self.frames.len() - run.before);
         }
     }
+}
+
+/// Makes `frame` resume at `resume`: its pc and whether that pc is a saved continuation (`Resume`).
+pub(crate) fn put_resume(frame: &mut quench_runtime::vm::Frame, resume: Resume) {
+    let is_resume = match resume {
+        Resume::After(_) | Resume::At(_) => true,
+        Resume::Exit(_) => frame.pc_is_resume,
+    };
+    let pc = resume.pc();
+    frame.pc = pc;
+    frame.pc_is_resume = is_resume;
 }
 
 /// The registers of `activation`'s function, and the window that holds them, which nothing writes

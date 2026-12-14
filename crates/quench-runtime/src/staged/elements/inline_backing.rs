@@ -10,9 +10,9 @@ pub(super) fn inline_array_element<S: Stage>(
     upper_words: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{DENSE_ORIGIN_ONE_SHIFT, NATIVE_OBJECT_LAYOUT as OBJECT};
+    use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, Origin};
     let aux = super::super::object::aux_word(stage, object);
-    let shifted = stage.shr_imm(aux, DENSE_ORIGIN_ONE_SHIFT);
+    let shifted = stage.shr_imm(aux, Origin::aux_shift());
     let origin = stage.and_imm(shifted, 1u32);
     let slot = stage.sub(index, origin);
     let limit = stage.constant(OBJECT.inline_property_count as u64);
@@ -42,8 +42,8 @@ fn empty_inline_slot_value<S: Stage>(
     aux: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{DENSE_ORIGIN_ONE_SHIFT, NATIVE_OBJECT_LAYOUT as OBJECT};
-    let dense_origin_one = 1u32 << DENSE_ORIGIN_ONE_SHIFT;
+    use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, Origin};
+    let dense_origin_one = Origin::One.aux_bits();
     let bad_aux = stage.and_imm(aux, u64::from(!(OBJECT.inline_form | dense_origin_one)));
     let plain_aux = stage.eq_imm(bad_aux, 0u64);
     stage.guard(plain_aux, miss)?;
@@ -85,8 +85,8 @@ pub(super) fn encoded_element<S: Stage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, ORIGIN_ONE_SHIFT};
-    let shifted = stage.shr_imm(length, ORIGIN_ONE_SHIFT);
+    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, Origin};
+    let shifted = stage.shr_imm(length, Origin::header_shift());
     let origin = stage.and_imm(shifted, 1u32);
     let slot = stage.sub(index, origin);
     let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));

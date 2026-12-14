@@ -1,10 +1,24 @@
-//! Retirement of cached field answers when shapes, prototypes or method caches change.
+//! What a retirement clears besides the retired dependency's own readers. `Vm::retire_dependency` is the only caller.
 
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn invalidate_field_caches(&mut self) {
-        self.reset_field_cache_tables();
+    /// Clears the per-site tables (sparse reset), the field tables the sites share, and the caches derived from shapes.
+    pub(in crate::vm) fn clear_retired_caches(&mut self) {
+        self.field.reset_written();
+        self.clear_field_tables();
+        self.clear_shape_derived();
+    }
+
+    fn clear_field_tables(&mut self) {
+        self.field.add_sets.clear();
+        self.field.keyed_adds.clear();
+        self.field.add_chains.clear();
+        self.field.megamorphic.clear();
+        self.field.accessors.clear();
+    }
+
+    fn clear_shape_derived(&mut self) {
         self.proof.symbol_write.clear();
         self.proof.symbol_load.clear();
         self.shape.array_iteration = None;
@@ -18,13 +32,7 @@ impl Vm {
         self.heap.dependencies_mut().retire_all();
         self.shape.enumerable_keys.clear();
         self.shape.enumerable_key_table.clear();
-        self.field.add_sets.clear();
-        self.field.keyed_adds.clear();
-        self.field.add_chains.clear();
-        self.field.megamorphic.clear();
-        self.field.stubs.clear();
         self.heap.dependencies_mut().clear_inherited();
-        self.field.accessors.clear();
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.in_presences = [None; super::super::in_presence::IN_PRESENCES];
         self.shape.closure = Default::default();
@@ -40,24 +48,7 @@ impl Vm {
         self.regexp.builtin_layouts.clear();
         self.regexp.symbol_layouts.clear();
     }
-    /// Empties the per-site cache tables: the sites written since the last reset where they were
-    /// tracked, else every site, which starts the tracking (`field_cache_writes`).
-    fn reset_field_cache_tables(&mut self) {
-        // The written sites are taken out while they reset, so the tables can be borrowed whole.
-        match self.field.cache_writes.take() {
-            Some(mut sites) => {
-                for &site in &sites {
-                    self.field.reset_site(site as usize);
-                }
-                sites.clear();
-                self.field.cache_writes = Some(sites);
-            }
-            None => {
-                self.field.reset_all();
-                self.field.cache_writes = Some(Vec::new());
-            }
-        }
-    }
+
     /// Notes that `site`'s per-site cache entries change (`field_cache_writes`).
     #[inline]
     pub fn note_field_cache_write(&mut self, site: usize) {

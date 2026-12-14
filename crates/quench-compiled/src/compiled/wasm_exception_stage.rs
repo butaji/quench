@@ -24,15 +24,12 @@ use super::{
 };
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::MachineStage as _;
+use quench_runtime::staged::machine::{Machine as _, MachineStage as _};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_exception::{Exception, PayloadType};
-use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION};
+use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION, WORD};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::tag::ExceptionInput;
-
-/// The bytes of one word of an operand block or a result.
-pub const WORD: usize = size_of::<u64>();
 
 /// The value operands an exception construction reads: its payload registers of its window. The
 /// tag is the window's first register, which holds the tag binding (`Slot::Binding`), not a value.
@@ -234,24 +231,14 @@ impl Emitter<'_, '_> {
     /// The construction as `exception_new_callout`: each operand's register, kind and Wasm bits are
     /// spilled in three runs, then the result word, which is written to the result register.
     fn exception_new(&mut self, pc: usize, instruction: WideInstruction) {
-        let plan = self.plan;
-        let spilled = &plan.gc_reads[pc];
-        let slot = self.operand_block(spilled.len());
-        let operands = self.operand_words(spilled);
+        let rules::OperandBlock { address, count, out } = self.spill_operands(pc);
         let Slot::Binding(tag_slot) = self.plan.operand(pc) else {
             unreachable!("the analysis admits a construction whose tag is a binding");
         };
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(tag_slot));
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
-        let (status, out) = rules::operand_callout(
-            self.machine(),
-            target,
-            &[context, tag],
-            slot,
-            MemFlagsData::trusted(),
-            &operands,
-        );
+        let status = rules::call_leaf(self.machine(), target, &[context, tag, address, count, out]);
         self.propagate(status);
         let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(instruction.a(), Kind::Reference, bits);

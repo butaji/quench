@@ -73,6 +73,11 @@ impl Abstract {
         Some(atoms)
     }
 
+    /// The one interned name a definition can install without coercing a key.
+    pub(super) fn property_atom(&self, key: Slot) -> Option<u32> {
+        single_atom(&self.string_keys(key)?)
+    }
+
     /// Read the possible named cells, elements, or any property for an unknown key.
     #[cold]
     pub fn keyed_load(&mut self, base: Slot, key: Slot) -> Slot {
@@ -229,7 +234,7 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
         let (read, named) = stage.read_key(base, key, &self.stored);
         self.effect = match named {
-            Some(atom) => Some(stage.field_read(base, atom, destination)),
+            Some(atom) => Some(stage.field_read(base, atom, destination, read)),
             None => stage.argument_read(base, key, index).or(Some(Effect::Element {
                 base,
                 bounded: stage.within_elements(base, key),
@@ -266,54 +271,32 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
 }
 
 impl Abstract {
-    /// No instruction before a backward edge's target can execute twice
-    /// within an activation. Include handler and table edges in the proof.
-    pub(super) fn allocation_prefix(
-        &mut self,
-        index: u32,
-        blocks: &crate::compile::aot_facts::Blocks,
-    ) {
-        if self.bindings().once != Some(index) {
-            return;
-        }
-        self.bindings_mut().prefix = blocks
-            .targets
-            .iter()
-            .enumerate()
-            .flat_map(|(from, targets)| targets.iter().filter(move |&&to| to <= from))
-            .map(|&to| blocks.ranges[to].start)
-            .min()
-            .unwrap_or(usize::MAX);
-    }
-
-    pub(super) fn allocated_once(&self, owner: u32, pc: u32) -> bool {
-        self.bindings().once == Some(owner) && (pc as usize) < self.bindings().prefix
-    }
-
-    /// An ordinary data property of the one record `site` makes. Array indices can disappear
+    /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn single_field(&self, site: Site, atom: u32) -> bool {
-        self.unique_record(site).is_some_and(|(owner, pc)| {
-            self.allocated_once(owner, pc)
-                && !self.objects.released.contains(site as usize)
-                && self.data_field(site, atom)
-        })
+    fn field_owner(&mut self, site: Site, atom: u32) -> Option<u32> {
+        let (owner, pc) = self.unique_record(site)?;
+        (self.allocated_once(owner, pc)
+            && !self.objects.released.contains(site as usize)
+            && self.data_field(site, atom)).then_some(owner)
     }
 
     /// The allocation whose one record `site` is: its own, or the closure allocation whose
-    /// prototype object it is (`closure_prototype`). A prototype is unique while no store replaced
-    /// it and no code the solve does not see holds its closure.
-    fn unique_record(&self, site: Site) -> Option<(u32, u32)> {
-        match self.sites[site as usize].0 {
-            Position::Allocation(owner, pc) => Some((owner, pc)),
+    /// prototype object it is (`closure_prototype`). The implicit prototype is created exactly
+    /// once with its closure; it stays unique while no store replaced it and no code the solve
+    /// does not see holds its closure.
+    fn unique_record(&mut self, site: Site) -> Option<(u32, u32)> {
+        let origin = match self.sites[site as usize].0 {
             Position::Prototype(closure) => {
-                let Position::Allocation(owner, pc) = self.sites[closure as usize].0 else {
+                self.watch(Location::Object(closure));
+                if self.objects.released.contains(closure as usize) || self.prototype_replaced(closure) {
                     return None;
-                };
-                let kept = !self.prototype_replaced(closure)
-                    && !self.objects.released.contains(closure as usize);
-                kept.then_some((owner, pc))
+                }
+                closure
             }
+            _ => site,
+        };
+        match self.sites[origin as usize].0 {
+            Position::Allocation(owner, pc) => Some((owner, pc)),
             _ => None,
         }
     }
@@ -327,9 +310,9 @@ impl Abstract {
     }
 
     /// Whether `stored` proves that `atom` of `site` was stored on every path here, to the one
-    /// record `site` makes: its own cell is present.
-    pub(super) fn proven_field(&self, site: Site, atom: u32, stored: &[Stored]) -> bool {
-        stored.contains(&Stored::Field(site, atom)) && self.single_field(site, atom)
+    /// record `site` makes.
+    pub(super) fn proven_field(&mut self, site: Site, atom: u32, stored: &[Stored]) -> bool {
+        stored.contains(&Stored::Field(site, atom)) && self.field_owner(site, atom).is_some()
     }
 
     /// A field that can occupy one fixed slot without array or prototype
@@ -393,10 +376,16 @@ impl AbstractFrame {
             return;
         }
         if let &[site] = stage.sites(base.value)
-            && stage.single_field(site, atom)
+            && let Some(owner) = stage.field_owner(site, atom)
         {
             self.remember(Stored::Field(site, atom));
-        } else if let Some(register) = object {
+            if stage.bindings().once == Some(owner) {
+                return;
+            }
+        }
+        // Receiver identity survives loss of a provisional site singleton.
+        // Keep this proof on the value from its first pass through a join.
+        if let Some(register) = object {
             self.mark_copies(stage, register, atom);
         } else {
             stage.mark_field(&mut self.this.value, atom);

@@ -131,7 +131,7 @@ impl RecordDraft {
     }
 
     #[inline(always)]
-    pub(crate) fn set_row(&mut self, row: LaneRow) {
+    pub(in crate::vm) fn set_row(&mut self, row: LaneRow) {
         self.record.handler = row.handler;
         self.kind = row.kind;
     }
@@ -261,9 +261,9 @@ impl SpecializedRegion {
         self.kinds[pc].get()
     }
 
-    /// Gives the record at `pc` row `row`.
+    /// Gives the record at `pc` row `row` (`rewrite::region`).
     #[inline]
-    pub(crate) fn set_row(&self, pc: usize, row: LaneRow) {
+    pub(in crate::vm) fn set_row(&self, pc: usize, row: LaneRow) {
         let ip = self[pc].get();
         // SAFETY: the index belongs to this view and the lane owns the handler.
         unsafe { set_record_row(self.first, ip, row) };
@@ -324,7 +324,7 @@ pub unsafe fn record_row(base: Ip, ip: Ip) -> LaneRow {
 /// As `kind_cell`; the lane runs on the view's thread and no reference to the record's handler
 /// field is live.
 #[inline(always)]
-pub(crate) unsafe fn set_record_row(base: Ip, ip: Ip, row: LaneRow) {
+pub(in crate::vm) unsafe fn set_record_row(base: Ip, ip: Ip, row: LaneRow) {
     // SAFETY: the function's contract.
     unsafe {
         (*ip.cast_mut()).handler = row.handler;

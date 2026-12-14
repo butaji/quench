@@ -6,7 +6,7 @@
 //! reader of that number, which may over-retire across holders of one thread.
 
 use super::DependentCode;
-use quench_rows::lifecycle::{self, Change};
+use quench_rows::lifecycle::{self, AffectedFrames, Change};
 use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
 use quench_rows::{Dep, Dependencies, Space, Stamp};
@@ -107,8 +107,14 @@ impl CodeReaders {
 
     /// Advances `dependency` and takes the code of each reader it retires, alive ones only.
     fn invalidate(&mut self, dependency: Dep) -> Vec<Rc<dyn DependentCode>> {
-        let (_, evicted) = self.readers.retire(&mut self.registry, &Change { dependency });
-        evicted.into_iter().filter_map(|code| code.upgrade()).collect()
+        self.change(dependency).1
+    }
+
+    /// Advances `dependency` once in the one registry, takes its readers' live code, and gives what the change
+    /// retired, for the registry's other memos (the interpreter's specializations) to follow.
+    pub(crate) fn change(&mut self, dependency: Dep) -> (AffectedFrames, Vec<Rc<dyn DependentCode>>) {
+        let (affected, evicted) = self.readers.retire(&mut self.registry, &Change { dependency });
+        (affected, evicted.into_iter().filter_map(|code| code.upgrade()).collect())
     }
 }
 
@@ -122,6 +128,13 @@ impl Drop for CodeReaders {
 /// reach the table again.
 pub(crate) fn readers<R>(work: impl FnOnce(&mut CodeReaders) -> R) -> R {
     READERS.with(|table| work(&mut table.borrow_mut()))
+}
+
+/// Runs `work` on this thread's one registry (`quench_rows::Dependencies`): the registry the reader table and the
+/// interpreter's specializations (`vm::specializations`) both stamp against, so a change either side makes (a shape
+/// departure, a hook installed) advances the dependency for both. Retiring code is never done inside `work`.
+pub(crate) fn registry<R>(work: impl FnOnce(&mut Dependencies) -> R) -> R {
+    READERS.with(|table| work(&mut table.borrow_mut().registry))
 }
 
 /// Retires `codes`, the readers a change took out of the table; whether there were any.

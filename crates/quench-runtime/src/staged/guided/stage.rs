@@ -7,9 +7,30 @@ use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
 use crate::staged::{Float64, ImageWord, NumberFact, Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::machine::Machine;
+use crate::staged::wasm::Width;
+use crate::wasm::conversion::ScalarConversionOperator;
+use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
+
+impl<S: Stage> Machine for Guided<S> {
+    type Word = GuidedWord<S>;
+
+    fn operate(
+        &mut self,
+        operator: IntegerBinary,
+        width: Width,
+        a: Self::Word,
+        b: Self::Word,
+    ) -> Self::Word {
+        paired!(self, operate, (operator, width, a.0, b.0), (operator, width, a.1, b.1))
+    }
+
+    fn convert(&mut self, operator: ScalarConversionOperator, value: Self::Word) -> Self::Word {
+        paired!(self, convert, (operator, value.0), (operator, value.1))
+    }
+}
 
 impl<S: Stage> Stage for Guided<S> {
-    type Word = GuidedWord<S>;
     type Proof = S::Proof;
     type Cond = GuidedCond<S>;
     type Miss = S::Miss;
@@ -142,21 +163,6 @@ impl<S: Stage> Stage for Guided<S> {
         );
     }
 
-    fn add(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
-        paired!(self, add, a, b)
-    }
-    fn or(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
-        paired!(self, or, a, b)
-    }
-    fn and(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
-        paired!(self, and, a, b)
-    }
-    fn shr(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
-        paired!(self, shr, a, b)
-    }
-    fn sub(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
-        paired!(self, sub, a, b)
-    }
     fn mul_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word {
         let imm: GuidedImm<S::Imm> = imm.into();
         paired!(self, mul_imm, (a.0, imm.inner), (a.1, imm.bits))
@@ -218,12 +224,6 @@ impl<S: Stage> Stage for Guided<S> {
             (Float64::by_fact(inner, NumberFact::float64_home())),
             (Float64::by_fact(abstract_word, NumberFact::float64_home()))
         )
-    }
-    fn f32_to_f64(&mut self, a: Self::Word) -> Self::Word {
-        paired!(self, f32_to_f64, a)
-    }
-    fn f64_to_f32(&mut self, a: Self::Word) -> Self::Word {
-        paired!(self, f64_to_f32, a)
     }
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word {
         paired!(self, clamp_u8, a)

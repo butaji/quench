@@ -430,7 +430,6 @@ impl Drop for ProgramStore {
     fn drop(&mut self) {
         self.retire_root_constant_readers();
         crate::vm::layer_hooks::end_lane_run();
-        self.report_js_jit();
     }
 }
 
