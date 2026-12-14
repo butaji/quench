@@ -2,6 +2,7 @@
 
 use super::native_calls::{MathLane, in_place_site};
 use super::*;
+use super::row_outcome::resolve_script_construct_miss;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_construct::step_planned_construct_of;
@@ -142,108 +143,7 @@ script_handler! {
     /// completion substitutes the receiver for a non-object result. Any other
     /// construction takes the general path.
     pub(super) fn script_construct_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
-        // Under a pending construction no cached target admits the construction
-        // (`LaneStack::set_refused`), so the resolve-and-retry below would
-        // never find one: it leaves the lane, as a refused call does.
-        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.lane_stack.refuses()) {
-            return exit(cx, LaneExit::At((ip) as usize));
-        }
-        // A construction inside a leaf is the activation its call would have pushed
-        // (`materialize_running_leaf_in_lane`), which completes the caller as any construction
-        // does; a leaf completes a planned returned one itself (`return_constructed_in_lane`).
-        materialize_running_leaf_in_lane(cx);
-        // The cached target in place, as a call reads it (`Vm::script_call_entry`); an
-        // uncached callee resolves (`script_target_in_lane`), after which the construction
-        // retries.
-        let entry = if constructing_in_lane(vm, callee) {
-            None
-        } else {
-            vm.script_call_entry(callee).or_else(|| vm.cross_call_entry(callee))
-        };
-        let Some(entry) = entry else {
-            if script_target_in_lane(cx, callee).is_some_and(|target| target.constructs()) {
-                sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
-            }
-            sibling!(native_construct_miss, r, ip, Carried::script_in(cx, view))
-        };
-        // SAFETY: as `Vm::script_call_entry`; the planned construction below resolves no
-        // target, and any other path copies the target first.
-        let target = unsafe { &*entry };
-        // A class constructor's target constructs with entry `Frame`, which its calls take.
-        if !target.constructs() {
-            sibling!(native_construct_miss, r, ip, Carried::script_in(cx, view))
-        }
-        // A planned construction, the common `new C(…)` or `return new C(…)`: the receiver
-        // is the finished object, and the body completed with `undefined`.
-        if target.initializes()
-            && finishes_construction_in_lane(cx, i)
-            && let Some(this) = planned_construction_in_lane(vm, callee, r, i)
-        {
-            // Allocating the receiver can make a collection due.
-            note_allocation(vm);
-            // Later runs of the site try the plan first. The site notes its callee, which a body
-            // reads to keep the receiver as its field values (`scalar_construct_plan`).
-            vm.note_site_callee(unsafe { &(*ip).call_link }, crate::compiled::CallTarget {
-                callee: crate::compiled::CalleeBinding::Identity(callee), function: target.function });
-            if !i.returns_from_frame() {
-                requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT as u16 }>(), rewrite::Rule::Quicken);
-                r.set(i.a, this);
-                next!(cx, r, following(ip), Carried::script_in(cx, view))
-            }
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT_RETURNED as u16 }>(), rewrite::Rule::Quicken);
-            if let Some(resumed) = complete_activation_in_lane(cx, ip, this) {
-                resume!(cx, resumed)
-            }
-            return frame_return(vm, ip, this);
-        }
-        let target = *target;
-        if target.forwards() {
-            // The site constructs a forwarding target: later runs enter the keeping
-            // construction directly, which moves the record back for any other target.
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT_KEEPING as u16 }>(), rewrite::Rule::Quicken);
-            sibling!(script_construct_keeping_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let built = if target.initializes() {
-            match planned_construction_in_lane(vm, callee, r, i) {
-                Some(this) => Some((this, true)),
-                // SAFETY: the context's program outlives the lane run.
-                None => initialize_fields_in_lane(vm, unsafe { &*(*cx).code }, callee, callee, target.function, construct_argument_in_lane(r, i)),
-            }
-        } else {
-            vm.inline_construct_receiver(callee).map(|this| (this, false))
-        };
-        let Some((this, initialized)) = built else {
-            return exit(cx, LaneExit::At((ip) as usize));
-        };
-        // Allocating the receiver can make a collection due.
-        note_allocation(vm);
-        if initialized {
-            // The body completed with `undefined`, so [[Construct]] yields the receiver.
-            if !i.returns_from_frame() {
-                r.set(i.a, this);
-                next!(cx, r, following(ip), Carried::script_in(cx, view))
-            }
-            if let Some(resumed) = complete_activation_in_lane(cx, ip, this) {
-                resume!(cx, resumed)
-            }
-            // The frame's own construct: the general loop returns the receiver from it, unless
-            // proper tail calls send it to the activation below, which leaves for that loop.
-            if returning_call_admitted(cx) {
-                return frame_return(vm, ip, this);
-            }
-        }
-        let activated = if target.constructs_in_environment() {
-            // SAFETY: the construction's arguments are a window of the running function's registers.
-            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target: &target, passed: unsafe { window_in_lane(r, i.c, i) }, this, constructs: true }, ())
-        } else {
-            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, &target, i.c, (this, true)), ())
-        };
-        match activated {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_construct_miss(cx, r, ip, i, view));
     }
 }
 

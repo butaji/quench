@@ -115,7 +115,6 @@ impl Vm {
                     live,
                     sites,
                     crate::compiled::admission::record_plan(self, kind),
-                    false,
                     proper_tail_calls,
                     self.programs.tiers(),
                     &|_| quench_runtime::staged::lifetime::Placement::Collector,

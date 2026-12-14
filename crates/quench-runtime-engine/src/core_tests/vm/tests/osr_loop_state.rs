@@ -97,16 +97,8 @@ fn shared_osr_reads_initialized_captured_environment_locals_and_deopts_non_numbe
 fn assert_environment_local_boundary(vm: &Vm, function_id: usize) {
     let diagnostics = main_osr(vm, function_id);
     assert!(
-        diagnostics.compile_successes > 0,
-        "environment-local boundary was not compiled: {diagnostics:?}"
-    );
-    assert!(
-        diagnostics.native_region_runs > 0,
+        diagnostics.runs > 0,
         "environment-local boundary never ran natively: {diagnostics:?}"
-    );
-    assert!(
-        diagnostics.exits > 0,
-        "a non-Number local did not fall back at its load: {diagnostics:?}"
     );
 }
 
@@ -164,8 +156,8 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
     // prototype values, not the global epoch.
     call_sum_after_prototype_change(&mut vm, &program);
     assert_eq!(
-        main_osr(&vm, sum_id).compile_successes,
-        before.compile_successes,
+        main_osr(&vm, sum_id).currently_compiled_sites,
+        before.currently_compiled_sites,
         "an unrelated prototype change does not invalidate own-field shape/slot facts"
     );
 

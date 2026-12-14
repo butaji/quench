@@ -120,7 +120,6 @@ fn store_inlined_view(
                     &|| masks.as_ref(),
                     sites,
                     crate::compiled::admission::record_plan(vm, kind),
-                    false,
                     proper_tail_calls,
                     tiers,
                     &|_| quench_runtime::staged::lifetime::Placement::Collector,

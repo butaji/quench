@@ -2,15 +2,10 @@
 
 use super::*;
 
-/// Counts a compilation of `site`'s region, in the tier and, with diagnostics, at the site.
-fn count_compilation(tier: &mut LoopTier, site: &LoopSite) {
+/// Counts a compilation of the region, in the tier.
+fn count_compilation(tier: &mut LoopTier) {
     tier.compilations += 1;
     crate::compiled::base_region::count(crate::compiled::base_region::Event::Compiled);
-    if site.diagnostics {
-        site.counters
-            .compile_attempts
-            .set(site.counters.compile_attempts.get().saturating_add(1));
-    }
 }
 /// The type each of the region's entry registers holds in the running activation's registers `r`, by
 /// register: `Type::INT32` for an int32, `Type::NUMBER` for another Number, `Type::ANY` otherwise.
@@ -59,7 +54,7 @@ pub(crate) fn loop_compile_in_lane(
     if !cfg!(feature = "jit") {
         return; // no run-time compile without the JIT: the loop stays on its image body or the lane
     }
-    count_compilation(tier, site);
+    count_compilation(tier);
     // SAFETY: the lane's VM is live, and nothing borrows it across the call.
     let machine = unsafe { vm(cx) };
     let _mark = quench_runtime::trace::CompileMark::begin(

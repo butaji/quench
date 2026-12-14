@@ -108,7 +108,7 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
     let outcome = planned_body_outcome(cx, own, site);
     *body = LoopBody::after(outcome);
     if matches!(*body, LoopBody::Ready { .. }) {
-        raise_tier_up(vm, site);
+        raise_tier_up(vm);
     }
 }
 
@@ -224,16 +224,7 @@ fn run_loop_body(
     };
     let (resumed, _) = body_left_in_lane(cx, r, own, &method, resume);
     drop(method);
-    if site.diagnostics {
-        count_body_run(site);
-    }
     Some(loop_attempt(cx, ip, resumed))
-}
-
-/// Counts one run of `site`'s body among its diagnostics (`LoopSiteCounters::body_runs`).
-fn count_body_run(site: &LoopSite) {
-    let runs = &site.counters.body_runs;
-    runs.set(runs.get().saturating_add(1));
 }
 
 /// The body of `site`'s loop to run, if it is ready (`LoopBody::ready`). Where none is, the loop plans

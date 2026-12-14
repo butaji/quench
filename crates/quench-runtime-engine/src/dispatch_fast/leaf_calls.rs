@@ -5,7 +5,7 @@
 const REG_SLOT_BYTES: u64 = 8;
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::step_entry_of;
+use super::row_outcome::resolve_script_call_leaf_prove_miss;
 use quench_runtime::staged::call_leaf::LeafWindow;
 
 #[path = "leaf_calls/cross.rs"]
@@ -21,60 +21,7 @@ script_handler! {
     #[cold]
     #[inline(never)]
     pub(crate) fn script_call_leaf_prove_miss<LEAF: u8, ARGC: u16>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
-        // A pending construction refuses every cached target (`LaneStack::set_refused`).
-        // `linked_script_call_entry` names no entry while the run calls no script functions
-        // (`Admission::NO_SCRIPT_CALLS` fails the link, `relink_site_closure` refuses a new one).
-        let target = vm.linked_script_call_entry(callee, &i.call_link);
-        debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
-        // SAFETY: as `Vm::script_call_entry`; nothing in the leaf resolves a target or collects.
-        let Some(target) = target.map(|target| unsafe { &*target }) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script(cx))
-        };
-        // A site meeting other callees too calls each as its own form would: a plain
-        // activation's in place, another leaf form's through it, any other through the
-        // full form.
-        if target.entry != CallEntry::leaf(LEAF) {
-            if target.entry == CallEntry::Activates {
-                match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
-                    Some(resumed) => resume!(cx, resumed),
-                    None => sibling!(script_call_full_miss, r, ip, Carried::script(cx)),
-                }
-            }
-            sibling!(other_leaf_form::<ARGC>(target.entry).dispatch(), r, ip, Carried::script(cx))
-        }
-        // The proof: a leaf call runs its leaf here whether its cell holds a body or not, so the
-        // proved form makes the same call; a leaf entry activates as `Activates` from a plain
-        // call (`CallEntry::activates`), which tests the cell (`plain_call_activation`) or,
-        // proved in a row (`plain_call_activation`), runs the leaf's records as this call does.
-        {
-            let (index, resolved) = (link_index(i.call_link.get()), std::ptr::from_ref(target));
-            let entry = &mut vm.lane_stack.resolved.script_targets.entries[index];
-            debug_assert!(std::ptr::eq(entry, resolved), "the link names the entry it resolved");
-            entry.admission.0 &= !Admission::UNPROVEN;
-            debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");
-        }
-        // A proved leaf site is one its function's inlined view may splice in (N7a).
-        super::inlined_views::note_leaf_site(cx, ip);
-        // Only a leaf reading its receiver binds it here; any other binds it if it
-        // materializes (`materialize_leaf_in_lane`), which a binding past the receiver's own
-        // bits could not.
-        let Some(this) = leaf_this_in_lane(vm, target, LEAF, r.get(i.c)) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script(cx))
-        };
-        // The cached target is of the running program (`Vm::script_call_holds`).
-        debug_assert!(!crosses_in_lane::<true>(cx, target));
-        // A `with` entered before this run retired every target resolved before it
-        // (`enter_with_scope`); one admitted since inherits no `with` scope (`CallPlan`).
-        let Some(argc) = leaf_window_argc(vm, target, ARGC) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script(cx))
-        };
-        vm.programs.record_js_jit_lane_entry(target.program(), target.function);
-        // SAFETY: the target is the running program's admitted leaf of form `LEAF`, whose
-        // window takes `argc` values and the stack holds.
-        let (registers, base) = unsafe { lane_run_leaf::<LEAF>(cx, r, ip, i, target, this, argc) };
-        next!(cx, registers, base, Carried::script(cx))
+        finish_row!(cx, r, ip, i, Carried::script(cx), resolve_script_call_leaf_prove_miss::<LEAF, ARGC>(cx, r, ip, i));
     }
 }
 
@@ -125,7 +72,7 @@ pub(crate) unsafe fn lane_run_leaf<const LEAF: u8>(
 /// meeting another form's callee takes it from the leaf it was made for.
 #[cold]
 #[inline(never)]
-fn other_leaf_form<const ARGC: u16>(entry: CallEntry) -> LaneRow {
+pub(super) fn other_leaf_form<const ARGC: u16>(entry: CallEntry) -> LaneRow {
     leaf_arm(entry.leaf_form(), ARGC)
 }
 
@@ -432,7 +379,7 @@ pub(crate) fn materialize_running_leaf_in_lane(cx: *mut LaneContext) {
 /// form binds its receiver, else the receiver itself when `binds_directly_in_lane` takes it. `None`
 /// where the binding reads the heap.
 #[inline]
-fn leaf_this_in_lane(
+pub(super) fn leaf_this_in_lane(
     vm: &Vm,
     target: &ScriptCallTarget,
     form: LeafForm,

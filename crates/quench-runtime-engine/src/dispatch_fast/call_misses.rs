@@ -2,6 +2,7 @@
 
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
+use super::row_outcome::resolve_native_call_miss;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{step_activation_of, step_entry_of};
 
@@ -228,41 +229,7 @@ script_handler! {
     /// calls keep their code. Any other call takes the general path.
     #[inline(never)]
     pub(super) fn native_call_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        // The callee's kind, read once: a call changes no function record before it runs.
-        let native = match vm.function_record(r.get(i.b)).map(FunctionRecord::kind) {
-            Some(FunctionKind::Native(native)) => native,
-            // A script callee runs by the frame call row.
-            _ => match frame_call_row(cx, i) {
-                Some(row) => sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view)),
-                None => return exit(cx, LaneExit::At((ip) as usize)),
-            },
-        };
-        if matches!(native, Native::FunctionCall | Native::FunctionBoundCall) {
-            sibling!(function_call_miss, r, ip, Carried::script_in(cx, view))
-        }
-        if matches!(native, Native::FunctionApply | Native::ReflectApply) {
-            sibling!(apply_call_miss, r, ip, Carried::script_in(cx, view))
-        }
-        if native == Native::ReflectGet {
-            sibling!(reflect_get_call_handler().dispatch(), r, ip, Carried::script_in(cx, view))
-        }
-        if native == Native::AsyncGeneratorNext
-            && let Some(resumed) = async_requests::async_generator_next_in_lane(cx, r, ip, i)
-        {
-            resume!(cx, resumed)
-        }
-        if native == Native::AsyncGeneratorThrow
-            && let Some(resumed) = async_requests::async_generator_throw_in_lane(cx, r, ip, i)
-        {
-            resume!(cx, resumed)
-        }
-        if native == Native::WasmExportedFunction
-            && let Some(resumed) = lane_wasm_export_frame(cx, r, ip, i)
-        {
-            resume!(cx, resumed)
-        }
-        resume!(cx, native_call_value_in_lane(cx, r, ip, i, native).map_or_else(|resumed| resumed, |value| native_complete_in_lane(cx, ip, i, value)))
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_native_call_miss(cx, r, ip, i));
     }
 }
 

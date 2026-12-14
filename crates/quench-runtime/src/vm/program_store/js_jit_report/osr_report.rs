@@ -22,16 +22,8 @@ pub(super) fn write_osr(out: &mut impl Write, osr: &OsrDiagnostics) -> io::Resul
             ("plain_backward_jump_sites", &osr.plain_backward_jump_sites),
             ("admitted_sites", &osr.admitted_sites),
             ("promotion_only_sites", &osr.promotion_only_sites),
-            ("compile_attempts", &osr.compile_attempts),
-            ("compile_successes", &osr.compile_successes),
             ("currently_compiled_sites", &osr.currently_compiled_sites),
-            ("native_entry_attempts", &osr.native_entry_attempts),
-            ("native_region_runs", &osr.native_region_runs),
-            ("tier_ups", &osr.tier_ups),
-            ("body_runs", &osr.body_runs),
-            ("entry_guard_misses", &osr.entry_guard_misses),
-            ("exits", &osr.exits),
-            ("widenings", &osr.widenings),
+            ("runs", &osr.runs),
         ],
         false,
     )?;
@@ -71,7 +63,8 @@ fn write_osr_site(out: &mut impl Write, site: &OsrSiteDiagnostics) -> io::Result
             ("admitted", &site.admitted),
             ("deferred_call", &site.deferred_call),
             ("tier_threshold_reached", &site.tier_threshold_reached),
-            ("lane_backedge_count", &site.lane_backedge_count),
+            ("iterations", &site.iterations),
+            ("runs", &site.runs),
         ],
         false,
     )?;
@@ -83,18 +76,6 @@ fn write_osr_site(out: &mut impl Write, site: &OsrSiteDiagnostics) -> io::Result
         |out, pc| write!(out, "{pc}"),
     )?;
     write_failure(out, site)?;
-    write_members(
-        out,
-        &[
-            ("compile_attempts", &site.compile_attempts),
-            ("compile_successes", &site.compile_successes),
-            ("native_entry_attempts", &site.native_entry_attempts),
-            ("native_region_runs", &site.native_region_runs),
-            ("entry_guard_misses", &site.entry_guard_misses),
-            ("exits", &site.exits),
-            ("widenings", &site.widenings),
-        ],
-    )?;
     write!(out, "}}")
 }
 

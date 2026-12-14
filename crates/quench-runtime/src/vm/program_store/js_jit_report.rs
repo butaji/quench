@@ -3,7 +3,7 @@
 //! store's totals.
 use super::*;
 use crate::vm::engine_types::RegionRejection;
-use crate::vm::engine_types::{LaneView, OsrDiagnostics};
+use crate::vm::engine_types::LaneView;
 use crate::vm::specializations::Specializations;
 use std::fmt::Display;
 use std::io::{self, Write};
@@ -317,11 +317,7 @@ fn write_field_cache_sites(out: &mut impl Write, counters: &JsJitCounters) -> io
 }
 
 /// The lists that close one function's stats line, each of its own counters.
-fn write_tables(
-    out: &mut impl Write,
-    counters: &JsJitCounters,
-    osr: &OsrDiagnostics,
-) -> io::Result<()> {
+fn write_tables(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
     write_list(out, "call_sites", &counters.call_sites, write_call_site)?;
     write_field_cache_sites(out, counters)?;
     write_list(
@@ -331,16 +327,6 @@ fn write_tables(
         |out, (opcode, count)| {
             write!(out, "[")?;
             write_json_string(out, crate::bytecode::opcode_name(usize::from(*opcode)))?;
-            write!(out, ",{count}]")
-        },
-    )?;
-    write_list(
-        out,
-        "osr_analysis_rejections",
-        &osr.analysis_rejections,
-        |out, (reason, count)| {
-            write!(out, "[")?;
-            write_json_string(out, rejection_name(*reason))?;
             write!(out, ",{count}]")
         },
     )
@@ -450,7 +436,7 @@ impl ProgramStore {
         )?;
         write_counters(out, counters)?;
         write_osr(out, &osr)?;
-        write_tables(out, counters, &osr)?;
+        write_tables(out, counters)?;
         writeln!(
             out,
             ",\"guard_census_kind\":\"bytecode-sites-not-proven-redundancies\"}}"

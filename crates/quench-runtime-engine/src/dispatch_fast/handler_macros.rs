@@ -276,29 +276,3 @@ macro_rules! own_sites {
     };
 }
 
-/// The header record's own handler at `header`, as the interpreter runs it: the one `site`
-/// holds while it holds the record (`loop_header_miss`), which the backward jump thus does
-/// not try again.
-macro_rules! lane_at_header {
-    ($cx:expr, $r:expr, $header:expr, $site:expr) => {{
-        let held = $site.header_row.get();
-        // No row, or a retired site's (`RETIRED_HEADER`): no record to run.
-        if held.kind() == RowKind::NONE || held.kind() == RETIRED_HEADER.kind() {
-            next!($cx, $r, $header, Carried::script($cx))
-        }
-        sibling!(held.dispatch(), $r, $header, Carried::script($cx))
-    }};
-}
-
-/// Continues the lane as a loop site's attempt says, or falls through where it declined.
-macro_rules! lane_attempt {
-    ($cx:expr, $r:expr, $attempt:expr) => {
-        match $attempt {
-            LoopAttempt::Declined => {}
-            LoopAttempt::At(next) => next!($cx, $r, next, Carried::script($cx)),
-            LoopAttempt::Leave(next) => return next,
-            LoopAttempt::Resumed(resumed) => resume!($cx, resumed),
-            LoopAttempt::Carry(registers, next, carried) => next!($cx, registers, next, carried),
-        }
-    };
-}

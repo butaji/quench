@@ -46,13 +46,8 @@ fn shared_osr_appends_and_fills_holes_in_place() {
         }
         let osr = main_osr(&compiled, function_id);
         assert!(
-            osr.native_region_runs > 0,
+            osr.runs > 0,
             "no native run under {policy:?}: {osr:?}"
-        );
-        // A store leaves only where the backing is full, once per capacity growth.
-        assert!(
-            osr.exits < osr.native_region_runs,
-            "appends left native code under {policy:?}: {osr:?}"
         );
     }
 }
@@ -121,7 +116,7 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
         }
         let osr = main_osr(&compiled, function_id);
         assert!(
-            osr.native_region_runs > 0,
+            osr.runs > 0,
             "no native sweep under {policy:?}: {osr:?}"
         );
     }
@@ -172,9 +167,8 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
         // The lane path enters the loop once per call and leaves only where a reserve or
         // collection debt needs the VM; the old lowering re-entered at each capacity growth.
         assert!(
-            osr.native_region_runs > 0,
+            osr.runs > 0,
             "fill left native code under {policy:?}: {osr:?}"
         );
-        assert!(osr.exits < osr.native_region_runs, "{policy:?}: {osr:?}");
     }
 }

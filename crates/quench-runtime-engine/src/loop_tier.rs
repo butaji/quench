@@ -165,11 +165,6 @@ impl LoopTier {
                 self.retire_compiles(site);
             }
         }
-        if site.diagnostics && self.is_published() {
-            site.counters
-                .compile_successes
-                .set(site.counters.compile_successes.get().saturating_add(1));
-        }
         false
     }
 
