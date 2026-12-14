@@ -124,6 +124,12 @@ impl Host for LuaHost {
         base_pcall::GLOBAL_BODIES
     }
 
+    fn additional_globals(&self) -> Option<Vec<&'static str>> {
+        let mut names = registry::library_names();
+        names.push(package::NAME);
+        Some(names)
+    }
+
     fn global_strings(&self) -> &'static [(&'static str, &'static str)] {
         GLOBAL_STRINGS
     }
