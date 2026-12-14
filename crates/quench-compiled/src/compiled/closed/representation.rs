@@ -18,6 +18,9 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     if let Some(rep) = scalar(slot) {
         return Ok(Some(rep));
     }
+    if slot.ty == optional() && slot.value.reals().int32().is_some() {
+        return Ok(Some(Rep::Optional));
+    }
     let objects = Type::language(ValueType::Object).join(Type::NULLISH);
     if slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
         // A host reference is held by its proof alone. A join that loses
@@ -35,6 +38,11 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
         return Ok(Some(Rep::Word));
     }
     Err(format!("a value of type {:?} no one word holds", slot.ty))
+}
+
+/// A dynamic number or absence. Its number side must separately fit i32.
+pub fn optional() -> Type {
+    Type::NUMBER.join(Type::UNDEFINED)
 }
 
 fn scalar(slot: Slot) -> Option<Rep> {
@@ -65,6 +73,7 @@ pub fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
         // its fact where it is read (`Registers::held`), so a register that also holds words elsewhere keeps their
         // home.
         (Some(Rep::Static), other) | (other, Some(Rep::Static)) => other,
+        (Some(Rep::Int32 | Rep::Optional), Some(Rep::Int32 | Rep::Optional)) => Some(Rep::Optional),
         (Some(Rep::Int32 | Rep::Float64), Some(Rep::Int32 | Rep::Float64)) => Some(Rep::Float64),
         (Some(a), Some(b)) => return Err(format!("a register holds both {a:?} and {b:?}")),
     })

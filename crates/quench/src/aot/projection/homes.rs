@@ -12,22 +12,30 @@ use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::typed_ir::{Reals, Type};
 
 pub(super) use quench_layers::engine::closed::{int32_slot, rep_of, text_word};
-use quench_layers::engine::closed::join;
+use quench_layers::engine::closed::{join, optional};
 
-/// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte. A register
+/// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, an
+/// int32-or-`undefined`. A register
 /// the bytecode reuses for an int32 here and a binary64 there keeps both Number homes, so each read takes the one its
 /// slot proves and an int32 never travels through a binary64 it must convert back.
-const CLASSES: usize = 4;
+const CLASSES: usize = 5;
 /// The classes of the two Number homes, each written beside the other (`Registers::write`).
 const INT32: usize = 0;
 const FLOAT64: usize = 1;
+/// The class of an object's or string's word.
+const WORD: usize = 2;
+/// The class of a boolean's byte.
+const BYTE: usize = 3;
+/// The class of an int32-or-`undefined` (`Rep::Optional`), kept beside the Number homes.
+const OPTIONAL: usize = 4;
 
 fn class(rep: Rep) -> Option<usize> {
     match rep {
         Rep::Int32 => Some(INT32),
         Rep::Float64 => Some(FLOAT64),
-        Rep::Word | Rep::Optional => Some(2),
-        Rep::Byte => Some(3),
+        Rep::Word => Some(WORD),
+        Rep::Optional => Some(OPTIONAL),
+        Rep::Byte => Some(BYTE),
         Rep::Static => None,
     }
 }
@@ -40,9 +48,11 @@ fn class_of_slot(slot: Slot) -> usize {
     } else if number {
         FLOAT64
     } else if slot.ty == Type::language(quench_runtime::ValueType::Boolean) {
-        3
+        BYTE
+    } else if slot.ty == optional() {
+        OPTIONAL
     } else {
-        2
+        WORD
     }
 }
 
@@ -92,7 +102,7 @@ impl Reps {
 
     /// The binary64 home of a register that keeps only Number homes, which holds every value it is defined with.
     fn number(&self) -> Option<Rep> {
-        let numbers = self.classes[2..].iter().all(Option::is_none) && !self.held;
+        let numbers = [WORD, BYTE].iter().all(|&at| self.classes[at].is_none()) && !self.held;
         numbers.then_some(self.classes[FLOAT64]).flatten()
     }
 }
@@ -110,13 +120,15 @@ pub(super) fn declare(builder: &mut Builder<'_>, reps: Reps) -> Vars {
 
 fn beside(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
     match rep {
-        Rep::Int32 => vars[FLOAT64],
-        Rep::Float64 => vars[INT32],
+        Rep::Int32 => vars[FLOAT64].or(vars[OPTIONAL]),
+        Rep::Float64 => vars[INT32].or(vars[OPTIONAL]),
+        Rep::Optional => vars[INT32].or(vars[FLOAT64]),
+        Rep::Word => vars[OPTIONAL],
         _ => None,
     }
 }
 
-/// Only the two numeric classes can share a variable through conversion.
+/// Number definitions and absent words may share the optional integer home.
 /// A register reused for a static value must leave unrelated variables alone.
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
     class(rep).and_then(|at| vars[at]).or_else(|| beside(vars, rep))
@@ -131,19 +143,38 @@ pub(super) fn define(builder: &mut Builder<'_>, vars: &Vars, value: ir::Value, r
     let Some((variable, home)) = var_for(vars, rep) else {
         return Ok(());
     };
-    let converted = |builder: &mut Builder<'_>, home: Rep| match (rep, home) {
-        (rep, home) if rep == home => Ok(value),
-        (Rep::Int32, Rep::Float64) => Ok(code::widen(builder, value)),
-        (Rep::Float64, Rep::Int32) => Ok(code::narrow(builder, value)),
-        (_, home) => Err(home),
-    };
-    let first = converted(builder, home)?;
+    let first = convert(builder, value, rep, home)?;
     builder.def_var(variable, first);
-    if let Some((variable, home)) = beside(vars, home) {
-        let second = converted(builder, home)?;
+    // The homes kept beside one of a Number: the other Number home, and the int32-or-`undefined` home.
+    let numbers = |&(other, rep): &(Variable, Rep)| other != variable && matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional);
+    let beside = [INT32, FLOAT64, OPTIONAL].map(|at| vars[at].filter(numbers));
+    let number = matches!(home, Rep::Int32 | Rep::Float64 | Rep::Optional);
+    for (variable, home) in beside.into_iter().flatten().filter(|_| number) {
+        let second = convert(builder, value, rep, home)?;
         builder.def_var(variable, second);
     }
     Ok(())
+}
+
+/// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64
+/// narrowed, either as the int32-or-`undefined` word, that word as a Number, `undefined`'s or `null`'s word as its
+/// absent int32. A narrowed value is read only where the solve proves it an int32, so the truncation is exact.
+/// `Err` names a home a value of another class reaches.
+pub(super) fn convert(builder: &mut Builder<'_>, value: ir::Value, rep: Rep, home: Rep) -> Result<ir::Value, Rep> {
+    Ok(match (rep, home) {
+        (rep, home) if rep == home => value,
+        (Rep::Int32, Rep::Float64) => code::widen(builder, value),
+        (Rep::Float64, Rep::Int32) => code::narrow(builder, value),
+        (Rep::Int32, Rep::Optional) => code::optional_of_int32(builder, value),
+        (Rep::Float64, Rep::Optional) => code::optional_of_number(builder, value),
+        (Rep::Optional, Rep::Float64) => code::optional_number(builder, value),
+        (Rep::Optional, Rep::Int32) => {
+            let number = code::optional_number(builder, value);
+            code::narrow(builder, number)
+        }
+        (Rep::Word, Rep::Optional) => code::optional_of_absent(builder, value),
+        (_, home) => return Err(home),
+    })
 }
 
 /// The machine type of a register of representation `rep` (`None`: no word).

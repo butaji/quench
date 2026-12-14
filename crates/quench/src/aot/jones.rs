@@ -1,6 +1,8 @@
 //! The Typed-Jones gate: the one decision whether `quench compile` writes an executable. A program
 //! is pure when its residual lowers every instruction by a staged row or a static fold (a residual
 //! image). Every other program is refused, and the reason names what the compiler could not lower.
+#[path = "projection/residual_report.rs"]
+mod residual_report;
 use super::{DependencyGraph, GraphRequirement, projection as residual};
 use quench_runtime::NativeTarget;
 use serde_json::{Value, json};
@@ -71,7 +73,7 @@ fn residual_verdict(
         }
     };
     super::image_link::link_object(&object, staged, work)?;
-    report["residual"] = json!({"status": "image"});
+    report["residual"] = json!({"status": "image", "compiled": residual_report::of(object.residual())});
     report["engine_linked"] = json!(false);
     report["execution_mode"] = json!("residual");
     report["support_variant"] = json!("residual");

@@ -32,7 +32,7 @@ pub use locals::Locals;
 mod numeric;
 mod plans;
 mod representation;
-pub use representation::{closure, int32_slot, join, parameter_homes, rep_of};
+pub use representation::{closure, int32_slot, join, optional, parameter_homes, rep_of};
 mod storage;
 pub use storage::Storage;
 mod sealed;
