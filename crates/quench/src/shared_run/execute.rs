@@ -43,22 +43,6 @@ struct Boot<'a> {
     memory_policy: MemoryPolicy,
 }
 
-/// The solve's placements the file `input` names, with the canonical path the loader compiles it under, as its
-/// projection cached them (`aot::solved_placements`); a run with no file, or with a file that does not decode, runs
-/// with none.
-#[cfg(feature = "native-execution")]
-fn solved_placements(
-    input: &SharedInput,
-) -> Option<(String, quench_runtime::staged::lifetime::PlacementColumns)> {
-    match input {
-        SharedInput::File { path, .. } => {
-            let name = std::fs::canonicalize(path).ok()?.to_string_lossy().into_owned();
-            Some((name, crate::aot::solved_placements(path)?))
-        }
-        _ => None,
-    }
-}
-
 pub(super) fn execute_shared_on_worker(
     input: SharedInput,
     argv: Vec<String>,
@@ -67,8 +51,6 @@ pub(super) fn execute_shared_on_worker(
     teardown: Teardown,
     capabilities: crate::host::HostCapabilities,
 ) -> Result<SharedCompletion, String> {
-    #[cfg(feature = "native-execution")]
-    let placements = solved_placements(&input);
     let PreparedEntry {
         seed,
         source,
@@ -88,10 +70,6 @@ pub(super) fn execute_shared_on_worker(
         memory_policy: select_memory_policy(),
     };
     let (mut runtime, program) = boot.start(worker, teardown)?;
-    #[cfg(feature = "native-execution")]
-    if let Some((name, columns)) = placements {
-        runtime.install_placements(name, columns);
-    }
     let shared_state = runtime.host_mut().shared_state();
     if let Some(worker) = &shared_state.borrow().modules.messaging.context {
         worker.control.set_online();

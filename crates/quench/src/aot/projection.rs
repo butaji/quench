@@ -21,8 +21,7 @@ mod tier;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use std::path::Path;
 use quench_runtime::staged::abstract_stage::Abstract;
-use quench_runtime::staged::lifetime::PlacementColumns;
-use refusal::{ProgramRefusal, Rule, closed};
+use refusal::{ProgramRefusal, Rule};
 
 /// Select the embedding with the front end, before path canonicalization.
 /// Inspecting source for dynamic code never needs to instantiate a realm.
@@ -52,25 +51,17 @@ pub(super) type Built = Result<Plan, ProgramRefusal>;
 
 pub(super) use tier::Plan;
 
-/// The projection's outcome with the solve's placements, which a refusal keeps when the solve completed over a closed
-/// program (`refusal::closed`): the engine installs them with or without an image.
-pub(super) struct Projected {
-    pub(super) built: Built,
-    pub(super) facts: Option<PlacementColumns>,
-}
-
 /// Online projections charge work to startup. Explicit compilation can solve the entire program.
 pub(super) enum ProjectionScope {
     Online,
     Offline,
 }
 
-/// The object of the script `entry` lowered for `target`; `facts` receives the solve's placements once it has run.
+/// The object of the script `entry` lowered for `target`.
 fn program_object(
     entry: &Path,
     target: &quench_runtime::vm::native_code::NativeTarget,
     scope: ProjectionScope,
-    facts: &mut Option<PlacementColumns>,
 ) -> Built {
     if !BARE {
         return Err(ProgramRefusal::Program(Rule::NoBareSupport));
@@ -86,7 +77,7 @@ fn program_object(
     }
     let contract = tier::contract(&program)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
-    let mut aot = tier::Aot { realm, target, path: path.display().to_string(), facts };
+    let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
     quench_rows::lifecycle::specialize(&program, &contract, &mut aot).map_err(|decline| match decline {
         quench_rows::lifecycle::Decline::Refused(refusal) => refusal,
         quench_rows::lifecycle::Decline::NothingToSpecialize => {
@@ -100,16 +91,12 @@ pub(super) fn project(
     entry: &Path,
     target: &quench_runtime::vm::native_code::NativeTarget,
     scope: ProjectionScope,
-) -> Result<std::thread::JoinHandle<Projected>, String> {
+) -> Result<std::thread::JoinHandle<Built>, String> {
     let (entry, target) = (entry.to_path_buf(), target.clone());
     std::thread::Builder::new()
         .name("quench-residual".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
-        .spawn(move || {
-            let mut facts = None;
-            let built = program_object(&entry, &target, scope, &mut facts);
-            Projected { built, facts }
-        })
+        .spawn(move || program_object(&entry, &target, scope))
         .map_err(|error| error.to_string())
 }
 
@@ -140,23 +127,14 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     None
 }
 
-/// The solve's placements a script's projection leaves, read back by the engine (`placements`).
-pub(crate) fn placements(entry: &Path) -> Option<PlacementColumns> {
-    let cached = Cached::of(entry)?;
-    PlacementColumns::decode(&std::fs::read(&cached.facts).ok()?)
-}
-
 /// Where a script's projection is cached: keyed by the script's path and bytes and by this compiler's own build
-/// (its executable's length and modification time, and the runtime's ABI), its image, or the reason the projection
-/// refused it, and the solve's placements (`facts`).
+/// (its executable's length and modification time), its image, or the reason the projection refused it.
 struct Cached {
     directory: std::path::PathBuf,
     image: std::path::PathBuf,
     refused: std::path::PathBuf,
     /// The image's Jones residual census (`residual_report::census`), read back each run under the `jones` trace.
     census: std::path::PathBuf,
-    /// The solve's placements (`PlacementColumns::encode`), read by an engine run of the script with no image.
-    facts: std::path::PathBuf,
 }
 
 impl Cached {
@@ -178,7 +156,6 @@ impl Cached {
             image: directory.join(&key),
             refused: directory.join(format!("{key}.refused")),
             census: directory.join(format!("{key}.census")),
-            facts: directory.join(format!("{key}.facts")),
             directory,
         })
     }
@@ -192,33 +169,17 @@ impl Cached {
             return Some(&self.image);
         }
         let target = quench_runtime::vm::native_code::NativeTarget::host();
-        let projected = project(entry, &target, ProjectionScope::Online).ok()?.join().ok()?;
-        std::fs::create_dir_all(&self.directory).ok()?;
-        match projected.built {
+        let built = project(entry, &target, ProjectionScope::Online).ok()?.join().ok()?;
+        match built {
             Ok(plan) => {
-                self.store_facts(projected.facts.as_ref());
                 self.link(&plan).ok()?;
                 Some(&self.image)
             }
             Err(reason) => {
+                std::fs::create_dir_all(&self.directory).ok()?;
                 let _ = std::fs::write(&self.refused, reason.to_string());
-                if closed(&reason) {
-                    self.store_facts(projected.facts.as_ref());
-                }
                 None
             }
-        }
-    }
-
-    /// Writes the solve's placements to `facts`, if the solve ran: through a temporary file, so an engine
-    /// that reads them mid-write sees the old file or none.
-    fn store_facts(&self, placements: Option<&PlacementColumns>) {
-        let Some(columns) = placements else {
-            return;
-        };
-        let temporary = self.directory.join(format!("facts-{}", std::process::id()));
-        if std::fs::write(&temporary, columns.encode()).is_ok() {
-            let _ = std::fs::rename(&temporary, &self.facts);
         }
     }
 

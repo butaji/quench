@@ -1,4 +1,4 @@
-//! The lifetime of each allocation the closed world makes, proven from the solve's facts alone. A record is `Static`
+//! The lifetime of each allocation the solve makes, proven from its facts alone. A record is `Static` on a closed solve
 //! where its site is made in the module body's prefix, so once per program run, and no code the solve does not see
 //! holds it. It is `Region` where it is made at most once per activation, its fields hold no reference, and no value
 //! it reaches outlives that activation. Every other record is `Heap`, the GC arena's. `AllocationPlan` is built only
@@ -90,7 +90,7 @@ fn lifetime(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> Lifetime
     };
     if !makes_record(allocation) || stage.objects.released.contains(site as usize) {
         Lifetime::Heap
-    } else if stage.entry_edge((owner, pc)).is_some() {
+    } else if stage.closed() && stage.entry_edge((owner, pc)).is_some() {
         Lifetime::Static
     } else if stage.at_most_once(owner, pc) && fields_immediate(stage, site) && !escapes(stage, solved, site) {
         Lifetime::Region
@@ -124,7 +124,9 @@ fn fields_immediate(stage: &Abstract, site: Site) -> bool {
 }
 
 /// Whether a value `site`'s records may be reached through once their activation returns: a returned value, a cell
-/// or link of the program, a binding (a captured or environment slot), or an abstract store cell.
+/// or link of the program, a binding (a captured or environment slot), or an abstract store cell. On an open stage
+/// the records handed to any call are `released` already (`Abstract::release`), which `lifetime` tests first, so
+/// the same test holds for open and closed solves.
 fn escapes(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> bool {
     let names = |value: AbstractValue| stage.reachable_sites(value).contains(&site);
     solved.iter().flatten().any(|body| names(body.returned.value))

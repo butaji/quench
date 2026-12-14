@@ -424,11 +424,9 @@ pub struct Vm {
     /// What the general loop dispatches now: the active program, its context, registers and roots.
     pub active: ActiveState,
     pub with_stack: Vec<Value>,
-    /// The closed solve's placement columns of the entry file's program, bound to that program's id when the
-    /// loader compiles the entry (`bind_placements`); the allocation sites that do not take `Collector` read them.
-    pub(crate) placements: Option<(ProgramId, crate::staged::lifetime::PlacementColumns)>,
-    /// Installed placement columns of the entry file (its canonical path), not yet bound to a program.
-    pub(crate) pending_placements: Option<(String, crate::staged::lifetime::PlacementColumns)>,
+    /// The placement columns of each unit's solve, by (program, function): the allocation sites of that function
+    /// that do not take `Collector` read them. Each unit's solve publishes its columns once it is promoted.
+    pub(crate) placements: FxHashMap<(ProgramId, u32), crate::staged::lifetime::PlacementColumns>,
     /// The object records of the live activations' `ActivationFrame` allocations, in allocation order; an
     /// activation frees those above its mark on return or unwind (`leave_region`).
     pub(crate) region_records: Vec<u32>,

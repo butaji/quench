@@ -173,7 +173,6 @@ macro_rules! vm_field_guard {
             },
             with_stack: _,
             placements: _,
-            pending_placements: _,
             region_records: _,
             startup_intrinsics: _,
             scope: ScopeState {

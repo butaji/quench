@@ -62,10 +62,16 @@ impl Abstract {
     /// No instruction before the first backward target can execute twice
     /// within an activation. Include handler and table edges in the proof.
     pub(in crate::staged) fn allocation_prefix(&mut self, index: u32, blocks: &Blocks) {
-        let Some(body) = self.bindings_mut().bodies.get_mut(index as usize) else {
+        // An open solve enters its body once per activation, whatever calls it: the prefix alone bounds its allocations.
+        let open = !self.closed();
+        let bindings = self.bindings_mut();
+        if open && bindings.bodies.len() <= index as usize {
+            bindings.bodies.resize_with(index as usize + 1, Body::default);
+        }
+        let Some(body) = bindings.bodies.get_mut(index as usize) else {
             return;
         };
-        if !matches!(body.activation, Activation::Entry | Activation::Direct(_)) {
+        if !(open || matches!(body.activation, Activation::Entry | Activation::Direct(_))) {
             return;
         }
         body.prefix.get_or_insert_with(|| {
@@ -110,8 +116,10 @@ impl Abstract {
     /// Whether the instruction at `pc` runs at most once per activation of `owner`: it lies before the first backward
     /// target of a body the solve enters once or from one edge. Read after the solve, so it watches nothing.
     pub(in crate::staged) fn at_most_once(&self, owner: u32, pc: u32) -> bool {
-        let body = &self.bindings().bodies[owner as usize];
-        matches!(body.activation, Activation::Entry | Activation::Direct(_))
-            && body.prefix.is_some_and(|end| (pc as usize) < end)
+        let Some(body) = self.bindings().bodies.get(owner as usize) else {
+            return false;
+        };
+        let once_per_activation = !self.closed() || matches!(body.activation, Activation::Entry | Activation::Direct(_));
+        once_per_activation && body.prefix.is_some_and(|end| (pc as usize) < end)
     }
 }

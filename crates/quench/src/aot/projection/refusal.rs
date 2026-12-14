@@ -198,33 +198,6 @@ impl fmt::Display for Rule {
     }
 }
 
-/// Whether a refusal came after the solve completed over a closed program, so the solve's placements hold for the
-/// closed world and may be stored (`<key>.facts`). Refusals before the solve (a frontend, a target without support,
-/// an open or dynamic world, an oversized program) are not closed, nor are those of facts the solve leaves open: an
-/// unresolved, unreached or ambiguous callee (an unknown host among them), a forwarded argument list, an open guard.
-/// Lowering and storage refusals (a residual rule, the emitter, a guard exit, the storage layout, a function's rows)
-/// are closed.
-pub(super) fn closed(reason: &ProgramRefusal) -> bool {
-    fn open_row(reason: &Missing) -> bool {
-        match reason {
-            Missing::OpenGuard
-            | Missing::Forwarding
-            | Missing::AmbiguousCallee
-            | Missing::UnresolvedCallee
-            | Missing::CalleeNotReached
-            | Missing::NotReached { .. } => true,
-            Missing::Instruction { why, .. } | Missing::Parameter { why, .. } | Missing::Return(why) => open_row(why),
-            _ => false,
-        }
-    }
-    match reason {
-        ProgramRefusal::Program(rule) => matches!(rule, Rule::Storage(_) | Rule::Emit(_) | Rule::GuardExits { .. }),
-        ProgramRefusal::Functions(refusals) => {
-            !refusals.is_empty() && refusals.iter().all(|refusal| !open_row(&refusal.reason))
-        }
-    }
-}
-
 /// Why the projection refuses a program: a whole-program rule, or the functions whose rows refuse, each of which a
 /// later step may link to the engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
