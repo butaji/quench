@@ -348,7 +348,7 @@ macro_rules! miss_reasons {
 
 miss_reasons! {
     Form => "form",
-    NoScriptCalls => "no-script-calls",
+    NoScriptHost => "no-script-host",
     CallConstructing => "call:constructing",
     WithScope => "with-scope",
     CallReturningNotAdmitted => "call:returning-not-admitted",

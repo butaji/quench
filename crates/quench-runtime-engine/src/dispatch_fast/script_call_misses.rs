@@ -41,7 +41,7 @@ script_handler! {
     #[cold]
     #[inline(never)]
     pub(crate) fn script_call_prove_miss<ARGC: u16, PLAIN: bool>(cx, r, ip, i, view) {
-        if !unsafe { (*cx).script_calls } {
+        if !unsafe { (*cx).hosts_script_calls } {
             return exit(ip);
         }
         let vm = unsafe { vm(cx) };
@@ -128,7 +128,7 @@ script_handler! {
     /// makes the row's own entry tests.
     #[inline(never)]
     pub(super) fn script_call_full_miss<>(cx, r, ip, i, view) {
-        if !unsafe { (*cx).script_calls } {
+        if !unsafe { (*cx).hosts_script_calls } {
             return exit(ip);
         }
         let vm = unsafe { vm(cx) };
@@ -218,7 +218,7 @@ script_handler! {
             .linked_script_call_entry(callee, &i.call_link)
             .filter(|_| !constructing_in_lane(vm, callee));
         // A linked target exists only while the run calls script functions (`linked_script_call_entry`).
-        debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
+        debug_assert!(unsafe { (*cx).hosts_script_calls } || target.is_none());
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let Some(target) = target.map(|target| unsafe { &*target }).filter(|target| {
             !matches!(target.entry, CallEntry::Frame | CallEntry::Environment | CallEntry::Settles) && !target.forwards()
@@ -254,7 +254,7 @@ script_handler! {
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
-        debug_assert!(unsafe { (*cx).script_calls });
+        debug_assert!(unsafe { (*cx).hosts_script_calls });
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         if target.entry != CallEntry::Environment {
@@ -291,7 +291,7 @@ script_handler! {
             .linked_script_call_entry(callee, &i.call_link)
             .filter(|_| !constructing_in_lane(vm, callee));
         // A linked target exists only while the run calls script functions (`linked_script_call_entry`).
-        debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
+        debug_assert!(unsafe { (*cx).hosts_script_calls } || target.is_none());
         // SAFETY: as `Vm::script_call_entry`; the target is copied before anything allocates.
         let Some(target) = target.map(|target| unsafe { *target }).filter(ScriptCallTarget::settles) else {
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);

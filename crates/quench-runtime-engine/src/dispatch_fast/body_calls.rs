@@ -214,8 +214,8 @@ fn body_call(cx: *mut LaneContext, call: &BodyCall) -> (u64, bool) {
 fn call_admitted(cx: *mut LaneContext, vm: &Vm, call: &BodyCall) -> Result<(), u64> {
     // One compare of the admission word; the miss names which condition refused.
     if !vm.lane_stack.admits_program(vm.active.program) {
-        let reason = if !vm.lane_stack.script_calls_allowed() {
-            Miss::NoScriptCalls
+        let reason = if !vm.lane_stack.hosts_script_calls_allowed() {
+            Miss::NoScriptHost
         } else {
             Miss::CallConstructing
         };

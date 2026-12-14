@@ -55,10 +55,10 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn relink_site_closure(&mut self, callee: Value, linked: usize) -> Option<usize> {
-        // The only entry creation a run with `script_calls` off could reach: refused here, so a
+        // The only entry creation a run with `hosts_script_calls` off could reach: refused here, so a
         // linked entry never reaches a handler while the lane admits no script calls
-        // (`set_script_calls` sets `Admission::NO_SCRIPT_CALLS`, which `script_call_holds` tests).
-        if !self.lane_stack.script_calls_allowed() {
+        // (`set_hosts_script_calls` sets `Admission::NO_SCRIPT_HOST`, which `script_call_holds` tests).
+        if !self.lane_stack.hosts_script_calls_allowed() {
             return None;
         }
         // Only a call-only closure (`Value::known_closure`) takes the known form.

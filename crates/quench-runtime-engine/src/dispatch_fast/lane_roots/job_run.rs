@@ -30,7 +30,7 @@ fn job_start<'a>(
         pending,
         executing,
         inline_calls: true,
-        script_calls: true,
+        hosts_script_calls: true,
         script_constructs: code
             .function_get(window.entry.function as usize)
             .is_some_and(|function| {

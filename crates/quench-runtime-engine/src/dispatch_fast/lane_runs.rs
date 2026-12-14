@@ -120,7 +120,7 @@ impl Vm {
     }
 
     /// The start of a lane run entering `frame` of `code` at `view`: its `this`, the calls the run may
-    /// make in the lane (`script_calls`, `script_constructs`), and the floor it entered.
+    /// make in the lane (`hosts_script_calls`, `script_constructs`), and the floor it entered.
     #[allow(clippy::too_many_arguments)]
     fn frame_lane_start<'a>(
         &mut self,
@@ -144,7 +144,7 @@ impl Vm {
             pending,
             executing,
             inline_calls,
-            script_calls: inline_calls
+            hosts_script_calls: inline_calls
                 && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
                 && frame + 1 == self.frames.len(),
             script_constructs: code

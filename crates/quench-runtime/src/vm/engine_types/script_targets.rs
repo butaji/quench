@@ -395,7 +395,7 @@ impl Admission {
 
 impl Admission {
     /// Every bit only the lane's admission carries.
-    pub const CONDITIONS: u64 = Self::REFUSED | Self::NO_SCRIPT_CALLS;
+    pub const CONDITIONS: u64 = Self::REFUSED | Self::NO_SCRIPT_HOST;
 
     #[inline(always)]
     pub const fn program(self) -> ProgramId {
@@ -412,9 +412,9 @@ impl NativeIdentities {
 
 impl Admission {
     /// A bit the lane's admission carries while its run calls no script functions
-    /// (`LaneContext::script_calls`, `LaneStack::set_script_calls`): every cached call misses, so
+    /// (`LaneContext::hosts_script_calls`, `LaneStack::set_hosts_script_calls`): every cached call misses, so
     /// the plain call's handler need not test the flag.
-    pub const NO_SCRIPT_CALLS: u64 = 1 << 62;
+    pub const NO_SCRIPT_HOST: u64 = 1 << 62;
 }
 
 impl std::ops::Index<usize> for ScriptTargets {

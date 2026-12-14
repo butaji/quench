@@ -229,7 +229,7 @@ fn frame_start<'a>(
         pending,
         executing,
         inline_calls,
-        script_calls: inline_calls
+        hosts_script_calls: inline_calls
             && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
             && frame + 1 == vm.frames.len(),
         script_constructs: code

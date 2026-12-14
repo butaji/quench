@@ -12,7 +12,7 @@ use forwarded_methods::{forwarded_resolution, resolved_forwarding_in_lane};
 #[inline]
 fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
     quench_runtime::staged::call_construct::concrete_admits_construct(
-        unsafe { (*cx).script_calls },
+        unsafe { (*cx).hosts_script_calls },
         unsafe { (*cx).script_constructs },
         vm.call.construct_target.is_some(),
     )
@@ -360,7 +360,7 @@ pub(super) fn forward_binding_in_lane<'a>(
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Result<(&'a ScriptCallTarget, ActivationArguments, Value), Ip> {
     let window = ImmediateLayout::call_window_base(i.imm());
-    if !unsafe { (*cx).script_calls }
+    if !unsafe { (*cx).hosts_script_calls }
         || ImmediateLayout::argument_count(i.imm()) != FORWARDED_APPLY_ARGUMENTS
         || r.get(window + 1) != Value::UNMATERIALIZED_ARGUMENTS
     {

@@ -9,17 +9,17 @@ const COPY_COUNT_ASSERTED: u16 = 4;
 const CROSS_PLAIN_ARGC_2: u16 = 2;
 const CROSS_PLAIN_ARGC_3: u16 = 3;
 
-/// Sets whether the lane run calls script functions (`LaneContext::script_calls`), which the
-/// lane's admission mirrors (`LaneStack::set_script_calls`).
+/// Sets whether the lane run calls script functions (`LaneContext::hosts_script_calls`), which the
+/// lane's admission mirrors (`LaneStack::set_hosts_script_calls`).
 ///
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(always)]
-pub(super) unsafe fn set_script_calls_in_lane(cx: *mut LaneContext, allowed: bool) {
+pub(super) unsafe fn set_hosts_script_calls_in_lane(cx: *mut LaneContext, allowed: bool) {
     unsafe {
-        (*cx).script_calls = allowed;
+        (*cx).hosts_script_calls = allowed;
         (*cx).returns_script_frame = allowed && !(*cx).inline_calls;
-        vm(cx).lane_stack.set_script_calls(allowed);
+        vm(cx).lane_stack.set_hosts_script_calls(allowed);
     }
 }
 

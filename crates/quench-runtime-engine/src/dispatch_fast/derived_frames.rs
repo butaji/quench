@@ -65,7 +65,7 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
 /// construction is admitted, and a returning call is admitted too.
 fn super_construct_admitted(cx: *mut LaneContext, vm: &Vm, i: &LaneInstruction) -> bool {
     // SAFETY: the running lane's context.
-    let (calls, constructs) = unsafe { ((*cx).script_calls, (*cx).script_constructs) };
+    let (calls, constructs) = unsafe { ((*cx).hosts_script_calls, (*cx).script_constructs) };
     let returns = i.returns_from_frame();
     !vm.lane_stack.has_frames()
         && quench_runtime::staged::call_construct::concrete_admits_construct(

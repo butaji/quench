@@ -38,7 +38,7 @@ pub(in crate::dispatch_fast) fn frame_construct_in_lane(
 fn construct_admitted(cx: *mut LaneContext, vm: &mut Vm, callee: Value, returns: bool) -> bool {
     construct_pushable(cx, vm, callee)
         && quench_runtime::staged::call_construct::concrete_admits_construct(
-            unsafe { (*cx).script_calls },
+            unsafe { (*cx).hosts_script_calls },
             unsafe { (*cx).script_constructs },
             vm.call.construct_target.is_some(),
         )

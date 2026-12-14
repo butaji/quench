@@ -39,7 +39,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // SAFETY: a call's primitives run with its record.
         let (cx, i) = (self.cx, unsafe { &*self.i });
         let returns = i.returns_from_frame();
-        (unsafe { (*cx).script_calls }) && (!returns || returning_call_admitted(cx))
+        (unsafe { (*cx).hosts_script_calls }) && (!returns || returning_call_admitted(cx))
     }
     #[inline(always)]
     fn export(&mut self) -> Option<LaneExport> {
@@ -151,7 +151,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         enter_program_in_lane(cx, saved.id);
         unsafe {
             (*cx).inline_calls = false;
-            set_script_calls_in_lane(cx, true)
+            set_hosts_script_calls_in_lane(cx, true)
         };
         drop(call.call_guard.take());
         vm.active.registers = vm.frames[call.caller].registers.as_mut_ptr();
@@ -291,7 +291,7 @@ fn enter_export_run(
         (*cx).memory = MemoryView::NONE;
         (*cx).instance = instance;
         (*cx).inline_calls = true;
-        set_script_calls_in_lane(cx, false);
+        set_hosts_script_calls_in_lane(cx, false);
     }
     let view = Carried {
         memory: MemoryView::NONE,
@@ -332,7 +332,7 @@ fn enter_export_program(
     executing.id = program;
     unsafe {
         (*cx).inline_calls = true;
-        set_script_calls_in_lane(cx, false);
+        set_hosts_script_calls_in_lane(cx, false);
     }
     saved
 }

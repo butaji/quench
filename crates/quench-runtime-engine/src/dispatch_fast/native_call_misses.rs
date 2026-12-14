@@ -140,7 +140,7 @@ script_handler! {
         // Under a pending construction no cached target admits the construction
         // (`LaneStack::set_refused`), so the resolve-and-retry below would
         // never find one: it leaves the lane, as a refused call does.
-        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.lane_stack.refuses()) {
+        if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).hosts_script_calls }, unsafe { (*cx).script_constructs }, vm.lane_stack.refuses()) {
             return exit(ip);
         }
         // A construction inside a leaf is the activation its call would have pushed

@@ -111,7 +111,7 @@ pub(crate) struct LaneStart<'a> {
     pub(crate) pending: *mut Vec<PendingGeneralCall>,
     pub(crate) executing: *mut ExecutingProgram,
     pub(crate) inline_calls: bool,
-    pub(crate) script_calls: bool,
+    pub(crate) hosts_script_calls: bool,
     pub(crate) script_constructs: bool,
     pub(crate) floor: *const std::sync::atomic::AtomicUsize,
 }
@@ -212,7 +212,7 @@ impl Vm {
             views: std::ptr::from_ref(views),
             constants: std::ptr::from_ref(constants),
             inline_calls: start.inline_calls && start.code.kind == ProgramKind::Wasm,
-            script_calls: start.script_calls,
+            hosts_script_calls: start.hosts_script_calls,
             script_constructs: start.script_constructs,
             ahead_rebinds: self.rebinds_ahead(&start),
             returns_script_frame: false, // on only where `inline_calls` is
@@ -304,10 +304,10 @@ impl Vm {
             .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
         let epoch = self.cache_epochs.gc;
         let cx: *mut LaneContext = context;
-        // The lane's admission mirrors the run's `script_calls` (`LaneStack::set_script_calls`);
+        // The lane's admission mirrors the run's `hosts_script_calls` (`LaneStack::set_hosts_script_calls`);
         // the outer run's resumes after this one.
-        let outer_script_calls = self.lane_stack.script_calls_allowed();
-        self.lane_stack.set_script_calls(context.script_calls);
+        let outer_hosts_script_calls = self.lane_stack.hosts_script_calls_allowed();
+        self.lane_stack.set_hosts_script_calls(context.hosts_script_calls);
         let (outer, outer_fuel, tls_guard) = enter_lane_tls(cx);
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
         let (first, left) = exited(start(cx));
@@ -322,7 +322,7 @@ impl Vm {
         LANE_FUEL.with(|current| current.set(outer_fuel));
         retire_outer_binding(outer, self.cache_epochs.gc != epoch);
         self.leave_lane(outer, entered);
-        self.lane_stack.set_script_calls(outer_script_calls);
+        self.lane_stack.set_hosts_script_calls(outer_hosts_script_calls);
         ip
     }
 

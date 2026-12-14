@@ -258,7 +258,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
         enter_program_in_lane(self.cx, popped.0.caller_program());
         unsafe {
             ((*self.cx).inline_calls, (*self.cx).instance) = (false, Value::DELETED);
-            set_script_calls_in_lane(self.cx, true)
+            set_hosts_script_calls_in_lane(self.cx, true)
         };
     }
     fn export_value(&mut self, value: Value, export: Self::Export) -> Value {
@@ -297,7 +297,7 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
         });
         unsafe {
             ((*cx).inline_calls, (*cx).instance, (*cx).memory) = (true, call.instance, memory);
-            set_script_calls_in_lane(cx, false)
+            set_hosts_script_calls_in_lane(cx, false)
         };
         popped.1 = memory;
     }
