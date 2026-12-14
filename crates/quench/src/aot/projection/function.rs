@@ -388,7 +388,7 @@ impl<'f> Definer<'_, '_, 'f> {
             before,
             refused: None,
             this: self.this,
-            wrapped: &[],
+            wrapped: None,
         };
         (self.builder, homes)
     }
@@ -401,9 +401,9 @@ impl<'f> Definer<'_, '_, 'f> {
         plans: ClosedPlans,
     ) -> Result<Stepped, String> {
         let (facts, context) = (self.module.facts, self.module.context);
-        let wrapped = self.signature.wraps.low.get(pc).map_or(&[][..], Vec::as_slice);
+        let wrapped = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
-        homes.wrapped = wrapped;
+        homes.wrapped = Some((wrapped, pc));
         let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)
             .map_err(|_| "its row leaves a guard the facts do not decide".to_owned())?;
         if let Some(why) = homes.refused {

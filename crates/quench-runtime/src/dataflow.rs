@@ -108,10 +108,8 @@ pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
             work.insert(block);
         }
     }
-    while let Some(block) = work.pop_first() {
-        let Some(state) = states[block].as_ref() else {
-            continue;
-        };
+    propagate(work, |block, work| {
+        let Some(state) = states[block].as_ref() else { return };
         let out = analysis.transfer(block, state);
         for index in 0..analysis.edges(block).len() {
             let target = analysis.edges(block)[index];
@@ -127,6 +125,14 @@ pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
                 work.insert(target);
             }
         }
-    }
+    });
     states
+}
+
+/// Process a changed point once until a transfer schedules it again. Coupled
+/// forward/backward analyses can share this queue with the block solver.
+pub(crate) fn propagate(mut work: BitSet, mut transfer: impl FnMut(usize, &mut BitSet)) {
+    while let Some(point) = work.pop_first() {
+        transfer(point, &mut work);
+    }
 }

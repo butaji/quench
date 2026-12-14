@@ -193,14 +193,14 @@ pub(super) struct Registers<'a> {
     pub(super) refused: Option<String>,
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
-    /// The registers this step reads as a wrapping int32 sum's int32 (`staged::demand::Wraps::low`).
-    pub(super) wrapped: &'a [bool],
+    /// The function's low-bit proof at this step, absent on edges.
+    pub(super) wrapped: Option<(&'a quench_runtime::staged::demand::Wraps, usize)>,
 }
 
 impl Registers<'_> {
     /// Whether this step reads `register` as a wrapping sum's int32.
     fn wraps(&self, register: Register) -> bool {
-        self.wrapped.get(usize::from(register)).copied().unwrap_or(false)
+        self.wrapped.is_some_and(|(proof, pc)| proof.reads_low(pc, register))
     }
 
     /// The home holding `register`'s value before the step: the one its slot's class names.
