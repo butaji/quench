@@ -109,7 +109,7 @@ pub(super) fn specialize_plain_operators(
 ) {
     for (pc, &instruction) in decoded.iter().enumerate() {
         specialize_operator_record(
-            OperatorSite { pc, operator: instruction.binary_operator() },
+            pc,
             edge,
             instruction,
             &mut records[pc],
@@ -137,7 +137,7 @@ fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
 /// The generic operator row of record `record`, the record at `pc` running `instruction`, where the
 /// record runs a plain form of its operator (`specialize_plain_operators`).
 fn specialize_operator_record(
-    site: OperatorSite,
+    pc: usize,
     edge: SiteEdge<'_>,
     instruction: WideInstruction,
     record: &mut RecordDraft,
@@ -153,6 +153,7 @@ fn specialize_operator_record(
     if instruction.result_flags() != 0 || instruction.numeric_local_target().is_some() {
         return;
     }
+    let site = OperatorSite { pc, operator: instruction.binary_operator() };
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let form = operand_form(constants, left, right);
     if form == OPERANDS_REGISTER_INT32 {
@@ -161,7 +162,7 @@ fn specialize_operator_record(
     if let Some(row) = arithmetic_row(site, edge, acc, form) {
         rewrite::draft(record, row, rewrite::Rule::Quicken);
         specialize_proven_operator(site, edge, instruction, record, (form, acc), kinds, speculating);
-    } else if let Some(row) = equality_row_of(acc, instruction.binary_operator()) {
+    } else if let Some(row) = equality_row_of(acc, site.operator) {
         rewrite::draft(record, row, rewrite::Rule::Quicken);
     }
 }
