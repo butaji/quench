@@ -185,14 +185,12 @@ impl Abstract {
         if parent.ty == Type::NEVER {
             return Slot::UNSET;
         }
-        if own != Slot::UNSET {
-            return Slot::ANY;
-        }
-        self.inherited_method(parent, atom, stored, seen)
+        self.inherited_field(own, parent, atom, stored, seen)
     }
 
-    fn inherited_method(
+    fn inherited_field(
         &mut self,
+        own: Slot,
         parent: Slot,
         atom: u32,
         stored: &[super::super::abstract_bindings::Stored],
@@ -205,7 +203,13 @@ impl Abstract {
             return Slot::ANY;
         }
         let inherited = self.own(at, atom);
-        if super::super::abstract_program::closure(self, inherited).is_none() {
+        // A missing key on a terminal typed table contributes only nil.
+        // Reading the parent cell above also watches later writes, including
+        // unknown keys. No parent address is needed for this lookup.
+        if self.typed_table(at) && inherited == Slot::UNSET {
+            return own.join(self, undefined());
+        }
+        if own != Slot::UNSET || super::super::abstract_program::closure(self, inherited).is_none() {
             return Slot::ANY;
         }
         if self

@@ -32,3 +32,27 @@ fn a_missing_binding_is_nil_only_before_a_possible_write() {
         assert_ne!(result(&format!("{write}; return missing")), NIL, "{write}");
     }
 }
+
+#[test]
+fn missing_parent_fields_preserve_optional_own_values() {
+    let prefix = "local p = {}
+        local t = setmetatable({ next = nil }, { __index = p })
+        if arg[1] then t.next = t end";
+    let optional = Type::language(quench_runtime::ValueType::Object).join(NIL);
+    assert_eq!(result(&format!("{prefix} return t.next")), optional);
+    assert_eq!(result(&format!("{prefix} return t.other")), NIL);
+    for write in ["p.next = 7", "p[arg[2]] = 7", "if arg[2] then p.next = 7 end"] {
+        assert_ne!(result(&format!("{prefix} {write} return t.next")), optional, "{write}");
+    }
+}
+
+#[test]
+fn parent_writes_revisit_an_earlier_lookup_in_a_callee() {
+    let source = "local p = {}
+        local t = setmetatable({}, { __index = p })
+        local function read() return t.n end
+        local before = read()
+        p.n = 7
+        return read()";
+    assert_ne!(result(source), NIL);
+}
