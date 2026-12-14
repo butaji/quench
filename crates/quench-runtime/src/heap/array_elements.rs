@@ -1,5 +1,6 @@
 //! An array's dense elements: one copy-on-write run in the element arena (`ElementArena`) that
-//! holds a header (owner count, length, capacity, front room) followed by the values. Arrays that
+//! holds front room, then a header (owner count, length, capacity, front room size), then the
+//! values, which always follow the header. Arrays that
 //! copy a constant literal or a slice share one run until either writes, so an element read is
 //! one load from the run, and an empty array owns no allocation at all.
 //!
@@ -169,7 +170,7 @@ impl ArrayElements {
         arena.header(self.run)
     }
 
-    /// The bytes of the run's values, from its first value past front room.
+    /// The bytes of the run's values, from its first value.
     #[inline(always)]
     fn bytes<'a>(&self, arena: &'a impl ElementRead) -> &'a [u8] {
         arena.value_bytes(self.run)
@@ -208,13 +209,13 @@ impl ArrayElements {
         self.view(arena).encoding() != Encoding::Wide
     }
 
-    /// The values the run has room for, after its front room, flags cleared.
+    /// The values the run has room for, after its header, flags cleared.
     #[inline(always)]
     pub fn capacity(&self, arena: &impl ElementRead) -> usize {
         self.view(arena).capacity()
     }
 
-    /// The values of front room before the run's first value (a front removal's gain).
+    /// The words of front room before the run's header (a front removal's gain).
     #[inline(always)]
     pub(super) fn front(&self, arena: &impl ElementRead) -> usize {
         self.view(arena).front()

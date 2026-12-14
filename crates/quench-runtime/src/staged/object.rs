@@ -3,6 +3,7 @@
 //! specializer emits them.
 
 use super::region::Region;
+use super::stage::{Family, IdField, id_of_bits, id_of_index, load_id};
 use super::{Stage, Table};
 use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, PlainPropertyStorage};
 
@@ -27,6 +28,33 @@ pub use walk::{proto_link, proto_object_record_id, walk_prototypes};
 const LAYOUT_ENTRY_BYTES: u64 = 8;
 /// Bits in a byte, for a narrow slot's byte offset.
 const OBJECT_BYTE_BITS: u32 = 8;
+
+/// The layout table's entries: a record's layout id names one by its index.
+#[derive(Clone, Copy)]
+struct Layouts;
+
+impl Family for Layouts {
+    const TABLE: Table = Table::Layouts;
+    const STRIDE: u64 = LAYOUT_ENTRY_BYTES;
+}
+
+/// The extras arena's records: an object's extras id names one by its index.
+#[derive(Clone, Copy)]
+struct ExtrasRecords;
+
+impl Family for ExtrasRecords {
+    const TABLE: Table = Table::ExtrasRecords;
+    const STRIDE: u64 = OBJECT.extras_record_size as u64;
+}
+
+/// The property arena's runs: a flat object's storage start names one by its index.
+#[derive(Clone, Copy)]
+struct PropertyValues;
+
+impl Family for PropertyValues {
+    const TABLE: Table = Table::PropertyValues;
+    const STRIDE: u64 = OBJECT.property_value_size as u64;
+}
 
 /// Bytes in one half of a packed payload word, the stride of a packed slot.
 pub(crate) const HALF_BYTES: u64 = std::mem::size_of::<u32>() as u64;
@@ -105,10 +133,7 @@ pub(crate) fn layout_entry<S: Stage>(
     at: super::region::Access,
     record: S::Word,
 ) -> S::Word {
-    let id = stage.load_u32(at, record, OBJECT.layout_offset as i32);
-    let base = stage.table(super::Table::Layouts);
-    let offset = stage.mul_imm(id, LAYOUT_ENTRY_BYTES);
-    stage.add(base, offset)
+    load_id(stage, at, record, IdField::<Layouts>::at(OBJECT.layout_offset)).resolve(stage)
 }
 
 /// The record's header word at `offset` in its layout's entry (`OBJECT.meta_offset`,
@@ -155,10 +180,7 @@ pub fn plain_payload<S: Stage>(stage: &mut S, payload: S::Word) -> S::Cond {
 /// base plus the record id's low half times the record size (`staged::object_extras`).
 #[inline(always)]
 pub fn extras_record<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
-    let id = stage.and_imm(payload, u64::from(u32::MAX));
-    let offset = stage.mul_imm(id, OBJECT.extras_record_size as u64);
-    let base = stage.table(Table::ExtrasRecords);
-    stage.add(base, offset)
+    id_of_bits::<_, ExtrasRecords>(stage, payload).resolve(stage)
 }
 
 /// The record's exact shape as every cache records it (`Object::exact_shape`): its auxiliary
@@ -261,10 +283,8 @@ pub(crate) fn direct_object_record<S: Stage>(
 /// The address of the first arena value of the run starting at `start`.
 #[inline(always)]
 pub(crate) fn arena_run<S: Stage>(stage: &mut S, start: S::Word) -> S::Word {
-    let start = stage.and_imm(start, u64::from(OBJECT.storage_start_mask));
-    let offset = stage.mul_imm(start, OBJECT.property_value_size as u64);
-    let base = stage.table(Table::PropertyValues);
-    stage.add(base, offset)
+    let masked = stage.and_imm(start, u64::from(OBJECT.storage_start_mask));
+    id_of_index::<_, PropertyValues>(masked).resolve(stage)
 }
 
 /// The slots of a plain object in `form`: packed in its payload or a run in the arena, the

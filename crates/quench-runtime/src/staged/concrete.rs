@@ -4,7 +4,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{Stage, Table};
+use super::{Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -278,7 +278,7 @@ impl Stage for Concrete {
         unsafe { (*(watch as *const crate::code_dependencies::PublishedCode<()>)).is_published() }
     }
     #[inline(always)]
-    fn table(&mut self, table: Table) -> u64 {
+    fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             Table::PropertyValues => self.tables[0],
             Table::ExtrasRecords => self.tables[1],

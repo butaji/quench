@@ -2,6 +2,8 @@
 //! stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter and the
 //! specializers use.
 
+#[path = "stage/arena.rs"]
+mod arena;
 #[path = "stage/table.rs"]
 mod table;
 #[path = "stage/window.rs"]
@@ -11,6 +13,8 @@ mod words;
 
 pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
 
+pub use arena::{Family, Id, IdField, Resolve};
+pub(crate) use arena::{id_of_bits, id_of_index, load_id};
 pub use table::{ImageWord, Table};
 pub use window::{Passed, fill_by_rows};
 
@@ -355,8 +359,9 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `cond`'s value where this stage knows it: the interpreter always does, a specializer
     /// never does for a value read from the heap.
     fn known(&self, cond: Self::Cond) -> Option<bool>;
-    /// The base of `table`.
-    fn table(&mut self, table: Table) -> Self::Word;
+    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
+    /// code can make, so a table base is reached through a family's id and nowhere else.
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
 
     /// A call's window of `registers` words at `top`: the `prefix` constants (a bound function's
     /// arguments), then the `passed` arguments, the rest `undefined` (a word the caller made). A

@@ -1,16 +1,20 @@
-//! Array element backings in a side arena: one run per backing, its header words then its elements.
-//! A backing is named by an `ElementRun` (the run's first word in the arena), not by an address,
-//! so a record can hold it as a `u32` and a startup image keeps it verbatim.
+//! Array element backings in a side arena: one allocation per backing, holding its front room,
+//! then its header words, then its elements.
+//! A backing is named by an `ElementRun` (the index of its header's first word in the arena), not
+//! by an address, so a record can hold it as a `u32` and a startup image keeps it verbatim.
 //!
 //! The header is `RunHeader`: five `u32` fields in three words (`ELEMENT_RUN_HEADER_WORDS`), the
-//! four owner, length, capacity and others fields and the front room. Its owner count lives in the run's own header words, so `retain` and
-//! `release` change the count where the stencils will read it. The two empty backings are fixed
-//! runs (`EMPTY_RUN`, `EMPTY_ONE_BASED_RUN`): they count no owner and are never freed, as the
-//! static empty headers are not.
+//! owner, length, capacity, others and front fields. Its owner count lives in the run's own header
+//! words, so `retain` and `release` change the count where the stencils will read it. The two empty
+//! backings are fixed runs (`EMPTY_RUN`, `EMPTY_ONE_BASED_RUN`): they count no owner and are never
+//! freed, as the static empty headers are not.
 //!
-//! A run's front room: `front` values the run holds before its first value, which a front
-//! removal leaves (the header stays put, so the run id never moves). `capacity` counts the
-//! values after that room. A narrow run packs two `u32` values to a word.
+//! The values always start right after the header, so the run id names the header and the values
+//! sit at `id + ELEMENT_RUN_HEADER_WORDS`. A run's front room is `front` words (one wide value
+//! each) before the header: the allocation starts at `id - front`. A front removal moves the header
+//! forward over the slot it drops (`front` grows) and a front insertion moves it back, so the id
+//! changes and the owner's id is rewritten with it. `capacity` counts the values after the header.
+//! A narrow run packs two `u32` values to a word.
 //!
 //! A young array's run (`ArrayElements::young`) is a run no owner counts (owners zero), so the
 //! run is in this arena beside every other.
@@ -35,11 +39,12 @@ pub(crate) struct RunHeader {
     pub(crate) owners: u32,
     /// The values the run holds, with the `NARROW_LEN`, `DOUBLE_LEN` and origin flags.
     pub(crate) len: u32,
-    /// The values the run has room for after its front room, with the allocator's flags.
+    /// The values the run has room for after its header, with the allocator's flags.
     pub(crate) capacity: u32,
     /// How many values below `len` are not int32s (`OTHERS_UNKNOWN` when uncounted).
     pub(crate) others: u32,
-    /// The values of front room before the run's first value (a front removal's gain).
+    /// The words of front room before the header (a front removal's gain): the allocation starts
+    /// at `id - front`. Wide runs only, so a word is a value.
     pub(crate) front: u32,
 }
 
@@ -100,7 +105,8 @@ pub(crate) struct ElementKind {
     pub(crate) origin: Origin,
 }
 
-/// The id of a backing's run: its first word's index in the arena. `NO_PART` (zero) names none.
+/// The id of a backing's run: the index of its header's first word in the arena. Its allocation
+/// starts `front` words before it. `NO_PART` (zero) names none.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ElementRun(u32);
@@ -151,7 +157,7 @@ impl HeaderView {
         self.0.others
     }
 
-    /// The values of front room before the run's first value.
+    /// The words of front room before the header.
     pub(crate) fn front(self) -> usize {
         self.0.front as usize
     }
@@ -176,9 +182,14 @@ impl HeaderView {
         }
     }
 
-    /// The words the whole run takes, its header and front room included.
+    /// The words the header and values take, from the run's id.
     pub(crate) fn run_words(self) -> usize {
-        ELEMENT_RUN_HEADER_WORDS + self.encoding().words(self.front() + self.capacity())
+        ELEMENT_RUN_HEADER_WORDS + self.encoding().words(self.capacity())
+    }
+
+    /// The words the whole allocation takes: the front room, then `run_words`.
+    pub(crate) fn allocation_words(self) -> usize {
+        self.front() + self.run_words()
     }
 }
 
@@ -210,19 +221,44 @@ impl ElementArena {
     /// A run of `capacity` values of `kind`, with one owner and its values uninitialized
     /// (`ArrayElements::allocate`). The arena's range is full only past its address space.
     pub(crate) fn alloc(&mut self, kind: ElementKind, capacity: u32) -> ElementRun {
+        self.alloc_with_front(kind, 0, capacity)
+    }
+
+    /// `alloc` with `front` words of room before the header, which the run's id is past.
+    fn alloc_with_front(&mut self, kind: ElementKind, front: u32, capacity: u32) -> ElementRun {
         assert!(capacity & !HEADER_CAPACITY_MASK == 0, "array backing capacity overflow");
-        let words = ELEMENT_RUN_HEADER_WORDS + kind.encoding.words(capacity as usize);
+        let values = kind.encoding.words(capacity as usize);
+        let words = front as usize + ELEMENT_RUN_HEADER_WORDS + values;
         let words = u32::try_from(words).expect("array backing overflow");
-        let id = self.words.alloc(words).expect("element arena is full");
-        let run = ElementRun(id.raw());
+        let start = self.words.alloc(words).expect("element arena is full");
+        let run = ElementRun(start.raw() + front);
         let len = kind.encoding.len_bits() | kind.origin.header_bits();
-        *self.header_mut(run) = RunHeader { owners: 1, len, capacity, others: 0, front: 0 };
+        *self.header_mut(run) = RunHeader { owners: 1, len, capacity, others: 0, front };
         run
     }
 
     /// The bytes a run of `kind` with `capacity` values takes, with no front room.
     pub(crate) fn bytes_for(kind: ElementKind, capacity: usize) -> usize {
         (ELEMENT_RUN_HEADER_WORDS + kind.encoding.words(capacity)) * size_of::<u64>()
+    }
+
+    /// The bytes the run's allocation takes, its front room included; zero for an empty run with
+    /// no room (the shared empty headers own none).
+    pub(crate) fn run_bytes(&self, run: ElementRun) -> usize {
+        let view = self.header(run);
+        match view.capacity() + view.front() {
+            0 => 0,
+            _ => view.allocation_words() * size_of::<u64>(),
+        }
+    }
+
+    /// Moves the run's header words to the run id `to`, within the same allocation, and returns
+    /// `to`. The values stay where they are; the caller sets the new header's front room and
+    /// capacity, and the values' place under it.
+    pub(crate) fn move_header(&mut self, run: ElementRun, to: ElementRun) -> ElementRun {
+        let header = *self.header_mut(run);
+        *self.header_mut(to) = header;
+        to
     }
 
     /// The run's header, writable: its owners and fields change only where the caller owns it.
@@ -240,13 +276,10 @@ impl ElementArena {
 
     /// `value_bytes`, writable.
     pub(crate) fn value_bytes_mut(&mut self, run: ElementRun) -> &mut [u8] {
-        let view = self.header(run);
-        let front = view.front() * view.encoding().width();
         let words = self.elements_mut(run);
         let (ptr, len) = (words.as_mut_ptr().cast::<u8>(), words.len() * size_of::<u64>());
         // SAFETY: as in `value_bytes`, and `&mut self` makes the borrow unique.
-        let bytes = unsafe { std::slice::from_raw_parts_mut(ptr, len) };
-        &mut bytes[front..]
+        unsafe { std::slice::from_raw_parts_mut(ptr, len) }
     }
 
     /// Sets the count of values the run holds, keeping its flags (`UniqueElements::set_len`).
@@ -281,8 +314,8 @@ impl ElementArena {
         match view.owners() {
             0 if view.capacity() == 0 => {}
             0 | 1 => {
-                let words = view.run_words() as u32;
-                self.words.release(run.id(), words);
+                let start = ElementRun(run.0 - view.front() as u32);
+                self.words.release(start.id(), view.allocation_words() as u32);
             }
             owners => self.header_mut(run).owners = owners - 1,
         }
@@ -305,17 +338,16 @@ impl ElementArena {
         fresh
     }
 
-    /// A run of `kind` with `front` values of room before its first value and `capacity` after
+    /// A run of `kind` with `front` words of room before its header and `capacity` values after
     /// it, holding the first `len` values of `run`; `run` is released (`UniqueElements::prepend`'s
     /// regrowth of its front room). Its header keeps the old count of other values.
     pub(crate) fn regrow_front(&mut self, run: ElementRun, front: u32) -> ElementRun {
         let old = self.header(run);
         let kind = ElementKind { encoding: old.encoding(), origin: old.origin() };
         let (len, capacity, others) = (old.len(), old.capacity(), old.others());
-        let fresh = self.alloc(kind, front + capacity as u32);
+        let fresh = self.alloc_with_front(kind, front, capacity as u32);
         let header = self.header_mut(fresh);
-        header.front = front;
-        header.capacity = capacity as u32 | BIASED;
+        header.capacity |= BIASED;
         header.others = others;
         self.copy_values(run, fresh, len);
         self.set_len(fresh, len as u32);
@@ -323,8 +355,8 @@ impl ElementArena {
         fresh
     }
 
-    /// Copies the first `keep` values of `from`, from its first value past its front room, to
-    /// the first value of `to`. Both runs share the encoding, so a value is the same width in each.
+    /// Copies the first `keep` values of `from`, from its first value, to the first value of
+    /// `to`. Both runs share the encoding, so a value is the same width in each.
     pub(crate) fn copy_values(&mut self, from: ElementRun, to: ElementRun, keep: usize) {
         let width = self.header(from).encoding().width();
         let source = self.value_bytes(from).as_ptr();
@@ -381,27 +413,14 @@ pub(crate) trait ElementRead {
         &self.run_words_at(run, total as u32)[ELEMENT_RUN_HEADER_WORDS..]
     }
 
-    /// The bytes the run's allocation takes, its header and front room included; zero for an
-    /// empty run with no room (the shared empty headers own none).
-    fn run_bytes(&self, run: ElementRun) -> usize {
-        let view = self.header(run);
-        match view.capacity() + view.front() {
-            0 => 0,
-            _ => view.run_words() * size_of::<u64>(),
-        }
-    }
-
-    /// The run's values from its first value, past front room, as bytes: `len` values of its
-    /// encoding start there, and the bytes run to the end of its allocation.
+    /// The run's values as bytes, from its first value (right after its header): `len` values of
+    /// its encoding start there, and the bytes run to the end of its capacity.
     fn value_bytes(&self, run: ElementRun) -> &[u8] {
-        let view = self.header(run);
         let words = self.elements(run);
-        let front = view.front() * view.encoding().width();
         // SAFETY: the element words are initialized `u64`s, viewed here as their bytes.
-        let bytes = unsafe {
+        unsafe {
             std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * size_of::<u64>())
-        };
-        &bytes[front..]
+        }
     }
 }
 

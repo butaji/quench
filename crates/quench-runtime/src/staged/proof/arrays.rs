@@ -58,6 +58,8 @@ impl<W: Copy> ArrayRecord<W> {
         );
         let plain = super::super::object::plain_payload(stage, word);
         stage.guard(plain, miss)?;
-        Some(super::super::elements::element_run(stage, word))
+        let run =
+            super::super::stage::id_of_bits::<_, super::super::elements::ElementRuns>(stage, word);
+        Some(super::super::elements::element_run(stage, run))
     }
 }

@@ -390,7 +390,7 @@ impl Stage for Emit<'_, '_> {
     fn known(&self, cond: ir::Value) -> Option<bool> {
         fold::constant(&self.builder.func().dfg, cond).map(|bits| bits != 0)
     }
-    fn table(&mut self, table: Table) -> ir::Value {
+    fn table(&mut self, table: Table, _: Resolve) -> ir::Value {
         match table {
             Table::PropertyValues => match (self.property_values, self.payload) {
                 (Some(base), _) => base,
