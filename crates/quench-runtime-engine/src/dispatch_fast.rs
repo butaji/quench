@@ -27,6 +27,8 @@ use crate::ext_traits::*;
 mod row_macros;
 #[macro_use]
 mod handler_macros;
+#[macro_use]
+mod miss_projection;
 use crate::compiled::tier_policy::Tiers;
 use crate::compiled::{CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
 use crate::compiled::LaneExit;
