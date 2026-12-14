@@ -121,6 +121,7 @@ mod number_shortest;
 #[doc(hidden)]
 pub mod number_to_string;
 #[doc(hidden)]
+pub mod proc_maps;
 pub mod snapshot;
 #[doc(hidden)]
 pub mod staged;

@@ -4,7 +4,7 @@
 //! remembered, and pacing planned from the live count.
 
 use super::*;
-use crate::snapshot::{Reader, SnapshotError, SnapshotResult, Writer};
+use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
 
 impl Heap {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -12,6 +12,7 @@ impl Heap {
         if !self.abandoned_contexts.is_empty() {
             return Err(SnapshotError::unsupported("host contexts awaiting release"));
         }
+        writer.arena_sections(self.side_arenas());
         writer.len(self.slots.len());
         for slot in self.slots.iter() {
             match &slot.cell {
@@ -90,6 +91,8 @@ impl Heap {
     ) -> SnapshotResult<Self> {
         let mut heap = Self::new();
         heap.set_memory_policy(policy);
+        let sections = reader.read_arena_sections()?;
+        heap.map_side_arenas(reader, sections)?;
         let slots = reader.len()?;
         for index in 0..slots {
             Self::read_slot(&mut heap, reader, index)?;
@@ -101,6 +104,32 @@ impl Heap {
         heap.settle_restored_pacing();
         heap.register_restored_prototypes();
         Ok(heap)
+    }
+
+    /// Maps each side arena's section over its arena (`ArenaImage::restore_image`). Nothing in a
+    /// section is decoded. Every arena of the heap takes exactly one section, and every section
+    /// names an arena of the heap.
+    fn map_side_arenas(
+        &mut self,
+        reader: &Reader<'_>,
+        mut sections: Vec<ArenaSection>,
+    ) -> SnapshotResult<()> {
+        let mut mapped = 0;
+        for (kind, arena) in self.side_arenas_mut() {
+            let section = sections
+                .iter_mut()
+                .find(|section| section.kind == kind)
+                .ok_or_else(|| SnapshotError("snapshot lacks a side arena".into()))?;
+            let pages = reader.section_pages(section)?;
+            let free = std::mem::take(&mut section.free);
+            arena
+                .restore_image(pages, free)
+                .ok_or_else(|| SnapshotError("snapshot side arena does not fit".into()))?;
+            mapped += 1;
+        }
+        (mapped == sections.len())
+            .then_some(())
+            .ok_or_else(|| SnapshotError("snapshot names a side arena this heap lacks".into()))
     }
 
     /// Restores one slot: its cell, and the marks and free bitmap that name it.

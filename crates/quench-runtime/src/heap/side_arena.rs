@@ -9,7 +9,9 @@
 //! `Relocatable` is the boundary: only a type with no address in it can live in an arena, and the
 //! trait is unsafe to implement, so a pointer-holding type cannot slip in.
 
+use super::Heap;
 use super::budget::{MetadataBudget, Reserved, TableKind};
+use super::image_pages::ImagePages;
 use std::marker::PhantomData;
 
 /// A type whose bytes hold no process address: copying them into another process keeps their
@@ -135,14 +137,79 @@ impl<T: Relocatable> SideArena<T> {
         (used, &self.free)
     }
 
-    /// Restores the arena from an image: maps `len` bytes of `file` at `offset` over the range,
-    /// private and copy-on-write, so each page faults in on its first touch (`super::image_pages`).
-    pub(crate) fn map_image(&mut self, pages: super::image_pages::ImagePages, free: Vec<Vec<u32>>) -> Option<()> {
+    /// Restores the arena from an image: maps `pages` over the range, private and copy-on-write
+    /// (`super::image_pages`), so each page faults in on its first touch. Nothing is decoded.
+    /// `None` where the image is not whole elements, its free lists do not fit it, or the range
+    /// refuses it.
+    pub(crate) fn map_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()> {
         let count = pages.len() / size_of::<T>();
+        let whole = pages.len() % size_of::<T>() == 0 && count >= 1;
+        if !whole || free.len() != REUSED_RUN_LIMIT + 1 || !free_lists_fit(&free, count) {
+            return None;
+        }
         self.range.grow_to(count)?;
         pages.map_over(self.range.base().as_ptr().cast::<u8>())?;
         self.top = u32::try_from(count).ok()?;
         self.free = free;
         Some(())
+    }
+}
+
+/// Whether every freed run in `free` fits an arena of `count` elements: list `len` holds runs of
+/// `len` elements, each named by an index that is not `NO_PART` and ends by `count`.
+fn free_lists_fit(free: &[Vec<u32>], count: usize) -> bool {
+    free.iter().enumerate().all(|(len, list)| {
+        list.iter().all(|&index| {
+            index != NO_PART && (index as usize).checked_add(len).is_some_and(|end| end <= count)
+        })
+    })
+}
+
+/// The kinds of side arena a heap holds. A snapshot names each arena's section by its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArenaKind {
+    /// Object extras: the out-of-line parts of an object record.
+    Extras,
+    /// Array element backings.
+    Elements,
+    /// String code units.
+    Strings,
+    /// Collection tables.
+    Collections,
+}
+
+/// A side arena as a snapshot sees it: its used bytes and free lists out, and a section back in.
+pub(crate) trait ArenaImage {
+    /// The used bytes, which a snapshot writes verbatim, and the free lists.
+    fn used_image(&self) -> (&[u8], &[Vec<u32>]);
+    /// Restores the arena from a section and its free lists (`SideArena::map_image`).
+    fn restore_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()>;
+}
+
+impl<T: Relocatable> ArenaImage for SideArena<T> {
+    fn used_image(&self) -> (&[u8], &[Vec<u32>]) {
+        self.image()
+    }
+
+    fn restore_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()> {
+        self.map_image(pages, free)
+    }
+}
+
+impl Heap {
+    /// Every side arena of the heap, with its kind, for the snapshot writer. No arena is in the
+    /// heap yet: each one that joins (`extras_arena`, `element_arena`, `string_arenas`,
+    /// `collection_arenas`) adds its entry to this list and to `side_arenas_mut`.
+    pub(crate) fn side_arenas(&self) -> impl Iterator<Item = (ArenaKind, &dyn ArenaImage)> {
+        let arenas: [(ArenaKind, &dyn ArenaImage); 0] = [];
+        arenas.into_iter()
+    }
+
+    /// Every side arena of the heap, with its kind, for a restore to map sections into.
+    pub(crate) fn side_arenas_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (ArenaKind, &mut dyn ArenaImage)> {
+        let arenas: [(ArenaKind, &mut dyn ArenaImage); 0] = [];
+        arenas.into_iter()
     }
 }

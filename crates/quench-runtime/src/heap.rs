@@ -197,8 +197,13 @@ pub use promise_record::{
     PromiseRejectionState, PromiseState, StoredHostContext,
 };
 mod budget;
+pub(crate) use budget::page_bytes;
 mod image_pages;
-pub(crate) mod side_arena;
+pub(crate) use image_pages::ImagePages;
+// The arenas' users (object extras, element backings, strings, collections) join in later changes.
+#[allow(dead_code)]
+mod side_arena;
+pub(crate) use side_arena::{ArenaImage, ArenaKind};
 mod native_layout;
 mod rc_drop;
 mod record_layouts;
