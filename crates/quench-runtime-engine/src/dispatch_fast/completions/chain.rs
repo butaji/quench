@@ -77,7 +77,7 @@ impl quench_runtime::staged::call_return::ReturningChain for LaneChain {
         let stack = &unsafe { vm(self.cx) }.lane_stack;
         (stack.plain.depth.get() != 0).then(|| {
             concrete_side_completion(frame_packed(
-                &mut Concrete::new(std::ptr::null()),
+                &mut read_stage(self.cx),
                 stack.plain.registers.get().expose_provenance() as u64,
             ))
             .crosses

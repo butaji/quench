@@ -120,6 +120,7 @@ impl Vm {
         destination: Register,
         read: GetterRead,
     ) -> Result<Loaded, JsError> {
+        let mut stage = self.heap_reads().reading_stage();
         let mut call = InterpreterGetter {
             vm: self,
             p,
@@ -129,7 +130,7 @@ impl Vm {
             read,
         };
         step_getter_call_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut stage,
             &mut call,
             getter,
             base,

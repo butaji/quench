@@ -32,7 +32,7 @@ pub(super) fn activate_keeping_in_lane<const MAY_CROSS: bool>(
         (this, constructs),
         forwarder,
     );
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+    step_activation_of(&mut read_stage(cx), call, ())
 }
 
 /// A keeping activation of the lane (`staged::call_activation::ActivationCall`): `target`'s call at `ip`
@@ -327,7 +327,7 @@ fn enter_keeping_callee(
     let base = enter_callee_frame(cx, target, callee_registers);
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     quench_runtime::staged::call_keeping::enter_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         callee_registers.0.expose_provenance() as u64,
         this.to_bits(),
         target.env.to_bits(),

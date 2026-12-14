@@ -53,7 +53,7 @@ fn index_read(
     }
     let key = vm.canonical_index_key(key);
     if quench_runtime::staged::value::is_direct_array(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         base.to_bits(),
     ) {
         direct_array_element(vm, ip, base, key)

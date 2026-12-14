@@ -109,7 +109,7 @@ pub(crate) fn literal_step<const OP: u16, const ACC: u8, const FLAG: u8>(
         ip,
     };
     quench_runtime::staged::step_literal(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut frame,
         operation,
     )

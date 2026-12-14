@@ -15,7 +15,7 @@ fn fixed_unary_step<const OP: u16, const OPERATOR: u8>(cx: *mut LaneContext, r: 
             operation,
             domain: quench_runtime::staged::Domain::Int32,
         });
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = read_stage(cx);
         let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
         frame.general = false;
         let step = quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::UNARY }, _, _>(&mut stage, &mut frame, number);

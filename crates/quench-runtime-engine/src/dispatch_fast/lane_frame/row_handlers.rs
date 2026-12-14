@@ -255,7 +255,7 @@ fn int_pair_steady_step<const OP: u16>(cx: *mut LaneContext, r: Registers, ip: I
         let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
         frame.operators = None;
         frame.operands_int = true;
-        step_row::<OP, _>(&mut Concrete::new(std::ptr::null()), &mut frame, operation)
+        step_row::<OP, _>(&mut read_stage(cx), &mut frame, operation)
     };
     match step {
         Step::Value(value) => {

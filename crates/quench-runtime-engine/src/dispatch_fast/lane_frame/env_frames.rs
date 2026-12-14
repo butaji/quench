@@ -121,7 +121,7 @@ unsafe fn window_storage<'a>(
 pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> Option<Value> {
     if unsafe { runs_window(cx) } {
         let (storage, _, function) = unsafe { window_storage(cx) }?;
-        return staged_slot(storage, function, slot)?.map(Value::from_bits);
+        return staged_slot(cx, storage, function, slot)?.map(Value::from_bits);
     }
     if let Some(read) = unsafe { uncaptured_read(cx, slot) } {
         return read;
@@ -130,7 +130,7 @@ pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> O
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
-    if let Some(value) = staged_slot(storage, function, slot)? {
+    if let Some(value) = staged_slot(cx, storage, function, slot)? {
         return Some(Value::from_bits(value));
     }
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
@@ -156,6 +156,7 @@ unsafe fn runs_window(cx: *mut LaneContext) -> bool {
 /// environment's or `arguments` aliases the parameters, else the read, absent where the
 /// storage does not hold the slot densely.
 fn staged_slot(
+    cx: *mut LaneContext,
     storage: *mut usize,
     function: &quench_runtime::bytecode::Function,
     slot: u16,
@@ -163,7 +164,7 @@ fn staged_slot(
     if !function.local_slot_uses_environment(usize::from(slot)) || aliases_arguments(function) {
         return None;
     }
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     Some(quench_runtime::staged::environment::environment_slot(
         &mut stage,
         storage as u64,

@@ -10,7 +10,7 @@ use crate::dispatch_fast::lane_frame::{
     operator_frame, operator_row, step_binary_number,
 };
 use quench_runtime::bytecode::{Operand, OperandKind};
-use quench_runtime::staged::{Concrete, EdgeEvent, FactEdge, NumberOperation, Step};
+use quench_runtime::staged::{EdgeEvent, FactEdge, NumberOperation, Step};
 
 /// The operand kinds `form` states, asserted to the optimizer: `specialize_plain_operators` chose the
 /// form from the record's own operand kinds.
@@ -179,7 +179,7 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
         let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD);
         return RowOutcome::Requicken(generic, rewrite::Rule::Widen, Then::Sibling(generic));
     };
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let mut frame = number_frame::<OP, ACC, FORM>(cx, r, ip, i, view);
     // A Number form notes its operand pair where the step left int32, read before the step writes its register.
     let notes = const { form_facts(FORM).notes };

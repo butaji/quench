@@ -1,7 +1,6 @@
 //! Script call misses: the slow paths of script call records.
 
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use super::row_outcome::{
     resolve_script_call_full_miss, resolve_script_call_prove_miss, resolve_script_call_settles_miss,
@@ -109,7 +108,7 @@ miss_projection! {
         let Some(target) = target, else sibling!(script_call_full_miss);
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)), else exit;
         let arguments = ImmediateLayout::call_window_base(i.imm());
-        resume Resumed::of_activation(step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()), Carried::script_in(cx, view))
+        resume Resumed::of_activation(step_activation_of(&mut read_stage(cx), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()), Carried::script_in(cx, view))
     ]
 }
 
@@ -136,7 +135,7 @@ miss_projection! {
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
         let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false };
-        resume Resumed::of_activation(step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ()), Carried::script_in(cx, view))
+        resume Resumed::of_activation(step_activation_of(&mut read_stage(cx), &mut call, ()), Carried::script_in(cx, view))
     ]
 }
 
@@ -193,7 +192,7 @@ pub(super) fn activate_settling_environment(
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
     let entered = step_activation_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut LaneEnvironmentCall {
             cx,
             r,

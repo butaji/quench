@@ -24,6 +24,7 @@ impl Vm {
     ) -> Result<StepResult, JsError> {
         let row = Operation::<u64, ()>::decode(i, crate::staged::DecodeContext::of(p))
             .expect("a suspension decodes");
+        let mut stage = self.heap_reads().reading_stage();
         let mut frame = HostFrame {
             vm: self,
             program: p,
@@ -32,7 +33,7 @@ impl Vm {
             registers: &mut OwnerRegisters as &mut dyn HostRegisters,
             raised: None,
         };
-        match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {
+        match crate::staged::step(&mut stage, &mut frame, row) {
             Step::Value(_) => Ok(StepResult::Continue),
             Step::Control(HostControl::Suspend(suspending)) => Ok(suspended_step(suspending, pc)),
             Step::Control(HostControl::Edge(_)) => unreachable!("a suspension row takes no edge"),

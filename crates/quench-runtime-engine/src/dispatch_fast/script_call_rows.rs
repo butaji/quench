@@ -234,7 +234,7 @@ pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
     let this = bind_leaf_receiver(vm, target, call, form, leaf.caller_registers);
     // The context words the form left to its caller, by the staged row on machine words.
     quench_runtime::staged::call_leaf::materialize_leaf_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         window.expose_provenance() as u64,
         form,
         this,

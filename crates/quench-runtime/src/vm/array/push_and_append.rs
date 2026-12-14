@@ -91,7 +91,7 @@ impl Vm {
     ) -> Option<Value> {
         let records = self.heap.array_record_base()?;
         self.heap.record_array_store_mut_unlogged(array, value)?;
-        crate::staged::builtins::concrete_array_push(records, array, room, value)
+        crate::staged::builtins::concrete_array_push(&self.heap, records, array, room, value)
     }
 
     /// `array_push_one` past the room of the backing, or of a store the write barrier logs:

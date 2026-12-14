@@ -99,7 +99,7 @@ impl<const ACC: u8> OperatorFrame<ACC> {
         operation: Operation<u64, ()>,
     ) -> Step<u64, LaneControl> {
         use quench_runtime::staged::RowStep as R;
-        let stage = &mut Concrete::new(std::ptr::null());
+        let stage = &mut read_stage(self.cx);
         if const {
             matches!(
                 quench_runtime::staged::row_step(LaneFields::<OP>::OPCODE),
@@ -115,7 +115,7 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     /// The element read's step over this frame (`step_element`).
     #[inline(always)]
     pub(super) fn step_element(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
-        quench_runtime::staged::step_element(&mut Concrete::new(std::ptr::null()), self, operation)
+        quench_runtime::staged::step_element(&mut read_stage(self.cx), self, operation)
     }
 
     /// The value of `register` as the row reads it: a proven int32 operand re-tagged (`LaneFrame::read_value`), else

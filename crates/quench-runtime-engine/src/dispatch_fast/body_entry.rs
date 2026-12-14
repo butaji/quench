@@ -360,7 +360,7 @@ pub(super) fn enter_body_in_lane(
 ) -> Option<(Registers, u64)> {
     let words = body_entry_words(cx, r, ip, target, method, passed, argc, this);
     let window = Registers(unsafe { vm(cx) }.lane_stack.values.top());
-    let entered = entry_row::body_entry(&mut Concrete::new(std::ptr::null()), words, ())?;
+    let entered = entry_row::body_entry(&mut read_stage(cx), words, ())?;
     // SAFETY: the row's top is the window's registers and context past the stack's top, which the
     // admitted room covers (`EntryRoom`).
     unsafe {

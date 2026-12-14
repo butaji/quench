@@ -181,7 +181,7 @@ macro_rules! row_jump_body {
         let Some(operation) = decoded else {
             sibling!(general_step_in_lane, r, ip, view)
         };
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = read_stage(cx);
         // A loop's exit writes its result register, so no producer's accumulator carries past it.
         let carried = if const { LaneFields::<OP>::RESULT_A } { Carried::past_result(view) } else { view };
         // A comparison jump steps over its operator frame (`operator_frame_row`), any other jump over the lane frame.

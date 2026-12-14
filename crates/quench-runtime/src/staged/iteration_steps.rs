@@ -88,9 +88,10 @@ pub(crate) fn array_values_next<S: Stage>(
 }
 
 /// The interpreter's reading of `array_values_next` over the iterator records at `iterators` and
-/// the array records at `arrays`; `None` leaves the step to the general one.
+/// the array records at `arrays` of `heap`; `None` leaves the step to the general one.
 #[inline(always)]
 pub fn concrete_array_values_next(
+    heap: &crate::heap::Heap,
     (iterators, arrays): (
         *const crate::heap::IteratorRecord,
         *const crate::heap::ArrayObject,
@@ -98,7 +99,7 @@ pub fn concrete_array_values_next(
     (iterator, method, next): (crate::Value, crate::Value, crate::Value),
 ) -> Option<crate::Value> {
     array_values_next(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::reading(heap),
         (iterators as u64, arrays as u64),
         (iterator.to_bits(), method.to_bits(), next.to_bits()),
         (),

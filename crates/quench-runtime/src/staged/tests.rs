@@ -205,7 +205,7 @@ fn staged_typeof_index_names_every_immediate_and_leaves_heap_values() {
 
 /// The edge a `JumpIf` takes on the concrete stage for `value`.
 fn jump_if_edge(value: Value, taken: bool, heap: &Heap) -> Edge {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::reading(heap);
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits()],
         heap: Some(heap),

@@ -111,15 +111,7 @@ view_handler! {
         })
         .map(|operation| if const { FLAG == FLAG_ROOT } { operation.rooted() } else { operation });
         let Some(operation) = decoded else { sibling!(general_step_in_lane, r, ip, view) };
-        // A row that reads records in place (`Decoder::Names`) or a planned named read may read a slot of the property arena.
-        let reader = if property && !store {
-            // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
-            Concrete::for_properties(unsafe { vm(view.memory.bytes.cast::<LaneContext>()) }.heap_reads().property_tables())
-        } else if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names))
-            && !quench_runtime::staged::wasm_gc::gc_value_op(LaneFields::<OP, FLAG>::OPCODE) } {
-            // A Wasm GC value row reads the Wasm heap through its call-out, no property arena slot.
-            Concrete::for_properties(unsafe { vm(cx) }.heap_reads().property_tables())
-        } else { Concrete::new(std::ptr::null()) };
+        let reader = read_stage(cx);
         let mut stage = if store {
             // A store's gate reads the heap's barrier state (`Stage::store_gate`).
             Concrete::storing_in(unsafe { vm(view.memory.bytes.cast::<LaneContext>()) })

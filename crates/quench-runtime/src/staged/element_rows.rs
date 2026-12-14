@@ -423,7 +423,7 @@ pub(crate) fn concrete_record_replace(
     value: crate::Value,
 ) -> bool {
     let Some(records) = heap.array_record_base() else { return false };
-    let mut stage = Concrete::for_elements(heap.element_arena());
+    let mut stage = Concrete::reading(heap);
     prove_view(&mut stage, records as u64, None, base.to_bits(), true, ())
         .and_then(|view| replace_present(&mut stage, view, index as u64, value.to_bits(), ()))
         .is_some()

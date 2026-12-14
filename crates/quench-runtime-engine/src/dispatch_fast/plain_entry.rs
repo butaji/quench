@@ -40,7 +40,7 @@ impl<'a, const GENERAL: bool, const SETTLES: bool> LanePlainEntry<'a, GENERAL, S
 
     /// The staged entry (`step_entry_of`) of the `argc` passed values.
     pub(super) fn enter(mut self, argc: u16) -> (Registers, Ip) {
-        step_entry_of(&mut Concrete::new(std::ptr::null()), &mut self, (argc, ()))
+        step_entry_of(&mut read_stage(self.cx), &mut self, (argc, ()))
     }
 }
 

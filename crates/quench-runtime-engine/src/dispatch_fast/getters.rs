@@ -207,7 +207,7 @@ pub(crate) fn lane_read_getter(
     let writes = !i.returns_from_frame();
     let mut call = LaneGetter::new(cx, (r, ip), i, GetterMemo::Read(i));
     step_getter_call_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut call,
         getter,
         base,
@@ -305,7 +305,7 @@ pub(crate) fn invoke_getter(
     // SAFETY: `ip` is the read record of the running view.
     let result = unsafe { (*ip).a };
     match step_getter_invoke_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut frame,
         (),
         function,
@@ -452,7 +452,7 @@ fn getter_refresh_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
     let held = base.and_then(|base| {
         let (site, getter) = unsafe { accessor.site_getter(i, base) }?;
         let mut answer = LaneGetterAnswer { cx, memo: GetterMemo::Off };
-        let value = step_getter_answer_of(&mut Concrete::new(std::ptr::null()), &mut answer, getter, base)?;
+        let value = step_getter_answer_of(&mut read_stage(cx), &mut answer, getter, base)?;
         accessor.hold_field_hint(ip, i, site, getter, base);
         Some(value)
     });

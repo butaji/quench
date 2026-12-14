@@ -119,7 +119,7 @@ fn iteration_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructio
     let reads = StepReads { done: done_read.a, value: value_read.a, flag: flag.map(|flag| unsafe { (*ip.add(flag)).a }) };
     let site = StepSite { method: i.b, iterator: i.c, done_atom: done_read.imm(), value_atom: value_read.imm(), reads };
     let frame = &mut LaneIteration { cx, r, ip, exit, past };
-    let next = step_iteration_of(&mut Concrete::new(std::ptr::null()), frame, site, ())?;
+    let next = step_iteration_of(&mut read_stage(cx), frame, site, ())?;
     Some(Resumed::At(r, next, Carried::script_in(cx, view)))
 }
 

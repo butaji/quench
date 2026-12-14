@@ -19,6 +19,14 @@ impl<'a> HeapReads<'a> {
     }
 }
 
+impl HeapReads<'_> {
+    /// The read stage of this heap's arenas (`Concrete::reading`).
+    #[inline(always)]
+    pub fn reading_stage(self) -> crate::staged::Concrete {
+        crate::staged::Concrete::reading(self.0)
+    }
+}
+
 macro_rules! heap_reads {
     ($($(#[$doc:meta])* fn $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
         impl<'a> HeapReads<'a> {

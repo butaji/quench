@@ -449,7 +449,7 @@ pub(crate) fn activate_passed_in_lane(
 ) -> Result<(Registers, Ip), Ip> {
     if target.entry == CallEntry::Environment {
         return quench_runtime::staged::call_activation::step_activation_of(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut read_stage(cx),
             &mut LaneEnvironmentCall {
                 cx,
                 r,
@@ -480,7 +480,7 @@ pub(crate) fn native_complete_in_lane(
     };
     let mut call = lane_native_calls::LaneCompleted { cx, ip };
     quench_runtime::staged::call_complete::step_call_completed_of(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut call,
         i.a,
         value.to_bits(),

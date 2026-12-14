@@ -73,13 +73,15 @@ impl<'a> InterpreterFrame<'a> {
         instruction: WideInstruction,
         (operation, own_locals): (Operation<u64, ()>, bool),
     ) -> RowRun {
+        // SAFETY: `vm` is the running VM, live for the row; the read stage copies its bases.
+        let mut stage = unsafe { (*vm).heap_reads().reading_stage() };
         let mut interpreted = Self::over(vm, program, frame, pc, allow_inline_calls, instruction);
         // Locals with binding rules of their own are the VM's to read and write (`HostStepFrame::local_step`).
         if !own_locals {
             interpreted.locals_len = 0;
         }
         let step = crate::staged::step(
-            &mut Concrete::new(std::ptr::null()),
+            &mut stage,
             &mut interpreted,
             operation,
         );

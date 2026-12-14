@@ -8,7 +8,7 @@ use super::*;
 use quench_runtime::bytecode::Register;
 use quench_runtime::staged::protocol::fill_call;
 use quench_runtime::staged::{
-    Arguments, Callee, Concrete, DecodeContext, FunctionId, Invocation, Passed, Receiver,
+    Arguments, Callee, DecodeContext, FunctionId, Invocation, Passed, Receiver,
 };
 use quench_runtime::vm::field_cache::FieldCacheProbe;
 
@@ -251,7 +251,7 @@ impl<'a> BodyCall<'a> {
                 registers: self.list,
             };
             fill_call(
-                &mut Concrete::new(std::ptr::null()),
+                &mut read_stage(cx),
                 top as u64,
                 &[],
                 listed,

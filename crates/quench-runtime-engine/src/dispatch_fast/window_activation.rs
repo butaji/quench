@@ -211,5 +211,5 @@ pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
     let call = &mut LaneWindowCall::<GENERAL>::keeping(cx, (r, ip), target, arguments, this);
-    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+    step_activation_of(&mut read_stage(cx), call, ())
 }

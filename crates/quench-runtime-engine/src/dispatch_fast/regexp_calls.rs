@@ -15,7 +15,7 @@ fn replace_length_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
     let site = InPlaceCall { result: read.a, ..in_place_site(i) };
     let mut body = ReplaceLength { cx, i, raised: None };
     let registers = r.0.expose_provenance() as u64;
-    let length = step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), site, ());
+    let length = step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), site, ());
     if length.is_none() && body.raised.is_none() {
         return None;
     }

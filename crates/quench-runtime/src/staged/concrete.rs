@@ -77,12 +77,17 @@ impl Concrete {
         }
     }
 
-    /// A stage over the element arena's runs (`Table::ElementRuns`), for the reads of an array's
-    /// backing. No store barrier: a caller takes its own.
+    /// The stage of reads from `heap`'s arenas: the property values, extras records, element runs and
+    /// environment runs an operation resolves an id against. No store barrier: a caller takes its own.
     #[inline(always)]
-    pub fn for_elements(arena: &crate::heap::ElementArena) -> Self {
+    pub fn reading(heap: &crate::heap::Heap) -> Self {
         Self {
-            tables: [0, 0, arena.runs_base() as u64, 0],
+            tables: [
+                heap.arena_values_base() as u64,
+                heap.extras_record_base() as u64,
+                heap.element_run_base() as u64,
+                heap.environment_run_base() as u64,
+            ],
             heap: std::ptr::null(),
         }
     }
@@ -98,15 +103,9 @@ impl Concrete {
     #[inline(always)]
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
-        Self {
-            tables: [
-                unsafe { (*heap).arena_values_base() } as u64,
-                unsafe { (*heap).extras_record_base() } as u64,
-                unsafe { (*heap).element_run_base() } as u64,
-                unsafe { (*heap).environment_run_base() } as u64,
-            ],
-            heap,
-        }
+        let mut stage = Self::reading(unsafe { &*heap });
+        stage.heap = heap;
+        stage
     }
 }
 

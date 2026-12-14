@@ -2,7 +2,6 @@
 //! mirroring `native_call_misses.rs` on the interpreter-thread branch.
 
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 
 /// `script_construct_miss`: the decision of a `new`, planned, keeping, built in place, or sent away.
@@ -193,10 +192,10 @@ fn construct_activation(
         // SAFETY: the construction's arguments are a window of the running function's registers.
         let passed = unsafe { window_in_lane(r, i.c, i) };
         let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: true };
-        step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ())
+        step_activation_of(&mut read_stage(cx), &mut call, ())
     } else {
         let mut call = LanePlainActivation::new(cx, r, ip, target, i.c, (this, true));
-        step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ())
+        step_activation_of(&mut read_stage(cx), &mut call, ())
     };
     RowOutcome::Resume(Resumed::of_activation(activated, Carried::script_in(cx, view)))
 }

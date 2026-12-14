@@ -128,7 +128,7 @@ fn complete_trapped_read_in_lane(cx: *mut LaneContext, ip: Ip, value: Value) -> 
 #[inline(always)]
 fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<usize> {
     let depth = unsafe { vm(cx) }.lane_stack.plain.depth.get();
-    let stage = &mut quench_runtime::staged::Concrete::new(std::ptr::null());
+    let stage = &mut read_stage(cx);
     for above in 0..depth {
         let packed = quench_runtime::staged::call_complete::frame_packed(
             stage,
@@ -174,7 +174,7 @@ pub(crate) fn lane_return_header<const INTO_BODY: bool>(
     debug_check_running_window(cx, stack, window);
     let plain = (&raw const stack.plain).expose_provenance() as u64;
     let caller = quench_runtime::staged::call_complete::step_plain_return_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         plain,
         window.0.expose_provenance() as u64,
         value.to_bits(),

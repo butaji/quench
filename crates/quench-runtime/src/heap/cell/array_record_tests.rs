@@ -3,8 +3,8 @@
 use super::*;
 use crate::heap::Heap;
 
-fn staged_header(array: &ArrayObject, arena: &ElementArena) -> Option<u64> {
-    let mut stage = crate::staged::Concrete::for_elements(arena);
+fn staged_header(array: &ArrayObject, heap: &Heap) -> Option<u64> {
+    let mut stage = crate::staged::Concrete::reading(heap);
     crate::staged::elements::array_header(&mut stage, array as *const ArrayObject as u64, ())
 }
 
@@ -35,7 +35,7 @@ fn an_array_without_extras_keeps_its_run_in_its_payload_word() {
     let arena = heap.element_arena();
     let values = arena.elements(elements.run()).as_ptr() as u64;
     let header = values - crate::heap::NATIVE_ARRAY_LAYOUT.header_values_offset as u64;
-    assert_eq!(staged_header(&array, arena), Some(header));
+    assert_eq!(staged_header(&array, &heap), Some(header));
     assert_eq!(
         array.properties(heap.extras_arena()).into_parts().0 & VALUE_VEC_START_BITS,
         EMPTY_POSITION
@@ -66,10 +66,11 @@ fn extras_take_an_arrays_backing_with_them() {
     let elements = ArrayElements::from_slice(heap.element_arena_mut(), &[Value::integer(3)]);
     let mut array = shared_array(&mut heap, &elements, true);
     assert!(array.has_extras() && !array.owns_nothing());
-    assert_eq!(staged_header(&array, heap.element_arena()), None);
+    assert_eq!(staged_header(&array, &heap), None);
     assert_eq!(elements.owner_count(heap.element_arena()), 2);
     let copy = shared_array(&mut heap, &elements, true);
     assert!(copy.has_extras());
+    assert_eq!(staged_header(&array, &heap), None);
     let (extras, arena) = heap.arenas_mut();
     assert_eq!(elements.owner_count(arena), 3);
     array
@@ -81,7 +82,6 @@ fn extras_take_an_arrays_backing_with_them() {
         [Value::integer(3), Value::integer(4)]
     );
     assert_eq!(copy.elements(extras).to_vec(arena), [Value::integer(3)]);
-    assert_eq!(staged_header(&array, arena), None);
     assert_eq!(elements.owner_count(arena), 2);
     let mut object = Object::new(Value::NULL);
     object.watch_as(extras, arena, Default::default());

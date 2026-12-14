@@ -254,12 +254,13 @@ fn for_in_own_read<S: Stage>(
 /// step to the VM's full one, which also advances nothing the row did not.
 #[inline(always)]
 pub(crate) fn concrete_for_in_next(
-    arrays: *const crate::heap::ArrayObject,
-    objects: *const crate::heap::Object,
+    heap: &crate::heap::Heap,
     state: crate::Value,
     epoch: u64,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let arrays = heap.array_record_base()?;
+    let objects = heap.object_record_base()?;
+    let mut stage = Concrete::reading(heap);
     for_in_next(
         &mut stage,
         (arrays as u64, objects as u64),
@@ -309,12 +310,7 @@ mod tests {
     }
 
     fn step(heap: &Heap, state: Value, epoch: u64) -> Option<Value> {
-        concrete_for_in_next(
-            heap.array_record_base().expect("array records"),
-            heap.object_record_base().expect("object records"),
-            state,
-            epoch,
-        )
+        concrete_for_in_next(heap, state, epoch)
     }
 
     fn cursor(heap: &Heap, state: Value) -> Value {

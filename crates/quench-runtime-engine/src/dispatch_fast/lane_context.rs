@@ -3,6 +3,14 @@
 pub(crate) use crate::compiled::lane_words::{vm, capture_reads, capture_stores, capture_view};
 use super::*;
 
+/// The read stage of the running lane's VM (`Concrete::reading`): what a row that resolves an element,
+/// extras or environment id reads its bases through.
+#[inline(always)]
+pub(crate) fn read_stage(cx: *mut LaneContext) -> Concrete {
+    // SAFETY: `cx` is the running lane's context, and its VM is live for the lane's run.
+    unsafe { vm(cx) }.heap_reads().reading_stage()
+}
+
 /// The hash multiplier of `row_shard`'s pick within a family's shards.
 const SHARD_HASH_MULTIPLIER: u64 = 31;
 /// Every pick has exactly one arm in every handler family. The array length

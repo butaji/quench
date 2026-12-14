@@ -4,7 +4,6 @@ use super::field_tier_rows::returning_kind;
 use super::native_calls::in_place_site;
 use super::row_outcome::resolve_returning_miss;
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_native::{InPlaceCall, step_in_place_call_of};
 
 /// Slots of the read memo table (`LaneStack::resolved.read_memos`): it bounds the table's memory, and a
@@ -20,7 +19,7 @@ fn memo_call_value<const SHAPE: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, 
     let registers = r.0.expose_provenance() as u64;
     let value = unsafe { MemoLane::<SHAPE>::at(cx, r, i) }.and_then(|mut body| {
         let identity = body.held.callee.to_bits();
-        step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, identity, site, ())
+        step_in_place_call_of(&mut read_stage(cx), &mut body, registers, identity, site, ())
     });
     let value = value.map(Value::from_bits);
     if value.is_none() {

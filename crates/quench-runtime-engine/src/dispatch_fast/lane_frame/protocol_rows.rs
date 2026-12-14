@@ -140,7 +140,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             let Some(operation) = decoded else {
                 sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
             };
-            let mut stage = Concrete::new(std::ptr::null());
+            let mut stage = read_stage(cx);
             let mut frame = call_frame::<OP, ACC, MISS>(cx, r, ip, i, view);
             // The call decoder makes a call site, or for a `super(...)` construction a spread call: only a
             // construction's row keeps more than the call arm of the step (every arm was ~10 KB per instance).
@@ -178,7 +178,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             if let Some(leaf) = const { return_form(MISS) } {
                 frame.returns = Some((cx, leaf));
             }
-            step_row::<OP, _>(&mut Concrete::new(std::ptr::null()), &mut frame, operation)
+            step_row::<OP, _>(&mut read_stage(cx), &mut frame, operation)
         };
         match step {
             Step::Value(value) => {

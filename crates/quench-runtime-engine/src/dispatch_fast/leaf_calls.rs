@@ -228,7 +228,7 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete>>(
     unsafe {
         let leaf = std::ptr::addr_of_mut!((*cx).leaf);
         quench_runtime::staged::call_leaf::step_leaf_call_of(
-            &mut Concrete::new(std::ptr::null()),
+            &mut read_stage(cx),
             &mut window_fill,
             leaf.expose_provenance() as u64,
             window.0.expose_provenance() as u64,
@@ -345,7 +345,7 @@ fn lane_return_leaf(cx: *mut LaneContext, value: Value, form: LeafForm) -> Optio
         u64::from((*call).a & quench_runtime::bytecode::REGISTER_MASK) * REG_SLOT_BYTES
     };
     let caller = quench_runtime::staged::call_leaf::step_leaf_return_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         leaf.expose_provenance() as u64,
         value.to_bits(),
         result_at,

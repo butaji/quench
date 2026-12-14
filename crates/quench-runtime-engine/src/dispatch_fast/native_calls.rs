@@ -237,7 +237,7 @@ fn in_place_call<B: quench_runtime::staged::call_native::InPlaceBody<Concrete>>(
         return None;
     };
     quench_runtime::staged::call_native::step_in_place_call_of(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         body,
         r.0.expose_provenance() as u64,
         identity,
@@ -381,7 +381,7 @@ fn reflect_get_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
         Some((ChainRead::Getter(Some(getter)), receiver)) if !getter.is_undefined() => {
             // A call's getter completes only through its activation: no answer in place, none memoized.
             let mut call = LaneGetter::new(cx, (r, ip), i, GetterMemo::Off);
-            match step_getter_call_of(&mut Concrete::new(std::ptr::null()), &mut call, getter, receiver, false) {
+            match step_getter_call_of(&mut read_stage(cx), &mut call, getter, receiver, false) {
                 Ok((registers, base)) => Resumed::At(registers, base, Carried::script(cx)),
                 Err(next) => Resumed::Exit(next),
             }

@@ -162,8 +162,8 @@ fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {
 }
 
 /// The row `operation` run on the concrete stage over `frame`.
-fn run(frame: &mut Probe, operation: Operation<u64, ()>) -> Option<Value> {
-    match step(&mut Concrete::new(std::ptr::null()), frame, operation) {
+fn run(heap: &Heap, frame: &mut Probe, operation: Operation<u64, ()>) -> Option<Value> {
+    match step(&mut Concrete::reading(heap), frame, operation) {
         Step::Value(word) => Some(Value::from_bits(word)),
         Step::Unresolved => None,
         Step::Control(_) => unreachable!("an element access transfers no control"),
@@ -188,7 +188,7 @@ fn a_read_takes_a_present_element_and_the_host_for_a_hole_or_an_index_past_the_b
             [array, Value::integer(key), Value::UNDEFINED],
             Type::ANY,
         );
-        assert_eq!(run(&mut frame, READ), Some(expected), "index {key}");
+        assert_eq!(run(&heap, &mut frame, READ), Some(expected), "index {key}");
         assert_eq!(frame.log.contains(&"index_get_host"), host, "index {key}");
     }
 }
@@ -202,13 +202,13 @@ fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
         [Value::integer(1), Value::integer(0), Value::UNDEFINED],
         Type::ANY,
     );
-    assert_eq!(run(&mut frame, READ), None, "a primitive base");
+    assert_eq!(run(&heap, &mut frame, READ), None, "a primitive base");
     let mut frame = probe(
         &heap,
         [array, Value::number(0.5), Value::UNDEFINED],
         Type::ANY,
     );
-    assert_eq!(run(&mut frame, READ), None, "a fractional key");
+    assert_eq!(run(&heap, &mut frame, READ), None, "a fractional key");
     assert!(
         frame.log.is_empty(),
         "the host read follows a hole or an index past the backing only"
@@ -224,7 +224,7 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
         [array, Value::integer(0), Value::number(2.5)],
         Type::NUMBER,
     );
-    assert_eq!(run(&mut frame, WRITE), Some(Value::number(2.5)));
+    assert_eq!(run(&heap, &mut frame, WRITE), Some(Value::number(2.5)));
     assert!(frame.log.is_empty());
     assert_eq!(
         heap.array(array)
@@ -240,7 +240,7 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
     ] {
         let mut frame = probe(&heap, [array, Value::integer(key), value], fact);
         assert_eq!(
-            run(&mut frame, WRITE),
+            run(&heap, &mut frame, WRITE),
             None,
             "index {key}: a hole, an index past the backing or a value that needs the barrier \
              leaves where the frame holds no index-free chain proof"
@@ -339,13 +339,13 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
         packed: false,
     });
     frame.chain = Some(Object::new(proto).proto_link().bits().into());
-    assert_eq!(run(&mut frame, WRITE), Some(value));
+    assert_eq!(run(&heap, &mut frame, WRITE), Some(value));
     assert_eq!(frame.log, ["gate"]);
     frame.registers[1] = Value::integer(2).to_bits();
-    assert_eq!(run(&mut frame, WRITE), Some(value));
+    assert_eq!(run(&heap, &mut frame, WRITE), Some(value));
     frame.registers[1] = Value::integer(3).to_bits();
     frame.chain = Some(0);
-    assert_eq!(run(&mut frame, WRITE), None);
+    assert_eq!(run(&heap, &mut frame, WRITE), None);
     let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
     assert_eq!(elements.len(&heap.element_arena), 3);
 }

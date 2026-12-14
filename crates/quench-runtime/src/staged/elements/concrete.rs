@@ -124,7 +124,7 @@ pub(crate) fn concrete_append_in_room(
         return false;
     }
     let Some(record_base) = heap.array_record_base() else { return false };
-    let mut stage = Concrete::for_elements(heap.element_arena());
+    let mut stage = Concrete::reading(heap);
     array_backing(&mut stage, record_base as u64, array.to_bits(), ()).is_some_and(|backing| {
         writable_backing(&mut stage, backing, ()).is_some()
             && append_in_room(&mut stage, backing, value.to_bits(), ()).is_some()
@@ -174,7 +174,7 @@ pub(crate) fn concrete_array_length(
     base: crate::Value,
 ) -> Option<crate::Value> {
     let record_base = heap.array_record_base()?;
-    let mut stage = Concrete::for_elements(heap.element_arena());
+    let mut stage = Concrete::reading(heap);
     array_length(&mut stage, record_base as u64, base.to_bits(), ()).map(crate::Value::from_bits)
 }
 
@@ -186,7 +186,7 @@ pub(crate) fn concrete_record_element(
     index: usize,
 ) -> Option<crate::Value> {
     let record_base = heap.array_record_base()?;
-    let mut stage = Concrete::for_elements(heap.element_arena());
+    let mut stage = Concrete::reading(heap);
     any_backing_element(
         &mut stage,
         record_base as u64,

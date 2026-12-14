@@ -111,7 +111,7 @@ pub(super) unsafe fn enter_prepared_in_lane(
 ) -> Ip {
     // The callback family's window row (`staged::call_callback::fill_callback`).
     quench_runtime::staged::call_callback::fill_callback(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         registers.expose_provenance() as u64,
         args.as_ptr().expose_provenance() as u64,
         entry.window(),
@@ -243,7 +243,7 @@ pub(super) fn install_entry_in_lane(
         || unsafe { (*entry.view).this_rows },
     );
     quench_runtime::staged::call_callback::install_callback(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         registers.expose_provenance() as u64,
         context,
     );
