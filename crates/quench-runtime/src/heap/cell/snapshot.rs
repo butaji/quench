@@ -158,19 +158,18 @@ impl JsString {
     }
 }
 
-fn write_object(writer: &mut Writer, extras: &ExtrasArena, object: &Object) -> SnapshotResult<()> {
+/// An object's record. Its payload word is the storage it names: the narrow inline values, an
+/// array's element run, or the storage position. A record with extras writes the extras record's
+/// id alone. Elements, like the extras, live in their arena sections, which a restore maps
+/// verbatim, so no element values are written here.
+fn write_object(writer: &mut Writer, _extras: &ExtrasArena, object: &Object) -> SnapshotResult<()> {
     writer.u32(object.meta());
     writer.u32(object.aux());
     match object.extras_id() {
-        // The payload word: narrow inline values or the storage position.
+        // The payload word: narrow inline values, an element run's id, or the storage position.
         None => {
             writer.u8(0);
-            // An array's word is its backing, which its record writes on its own.
-            writer.u64(if object.is_array() {
-                u64::from(super::EMPTY_POSITION)
-            } else {
-                object.payload
-            });
+            writer.u64(object.payload);
         }
         // The payload word names the extras record, which the arena section holds: its id alone.
         Some(record) => {
@@ -178,14 +177,11 @@ fn write_object(writer: &mut Writer, extras: &ExtrasArena, object: &Object) -> S
             writer.u32(record.raw());
         }
     }
-    writer.values(&object.elements(extras).values_cow());
     Ok(())
 }
 
-/// An object and its elements, which an array's record attaches (`ArrayObject::attach`).
-fn read_object_and_elements(
-    reader: &mut Reader<'_>,
-) -> SnapshotResult<(Object, crate::heap::ArrayElements)> {
+/// An object's record as `write_object` wrote it.
+fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
     let meta = reader.u32()?;
     let auxiliary = reader.u32()?;
     let payload = match reader.u8()? {
@@ -196,17 +192,7 @@ fn read_object_and_elements(
         ),
         _ => return Err(SnapshotError("invalid snapshot object".into())),
     };
-    let elements = crate::heap::ArrayElements::from(reader.values()?);
-    Ok((Object::from_header(meta, auxiliary, payload), elements))
-}
-
-/// An object that is no array, its elements in its extras.
-fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
-    let (mut object, elements) = read_object_and_elements(reader)?;
-    if !elements.is_empty() {
-        *object.elements_raw_mut_where(false) = elements;
-    }
-    Ok(object)
+    Ok(Object::from_header(meta, auxiliary, payload))
 }
 
 fn read_call_site(reader: &mut Reader<'_>) -> SnapshotResult<CallSiteRecord> {

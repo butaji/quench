@@ -10,22 +10,17 @@ impl ArrayObject {
         writer: &mut Writer,
         extras: &ExtrasArena,
     ) -> SnapshotResult<()> {
-        if self.is_inline_elements() {
-            let mut copy = self.clone();
-            copy.materialize_inline_elements();
-            return write_object(writer, extras, &copy.object);
-        }
         write_object(writer, extras, &self.object)
     }
 
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let (object, elements) = read_object_and_elements(reader)?;
+        let object = read_object(reader)?;
         if !object.is_array() {
             return Err(SnapshotError(
                 "snapshot array without its array flag".into(),
             ));
         }
-        Ok(Self::attach(object, elements))
+        Ok(Self { object })
     }
 }
 

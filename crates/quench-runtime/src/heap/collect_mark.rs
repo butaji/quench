@@ -189,6 +189,7 @@ impl Heap {
     ) {
         let properties = &self.properties;
         let extras = &self.extras_arena;
+        let elements = &self.element_arena;
         let mut last_proto = PushedProtos::default();
         for index in self.remembered.iter().copied() {
             let value = Value::heap(index);
@@ -198,6 +199,7 @@ impl Heap {
                     cell,
                     properties,
                     extras,
+                    elements,
                     work,
                     object_roots,
                     GcTraceKind::Collection,

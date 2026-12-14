@@ -27,7 +27,12 @@ impl Heap {
         function: &mut FunctionRecord,
         realm: Value,
     ) {
-        access::widen_narrow_run(&mut function.object, &mut self.properties, &mut self.extras_arena);
+        access::widen_narrow_run(
+            &mut function.object,
+            &mut self.properties,
+            &mut self.extras_arena,
+            &mut self.element_arena,
+        );
         function.object.set_function_realm_override(realm);
     }
 

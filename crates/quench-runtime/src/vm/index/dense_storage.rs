@@ -78,10 +78,10 @@ impl Vm {
             return false;
         };
         if array.is_inline_elements()
-            || array.is_one_based()
+            || array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
             || !array.holds_ordinary_elements(&self.heap.extras_arena)
             || !array
-                .elements()
+                .elements(&self.heap.extras_arena)
                 .get(index)
                 .is_some_and(|element| element.is_deleted())
         {

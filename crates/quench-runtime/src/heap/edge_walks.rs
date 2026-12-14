@@ -13,6 +13,7 @@ impl Heap {
         object: &Object,
         properties: &ValueArena,
         extras: &ExtrasArena,
+        elements: &ElementArena,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -23,6 +24,7 @@ impl Heap {
             object,
             properties,
             extras,
+            elements,
             |_, _, _| false,
             work,
             object_roots,
@@ -42,6 +44,7 @@ impl Heap {
         object: &Object,
         properties: &ValueArena,
         extras: &ExtrasArena,
+        elements: &ElementArena,
         mut mark_leaf: impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -96,7 +99,7 @@ impl Heap {
         // An array's elements are its walk's own (`array_children`); any other object keeps
         // its indexed store in its extras, so only this branch reaches one.
         if !object.is_array() {
-            Self::push_heap_elements(object.elements(), work, &mut |value, work| {
+            Self::push_heap_elements(object.elements(extras), elements, work, &mut |value, work| {
                 work.push(value);
             });
         }
@@ -167,6 +170,7 @@ impl Heap {
         array: &ArrayObject,
         properties: &ValueArena,
         extras: &ExtrasArena,
+        elements: &ElementArena,
         mut mark_string: impl FnMut(RecordId) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -178,6 +182,7 @@ impl Heap {
             array,
             properties,
             extras,
+            elements,
             work,
             object_roots,
             trace_kind,
@@ -190,12 +195,14 @@ impl Heap {
             }
             last = value;
         };
-        Self::push_array_elements(array, work, &mut push);
+        Self::push_array_elements(array, extras, elements, work, &mut push);
     }
 
     #[inline]
     fn push_array_elements(
         array: &ArrayObject,
+        extras: &ExtrasArena,
+        elements: &ElementArena,
         work: &mut Vec<Value>,
         mut push: impl FnMut(Value, &mut Vec<Value>),
     ) {
@@ -203,13 +210,14 @@ impl Heap {
             Self::push_inline_heap_elements(array, work, &mut push);
             return;
         }
+        let backing = array.elements(extras);
         // The count of non-int32 values is kept per backing: none means no element to scan.
-        if array.elements().holds_only_int32() || array.elements().double_values().is_some() {
+        if backing.holds_only_int32(elements) || backing.double_values(elements).is_some() {
             return;
         }
         // A run of one value (an array filled with one object or function) pushes it once:
         // a pushed value is marked before the collection ends, and each repeat cost a pop.
-        Self::push_heap_elements(array.elements(), work, &mut push);
+        Self::push_heap_elements(backing, elements, work, &mut push);
     }
 
     fn push_inline_heap_elements(
@@ -227,23 +235,24 @@ impl Heap {
     /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).
     pub(super) fn push_heap_elements(
         elements: &ArrayElements,
+        arena: &ElementArena,
         work: &mut Vec<Value>,
         push: &mut impl FnMut(Value, &mut Vec<Value>),
     ) {
-        if let Some(values) = elements.wide_values() {
+        if let Some(values) = elements.wide_values(arena) {
             for &value in values {
                 if value.is_heap() {
                     push(value, work);
                 }
             }
-        } else if let Some(words) = elements.narrow_words() {
+        } else if let Some(words) = elements.narrow_words(arena) {
             for &word in words {
                 if Value::narrow_is_heap(word) {
                     push(Value::from_narrow(word), work);
                 }
             }
         } else {
-            for value in elements.iter() {
+            for value in elements.iter(arena) {
                 if value.is_heap() {
                     push(value, work);
                 }
@@ -289,6 +298,7 @@ impl Heap {
         function: &FunctionRecord,
         properties: &ValueArena,
         extras: &ExtrasArena,
+        elements: &ElementArena,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -299,6 +309,7 @@ impl Heap {
             &function.object,
             properties,
             extras,
+            elements,
             work,
             object_roots,
             trace_kind,

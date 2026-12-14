@@ -34,6 +34,7 @@ use super::{
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
+use super::element_arena::ElementArena;
 use super::extras_arena::ExtrasArena;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -67,6 +68,7 @@ macro_rules! parallel_mark_view {
             slots: &'heap SlotArena,
             properties: &'heap ValueArena,
             extras: &'heap ExtrasArena,
+            elements: &'heap ElementArena,
             collection_arenas: &'heap CollectionArenas,
             marks: &'heap [AtomicU64],
             /// The parts of the strings of parts (`string_parts`), read by a string's trace.
@@ -91,6 +93,7 @@ macro_rules! parallel_mark_view {
                     slots: &heap.slots,
                     properties: &heap.properties,
                     extras: &heap.extras_arena,
+                    elements: &heap.element_arena,
                     collection_arenas: &heap.collection_arenas,
                     marks: &heap.marks,
                     string_parts: heap.string_parts.get_mut(),

@@ -151,9 +151,7 @@ pub(crate) use crate::staged::element_run_layout::{
 };
 #[allow(unused_imports)]
 pub use array_elements::{
-    ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES, LEN_FLAGS_MASK,
-    Origin, OTHERS_UNKNOWN,
-    UniqueElements,
+    ArrayElements, DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, Origin, OTHERS_UNKNOWN, UniqueElements,
 };
 use typed_view::TypedViewTable;
 pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
@@ -244,7 +242,7 @@ pub(crate) use collection_entries::{
     ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, RECORD_WORDS, WeakMapEntries,
     WeakSetEntries, number_key_hash,
 };
-use element_arena::ElementArena;
+pub(crate) use element_arena::ElementArena;
 use external::array_payload_bytes;
 use cell::release_extras_record;
 use records::{

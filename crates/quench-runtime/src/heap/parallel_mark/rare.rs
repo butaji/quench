@@ -46,7 +46,7 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         // SAFETY: this view just marked the occupied record.
         let iterator = unsafe { self.iterators.get(id) };
-        visit.object_children(value, &iterator.object, self.properties, self.extras);
+        visit.object_children(value, &iterator.object, self.properties, self.extras) self.elements,;
         Heap::iterator_edges(iterator, visit.work);
         self.note_marked_key(value, visit.batch);
     }
@@ -58,7 +58,7 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         // SAFETY: this view just marked the occupied record.
         let collection = unsafe { self.collections.get(id) };
-        visit.object_children(value, &collection.object, self.properties, self.extras);
+        visit.object_children(value, &collection.object, self.properties, self.extras) self.elements,;
         Heap::collection_edges(self.collection_arenas, &collection.entries, visit.work);
         self.note_marked_key(value, visit.batch);
     }
@@ -70,7 +70,7 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         // SAFETY: this view just marked the occupied record.
         let promise = unsafe { self.promises.get(id) };
-        visit.object_children(value, &promise.object, self.properties, self.extras);
+        visit.object_children(value, &promise.object, self.properties, self.extras) self.elements,;
         promise.record.append_roots(visit.work);
         self.note_marked_key(value, visit.batch);
     }
@@ -152,6 +152,7 @@ impl<'heap> ParallelMarkView<'heap> {
             cell,
             self.properties,
             self.extras,
+            self.elements,
             visit.work,
             &mut object_roots_sink(visit.object_roots, &mut visit.batch.object_roots),
             visit.trace_kind,

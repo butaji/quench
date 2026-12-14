@@ -85,8 +85,8 @@ impl Vm {
         {
             return None;
         }
-        let value = if position < array.element_len() {
-            array.element_at(position)
+        let value = if position < array.element_len(&self.heap.extras_arena, &self.heap.element_arena) {
+            array.element_at(position, &self.heap.extras_arena, &self.heap.element_arena)
         } else {
             None
         };

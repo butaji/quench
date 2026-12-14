@@ -31,12 +31,15 @@ impl Object {
         &'a mut self,
         array: bool,
         extras: &'a mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> &'a mut super::ArrayElements {
         if !array {
-            return super::ArrayElements::from_record_mut(&mut self.extras_mut(extras).elements);
+            return super::ArrayElements::from_record_mut(
+                &mut self.extras_mut(extras, arena).elements,
+            );
         }
         if self.is_inline_array_elements() {
-            self.materialize_inline_array_elements();
+            self.materialize_inline_array_elements(arena);
         }
         match self.extras_mut_existing(extras) {
             Some(record) => super::ArrayElements::from_record_mut(&mut record.elements),
@@ -59,10 +62,11 @@ impl Object {
     pub fn elements_mut<'a>(
         &'a mut self,
         extras: &'a mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> &'a mut super::ArrayElements {
         self.announce_shrinking(extras);
         let array = self.is_array();
-        self.elements_raw_mut_where(array, extras)
+        self.elements_raw_mut_where(array, extras, arena)
     }
 
     /// What a change to an object's elements that a proof may not bound retires: the proofs
@@ -106,8 +110,9 @@ impl Object {
     pub(crate) fn sparse_mut<'a>(
         &'a mut self,
         extras: &'a mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> &'a mut crate::heap::SparseElements {
-        self.rare_mut(extras)
+        self.rare_mut(extras, elements)
             .sparse
             .get_or_insert_with(Box::default)
     }
@@ -140,7 +145,7 @@ impl Object {
             return false;
         }
         if !self
-            .elements_raw_mut_where(array, extras)
+            .elements_raw_mut_where(array, extras, arena)
             .replace_in_place(arena, index, value)
         {
             return false;

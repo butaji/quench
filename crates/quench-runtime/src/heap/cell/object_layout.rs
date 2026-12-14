@@ -295,10 +295,11 @@ impl Object {
         properties: ValueVec,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) {
         arena.note_shape_transition(self.shape(), properties.auxiliary());
         self.note_shape_layout_change();
-        self.initialize_properties(properties, extras);
+        self.initialize_properties(properties, extras, elements);
     }
 
     /// Construction before publication has no shape dependents.

@@ -204,7 +204,7 @@ impl Vm {
             Some(group) => {
                 if self
                     .heap
-                    .grow_array_elements(group, |elements| elements.push(value))
+                    .grow_array_elements(group, |elements, arena| elements.push(arena, value))
                     .is_none()
                 {
                     unreachable!("groupBy owns array groups")

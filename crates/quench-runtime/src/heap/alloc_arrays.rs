@@ -29,13 +29,13 @@ impl Heap {
 
     /// `alloc_array` of `ArrayObject::new(object, elements)`, with the object's extras taken from the arena.
     #[inline(always)]
-    pub(crate) fn alloc_new_array(&mut self, object: Object, elements: impl Into<ArrayElements>) -> Value {
+    pub(crate) fn alloc_new_array(&mut self, object: Object, elements: ArrayElements) -> Value {
         let array = self.new_array(object, elements);
         self.alloc_array(array)
     }
 
     /// `ArrayObject::new` of `object` and `elements`, with the arenas this heap owns.
-    pub(crate) fn new_array(&mut self, object: Object, elements: impl Into<ArrayElements>) -> ArrayObject {
+    pub(crate) fn new_array(&mut self, object: Object, elements: ArrayElements) -> ArrayObject {
         ArrayObject::new(object, elements, &mut self.extras_arena, &mut self.element_arena)
     }
 

@@ -297,7 +297,7 @@ fn note_new_write(table: u32, cell: GlobalCell, mutable: &mut Vec<u64>) {
 impl super::Object {
     /// This global object's table (`global_values`), made on first use.
     pub(crate) fn global_values_table(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena,) -> u32 {
-        self.mark_element_fact(extras, super::ElementFacts::OBSERVED_VALUES);
+        self.mark_element_fact(extras, elements, super::ElementFacts::OBSERVED_VALUES);
         self.rare_mut(extras, elements)
             .global_values
             .get_or_insert_with(GlobalValues::new)
@@ -310,7 +310,7 @@ impl super::Object {
     /// notes nothing.
     #[inline]
     pub(crate) fn note_global_binding_write(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, index: u32) {
-        self.mark_element_fact(extras, super::ElementFacts::OBSERVED_VALUES);
+        self.mark_element_fact(extras, elements, super::ElementFacts::OBSERVED_VALUES);
         self.rare_mut(extras, elements)
             .global_values
             .get_or_insert_with(GlobalValues::new)

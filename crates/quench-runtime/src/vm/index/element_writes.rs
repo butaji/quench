@@ -49,7 +49,7 @@ impl Vm {
         strict: bool,
     ) -> Result<bool, JsError> {
         if self.heap.array(object).is_some_and(|array| {
-            index < array.origin()
+            index < array.origin(&self.heap.extras_arena, &self.heap.element_arena)
                 || (self.has_metatable(array)
                     && self
                         .raw_meta_hook(object, super::MetaHook::NewIndex)

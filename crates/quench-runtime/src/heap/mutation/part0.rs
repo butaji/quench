@@ -1,6 +1,7 @@
 //! Mutation-edge operations (slice 0): each writes one observable or metadata part of an object through `Mutation`.
 
 use super::Mutation;
+use crate::heap::ElementArena;
 use crate::heap::array_proofs::retire_array_storage_proofs;
 use crate::heap::{ArrayElements, Heap, INLINE_PROPERTY_COUNT, SparseElements};
 use crate::value::Value;
@@ -14,7 +15,9 @@ impl<'o> Mutation<'o> {
         self.object.note_value_write(self.extras, slot);
         let vector = self.object.properties(self.extras);
         if vector.has_inline_property_storage()
-            && self.object.store_inline_narrow(self.extras, slot, value)
+            && self
+                .object
+                .store_inline_narrow(self.extras, self.elements, slot, value)
         {
             Ok(())
         } else {
@@ -36,14 +39,15 @@ impl<'o> Mutation<'o> {
     #[cfg(test)]
     pub(crate) fn set_inline_property(&mut self, slot: usize, value: Value) {
         self.object.note_value_write(self.extras, slot);
-        self.object.set_inline_property(self.extras, slot, value);
+        self.object
+            .set_inline_property(self.extras, self.elements, slot, value);
     }
 
     /// The object's sparse part for a change, made present and marked (`Object::sparse_mut`).
     pub(crate) fn sparse_elements(&mut self) -> &mut SparseElements {
         self.object.note_prototype_elements_change(self.extras);
-        self.object.mark_sparse_elements(self.extras);
-        self.object.sparse_mut(self.extras)
+        self.object.mark_sparse_elements(self.extras, self.elements);
+        self.object.sparse_mut(self.extras, self.elements)
     }
 
     /// Takes the object's sparse part away, leaving it none (`Object::take_sparse`).
@@ -52,10 +56,16 @@ impl<'o> Mutation<'o> {
         self.object.take_sparse(self.extras)
     }
 
-    /// The object's indexed store for a change, which announces it first (`Object::elements_mut`).
-    pub(crate) fn into_elements(self) -> &'o mut ArrayElements {
-        let Self { object, extras } = self;
-        object.elements_mut(extras)
+    /// The object's indexed store for a change, which announces it first (`Object::elements_mut`),
+    /// with the element arena it lives in.
+    pub(crate) fn into_elements(self) -> (&'o mut ArrayElements, &'o mut ElementArena) {
+        let Self {
+            object,
+            extras,
+            elements,
+        } = self;
+        let backing = object.elements_mut(extras, elements);
+        (backing, elements)
     }
 
     /// Marks the object's values as held by code (`Object::mark_constant`). The caller subscribes
@@ -67,7 +77,7 @@ impl<'o> Mutation<'o> {
     /// Marks the object as a prototype (`Object::mark_as_prototype`), which retires what reads its
     /// layout and elements.
     pub(crate) fn mark_as_prototype(&mut self) {
-        self.object.mark_as_prototype(self.extras);
+        self.object.mark_as_prototype(self.extras, self.elements);
     }
 
     /// Unmaps the argument `index` from its parameter, retiring the array storage proofs as

@@ -361,12 +361,13 @@ impl Object {
     pub(crate) fn set_inline_property(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         slot: usize,
         value: Value,
     ) {
         // A cached slot past the inline values is a caller bug, not a reason to panic here.
-        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, slot, value) {
-            self.set_inline_property_wide(extras, slot, value);
+        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, elements, slot, value) {
+            self.set_inline_property_wide(extras, elements, slot, value);
         }
     }
 
@@ -377,6 +378,7 @@ impl Object {
     pub(crate) fn store_inline_narrow(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         slot: usize,
         value: Value,
     ) -> bool {
@@ -389,7 +391,7 @@ impl Object {
             }
             (false, None) => false,
             (true, _) => {
-                self.set_inline_property_wide(extras, slot, value);
+                self.set_inline_property_wide(extras, elements, slot, value);
                 true
             }
         }
@@ -558,12 +560,13 @@ impl Object {
     pub(super) fn set_inline_property_wide(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         slot: usize,
         value: Value,
     ) {
         let mut values = self.inline_values(extras);
         values[slot] = value;
-        self.store_inline_values(extras, values);
+        self.store_inline_values(extras, elements, values);
     }
 
     pub(crate) fn replace_property_storage(
@@ -572,13 +575,14 @@ impl Object {
         inline_properties: [Value; INLINE_PROPERTY_COUNT],
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> ValueVec {
         let previous = self.properties(extras);
         properties.preserve_integrity_from(previous);
-        self.set_properties(properties, arena, extras);
+        self.set_properties(properties, arena, extras, elements);
         // Arena storage keeps its position in the payload word (or the extras) instead.
         if properties.has_inline_property_storage() {
-            self.store_inline_values(extras, inline_properties);
+            self.store_inline_values(extras, elements, inline_properties);
         }
         previous
     }
@@ -591,12 +595,13 @@ impl Object {
         properties: ValueVec,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> ValueVec {
         let previous = self.properties(extras);
-        self.set_properties(properties, arena, extras);
+        self.set_properties(properties, arena, extras, elements);
         if properties.has_inline_property_storage() {
             let values = source.inline_values(extras);
-            self.store_inline_values(extras, values);
+            self.store_inline_values(extras, elements, values);
         }
         previous
     }

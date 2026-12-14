@@ -289,7 +289,7 @@ impl Heap {
         let mut payload = 0;
         self.for_each_cell(|cell| payload += cell.payload_bytes());
         self.array_records.for_each_live(|_, array| {
-            payload += external::array_payload_bytes(array, &self.extras_arena)
+            payload += external::array_payload_bytes(array, &self.extras_arena, &self.element_arena)
         });
         self.collection_records
             .for_each_live(|_, collection| payload += collection.payload_bytes());

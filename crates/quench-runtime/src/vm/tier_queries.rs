@@ -252,20 +252,20 @@ impl Vm {
         if written && !self.prototypes_hold_no_index(value) {
             return None;
         }
-        let elements = self.heap.object(value)?.elements();
-        if elements.is_empty() || elements.is_double() {
+        let elements = self.heap.object(value)?.elements(&self.heap.extras_arena);
+        if elements.is_empty(&self.heap.element_arena) || elements.is_double(&self.heap.element_arena) {
             return None;
         }
         self.heap.widen_array_elements(value);
         if !written {
-            let wide = self.heap.object(value)?.elements().wide_values()?;
+            let wide = self.heap.object(value)?.elements(&self.heap.extras_arena).wide_values()?;
             return Some((wide.as_ptr().cast_mut(), wide.len()));
         }
         // A Number store logs nothing.
         let mut object = self.heap.object_store_mutation(value, Value::integer(0))?;
-        let elements = object.ordinary_elements_for_store()?;
-        let elements = crate::vm::index::mutable_array_elements(elements);
-        Some((elements.as_mut_ptr(), elements.len()))
+        let (elements, arena) = object.ordinary_elements_for_store()?;
+        let elements = crate::vm::index::mutable_array_elements(elements, arena);
+        Some((elements.as_mut_ptr(arena), elements.len(arena)))
     }
 
     /// The elements of the record array `value` for an in-place store of `stored`, unlogged

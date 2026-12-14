@@ -147,7 +147,7 @@ impl Vm {
     fn for_in_state(&mut self, object: Value, keys: Value) -> Value {
         let state = self.for_in_state_record(object, keys);
         // The new loop steps next: it becomes the active one.
-        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements().len()) {
+        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements(&self.heap.extras_arena).len()) {
             self.shape.for_in.active = Some(ActiveForIn {
                 state,
                 object,
@@ -287,7 +287,7 @@ impl Vm {
         let cursor = self
             .heap
             .array(state)?
-            .elements()
+            .elements(&self.heap.extras_arena)
             .get(FOR_IN_CURSOR)?
             .as_int()?;
         let cursor = usize::try_from(cursor).ok()?;
@@ -300,7 +300,7 @@ impl Vm {
             if cursor >= active.len {
                 return None;
             }
-            let key = self.heap.array(active.keys)?.elements().get(cursor)?;
+            let key = self.heap.array(active.keys)?.elements(&self.heap.extras_arena).get(cursor)?;
             return Some((active.object, active.keys, key, cursor));
         }
         self.for_in_activate(state, cursor)
@@ -315,9 +315,9 @@ impl Vm {
         state: Value,
         cursor: usize,
     ) -> Option<(Value, Value, Value, usize)> {
-        let elements = self.heap.array(state)?.elements();
+        let elements = self.heap.array(state)?.elements(&self.heap.extras_arena);
         let (object, keys) = (elements.get(FOR_IN_OBJECT)?, elements.get(FOR_IN_KEYS)?);
-        let listed = self.heap.array(keys)?.elements();
+        let listed = self.heap.array(keys)?.elements(&self.heap.extras_arena);
         let len = listed.len();
         let key = listed.get(cursor)?;
         self.shape.for_in.active = Some(ActiveForIn {

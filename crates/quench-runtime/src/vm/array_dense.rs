@@ -55,11 +55,11 @@ impl Vm {
         }
         let elements = self
             .array_search_elements(source)
-            .filter(|elements| range.end <= elements.len())?;
-        if let Some(values) = elements.wide_values() {
+            .filter(|elements| range.end <= elements.len(&self.heap.element_arena))?;
+        if let Some(values) = elements.wide_values(&self.heap.element_arena) {
             let values = &values[range];
             // A backing whose every value is an int32 holds no hole: the count proves it.
-            if !elements.holds_only_int32() && values.iter().any(|value| value.is_deleted()) {
+            if !elements.holds_only_int32(&self.heap.element_arena) && values.iter().any(|value| value.is_deleted()) {
                 return None;
             }
             let (base, len) = (values.as_ptr(), values.len());
@@ -72,7 +72,7 @@ impl Vm {
                     .alloc_literal_array_from_parts(self.proto.array, &[part]),
             );
         }
-        if let Some(words) = elements.narrow_words() {
+        if let Some(words) = elements.narrow_words(&self.heap.element_arena) {
             let words = &words[range];
             // SAFETY: as for a wide backing.
             return Some(unsafe { self.array_of_narrow_words(words.as_ptr(), words.len()) });
@@ -159,14 +159,14 @@ impl Vm {
             return None;
         }
         let shape = array.shape();
-        let elements = array.elements_if_backed()?;
-        let segment = if let Some(values) = elements.wide_values() {
-            if !elements.holds_only_int32() && values.iter().any(|value| value.is_deleted()) {
+        let elements = array.elements_if_backed(&self.heap.extras_arena)?;
+        let segment = if let Some(values) = elements.wide_values(&self.heap.element_arena) {
+            if !elements.holds_only_int32(&self.heap.element_arena) && values.iter().any(|value| value.is_deleted()) {
                 return None;
             }
             ConcatSegment::Wide(values.as_ptr(), values.len())
         } else {
-            let words = elements.narrow_words()?;
+            let words = elements.narrow_words(&self.heap.element_arena)?;
             ConcatSegment::Narrow(words.as_ptr(), words.len())
         };
         self.concat_spreadable_absent_shape(shape, symbol)
@@ -214,24 +214,24 @@ impl Vm {
         }
         let Some(elements) = self
             .array_search_elements(this)
-            .filter(|elements| range.end <= elements.len())
+            .filter(|elements| range.end <= elements.len(&self.heap.element_arena))
         else {
             return false;
         };
         // A wide backing is copied and a narrow one decoded word by word, which holds no
         // hole; only another form reads value by value.
-        if let Some(values) = elements.wide_values() {
+        if let Some(values) = elements.wide_values(&self.heap.element_arena) {
             let values = &values[range];
             append_values(out, values.len(), |index| values[index]);
-            return elements.holds_only_int32() || !values.iter().any(|value| value.is_deleted());
+            return elements.holds_only_int32(&self.heap.element_arena) || !values.iter().any(|value| value.is_deleted());
         }
-        if let Some(words) = elements.narrow_words() {
+        if let Some(words) = elements.narrow_words(&self.heap.element_arena) {
             let words = &words[range];
             append_values(out, words.len(), |index| Value::from_narrow(words[index]));
             return true;
         }
         let start = out.len();
-        out.extend(elements.range(range));
+        out.extend(elements.range(&self.heap.element_arena, range));
         !out[start..].iter().any(|value| value.is_deleted())
     }
 

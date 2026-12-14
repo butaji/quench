@@ -12,19 +12,20 @@ const TRACED_ARRAY_LENGTH: usize = 16900;
 
 #[inline(always)]
 #[track_caller]
-pub fn mutable_array_elements(
-    elements: &mut crate::heap::ArrayElements,
-) -> &mut crate::heap::UniqueElements {
-    if quench_runtime_trace_on() && elements.len() == TRACED_ARRAY_LENGTH {
+pub fn mutable_array_elements<'a>(
+    elements: &'a mut crate::heap::ArrayElements,
+    arena: &mut crate::heap::ElementArena,
+) -> &'a mut crate::heap::UniqueElements {
+    if quench_runtime_trace_on() && elements.len(arena) == TRACED_ARRAY_LENGTH {
         let caller = std::panic::Location::caller();
         eprintln!(
             "MUTABLE-ARRAY double={} at {}:{}",
-            elements.is_double(),
+            elements.is_double(arena),
             caller.file(),
             caller.line()
         );
     }
-    elements.make_mut()
+    elements.make_mut(arena)
 }
 
 fn quench_runtime_trace_on() -> bool {
@@ -36,9 +37,14 @@ fn quench_runtime_trace_on() -> bool {
 /// otherwise. A double backing that copies here would lose the kind for good (`KEEP_WIDE`),
 /// so every dense store takes this path, not only the one that replaces a present element.
 #[inline(always)]
-pub fn set_dense_element(elements: &mut crate::heap::ArrayElements, index: usize, value: Value) {
-    if !elements.replace_in_place(index, value) {
-        mutable_array_elements(elements).set(index, value);
+pub fn set_dense_element(
+    elements: &mut crate::heap::ArrayElements,
+    arena: &mut crate::heap::ElementArena,
+    index: usize,
+    value: Value,
+) {
+    if !elements.replace_in_place(arena, index, value) {
+        mutable_array_elements(elements, arena).set(arena, index, value);
     }
 }
 
@@ -96,7 +102,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert!(elements.is_empty());
         assert_eq!(vm.heap.sparse_length(array), Some(1_000_001));
     }
@@ -110,7 +116,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements.len(), 16_900);
         assert!(elements.iter().all(|value| value.is_deleted()));
         assert_eq!(vm.heap.sparse_length(array), None);
@@ -119,7 +125,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements[16_899], Value::TRUE);
         assert!(elements[16_898].is_deleted());
         assert_eq!(vm.heap.sparse_length(array), None);
@@ -138,7 +144,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements.len(), 2_049);
         assert!(elements[..2_048].iter().all(|value| value.is_deleted()));
         assert_eq!(elements[2_048], Value::TRUE);
@@ -161,7 +167,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements.len(), 16_900);
         assert_eq!(elements[3], Value::TRUE);
         assert!(elements[4].is_deleted());
@@ -209,7 +215,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert!(elements[1023].is_deleted());
         assert_eq!(vm.atom.sequence.len(), atom_count);
         assert!(vm.lookup_array_index_atom(1023).is_none());

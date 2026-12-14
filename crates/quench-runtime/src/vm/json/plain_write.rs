@@ -276,7 +276,7 @@ impl Vm {
             return self
                 .heap
                 .array(array)
-                .and_then(|array| array.element_at(index))
+                .and_then(|array| array.element_at(index, &self.heap.extras_arena, &self.heap.element_arena))
                 .filter(|element| !element.is_deleted());
         }
         self.array_search_elements(array)?

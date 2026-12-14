@@ -73,7 +73,12 @@ impl Heap {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let object = unsafe { self.object_records.get_live_mut(record_id) };
-            widen_narrow_run(object, &mut self.properties, &mut self.extras_arena);
+            widen_narrow_run(
+                object,
+                &mut self.properties,
+                &mut self.extras_arena,
+                &mut self.element_arena,
+            );
             return Some(object);
         }
         self.object_mut_other(value)
@@ -297,17 +302,17 @@ impl Heap {
     /// Sets the internal prototype of `value`, notifying what depends on its layout.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_proto(&mut self, value: Value, proto: Value) -> Option<()> {
-        let (object, _, extras) = self.widened_object_and_arena(value)?;
-        object.mutation(extras).set_prototype(proto);
+        let (object, _, extras, elements) = self.widened_object_arenas(value)?;
+        object.mutation(extras, elements).set_prototype(proto);
         Some(())
     }
 
     /// Sets whether the object `value` is extensible (`Mutation::set_integrity`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_extensible(&mut self, value: Value, extensible: bool) -> Option<()> {
-        let (object, _, extras) = self.widened_object_and_arena(value)?;
+        let (object, _, extras, elements) = self.widened_object_arenas(value)?;
         object
-            .mutation(extras)
+            .mutation(extras, elements)
             .set_integrity(crate::heap::mutation::Integrity::Extensible(extensible));
         Some(())
     }
@@ -320,12 +325,12 @@ impl Heap {
         value: Value,
         bindings: Vec<(Atom, crate::vm::program_store::ProgramId, u16)>,
     ) -> Option<()> {
-        let (object, _, extras) = self.widened_object_and_arena(value)?;
-        object.mutation(extras).set_prototype(Value::NULL);
-        object.set_module_namespace(extras);
-        object.set_module_bindings(extras, bindings);
+        let (object, _, extras, elements) = self.widened_object_arenas(value)?;
+        object.mutation(extras, elements).set_prototype(Value::NULL);
+        object.set_module_namespace(extras, elements);
+        object.set_module_bindings(extras, elements, bindings);
         object
-            .mutation(extras)
+            .mutation(extras, elements)
             .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         Some(())
     }

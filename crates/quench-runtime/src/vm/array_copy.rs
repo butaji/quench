@@ -230,7 +230,7 @@ impl Vm {
             let result = self.heap.root_value(result_root).unwrap();
             if self
                 .heap
-                .grow_array_elements(result, |elements| elements.push(value))
+                .grow_array_elements(result, |elements, arena| elements.push(arena, value))
                 .is_none()
             {
                 unreachable!("fresh copy target remains an array");
@@ -268,7 +268,7 @@ impl Vm {
         let Some(length) = self
             .heap
             .array(source)
-            .and_then(|object| object.elements_if_backed().map(|elements| elements.len()))
+            .and_then(|object| object.elements_if_backed(&self.heap.extras_arena).map(|elements| elements.len(&self.heap.element_arena)))
         else {
             return false;
         };
@@ -277,15 +277,13 @@ impl Vm {
         }
         let elements = self
             .heap
-            .array(source)
-            .expect("matched an array above")
-            .elements()
-            .clone();
-        *self
+            .retained_array_elements(source)
+            .expect("matched an array above");
+        let (slot, _) = self
             .heap
-            .array_mut(array)
-            .expect("matched an array above")
-            .elements_mut() = elements;
+            .array_elements_and_arena(array)
+            .expect("matched an array above");
+        *slot = elements;
         true
     }
 }

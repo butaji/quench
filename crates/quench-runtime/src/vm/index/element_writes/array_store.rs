@@ -218,7 +218,8 @@ impl Vm {
         let Some(mut edge) = self.heap.object_store_mutation(object, stored) else {
             unreachable!()
         };
-        set_dense_element(edge.elements_mut(), slot, stored);
+        let (elements, arena) = edge.into_elements();
+        set_dense_element(elements, arena, slot, stored);
         self.sync_mapped_argument(object, index, stored);
     }
 
@@ -244,9 +245,9 @@ impl Vm {
             {
                 return;
             }
-            self.heap.grow_elements(object, |elements| {
-                elements.resize(slot + 1, Value::DELETED);
-                elements.set(slot, value);
+            self.heap.grow_elements(object, |elements, arena| {
+                elements.resize(arena, slot + 1, Value::DELETED);
+                elements.set(arena, slot, value);
             });
         }
     }

@@ -188,11 +188,11 @@ impl Vm {
         // Only an array that ever held sparse elements may have them (`mark_sparse_elements`,
         // which each sparse write makes and nothing clears): any other skips the table's probe.
         let ever_sparse = array.has_sparse_elements(&self.heap.extras_arena);
-        let elements = array.elements();
-        let length = elements.len();
+        let elements = array.elements(&self.heap.extras_arena);
+        let length = elements.len(&self.heap.element_arena);
         // A narrow backing holds no hole; a wide one is scanned in place (`as_slice` would copy
         // a narrow one out).
-        if elements.wide_values().is_some_and(|values| {
+        if elements.wide_values(&self.heap.element_arena).is_some_and(|values| {
             values[..scanned.min(length)]
                 .iter()
                 .any(|value| value.is_deleted())

@@ -25,7 +25,7 @@ impl Vm {
             && !object.has_indexed_descriptors(&self.heap.extras_arena)
             && !object.is_arguments_object(&self.heap.extras_arena)
             && !sparse())
-            .then(|| object.elements())
+            .then(|| object.elements(&self.heap.extras_arena))
     }
 
     /// `array_search_elements` as one slice of values, decoded into a new vector where the
@@ -142,7 +142,7 @@ impl Vm {
         let Some(elements) = self.array_search_elements(array) else {
             return Err(None);
         };
-        let length = elements.len();
+        let length = elements.len(&self.heap.element_arena);
         let Some(start) = Self::dense_search_start(args, length) else {
             return Err(None);
         };
