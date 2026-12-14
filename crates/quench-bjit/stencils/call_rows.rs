@@ -53,7 +53,7 @@ use crate::layout::call_record::{
     DirectHole, HelperHole, Leave, Outcome, helper_outcome,
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
-use crate::stage::StencilStage;
+use crate::stage::bound_stage;
 use crate::staged::call_outcome::{CallOutcome, Word};
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
@@ -94,7 +94,7 @@ unsafe extern "C" {
 /// The lane left by `leave` at the call `pc` (`protocol::step_leave_of` records a raise's pc in the payload).
 #[inline(always)]
 fn leave_by(s: &S, leave: Leave, payload: usize, pc: u64) -> S {
-    let (status, word) = step_leave_of(&mut StencilStage::from_hole(0), leave, payload as u64, pc);
+    let (status, word) = step_leave_of(&mut bound_stage(&s, 0), leave, payload as u64, pc);
     leaving(s, status, word)
 }
 
@@ -187,7 +187,7 @@ unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PL
     s: &S,
 ) -> CallOutcome<Word> {
     let record = hole64::<{ DirectHole::Record as u8 }>() as usize;
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let mut places = crate::places::Places::new::<0, 0, 0>(*s);
     let mut frame = DirectFrame::<ARGC, MODE, CHECKED, PLACED>::new(&mut places, record);
     let site = frame.site();
@@ -232,7 +232,7 @@ macro_rules! direct_row {
 #[inline(always)]
 unsafe fn reload<const P: u8>(s: S) -> S {
     let mut s = s;
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let at = stage.site(0); // the spill's frame slot (first value hole), holding the word the spill wrote
     let word = stage.load_site(Region::Frame.mutable(), s.frame as u64, at);
     match P {

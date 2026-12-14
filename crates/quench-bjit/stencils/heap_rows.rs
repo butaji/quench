@@ -66,7 +66,7 @@ use crate::layout::{
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, bound_stage};
 pub(crate) use crate::stage::stage_site;
 use crate::staged::bump::Template;
 use crate::staged::object::Form;
@@ -95,7 +95,7 @@ use families::{Family, family};
 fn this_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
     let done = step_this_of::<{ op_kind::LOAD_THIS }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
     );
@@ -107,7 +107,7 @@ fn this_row<const D: u8>(s: S) -> Out {
 fn load_local_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
     let done = step_load_local_of::<{ op_kind::LOAD_LOCAL_PLAIN }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
         hole::<HOLE_A>() as u16,
@@ -121,7 +121,7 @@ fn load_local_row<const D: u8>(s: S) -> Out {
 fn store_local_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
     let done = step_store_local_of::<{ op_kind::STORE_LOCAL_PLAIN }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
         hole::<HOLE_B>() as u16,
@@ -135,7 +135,7 @@ fn store_local_row<const A: u8>(s: S) -> Out {
 fn load_checked_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
     let done = step_load_checked_of::<{ op_kind::LOAD_LOCAL_CHECKED }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
         hole::<HOLE_A>() as u16,
@@ -149,7 +149,7 @@ fn load_checked_row<const D: u8>(s: S) -> Out {
 fn store_checked_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
     let done = step_store_checked_of::<{ op_kind::STORE_LOCAL_CHECKED }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
         hole::<HOLE_B>() as u16,
@@ -163,7 +163,7 @@ fn identity_row(s: S) -> Out {
     let source = word_at(s.frame, hole::<HOLE_A>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = step_guard_identity_of::<{ op_kind::GUARD_IDENTITY }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
         hole64::<HOLE_B>(),

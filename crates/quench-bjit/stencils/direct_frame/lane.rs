@@ -2,6 +2,7 @@
 //! room and the plain depth bound, the callee's native frame and context words, the body's entry,
 //! the pop, and how the call ended (`CallOutcome`).
 
+use crate::stage::bound_stage;
 use super::*;
 use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;
@@ -54,7 +55,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// (`native_frames::link_header`), which cleared its NATIVE flag and gave it a side record that pops with it.
     #[inline(always)]
     pub(super) fn pop(a: &Admitted) {
-        let mut stage = StencilStage::from_hole(0);
+        let mut stage = bound_stage(&s, 0);
         protocol::pop_native_frame(
             &mut stage,
             &a.tops,
@@ -149,7 +150,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// frame every tier pushes.
     #[inline(always)]
     pub(super) fn enter_native_frame(&self, a: &Admitted, header: protocol::BodyHeader<u64>) {
-        let mut stage = StencilStage::from_hole(0);
+        let mut stage = bound_stage(&s, 0);
         protocol::push_native_frame(
             &mut stage,
             &a.tops,
@@ -191,7 +192,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             CallOutcome::Threw { pc } => {
                 Self::pop(&a);
                 let counters = word_at(a.cell, CELL_COUNTERS_AT);
-                StencilStage::from_hole(0).store_u64(
+                bound_stage(&s, 0).store_u64(
                     Region::EntryCell.mutable(),
                     a.cell as u64,
                     CELL_COUNTERS_AT as i32,

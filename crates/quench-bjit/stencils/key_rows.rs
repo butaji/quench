@@ -10,7 +10,7 @@ use crate::codes::{
 use crate::heap_rows::word_at;
 use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{DEST, LEFT, Places, finish_fast};
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
     HeldInstanceOf, step_held_instanceof_of,
     step_for_in_next_of, step_iterator_result_of, step_property_key_of, step_typeof_index_of,
@@ -24,7 +24,7 @@ use crate::words::hole64;
 #[inline(always)]
 fn object_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let done = matches!(
         step_iterator_result_of::<{ op_kind::REQUIRE_ITERATOR_RESULT }, _, _>(
             &mut stage, &mut frame, LEFT
@@ -39,7 +39,7 @@ fn object_row(s: S) -> Out {
 #[inline(always)]
 fn key_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let done = matches!(
         step_property_key_of::<{ op_kind::PROPERTY_KEY }, _, _>(&mut stage, &mut frame, DEST, LEFT),
         Step::Value(_)
@@ -52,7 +52,7 @@ fn key_row(s: S) -> Out {
 #[inline(always)]
 fn typeof_index_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let done = matches!(
         step_typeof_index_of::<{ op_kind::TYPEOF_INDEX }, _, _>(&mut stage, &mut frame, DEST, LEFT),
         Step::Value(_)
@@ -65,7 +65,7 @@ fn typeof_index_row(s: S) -> Out {
 #[inline(always)]
 fn typeof_string_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let done = matches!(
         step_typeof_string_of::<{ op_kind::TYPEOF_STRING }, _, _>(
             &mut stage, &mut frame, DEST, LEFT
@@ -86,7 +86,7 @@ fn typeof_string_row(s: S) -> Out {
 fn instanceof_row(s: S) -> Out {
     let (value, constructor) = (hole64::<0>() >> SITE_OBJECT_AT, hole64::<HOLE_A>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let words = HeldInstanceOf {
         records: frame.object_records(),
         value: word_at(frame.s.frame, value as usize),
@@ -103,7 +103,7 @@ fn instanceof_row(s: S) -> Out {
 #[inline(always)]
 fn typeof_is_row<const NEGATED: bool>(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(HOLE_B);
+    let mut stage = bound_stage(&s, HOLE_B);
     let index = stage.site(0);
     let done = matches!(
         step_typeof_test_of::<{ op_kind::TYPEOF_TEST }, _, _>(
@@ -121,7 +121,7 @@ fn typeof_is_row<const NEGATED: bool>(s: S) -> Out {
 #[inline(always)]
 fn for_in_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let done = matches!(
         step_for_in_next_of::<{ op_kind::FOR_IN_NEXT }, _, _>(&mut stage, &mut frame, DEST, LEFT),
         Step::Control(())

@@ -36,7 +36,7 @@ use crate::layout::{
     JS_STEP_VM, PLAIN_DEPTH_LIMIT, RAISED_RUN, RECOVERY_ACTIVATIONS_AT, RECOVERY_VALUES_AT,
 };
 use crate::places::Places;
-use crate::stage::StencilStage;
+use crate::stage::bound_stage;
 use crate::staged::frame::{PLAIN_DEPTH_AT, PLAIN_REGISTERS_AT};
 use crate::staged::invoke::{Entered, Room};
 use crate::staged::plan::{Bound, WordList};
@@ -141,7 +141,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     /// record lives on the lane stack).
     #[inline(always)]
     fn register(&self, at: usize) -> Register {
-        StencilStage::from_hole(0).load_u16(Region::Frame.mutable(), self.record as u64, at as i32)
+        bound_stage(&s, 0).load_u16(Region::Frame.mutable(), self.record as u64, at as i32)
             as Register
     }
 
@@ -170,7 +170,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     #[inline(always)]
     fn argument_words(&self) -> [u64; ARGC] {
         let s = &self.places.s;
-        let mut stage = StencilStage::from_hole(0);
+        let mut stage = bound_stage(&s, 0);
         let window = self.register(offset_of!(CallRecord, args_register));
         let places = (self.record + offset_of!(CallRecord, argument_places)) as *const u8;
         let mut words = [0u64; ARGC];

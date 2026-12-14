@@ -15,7 +15,7 @@ use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
 use crate::staged::{Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
-use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I32, hole};
+use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
 // Statics, not functions: an operation with no stencil form reads one, so its relocation fails the
 // build as a call's would, but the path holds no call, which would keep LLVM from unrolling a loop
@@ -40,6 +40,15 @@ macro_rules! unsupported {
 /// and `payload` the activation's dispatch payload
 /// (`JsStepDispatch`), which the process tables (`table`) and the barrier words (`store_gate`)
 /// are read through. A row that needs neither carries no dispatch.
+/// The stage of a row's staged step, bound to the dispatch payload of the row's activation (`payload`),
+/// through which the step's arena reads go.
+#[inline(always)]
+pub(crate) fn bound_stage(s: &S, first: u8) -> StencilStage {
+    let mut stage = StencilStage::from_hole(first);
+    stage.bind_dispatch(payload(s));
+    stage
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct StencilStage {
     sites: u8,
