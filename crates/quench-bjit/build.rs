@@ -34,6 +34,8 @@ mod elf;
 mod ir_key;
 #[path = "build/layout.rs"]
 mod layout;
+#[path = "../build_mode.rs"]
+mod build_mode;
 #[allow(dead_code, unused_macros)]
 #[path = "../quench-stack/src/projection.rs"]
 mod projection;
@@ -158,9 +160,7 @@ type StencilTarget = (Arch, fn(&[u8]) -> Vec<ObjectRow>);
 /// The architecture and object reader of a build target, if its stencils are supported.
 fn target() -> Option<StencilTarget> {
     let var = |name| env::var(name).unwrap_or_default();
-    const NO_STENCILS: &str = "QUENCH_NO_STENCILS";
-    println!("cargo::rerun-if-env-changed={NO_STENCILS}");
-    if !var(NO_STENCILS).is_empty() {
+    if build_mode::BuildMode::configure() != build_mode::BuildMode::Native {
         return None;
     }
     match (

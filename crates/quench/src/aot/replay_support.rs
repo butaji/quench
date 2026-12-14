@@ -2,13 +2,16 @@
 //! the start of the process and a write that completes. `build.rs` compiles it to an object the compiler carries.
 //!
 //! On Linux x86-64 and AArch64 it is the whole run time: it starts the process (`_start`),
-//! reads the environment from the start's stack and makes the kernel's calls itself, so an
+//! reads the arguments from the start's stack and makes the kernel's calls itself, so an
 //! image is one static executable with no loader, no C library and nothing to relocate. Where
 //! that is not so (`libc` below) it calls the C library, which the image links.
 #![no_std]
 #![no_builtins]
 
+// The Rust test harness supplies the process entry, panic handler and libc.
+
 #[cfg(all(
+    not(test),
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
@@ -16,6 +19,7 @@
 mod system;
 
 #[cfg(not(all(
+    not(test),
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 )))]
@@ -50,8 +54,15 @@ mod input;
 ))]
 #[path = "../../../quench-runtime/src/line_terminators.rs"]
 mod line_terminators;
-#[path = "replay_support/utf8.rs"]
-mod utf8;
+/// Layout shared by the text encoder and the optional input decoder.
+mod utf8 {
+    /// The top two bits of a UTF-8 byte, and their value in a byte that continues a character (`10xxxxxx`).
+    pub(super) const CONTINUATION_MASK: u8 = 0xC0;
+    pub(super) const CONTINUATION_TAG: u8 = 0x80;
+    pub(super) const CONTINUATION_SHIFT: u32 = 6;
+    /// The first code point past the Basic Multilingual Plane, and a surrogate pair's halves.
+    pub(super) const SUPPLEMENTARY: u32 = 0x1_0000;
+}
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;
@@ -90,6 +101,7 @@ const SIG_IGN: usize = 1;
 /// Standard input's descriptor.
 const STANDARD_INPUT: i32 = 0;
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
@@ -167,18 +179,4 @@ pub unsafe extern "C" fn quench_put(fd: i32, bytes: *const u8, length: usize) {
         }
         at += written as usize;
     }
-}
-
-/// The bytes of a NUL-terminated C string.
-///
-/// # Safety
-/// `text` must end with a NUL and outlive the image's run.
-unsafe fn c_bytes(text: *const u8) -> &'static [u8] {
-    let mut length = 0;
-    // SAFETY: the caller's contract.
-    while unsafe { *text.add(length) } != 0 {
-        length += 1;
-    }
-    // SAFETY: `length` bytes precede the NUL.
-    unsafe { core::slice::from_raw_parts(text, length) }
 }

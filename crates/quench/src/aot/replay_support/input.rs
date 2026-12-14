@@ -4,7 +4,11 @@
 //! code units as readline's StringDecoder does (`utf8`), and finds the next line by readline's own rule
 //! (`readline_rules`). A line is borrowed from the unit buffer until the next step, which may move
 //! it; the residual program proves no line outlives its step.
-use super::{arena::OUT_OF_MEMORY, readline_rules, utf8::Utf8};
+#[path = "utf8.rs"]
+mod decoder;
+
+use super::{arena::OUT_OF_MEMORY, readline_rules};
+use decoder::Utf8;
 
 /// The bytes one `read` asks for: a pipe's whole buffer.
 const READ_BYTES: usize = 1 << 16;

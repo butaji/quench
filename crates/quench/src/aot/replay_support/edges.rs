@@ -8,11 +8,8 @@ use super::readline_rules;
 /// The text a message or a string is built in (`quench_text_*`).
 #[path = "text.rs"]
 mod text;
-use text::text_append;
-pub(super) use text::{
-    TEXT, UNDEFINED_WORD, quench_strings_equal, quench_strings_order, string_text, quench_text_begin, quench_text_bytes,
-    quench_text_end, quench_text_integer, text_string,
-};
+pub(super) use text::TEXT;
+use text::{UNDEFINED_WORD, quench_text_bytes, string_text, text_append, text_string};
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
 const BYTE_LINE_FEED: u8 = b'\n';
 const BYTE_CARRIAGE_RETURN: u8 = b'\r';

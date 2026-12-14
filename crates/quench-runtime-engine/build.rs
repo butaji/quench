@@ -5,6 +5,8 @@ use std::{env, fs, io, process::Command};
 
 #[path = "../build_input.rs"]
 mod build_input;
+#[path = "../build_mode.rs"]
+mod build_mode;
 use build_input::BuildInput;
 
 #[path = "../quench-runtime/build_shared.rs"]
@@ -73,11 +75,7 @@ fn main() -> io::Result<()> {
         "cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={:016x}",
         build_id()?
     );
-    println!("cargo::rustc-check-cfg=cfg(quench_check)");
-    println!("cargo::rerun-if-env-changed=QUENCH_NO_STENCILS");
-    if env::var("QUENCH_NO_STENCILS").as_deref() == Ok("check") {
-        println!("cargo::rustc-cfg=quench_check");
-    }
+    build_mode::BuildMode::configure();
     lane_cfgs();
     Ok(())
 }

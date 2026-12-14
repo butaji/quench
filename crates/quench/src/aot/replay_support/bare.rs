@@ -2,6 +2,7 @@
 //! `_start`, with no loader and no C library.
 
 use core::arch::{asm, naked_asm};
+use core::ffi::c_void;
 
 use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS};
 
@@ -12,7 +13,6 @@ mod call {
     pub(super) const WRITE: usize = 1;
     pub(super) const MMAP: usize = 9;
     pub(super) const READLINKAT: usize = 267;
-    pub(super) const IOCTL: usize = 16;
     pub(super) const RT_SIGACTION: usize = 13;
     pub(super) const EXIT_GROUP: usize = 231;
     pub(super) const CLOCK_GETTIME: usize = 228;
@@ -23,7 +23,6 @@ mod call {
     pub(super) const WRITE: usize = 64;
     pub(super) const MMAP: usize = 222;
     pub(super) const READLINKAT: usize = 78;
-    pub(super) const IOCTL: usize = 29;
     pub(super) const RT_SIGACTION: usize = 134;
     pub(super) const EXIT_GROUP: usize = 94;
     pub(super) const CLOCK_GETTIME: usize = 113;
@@ -66,15 +65,9 @@ unsafe fn syscall(
     result
 }
 
-/// The process's environment, as its start's stack held it (`start`).
-static mut ENVIRONMENT: *const *const u8 = core::ptr::null();
 /// The process's arguments and their count, as its start's stack held them (`start`).
 static mut ARGUMENTS: *const *const u8 = core::ptr::null();
 static mut ARGUMENT_COUNT: usize = 0;
-/// The start stack's words besides the argument pointers: the argument count and the null that
-/// ends the argument list.
-const START_STACK_ARGUMENT_FRAME_WORDS: usize = 2;
-
 /// The process starts here, its stack holding the argument count, the arguments, a null, the
 /// environment and a null; `start` runs the image's entry and exits with its status.
 #[cfg(target_arch = "x86_64")]
@@ -105,13 +98,8 @@ unsafe extern "C" fn start(stack: *const usize) -> ! {
         let arguments = *stack;
         ARGUMENT_COUNT = arguments;
         ARGUMENTS = stack.add(1).cast();
-        ENVIRONMENT = stack
-            .add(arguments + START_STACK_ARGUMENT_FRAME_WORDS)
-            .cast();
-        let status = main();
-        syscall(call::EXIT_GROUP, status as usize, 0, 0, 0);
+        exit(main())
     }
-    loop {}
 }
 
 /// The process's argument count.
@@ -123,7 +111,21 @@ pub(super) fn argument_count() -> usize {
 /// The process's argument `index`, below `argument_count`.
 pub(super) fn argument(index: usize) -> Option<&'static [u8]> {
     // SAFETY: `start` set the list of `ARGUMENT_COUNT` NUL-terminated arguments.
-    (index < argument_count()).then(|| unsafe { super::c_bytes(*ARGUMENTS.add(index)) })
+    (index < argument_count()).then(|| unsafe { c_bytes(*ARGUMENTS.add(index)) })
+}
+
+/// The bytes of a NUL-terminated C string.
+///
+/// # Safety
+/// `text` must end with a NUL and outlive the image's run.
+unsafe fn c_bytes(text: *const u8) -> &'static [u8] {
+    let mut length = 0;
+    // SAFETY: the caller's contract.
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    // SAFETY: `length` bytes precede the NUL.
+    unsafe { core::slice::from_raw_parts(text, length) }
 }
 
 /// `AT_FDCWD`, the directory a relative path of `readlinkat` starts from.
@@ -169,7 +171,9 @@ pub(super) use super::number_shortest::shortest as shortest_digits;
 pub(super) fn exit(status: i32) -> ! {
     // SAFETY: `exit_group` reads only the status and does not return.
     unsafe { syscall(call::EXIT_GROUP, status as usize, 0, 0, 0) };
-    loop {}
+    loop {
+        core::hint::spin_loop();
+    }
 }
 
 /// `mmap`'s protection and flags for a private anonymous reservation the kernel backs as it is
@@ -309,70 +313,14 @@ pub(super) unsafe fn write(fd: i32, bytes: *const u8, length: usize) -> isize {
     unsafe { syscall(call::WRITE, fd as usize, bytes as usize, length, 0) }
 }
 
-/// `TCGETS`, which a terminal answers with its settings, and the size of those settings.
-const TCGETS: usize = 0x5401;
-const TERMIOS_BYTES: usize = 60;
-
-/// Whether `fd` is a terminal, as `isatty` asks it.
-pub(super) fn is_terminal(fd: i32) -> bool {
-    let mut settings = [0u8; TERMIOS_BYTES];
-    // SAFETY: the kernel writes at most the settings' bytes.
-    unsafe {
-        syscall(
-            call::IOCTL,
-            fd as usize,
-            TCGETS,
-            settings.as_mut_ptr() as usize,
-            0,
-        ) == 0
-    }
-}
-
-/// The bytes of the variable `name`: the first `name=value` entry of the environment.
-pub(super) fn variable(name: &[u8]) -> Option<&'static [u8]> {
-    // SAFETY: `start` set the environment, a null-terminated list of NUL-terminated entries.
-    let mut entry = unsafe { ENVIRONMENT };
-    loop {
-        // SAFETY: as above.
-        let text = unsafe { *entry };
-        if text.is_null() {
-            return None;
-        }
-        // SAFETY: as above.
-        if let Some(value) = unsafe { value_of(text, name) } {
-            return Some(value);
-        }
-        // SAFETY: the list ends with its null, which ends the loop first.
-        entry = unsafe { entry.add(1) };
-    }
-}
-
-/// The value of the environment entry `text` when it is `name=value`. An entry that names
-/// another variable is read only up to its first difference from `name`, so a lookup costs
-/// the entries it passes, not their bytes.
-///
-/// # Safety
-/// `text` must end with a NUL and outlive the image's run.
-unsafe fn value_of(text: *const u8, name: &[u8]) -> Option<&'static [u8]> {
-    for (at, &expected) in name.iter().enumerate() {
-        // SAFETY: a mismatch, the NUL included, returns before the read passes the NUL.
-        if unsafe { *text.add(at) } != expected {
-            return None;
-        }
-    }
-    // SAFETY: the bytes up to here matched `name`, none of them the NUL.
-    let rest = unsafe { text.add(name.len()) };
-    // SAFETY: as above; the value runs to the entry's NUL.
-    (unsafe { *rest } == b'=').then(|| unsafe { super::c_bytes(rest.add(1)) })
-}
-
 /// The memory routines the compiler may call, which the C library provides elsewhere; the
 /// crate builds without builtins, so these loops stay loops. A short copy is two overlapping
 /// moves of the widest unit that fits twice, a long one a word a step then its last 16 bytes:
 /// every read of a source byte comes before any write that could reach it, so a copy to a lower
 /// address may overlap (`memmove`).
 #[unsafe(no_mangle)]
-unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
+unsafe extern "C" fn memcpy(to: *mut c_void, from: *const c_void, length: usize) -> *mut c_void {
+    let (to, from) = (to.cast::<u8>(), from.cast::<u8>());
     use core::mem::size_of;
     const HALF: usize = size_of::<u16>();
     const SINGLE: usize = size_of::<u32>();
@@ -389,7 +337,7 @@ unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, length: usize) -> *mut
             _ => copy_long(to, from, length),
         }
     }
-    to
+    to.cast()
 }
 
 /// Copies `length` bytes, at least one `T` and at most two, as the `T` that starts them and the `T` that ends them,
@@ -401,7 +349,10 @@ unsafe fn copy_ends<T: Copy>(to: *mut u8, from: *const u8, length: usize) {
     let end = length - core::mem::size_of::<T>();
     // SAFETY: the caller's contract.
     unsafe {
-        let (head, tail) = (from.cast::<T>().read_unaligned(), from.add(end).cast::<T>().read_unaligned());
+        let (head, tail) = (
+            from.cast::<T>().read_unaligned(),
+            from.add(end).cast::<T>().read_unaligned(),
+        );
         to.cast::<T>().write_unaligned(head);
         to.add(end).cast::<T>().write_unaligned(tail);
     }
@@ -419,7 +370,9 @@ unsafe fn copy_long(to: *mut u8, from: *const u8, length: usize) {
         let tail = from.add(end).cast::<u128>().read_unaligned();
         let mut at = 0;
         while at < end {
-            to.add(at).cast::<u64>().write_unaligned(from.add(at).cast::<u64>().read_unaligned());
+            to.add(at)
+                .cast::<u64>()
+                .write_unaligned(from.add(at).cast::<u64>().read_unaligned());
             at += WORD;
         }
         to.add(end).cast::<u128>().write_unaligned(tail);
@@ -428,27 +381,28 @@ unsafe fn copy_long(to: *mut u8, from: *const u8, length: usize) {
 
 /// A copy whose ranges may overlap: back to front where the target lies past the source.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn memmove(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
+unsafe extern "C" fn memmove(to: *mut c_void, from: *const c_void, length: usize) -> *mut c_void {
     if to.cast_const() <= from {
         // SAFETY: the caller's contract; front to back reads each byte before it is written.
         return unsafe { memcpy(to, from, length) };
     }
     for at in (0..length).rev() {
         // SAFETY: the caller's contract.
-        unsafe { *to.add(at) = *from.add(at) };
+        unsafe { *to.cast::<u8>().add(at) = *from.cast::<u8>().add(at) };
     }
     to
 }
 
 /// Fills `length` bytes with `byte`: a word a step, the last word written over the step's end; byte by byte below a word.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn memset(to: *mut u8, byte: i32, length: usize) -> *mut u8 {
+unsafe extern "C" fn memset(to: *mut c_void, byte: i32, length: usize) -> *mut c_void {
     const WORD: usize = core::mem::size_of::<u64>();
+    let bytes = to.cast::<u8>();
     let fill = u64::from_ne_bytes([byte as u8; WORD]);
     let Some(end) = length.checked_sub(WORD) else {
         for at in 0..length {
             // SAFETY: the caller's contract.
-            unsafe { *to.add(at) = byte as u8 };
+            unsafe { *bytes.add(at) = byte as u8 };
         }
         return to;
     };
@@ -456,16 +410,17 @@ unsafe extern "C" fn memset(to: *mut u8, byte: i32, length: usize) -> *mut u8 {
     unsafe {
         let mut at = 0;
         while at < end {
-            to.add(at).cast::<u64>().write_unaligned(fill);
+            bytes.add(at).cast::<u64>().write_unaligned(fill);
             at += WORD;
         }
-        to.add(end).cast::<u64>().write_unaligned(fill);
+        bytes.add(end).cast::<u64>().write_unaligned(fill);
     }
     to
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn memcmp(left: *const u8, right: *const u8, length: usize) -> i32 {
+unsafe extern "C" fn memcmp(left: *const c_void, right: *const c_void, length: usize) -> i32 {
+    let (left, right) = (left.cast::<u8>(), right.cast::<u8>());
     for at in 0..length {
         // SAFETY: the caller's contract.
         let (a, b) = unsafe { (*left.add(at), *right.add(at)) };
@@ -477,7 +432,7 @@ unsafe extern "C" fn memcmp(left: *const u8, right: *const u8, length: usize) ->
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn bcmp(left: *const u8, right: *const u8, length: usize) -> i32 {
+unsafe extern "C" fn bcmp(left: *const c_void, right: *const c_void, length: usize) -> i32 {
     // SAFETY: the caller's contract.
     unsafe { memcmp(left, right, length) }
 }

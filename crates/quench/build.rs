@@ -17,6 +17,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "../build_mode.rs"]
+mod build_mode;
 #[path = "../dep_info.rs"]
 mod dep_info;
 #[path = "../link_layout.rs"]
@@ -46,7 +48,11 @@ const LINK_ORDER_OFF: &str = "off";
 fn main() {
     configure_openssl_version();
     configure_icu();
-    build_replay_support();
+    // qcheck selects the freestanding crate directly. Its sources then
+    // invalidate only that check, and the host needs no LLVM object.
+    if build_mode::BuildMode::configure() != build_mode::BuildMode::Check {
+        build_replay_support();
+    }
     discover_strict_link();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../link_layout.rs");

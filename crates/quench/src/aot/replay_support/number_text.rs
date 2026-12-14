@@ -263,10 +263,11 @@ fn digits_value(parsed: &mut Digits) -> f64 {
         return 0.0;
     }
     let sticky = parsed.digits[MOST_DIGITS] != 0;
-    if parsed.count <= EXACT_DIGITS && !sticky {
-        if let Some(value) = exact_digits_value(parsed) {
-            return value;
-        }
+    if parsed.count <= EXACT_DIGITS
+        && !sticky
+        && let Some(value) = exact_digits_value(parsed)
+    {
+        return value;
     }
     if let Some(digit) = parsed.digits.get_mut(parsed.count).filter(|_| sticky) {
         *digit = 1;
