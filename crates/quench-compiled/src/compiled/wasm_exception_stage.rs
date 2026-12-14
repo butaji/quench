@@ -22,7 +22,6 @@ use super::wasm_instance_stage::value_kind;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
 };
-use crate::compiled::emit_machine::raw_wasm_stages::sized_stack_slot;
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::MachineStage as _;
@@ -246,7 +245,7 @@ impl Emitter<'_, '_> {
         let tag = self.constant(Width::I64, i64::from(tag_slot));
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
         let (status, out) = rules::operand_callout(
-            self,
+            self.machine(),
             target,
             &[context, tag],
             slot,
@@ -254,7 +253,7 @@ impl Emitter<'_, '_> {
             &operands,
         );
         self.propagate(status);
-        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(instruction.a(), Kind::Reference, bits);
     }
 
@@ -262,13 +261,21 @@ impl Emitter<'_, '_> {
     fn exception_match(&mut self, instruction: WideInstruction) {
         let exception = self.read(instruction.b(), Kind::Reference);
         let tag = self.read(instruction.c(), Kind::Reference);
-        let slot = sized_stack_slot(self, ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, WORD as u32, WORD.trailing_zeros() as u8));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                WORD as u32,
+                WORD.trailing_zeros() as u8,
+            ));
         let context = self.body.core.context;
-        let out = rules::slot_address(self, slot, 0);
+        let out = rules::slot_address(self.machine(), slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionMatch;
-        let status = rules::call_leaf(self, target, &[context, exception, tag, out]);
+        let status = rules::call_leaf(self.machine(), target, &[context, exception, tag, out]);
         self.propagate(status);
-        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         let flag = self.convert(Conversion::WrapI64, bits);
         self.write(instruction.a(), Kind::I32, flag);
     }
@@ -279,14 +286,22 @@ impl Emitter<'_, '_> {
         let exception = self.read(instruction.b(), Kind::Reference);
         let index = self.constant(Width::I64, i64::from(instruction.imm()));
         let code = self.constant(Width::I64, i64::from(instruction.c()));
-        let slot = sized_stack_slot(self, ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, WORD as u32, WORD.trailing_zeros() as u8));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                WORD as u32,
+                WORD.trailing_zeros() as u8,
+            ));
         let context = self.body.core.context;
-        let out = rules::slot_address(self, slot, 0);
+        let out = rules::slot_address(self.machine(), slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionPayload;
-        let status = rules::call_leaf(self, target, &[context, exception, index, code, out]);
+        let status = rules::call_leaf(self.machine(), target, &[context, exception, index, code, out]);
         self.propagate(status);
         let kind = payload_kind(PayloadType::of_code(instruction.c()).expect("planned"));
-        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         let value = match kind {
             Kind::I32 => self.convert(Conversion::WrapI64, bits),
             Kind::I64 | Kind::Reference => bits,
@@ -300,7 +315,7 @@ impl Emitter<'_, '_> {
         let exception = self.read(instruction.a(), Kind::Reference);
         let context = self.body.core.context;
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionThrow;
-        let status = rules::call_leaf(self, target, &[context, exception]);
+        let status = rules::call_leaf(self.machine(), target, &[context, exception]);
         self.propagate(status);
         self.leave_raised(status);
     }

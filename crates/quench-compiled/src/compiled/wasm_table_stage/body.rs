@@ -2,7 +2,6 @@
 //! names, called with its arguments in this instance's context, and its result read back.
 
 use super::*;
-use crate::compiled::emit_machine::raw_wasm_stages::{declare_signature, fresh_block};
 use crate::compiled::{BODY_CALL_CONV, internal_signature};
 
 impl Emitter<'_, '_> {
@@ -28,9 +27,9 @@ impl Emitter<'_, '_> {
         offset: i32,
         slow: ir::Block,
     ) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
-        let enter = fresh_block(self);
+        let enter = self.body.core.builder.create_block();
         let body = wasm_table_rules::present_body(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineEntry::WasmTableBody,
             MemFlagsData::trusted(),
             base,
@@ -64,7 +63,7 @@ impl Emitter<'_, '_> {
             .collect();
         let (status, bits) = self.call_body_values(body, signature, &values, (base, length));
         if !signature.results.is_empty() {
-            wasm_table_rules::store_word(self, MemFlagsData::trusted(), bits, out, 0);
+            wasm_table_rules::store_word(self.machine(), MemFlagsData::trusted(), bits, out, 0);
         }
         status
     }
@@ -85,9 +84,9 @@ impl Emitter<'_, '_> {
             signature.results.first().copied(),
             BODY_CALL_CONV,
         );
-        let callee = declare_signature(self, callee);
+        let callee = self.body.core.builder.import_signature(callee);
         let roots = self.root();
-        let results = wasm_table_rules::call_signature(self, callee, body, &arguments);
+        let results = wasm_table_rules::call_signature(self.machine(), callee, body, &arguments);
         self.unroot(roots);
         let bits = match signature.results.first() {
             Some(result) => match Kind::of(*result).expect("planned") {
@@ -129,8 +128,8 @@ impl Emitter<'_, '_> {
             signature.results.first().copied(),
             BODY_CALL_CONV,
         );
-        let callee = declare_signature(self, callee);
+        let callee = self.body.core.builder.import_signature(callee);
         self.interrupt_safepoint();
-        wasm_table_rules::tail_call_indirect(self, callee, body, &arguments);
+        wasm_table_rules::tail_call_indirect(self.machine(), callee, body, &arguments);
     }
 }

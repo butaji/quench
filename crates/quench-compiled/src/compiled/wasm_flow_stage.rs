@@ -30,8 +30,8 @@ impl Emitter<'_, '_> {
             Leave::Jump(target) => self.jump(target, self.polls(pc, target)),
             Leave::Table(entries) => self.table(function, pc, instruction.a(), entries),
             Leave::Trap(trap) => {
-                let block = self.trap_block(trap);
-                rules::goto(self, block, &[]);
+                let block = self.machine().trap_block(trap);
+                rules::goto(self.machine(), block, &[]);
             }
             Leave::Return => self.return_register(instruction.a()),
         }
@@ -44,7 +44,7 @@ impl Emitter<'_, '_> {
         let condition = self.read(condition, Kind::I32);
         let taken = self.read(instruction.b(), kind);
         let other = self.read(instruction.c(), kind);
-        let value = MachineStage::select(self, condition, taken, other);
+        let value = MachineStage::select(self.machine(), condition, taken, other);
         self.write(instruction.a(), kind, value);
     }
 
@@ -66,17 +66,17 @@ impl Emitter<'_, '_> {
         }
         let (default, cases) = targets.split_last().expect("a default entry");
         let default = self.block(*default);
-        let default = self.body.core.builder.func.dfg.block_call(default, &[]);
+        let default = self.body.core.builder.block_call(default, &[]);
         let cases: Vec<_> = cases
             .iter()
             .map(|target| {
                 let block = self.block(*target);
-                self.body.core.builder.func.dfg.block_call(block, &[])
+                self.body.core.builder.block_call(block, &[])
             })
             .collect();
         let table = ir::JumpTableData::new(default, &cases);
         let table = self.body.core.builder.create_jump_table(table);
-        rules::dispatch(self, selector, table);
+        rules::dispatch(self.machine(), selector, table);
     }
 
     /// Returns the function's result, read from `register`, with the success status.
@@ -86,7 +86,7 @@ impl Emitter<'_, '_> {
         if let Some(ty) = self.plan.result {
             values.push(self.read(register, Kind::of(ty).expect("planned")));
         }
-        rules::leave(self, &values);
+        rules::leave(self.machine(), &values);
     }
 }
 

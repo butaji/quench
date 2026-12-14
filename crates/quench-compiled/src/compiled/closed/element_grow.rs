@@ -2,8 +2,7 @@
 //! growth edge (`Homes::grow`), and the write goes on among the values the header then holds. The store row's two
 //! paths (in place, and grown) share the write (`write_element`).
 use super::*;
-use crate::compiled::emit_machine::raw;
-use crate::compiled::emit_machine::raw_fields::{enter_unsealed, new_block};
+
 use crate::compiled::object_slots::Emit;
 
 /// A growing array's store past its length: the growth edge `edge` makes room for the 64-bit `key` (an int32 key
@@ -45,21 +44,25 @@ pub(super) fn store_past_length<H: Homes>(
     place: staged::sealed::Place,
     word: ir::Value,
 ) {
-    let within = staged::closed_access::wide_in_bounds(raw(stage.builder), grow.key, grow.length);
-    let index = staged::closed_access::narrowed_index(raw(stage.builder), grow.key);
-    let (in_place, past, settled) = (new_block(stage), new_block(stage), new_block(stage));
+    let within = staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length);
+    let index = staged::closed_access::narrowed_index(stage.builder, grow.key);
+    let (in_place, past, settled) = (
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+        stage.builder.create_block(),
+    );
     branch(stage.builder, within, in_place, past);
-    enter_unsealed(stage, in_place);
+    stage.builder.switch_to_block(in_place);
     let elements = homes.grown_values(stage.builder, grow.register);
     write_element(stage, elements, index, place, word);
     closed_code::jump(stage.builder, settled, &[]);
-    enter_unsealed(stage, past);
+    stage.builder.switch_to_block(past);
     debug_assert_eq!(
         place.offset, 0,
         "a growing array's element is the word its key indexes"
     );
-    let element = staged::closed_access::element_word(raw(stage.builder), place.held, word);
+    let element = staged::closed_access::element_word(stage.builder, place.held, word);
     homes.grow(stage.builder, grow, element);
     closed_code::jump(stage.builder, settled, &[]);
-    enter_unsealed(stage, settled);
+    stage.builder.switch_to_block(settled);
 }

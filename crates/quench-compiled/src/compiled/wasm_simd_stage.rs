@@ -9,11 +9,8 @@ use super::{
     Analysis, AnalysisState, Emitter, Kind, SIMD_KERNEL_LEFT, SIMD_KERNEL_RESULT,
     SIMD_KERNEL_RIGHT, SIMD_KERNEL_WORDS, Slot, VECTOR_IR,
 };
-use crate::compiled::emit_machine::raw_wasm_stages::{
-    assign_variable, declare_signature, new_variable, sized_stack_slot, variable_value,
-};
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::Variable;
+use quench_emit::Variable;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::wasm_table_rules;
@@ -28,7 +25,7 @@ impl WasmSimd for Emitter<'_, '_> {
     type Scalar = ir::Value;
 
     fn constant_vector(&mut self, bits: u128) -> ir::Value {
-        wasm_table_rules::vector_immediate(self, bits)
+        wasm_table_rules::vector_immediate(self.machine(), bits)
     }
 
     /// One machine instruction with exactly the row's semantics.
@@ -38,7 +35,7 @@ impl WasmSimd for Emitter<'_, '_> {
         left: ir::Value,
         right: Option<ir::Value>,
     ) -> ir::Value {
-        wasm_table_rules::operation_in_lane(self, native, left, right)
+        wasm_table_rules::operation_in_lane(self.machine(), native, left, right)
     }
 
     /// The operator's own kernel (`SimdKernel::apply_bits`), which the interpreter runs too.
@@ -66,7 +63,7 @@ impl WasmSimd for Emitter<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        wasm_table_rules::vector_shuffle_lanes(self, lanes, left, right)
+        wasm_table_rules::vector_shuffle_lanes(self.machine(), lanes, left, right)
     }
 }
 
@@ -75,14 +72,14 @@ impl Emitter<'_, '_> {
     /// result comes back typed by the kernel (a vector, or a scalar of its result type).
     fn kernel(&mut self, selector: u32, left: ir::Value, right: Option<ir::Value>) -> ir::Value {
         let slot = self.kernel_words();
-        let signature = crate::compiled::call_signature::typed_signature(
+        let signature = quench_emit::call_signature::typed_signature(
             self.call_conv,
             &[types::I64, types::I64],
             &[],
         );
-        let signature = declare_signature(self, signature);
+        let signature = self.body.core.builder.import_signature(signature);
         wasm_table_rules::kernel_call(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::SimdKernel,
             signature,
             slot,
@@ -101,22 +98,22 @@ impl Emitter<'_, '_> {
         if let Some(variable) = self.vectors[index] {
             return variable;
         }
-        let variable = new_variable(self, VECTOR_IR);
+        let variable = self.body.core.builder.declare_var(VECTOR_IR);
         self.vectors[index] = Some(variable);
         variable
     }
 
     pub fn read_vector(&mut self, register: u16) -> ir::Value {
         let variable = self.vector(register);
-        variable_value(self, variable)
+        self.body.core.builder.use_var(variable)
     }
 
     /// Define `register` as the vector `value`, of any lane shape.
     pub fn write_vector(&mut self, register: u16, value: ir::Value) {
-        let value = wasm_table_rules::vector_view(self, Lanes::Bits, value);
+        let value = wasm_table_rules::vector_view(self.machine(), Lanes::Bits, value);
         let variable = self.vector(register);
         self.known.retain(|(known, _)| *known != register);
-        assign_variable(self, variable, value);
+        self.body.core.builder.def_var(variable, value);
     }
 
     /// The stack slot of the kernel callout's words, made at the first callout.
@@ -125,14 +122,15 @@ impl Emitter<'_, '_> {
             return slot;
         }
         let word = types::I64.bytes();
-        let slot = sized_stack_slot(
-            self,
-            ir::StackSlotData::new(
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
                 ir::StackSlotKind::ExplicitSlot,
                 SIMD_KERNEL_WORDS as u32 * word,
                 V128_BYTES.trailing_zeros() as u8,
-            ),
-        );
+            ));
         self.simd_words = Some(slot);
         slot
     }

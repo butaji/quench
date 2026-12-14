@@ -2123,6 +2123,7 @@ dependencies = [
  "pkg-config",
  "quench-alloc",
  "quench-compiled",
+ "quench-emit",
  "quench-layers",
  "quench-lua",
  "quench-regexp",
@@ -2182,20 +2183,31 @@ name = "quench-compiled"
 version = "0.1.0"
 dependencies = [
  "cranelift-codegen",
- "cranelift-frontend",
  "cranelift-module",
- "cranelift-native",
  "cranelift-object",
  "libc",
  "object",
  "oxc_ast",
  "quench-bjit",
+ "quench-emit",
  "quench-macros",
  "quench-regexp",
  "quench-runtime",
  "rustc-hash",
  "smallvec",
  "wasmparser",
+]
+
+[[package]]
+name = "quench-emit"
+version = "0.1.0"
+dependencies = [
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-native",
+ "quench-macros",
+ "quench-runtime",
+ "smallvec",
 ]
 
 [[package]]
@@ -2353,7 +2365,6 @@ name = "quench-runtime-engine"
 version = "0.1.0"
 dependencies = [
  "cranelift-codegen",
- "cranelift-frontend",
  "cranelift-module",
  "cranelift-native",
  "cranelift-object",
@@ -2363,6 +2374,7 @@ dependencies = [
  "oxc_ast",
  "quench-bjit",
  "quench-compiled",
+ "quench-emit",
  "quench-macros",
  "quench-regexp",
  "quench-rows",

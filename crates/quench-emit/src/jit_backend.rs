@@ -98,41 +98,6 @@ impl CompileLevel {
 /// largest bodies' tests). `unwind_info=false` measured nothing.
 const JS_JIT_OPT_LEVEL: &str = "speed";
 
-/// Declares the symbol `(namespace, key)` in `function`, a relocation the loader patches: the
-/// one form every position-independent constant takes (stencil holes, `lane_region::relocs`).
-pub fn declare_symbol(
-    function: &mut cranelift_codegen::ir::Function,
-    namespace: u32,
-    key: u32,
-) -> cranelift_codegen::ir::GlobalValue {
-    use cranelift_codegen::ir;
-    let name = function.declare_imported_user_function(ir::UserExternalName::new(namespace, key));
-    function.create_global_value(ir::GlobalValueData::Symbol {
-        name: ir::ExternalName::user(name),
-        offset: ir::immediates::Imm64::new(0),
-        colocated: false,
-        tls: false,
-    })
-}
-
-/// The function's reference to `signature`: the one it imported already, or a new import.
-/// Cranelift keeps one `SigRef` per imported signature and lowers each one's ABI, so the call
-/// sites of one shape share a reference instead of importing the signature again each.
-pub fn signature_ref(
-    function: &mut cranelift_codegen::ir::Function,
-    signature: cranelift_codegen::ir::Signature,
-) -> cranelift_codegen::ir::SigRef {
-    match function
-        .dfg
-        .signatures
-        .iter()
-        .find(|(_, imported)| **imported == signature)
-    {
-        Some((reference, _)) => reference,
-        None => function.import_signature(signature),
-    }
-}
-
 /// The executable-memory ISA of every JavaScript JIT tier.
 pub fn target_isa() -> Option<Arc<TargetIsa>> {
     #[cfg(feature = "jit")]
@@ -301,7 +266,7 @@ pub fn compile_function_reading<T>(
     if !cfg!(feature = "jit") {
         return Err(NativeCompileRejection::Cranelift);
     }
-    crate::compiled::regions::declare_regions(&mut function);
+    crate::regions::declare_regions(&mut function);
     #[cfg(feature = "jit")]
     select::convert(&mut function);
     let mut context = COMPILE_CONTEXT

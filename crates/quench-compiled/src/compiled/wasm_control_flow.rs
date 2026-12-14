@@ -1,8 +1,6 @@
 //! Wasm control flow in the emitter: jumps, branches, edges, threaded and unrolled copies, and instructions.
 
 use super::*;
-use quench_runtime::staged::emitted_words;
-use crate::compiled::emit_machine::raw_wasm_flow::open_block;
 use quench_runtime::staged::wasm_instance_rules as rules;
 
 impl Emitter<'_, '_> {
@@ -18,10 +16,10 @@ impl Emitter<'_, '_> {
             && Some(block) == self.blocks[target]
             && let Some(thread) = dispatch_path(self.instructions, self.plan, target)
         {
-            block = emitted_words::new_block(self);
+            block = self.body.core.builder.create_block();
             self.pending.push((block, thread));
         }
-        rules::goto(self, block, &[]);
+        rules::goto(self.machine(), block, &[]);
     }
 
     /// A conditional transfer from `pc`. It checks for an interrupt when
@@ -46,13 +44,13 @@ impl Emitter<'_, '_> {
         let taken = self.edge(target);
         let next = self.edge(fallthrough);
         if target >= fallthrough {
-            rules::branch_if(self, condition, (taken, &[]), (next, &[]));
+            rules::branch_if(self.machine(), condition, (taken, &[]), (next, &[]));
             return;
         }
-        let exit = emitted_words::new_block(self);
-        rules::branch_if(self, condition, (taken, &[]), (exit, &[]));
-        open_block(&mut self.body, exit);
-        rules::goto(self, next, &[]);
+        let exit = self.body.core.builder.create_block();
+        rules::branch_if(self.machine(), condition, (taken, &[]), (exit, &[]));
+        self.body.core.builder.switch_to_block(exit);
+        rules::goto(self.machine(), next, &[]);
     }
 
     /// Whether an edge from `pc` to `target` checks for an interrupt: a back edge does, except
@@ -91,7 +89,7 @@ impl Emitter<'_, '_> {
         }
         let thread = thread_path(self.instructions, self.plan, target, selector, value);
         let block = thread.map(|thread| {
-            let block = emitted_words::new_block(self);
+            let block = self.body.core.builder.create_block();
             self.pending.push((block, thread));
             block
         });
@@ -112,7 +110,7 @@ impl Emitter<'_, '_> {
             return self.instruction(function, pc, instruction);
         };
         let copies = (1..unrolled.factor)
-            .map(|_| emitted_words::new_block(self))
+            .map(|_| self.body.core.builder.create_block())
             .collect::<Vec<_>>();
         for (index, &copy) in copies.iter().enumerate() {
             let next = copies.get(index + 1).copied();
@@ -135,16 +133,16 @@ impl Emitter<'_, '_> {
         latch: usize,
         next: Option<ir::Block>,
     ) {
-        open_block(&mut self.body, block);
+        self.body.core.builder.switch_to_block(block);
         self.known.clear();
         for pc in unrolled.header..latch {
             let instruction = self.instructions[pc];
             if instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump {
-                let continuation = emitted_words::new_block(self);
+                let continuation = self.body.core.builder.create_block();
                 self.redirect = Some((pc + 1, continuation));
                 self.instruction(function, pc, instruction);
                 self.redirect = None;
-                open_block(&mut self.body, continuation);
+                self.body.core.builder.switch_to_block(continuation);
                 self.known.clear();
             } else {
                 self.instruction(function, pc, instruction);
@@ -156,7 +154,7 @@ impl Emitter<'_, '_> {
     }
 
     pub(super) fn emit_thread(&mut self, function: &Function, block: ir::Block, thread: &Thread) {
-        open_block(&mut self.body, block);
+        self.body.core.builder.switch_to_block(block);
         self.interrupt_safepoint();
         for (index, &pc) in thread.path.iter().enumerate() {
             let instruction = self.instructions[pc];
@@ -173,11 +171,11 @@ impl Emitter<'_, '_> {
                         continue;
                     }
                     let next = thread.path[index + 1];
-                    let continuation = emitted_words::new_block(self);
+                    let continuation = self.body.core.builder.create_block();
                     self.redirect = Some((next, continuation));
                     self.instruction(function, pc, instruction);
                     self.redirect = None;
-                    open_block(&mut self.body, continuation);
+                    self.body.core.builder.switch_to_block(continuation);
                 }
                 _ => {
                     self.instruction(function, pc, instruction);
@@ -188,7 +186,7 @@ impl Emitter<'_, '_> {
             return;
         };
         let target = self.block(target);
-        rules::goto(self, target, &[]);
+        rules::goto(self.machine(), target, &[]);
     }
 
     /// Emit the instruction at `pc`; returns whether control falls through.

@@ -1,164 +1,71 @@
-//! The specializer's machine: the primitives of `staged::machine` as Cranelift instructions, the
-//! one place a native tier builds instructions by hand. Everything that has a meaning (a layout, a
-//! language rule, a Wasm trap) is a `staged` operation over these. Both backends (`Emitter`, the
-//! Wasm tier's, and `Emit`, the JavaScript tier's stage) build into one `FunctionBuilder`, so each
-//! primitive body exists once, over `Builds`; one family per file: scalar, memory, flow, vector.
+//! The Wasm tier's machine: `Emitter` is the operator layer (`MachineStage`) over its builder's
+//! primitives, which `quench_emit` implements and which hold every instruction the tier emits. The
+//! tier-level traits (`WasmStage`) name `MachineStage` as their supertrait, so the emitter forwards
+//! it; each operator is the builder's.
 
-#[path = "emit_machine/edges.rs"]
-mod edges;
-#[path = "emit_machine/flow.rs"]
-pub mod flow;
-#[path = "emit_machine/memory.rs"]
-pub mod memory;
-#[path = "emit_machine/scalar.rs"]
-pub mod scalar;
-#[path = "emit_machine/vector.rs"]
-pub mod vector;
-#[path = "emit_machine/raw_wasm_flow.rs"]
-pub(crate) mod raw_wasm_flow;
-#[path = "emit_machine/raw_wasm_stages.rs"]
-pub(crate) mod raw_wasm_stages;
-#[path = "emit_machine/raw_slots.rs"]
-pub(crate) mod raw_slots;
-#[path = "emit_machine/raw_fields.rs"]
-pub(crate) mod raw_fields;
-#[path = "emit_machine/raw_closed.rs"]
-pub(crate) mod raw_closed;
+use super::Emitter;
+use cranelift_codegen::ir;
+use quench_runtime::WasmTrap;
+use quench_runtime::staged::machine::{Machine, MachineStage};
+use quench_runtime::staged::wasm::Width;
+use quench_runtime::staged::wasm_float::{Float, Truncation};
+use quench_runtime::wasm::conversion::ScalarConversionOperator;
+use quench_runtime::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
+use quench_runtime::wasm::integer::{I64BinaryOperator as IntegerBinary, I64UnaryOperator as IntegerUnary};
+use std::convert::Infallible;
 
-use super::object_slots::Emit;
-use super::{Body, Emitter, RegionCore, VECTOR_IR};
-use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::FunctionBuilder;
-use quench_runtime::staged::machine::{Lane, Machine};
+pub use quench_emit::machine::of_in_lane;
 
-/// Implements a machine trait for every backend (`Builds`): the one body, over each builder type;
-/// a blanket impl over `Builds` is not allowed for the core's machine traits.
-macro_rules! for_each_builder {
-    ($tr:path { $($body:tt)* }) => {
-        impl<'b> $tr for crate::compiled::emit_machine::Raw<'b> { $($body)* }
-        impl<'b> $tr for crate::compiled::RegionCore<'b> { $($body)* }
-        impl<'b> $tr for crate::compiled::Body<'b> { $($body)* }
-        impl<'a, 'b> $tr for crate::compiled::object_slots::Emit<'a, 'b> { $($body)* }
-        impl<'a, 'b> $tr for crate::compiled::Emitter<'a, 'b> { $($body)* }
-    };
-}
-pub(crate) use for_each_builder;
+quench_runtime::projection!(Emitter<'_, '_> => Emit);
 
-// Every builder view is the u-jit/AOT projection (Cranelift IR); `object_slots::Emit` and
-// `Emitter` declare theirs beside their own stage impls.
-quench_runtime::projection!(Raw<'_> => Emit);
-quench_runtime::projection!(crate::compiled::RegionCore<'_> => Emit);
-quench_runtime::projection!(crate::compiled::Body<'_> => Emit);
-
-/// A backend that builds into one Cranelift function: the accessor the primitive bodies are
-/// written over.
-pub trait Builds<'b> {
-    fn function_builder(&mut self) -> &mut FunctionBuilder<'b>;
-    /// The convention of a word call (`call_words`, `call_lanes`), whose target is Rust (an
-    /// `extern "C"` callout): the target ISA's default. A function under the default calls it
-    /// with its own; a Wasm body runs under `Tail` and carries its ISA's default (`Emitter`).
-    fn callout_call_conv(&mut self) -> cranelift_codegen::isa::CallConv {
-        let own = self.function_builder().func.signature.call_conv;
-        debug_assert_ne!(
-            own,
-            cranelift_codegen::isa::CallConv::Tail,
-            "a Tail body names its callout convention"
-        );
-        own
-    }
-}
-
-/// A bare builder as a backend: the emitters of a function that no tier owns (a stencil, a
-/// regexp search, a dispatch shell) compose the primitives on the function builder itself, seen
-/// through `raw` (the core owns the machine traits and Cranelift the builder, so the engine
-/// implements them for its own view of it).
-#[repr(transparent)]
-pub struct Raw<'b>(pub FunctionBuilder<'b>);
-
-/// `builder` as a backend (`Raw`).
-#[inline(always)]
-pub fn raw<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> &'a mut Raw<'b> {
-    // SAFETY: `Raw` is a transparent wrapper of the builder.
-    unsafe { &mut *(builder as *mut FunctionBuilder<'b>).cast::<Raw<'b>>() }
-}
-
-impl<'b> std::ops::Deref for Raw<'b> {
-    type Target = FunctionBuilder<'b>;
-    #[inline]
-    fn deref(&self) -> &FunctionBuilder<'b> {
-        &self.0
-    }
-}
-
-impl<'b> std::ops::DerefMut for Raw<'b> {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut FunctionBuilder<'b> {
-        &mut self.0
-    }
-}
-
-impl<'b> Builds<'b> for Raw<'b> {
-    fn function_builder(&mut self) -> &mut FunctionBuilder<'b> {
-        &mut self.0
-    }
-}
-
-impl<'b> Builds<'b> for RegionCore<'b> {
-    fn function_builder(&mut self) -> &mut FunctionBuilder<'b> {
-        &mut self.builder
-    }
-}
-
-impl<'b> Builds<'b> for Body<'b> {
-    fn function_builder(&mut self) -> &mut FunctionBuilder<'b> {
-        &mut self.core.builder
-    }
-}
-
-impl<'b> Builds<'b> for Emit<'_, 'b> {
-    fn function_builder(&mut self) -> &mut FunctionBuilder<'b> {
-        &mut *self.builder
-    }
-}
-
-impl<'b> Builds<'b> for Emitter<'_, 'b> {
-    fn function_builder(&mut self) -> &mut FunctionBuilder<'b> {
-        &mut self.body.core.builder
-    }
-    /// The ISA's default: the body itself runs under `Tail`, whose stack arguments (a seventh word
-    /// on x64) are the callee's to pop, which a callout never does.
-    fn callout_call_conv(&mut self) -> cranelift_codegen::isa::CallConv {
-        self.call_conv
-    }
-}
-
-crate::compiled::emit_machine::for_each_builder!(Machine {
+impl Machine for Emitter<'_, '_> {
     type Word = ir::Value;
-});
-
-/// The Cranelift type of a lane.
-fn machine_type(lane: Lane) -> ir::Type {
-    match lane {
-        Lane::I8 => types::I8,
-        Lane::I16 => types::I16,
-        Lane::I32 => types::I32,
-        Lane::I64 => types::I64,
-        Lane::F32 => types::F32,
-        Lane::F64 => types::F64,
-        Lane::V128 => VECTOR_IR,
-    }
 }
 
-/// The lane of a Cranelift type; a type that is none of the narrow, float or vector ones is the
-/// 64-bit word.
-pub fn of_in_lane(ty: ir::Type) -> Lane {
-    match ty {
-        types::I8 => Lane::I8,
-        types::I16 => Lane::I16,
-        types::I32 => Lane::I32,
-        types::F32 => Lane::F32,
-        types::F64 => Lane::F64,
-        _ if ty.is_vector() => Lane::V128,
-        _ => Lane::I64,
+impl MachineStage for Emitter<'_, '_> {
+    type Exit = Infallible;
+
+    fn constant(&mut self, width: Width, value: i64) -> ir::Value {
+        self.machine().constant(width, value)
+    }
+
+    fn operate(&mut self, operator: IntegerBinary, width: Width, left: ir::Value, right: ir::Value) -> ir::Value {
+        self.machine().operate(operator, width, left, right)
+    }
+
+    fn operate_unary(&mut self, operator: IntegerUnary, width: Width, value: ir::Value) -> ir::Value {
+        self.machine().operate_unary(operator, width, value)
+    }
+
+    fn operate_float(&mut self, operator: FloatBinary, float: Float, left: ir::Value, right: ir::Value) -> ir::Value {
+        self.machine().operate_float(operator, float, left, right)
+    }
+
+    fn operate_float_unary(&mut self, operator: FloatUnary, float: Float, value: ir::Value) -> ir::Value {
+        self.machine().operate_float_unary(operator, float, value)
+    }
+
+    fn float_unordered(&mut self, float: Float, left: ir::Value, right: ir::Value) -> ir::Value {
+        self.machine().float_unordered(float, left, right)
+    }
+
+    fn float_constant(&mut self, float: Float, bits: u64) -> ir::Value {
+        self.machine().float_constant(float, bits)
+    }
+
+    fn select(&mut self, flag: ir::Value, taken: ir::Value, other: ir::Value) -> ir::Value {
+        self.machine().select(flag, taken, other)
+    }
+
+    fn truncation_overflows(&mut self, truncation: Truncation, value: ir::Value) -> ir::Value {
+        self.machine().truncation_overflows(truncation, value)
+    }
+
+    fn convert(&mut self, operator: ScalarConversionOperator, value: ir::Value) -> ir::Value {
+        self.machine().convert(operator, value)
+    }
+
+    fn trap_when(&mut self, flag: ir::Value, trap: WasmTrap) -> Result<(), Infallible> {
+        self.machine().trap_when(flag, trap)
     }
 }

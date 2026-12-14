@@ -8,7 +8,6 @@
 use super::instance_context::{InstanceContext, NativeRoots, SWITCHED};
 use super::{CONTEXT_NATIVE_ROOTS, CallContext, Emitter, Vm, invariant, refresh_memory_length};
 use crate::compiled_ext_traits::*;
-use crate::compiled::emit_machine::raw_wasm_stages::fresh_block;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
@@ -50,9 +49,9 @@ impl Emitter<'_, '_> {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
         let abi = self.constant(Width::I64, self.memory.word() as i64);
-        let lookup = fresh_block(self);
+        let lookup = self.body.core.builder.create_block();
         rules::foreign_room(
-            self,
+            self.machine(),
             LAYOUT,
             record,
             context,
@@ -60,11 +59,11 @@ impl Emitter<'_, '_> {
             (flags, invariant()),
             (lookup, slow),
         );
-        rules::enter(self, lookup);
-        let table = rules::load_word(self, Width::I64, flags, record, LAYOUT.table);
+        rules::enter(self.machine(), lookup);
+        let table = rules::load_word(self.machine(), Width::I64, flags, record, LAYOUT.table);
         let body = self.entry_body(table, entry, slow);
         let status = self.call_in_instance(record, body, signature, buffers);
-        rules::goto(self, done, &[status]);
+        rules::goto(self.machine(), done, &[status]);
     }
 
     /// The call of `body` with the context switched to the instance at `record` and restored
@@ -87,13 +86,13 @@ impl Emitter<'_, '_> {
         // grown since (TOD-1790), so the length is read from the memory itself on the way in,
         // and again on the way out, as the callee may have grown a memory the caller shares.
         let (saved, base, length) = rules::switch_in(
-            self, LAYOUT, &switched, leaf, context, record, flags,
+            self.machine(), LAYOUT, &switched, leaf, context, record, flags,
         );
-        let depth = rules::push_root(self, LAYOUT, context, record, (flags, invariant()));
+        let depth = rules::push_root(self.machine(), LAYOUT, context, record, (flags, invariant()));
         let length = self.memory.length.then_some(length);
         let status = self.call_body(body, signature, buffers, (base, length));
-        rules::pop_root(self, LAYOUT, context, (flags, invariant()), depth);
-        rules::restore_in(self, &switched, leaf, context, flags, saved);
+        rules::pop_root(self.machine(), LAYOUT, context, (flags, invariant()), depth);
+        rules::restore_in(self.machine(), &switched, leaf, context, flags, saved);
         status
     }
 }

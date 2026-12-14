@@ -353,7 +353,7 @@ const _:
     quench_engine_fn_native_js_operation_entry_for;
 #[unsafe(no_mangle)]
 fn quench_engine_fn_release_compile_context() {
-    quench_compiled::jit_backend::release_compile_context()
+    quench_emit::jit_backend::release_compile_context()
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_release_compile_context =
     quench_engine_fn_release_compile_context;

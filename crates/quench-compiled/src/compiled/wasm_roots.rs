@@ -57,12 +57,12 @@ impl WasmRoots for Emitter<'_, '_> {
 
     fn native_roots(&mut self) -> ir::Value {
         let context = self.body.core.context;
-        rules::load_word(self, Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS)
+        rules::load_word(self.machine(), Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS)
     }
 
     fn root_depth(&mut self, roots: ir::Value) -> ir::Value {
         rules::load_word(
-            self,
+            self.machine(),
             Width::I64,
             MemFlagsData::trusted(),
             roots,
@@ -72,7 +72,7 @@ impl WasmRoots for Emitter<'_, '_> {
 
     fn root_capacity(&mut self, roots: ir::Value) -> ir::Value {
         rules::load_word(
-            self,
+            self.machine(),
             Width::I64,
             MemFlagsData::trusted(),
             roots,
@@ -82,7 +82,7 @@ impl WasmRoots for Emitter<'_, '_> {
 
     fn store_root(&mut self, roots: ir::Value, depth: ir::Value, index: usize, value: ir::Value) {
         rules::store_root(
-            self,
+            self.machine(),
             MemFlagsData::trusted(),
             roots,
             depth,
@@ -94,7 +94,7 @@ impl WasmRoots for Emitter<'_, '_> {
 
     fn set_root_depth(&mut self, roots: ir::Value, depth: ir::Value) {
         rules::store_word(
-            self,
+            self.machine(),
             MemFlagsData::trusted(),
             depth,
             roots,

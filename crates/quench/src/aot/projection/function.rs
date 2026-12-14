@@ -17,7 +17,7 @@ use super::homes::{self, Registers, Reps, Vars};
 use super::module::Module;
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
-    FunctionBuilder, FunctionBuilderContext,
+    Builder, FunctionBuilderContext,
 };
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
@@ -219,7 +219,7 @@ pub(super) fn leaders(code: &[WideInstruction]) -> Vec<bool> {
 struct Definer<'m, 'b, 'f> {
     module: &'m Module<'m>,
     index: u32,
-    builder: &'b mut FunctionBuilder<'f>,
+    builder: &'b mut Builder<'f>,
     signature: Signature,
     vars: Vec<Vars>,
     blocks: Vec<Option<ir::Block>>,
@@ -242,7 +242,7 @@ pub(super) fn define(
         .ok_or("a function without its declaration")?;
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
     let mut function = ir::Function::with_name_signature(name, module.abi(&signature));
-    let mut builder = FunctionBuilder::new(&mut function, context);
+    let mut builder = Builder::new(&mut function, context);
     let code: Vec<WideInstruction> = module
         .program
         .function(index as usize)
@@ -251,7 +251,7 @@ pub(super) fn define(
     let leaders = leaders(&code);
     let blocks = leaders
         .iter()
-        .map(|&leader| leader.then(|| code::new_block(&mut builder)))
+        .map(|&leader| leader.then(|| builder.create_block()))
         .collect();
     let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
     let mut definer = Definer {
@@ -267,7 +267,7 @@ pub(super) fn define(
     };
     definer.enter();
     definer.body(&code)?;
-    code::seal_all(&mut builder);
+    builder.seal_all_blocks();
     builder.finalize(module.frontend);
     Ok(function)
 }
@@ -275,7 +275,10 @@ pub(super) fn define(
 impl Definer<'_, '_, '_> {
     /// The entry block: the parameters defined in their homes, then on to pc 0.
     pub(super) fn enter(&mut self) {
-        let mut params = code::function_entry(self.builder);
+        let entry = self.builder.create_block();
+        self.builder.append_block_params_for_function_params(entry);
+        self.builder.switch_to_block(entry);
+        let mut params = self.builder.block_params(entry).to_vec();
         if self.signature.this {
             self.this = Some(params.remove(0));
         }
@@ -297,7 +300,7 @@ impl Definer<'_, '_, '_> {
                 if open {
                     code::jump(self.builder, block, &[]);
                 }
-                code::enter_block(self.builder, block);
+                self.builder.switch_to_block(block);
                 open = true;
             }
             if !open {

@@ -7,7 +7,7 @@ use crate::compiled::Refusal;
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
 pub fn loop_pending(mut input: LoopCompile<'_>) -> Result<PendingOsrRegion, Refusal> {
     // No run-time compile without the JIT: only image bodies run natively.
-    if !cfg!(feature = "jit") || crate::jit_backend::target_isa().is_none() {
+    if !cfg!(feature = "jit") || quench_emit::jit_backend::target_isa().is_none() {
         return Err(Refusal::NoJit);
     }
     let facts = LoopFacts::of(&mut input);

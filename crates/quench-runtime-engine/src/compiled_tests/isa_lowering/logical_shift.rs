@@ -3,7 +3,7 @@ use super::*;
 #[cfg(target_arch = "aarch64")]
 #[test]
 fn aarch64_logical_right_shift_selection_preserves_all_integer_widths() {
-    let isa = quench_compiled::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     for ty in [types::I8, types::I16, types::I32, types::I64] {
         let width = ty.bits();
         for operation in [NumberBitwise::And, NumberBitwise::Or, NumberBitwise::Xor] {
@@ -51,7 +51,7 @@ fn compile_logical_shift(
     let mut function =
         ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let mut builder = Builder::new(&mut function, &mut context);
     let block = builder.create_block();
     builder.append_block_params_for_function_params(block);
     builder.switch_to_block(block);
@@ -80,7 +80,7 @@ fn compile_built(isa: &dyn cranelift_codegen::isa::TargetIsa, function: ir::Func
 /// width `ty` and widened to 64 bits.
 #[cfg(target_arch = "aarch64")]
 fn logical_shift_value(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     ty: ir::Type,
     operation: NumberBitwise,
     signed: bool,

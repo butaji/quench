@@ -1,6 +1,6 @@
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use cranelift_codegen::flowgraph::ControlFlowGraph;
 use quench_runtime::bitset::BitSet;
@@ -16,7 +16,7 @@ fn function(other_outlives: bool) -> (ir::Function, ir::FuncRef, Vec<ir::Inst>) 
     signature.returns.push(AbiParam::new(types::F64));
     let mut function = ir::Function::with_name_signature(ir::UserFuncName::default(), signature);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let mut builder = Builder::new(&mut function, &mut context);
     let (plain, other) = (import(&mut builder, 0), import(&mut builder, 1));
     let entry = builder.create_block();
     builder.append_block_params_for_function_params(entry);
@@ -32,7 +32,7 @@ fn function(other_outlives: bool) -> (ir::Function, ir::FuncRef, Vec<ir::Inst>) 
     builder.ins().return_(&[zero]);
     builder.seal_all_blocks();
     builder.finalize(
-        crate::jit_backend::target_isa()
+        quench_emit::jit_backend::target_isa()
             .unwrap()
             .frontend_config(),
     );
@@ -40,12 +40,12 @@ fn function(other_outlives: bool) -> (ir::Function, ir::FuncRef, Vec<ir::Inst>) 
 }
 
 /// A reference to declaration `index`, a function of no parameters.
-fn import(builder: &mut FunctionBuilder<'_>, index: u32) -> ir::FuncRef {
+fn import(builder: &mut Builder<'_>, index: u32) -> ir::FuncRef {
     let signature = builder.import_signature(ir::Signature::new(
         cranelift_codegen::isa::CallConv::SystemV,
     ));
     let name = builder
-        .func
+        .func()
         .declare_imported_user_function(ir::UserExternalName::new(0, index));
     builder.import_function(ir::ExtFuncData {
         name: ir::ExternalName::user(name),

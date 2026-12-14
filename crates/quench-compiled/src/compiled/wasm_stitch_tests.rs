@@ -2,7 +2,7 @@
 
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::CONTEXT_MEMORY_LENGTH;
 use crate::compiled::stitcher::{self, Behind};

@@ -1,9 +1,8 @@
 //! Effect-only branches of the specializer's stage (`Stage::effect_if`, `Stage::effect_if_both`).
 
 use super::Emit;
-use crate::compiled::emit_machine::raw_slots;
 use cranelift_codegen::ir;
-use quench_runtime::staged::{emit_stage_rules, emitted_words};
+use quench_runtime::staged::emit_stage_rules;
 
 impl Emit<'_, '_> {
     /// `then` where `first` holds and then `second` does (computed only past `first`), else `cold`, laid out once
@@ -16,27 +15,31 @@ impl Emit<'_, '_> {
         cold: impl FnOnce(&mut Self),
     ) {
         let (then_block, cold_block, join) = (
-            emitted_words::new_block(self),
-            emitted_words::new_block(self),
-            emitted_words::new_block(self),
+            self.builder.create_block(),
+            self.builder.create_block(),
+            self.builder.create_block(),
         );
-        raw_slots::mark_cold(self, cold_block);
+        self.builder.set_cold_block(cold_block);
         match second {
             Some(second) => {
-                let check = emitted_words::new_block(self);
-                emit_stage_rules::branch_if(self, first, (check, &[]), (cold_block, &[]));
-                emitted_words::enter(self, check);
+                let check = self.builder.create_block();
+                emit_stage_rules::branch_if(self.machine(), first, (check, &[]), (cold_block, &[]));
+                self.builder.switch_to_block(check);
+                self.builder.seal_block(check);
                 let second = second(self);
-                emit_stage_rules::branch_if(self, second, (then_block, &[]), (cold_block, &[]));
+                emit_stage_rules::branch_if(self.machine(), second, (then_block, &[]), (cold_block, &[]));
             }
-            None => emit_stage_rules::branch_if(self, first, (then_block, &[]), (cold_block, &[])),
+            None => emit_stage_rules::branch_if(self.machine(), first, (then_block, &[]), (cold_block, &[])),
         }
-        emitted_words::enter(self, then_block);
+        self.builder.switch_to_block(then_block);
+        self.builder.seal_block(then_block);
         then(self);
-        emit_stage_rules::goto(self, join, &[]);
-        emitted_words::enter(self, cold_block);
+        emit_stage_rules::goto(self.machine(), join, &[]);
+        self.builder.switch_to_block(cold_block);
+        self.builder.seal_block(cold_block);
         cold(self);
-        emit_stage_rules::goto(self, join, &[]);
-        emitted_words::enter(self, join);
+        emit_stage_rules::goto(self.machine(), join, &[]);
+        self.builder.switch_to_block(join);
+        self.builder.seal_block(join);
     }
 }

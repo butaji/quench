@@ -19,7 +19,6 @@ use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, ProgramId, Slot, Value, Vm,
     finish_callout, refresh_wasm_gc_records,
 };
-use crate::compiled::emit_machine::raw_wasm_stages::sized_stack_slot;
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
@@ -297,7 +296,14 @@ impl Analysis<'_> {
 impl Emitter<'_, '_> {
     /// The stack slot of an operand block of `count` operands: the operand sections, then the result word.
     pub(super) fn operand_block(&mut self, count: usize) -> ir::StackSlot {
-        sized_stack_slot(self, ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, ((OPERAND_SECTIONS * count + 1) * WORD) as u32, WORD.trailing_zeros() as u8))
+        self.body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
+                WORD.trailing_zeros() as u8,
+            ))
     }
 
     /// Each read register's `[register, kind, bits]` words, the operands `operand_callout` spills: its index,
@@ -332,7 +338,7 @@ impl Emitter<'_, '_> {
         let imm = self.constant(Width::I64, i64::from(instruction.imm()));
         let target = crate::compiled::slow_paths::EngineSlowPath::GcAllocate;
         let (status, out) = rules::operand_callout(
-            self,
+            self.machine(),
             target,
             &[context, packed, imm],
             slot,
@@ -341,7 +347,7 @@ impl Emitter<'_, '_> {
         );
         self.propagate(status);
         if let Some(kind) = allocating_result(instruction) {
-            let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+            let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
             let value = match kind {
                 Kind::I32 => self.convert(Conversion::WrapI64, bits),
                 Kind::I64 | Kind::Reference => bits,

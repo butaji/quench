@@ -235,5 +235,5 @@ pub(super) fn internal_signature(
     let returns = std::iter::once(types::I64)
         .chain(result.map(|ty| Kind::of(ty).expect("planned").ir()))
         .collect::<Vec<_>>();
-    call_signature::typed_signature(call_conv, &params, &returns)
+    quench_emit::call_signature::typed_signature(call_conv, &params, &returns)
 }

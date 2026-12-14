@@ -1,14 +1,12 @@
 //! The common native region core: the region builder, its call context and interrupt check, and the body that frontends build on it.
 
 use super::*;
-use crate::compiled::emit_machine::raw;
-use crate::compiled::emit_machine::raw_fields::{new_block, new_var, read_var, write_var};
 use quench_runtime::staged::emitted_words;
 
 /// The common native region core: builder, call context, interrupt check and its
 /// termination block. Frontends keep their own state representation and exit semantics.
 pub struct RegionCore<'b> {
-    pub(super) builder: FunctionBuilder<'b>,
+    pub(super) builder: Builder<'b>,
     pub(super) context: ir::Value,
     /// The VM's poll page when every entry runs through the fault-resuming trampoline.
     pub(super) poll: Option<ir::Value>,
@@ -18,9 +16,14 @@ pub struct RegionCore<'b> {
 }
 
 impl<'b> RegionCore<'b> {
+    /// The builder the machine primitives emit into.
+    pub(crate) fn machine(&mut self) -> &mut Builder<'b> {
+        &mut self.builder
+    }
+
     #[quench_macros::test_visible]
     pub(super) fn new(
-        mut builder: FunctionBuilder<'b>,
+        mut builder: Builder<'b>,
         context: ir::Value,
         poll: Option<i64>,
     ) -> Self {
@@ -34,7 +37,7 @@ impl<'b> RegionCore<'b> {
     }
 
     #[quench_macros::test_visible]
-    pub(super) fn into_builder(self) -> FunctionBuilder<'b> {
+    pub(super) fn into_builder(self) -> Builder<'b> {
         self.builder
     }
 
@@ -47,7 +50,7 @@ impl<'b> RegionCore<'b> {
             // The read faults once termination is requested, and the fault resumes as the
             // termination (`guard_fault`). Atomic, so it is neither merged nor dropped.
             emitted_words::atomic_load(
-                self,
+                &mut self.builder,
                 quench_runtime::staged::machine::Lane::I8,
                 MemFlagsData::trusted(),
                 poll,
@@ -58,7 +61,7 @@ impl<'b> RegionCore<'b> {
         let flag = native_interrupt_pointer(&mut self.builder, context, false);
         let termination = *self
             .termination_block
-            .get_or_insert_with(|| new_block(raw(&mut self.builder)));
+            .get_or_insert_with(|| self.builder.create_block());
         // The poll is no speculation: the forced-deopt switch leaves it alone (`unforced`).
         unforced(|| {
             quench_runtime::staged::poll::back_edge_poll(
@@ -72,7 +75,7 @@ impl<'b> RegionCore<'b> {
 }
 
 impl<'b> Deref for RegionCore<'b> {
-    type Target = FunctionBuilder<'b>;
+    type Target = Builder<'b>;
 
     fn deref(&self) -> &Self::Target {
         &self.builder
@@ -113,7 +116,7 @@ pub(super) enum Int32Extension {
 impl<'b> Body<'b> {
     #[quench_macros::test_visible]
     pub(super) fn new(
-        builder: FunctionBuilder<'b>,
+        builder: Builder<'b>,
         context: ir::Value,
         poll: Option<i64>,
         int32_extension: Int32Extension,
@@ -127,7 +130,7 @@ impl<'b> Body<'b> {
     }
 
     #[quench_macros::test_visible]
-    pub(super) fn into_builder(self) -> FunctionBuilder<'b> {
+    pub(super) fn into_builder(self) -> Builder<'b> {
         self.core.into_builder()
     }
 
@@ -141,7 +144,7 @@ impl<'b> Body<'b> {
             return views;
         }
         let extension = self.int32_extension;
-        let views = VIEW_TYPES.map(|ty| new_var(self, view_ir(ty, extension)));
+        let views = VIEW_TYPES.map(|ty| self.builder.declare_var(view_ir(ty, extension)));
         self.variables[index] = Some(views);
         views
     }
@@ -150,11 +153,11 @@ impl<'b> Body<'b> {
     pub(super) fn read(&mut self, register: u16, ty: quench_runtime::WasmType) -> ir::Value {
         use quench_runtime::staged::machine::{Lane, Unary};
         let variable = self.views(register)[view(ty)];
-        let stored = read_var(self, variable);
+        let stored = self.builder.use_var(variable);
         if ty != quench_runtime::WasmType::I32 || self.int32_extension == Int32Extension::Sign {
             return stored;
         }
-        let value = emitted_words::unary(self, Unary::Narrow(Lane::I32), stored);
+        let value = emitted_words::unary(self.machine(), Unary::Narrow(Lane::I32), stored);
         self.extended[value] = stored.into();
         value
     }
@@ -167,10 +170,10 @@ impl<'b> Body<'b> {
             Some(wide) if extension == self.int32_extension => wide,
             _ => match extension {
                 Int32Extension::Zero => {
-                    emitted_words::unary(self, Unary::ZeroExtend(Lane::I64), value)
+                    emitted_words::unary(self.machine(), Unary::ZeroExtend(Lane::I64), value)
                 }
                 Int32Extension::Sign => {
-                    emitted_words::unary(self, Unary::SignExtend(Lane::I64), value)
+                    emitted_words::unary(self.machine(), Unary::SignExtend(Lane::I64), value)
                 }
             },
         }
@@ -200,15 +203,15 @@ impl<'b> Body<'b> {
         use quench_runtime::staged::machine::Unary;
         let other = counterpart(ty);
         let converted = emitted_words::unary(
-            self,
+            self.machine(),
             Unary::Bitcast(emit_machine::of_in_lane(scalar_ir(other))),
             value,
         );
         let stored = self.view_value(ty, value);
         let converted = self.view_value(other, converted);
         let variables = self.views(register);
-        write_var(self, variables[view(ty)], stored);
-        write_var(self, variables[view(other)], converted);
+        self.builder.def_var(variables[view(ty)], stored);
+        self.builder.def_var(variables[view(other)], converted);
     }
 
     #[quench_macros::test_visible]

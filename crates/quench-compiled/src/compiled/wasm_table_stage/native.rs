@@ -3,9 +3,6 @@
 
 use super::*;
 use crate::compiled::CONTEXT_INSTANCE;
-use crate::compiled::emit_machine::raw_wasm_stages::{
-    add_block_param, block_param, cold_block, fresh_block,
-};
 
 impl Emitter<'_, '_> {
     /// The native calls of the row: when it holds the `expected` id, a call of its function in
@@ -28,8 +25,13 @@ impl Emitter<'_, '_> {
         let (address, id) = self.row_address(words, row, checked);
         let wanted = self.constant(Width::I32, expected.word() as i64);
         let same_signature = self.operate(Binary::Equal, Width::I32, id, wanted);
-        let (resolve, local, foreign) = (fresh_block(self), fresh_block(self), fresh_block(self));
-        wasm_table_rules::branch(self, same_signature, (resolve, &[]), (slow, &[]));
+        let builder = &mut self.body.core.builder;
+        let (resolve, local, foreign) = (
+            builder.create_block(),
+            builder.create_block(),
+            builder.create_block(),
+        );
+        wasm_table_rules::branch(self.machine(), same_signature, (resolve, &[]), (slow, &[]));
         self.enter(resolve);
         let body = self.present_body(address, TableTarget::BODY, slow);
         self.native_instance_call(
@@ -59,7 +61,7 @@ impl Emitter<'_, '_> {
         // The running instance is read at each use, like `table_words`: not a value living across the
         // loop's calls.
         let instance = wasm_table_rules::select_instance(
-            self,
+            self.machine(),
             flags,
             address,
             context,
@@ -96,7 +98,7 @@ impl Emitter<'_, '_> {
     ) -> (ir::Value, ir::Value) {
         match checked {
             Some(checked) => (checked.address, checked.id),
-            None => wasm_table_rules::row_and_signature(self, MemFlagsData::trusted(), words, row),
+            None => wasm_table_rules::row_and_signature(self.machine(), MemFlagsData::trusted(), words, row),
         }
     }
 
@@ -128,7 +130,7 @@ impl Emitter<'_, '_> {
             let length = self.passed_length();
             let (status, bits) =
                 self.call_body_values(body, signature, &arguments, (self.base, length));
-            wasm_table_rules::jump(self, done, &[status, bits]);
+            wasm_table_rules::jump(self.machine(), done, &[status, bits]);
         }
     }
 
@@ -142,19 +144,22 @@ impl Emitter<'_, '_> {
         signature: &quench_runtime::WasmSignature,
         (slow, done): (ir::Block, ir::Block),
     ) {
-        cold_block(self, foreign);
+        self.body.core.builder.set_cold_block(foreign);
         self.enter(foreign);
         let flags = MemFlagsData::trusted();
-        let entry = wasm_table_rules::load_word(self, Width::I32, flags, address, TableTarget::ENTRY);
+        let entry = wasm_table_rules::load_word(self.machine(), Width::I32, flags, address, TableTarget::ENTRY);
         let entry = self.convert(Conversion::ExtendI32Unsigned, entry);
         let buffers = self.spill_arguments(instruction, signature);
-        let switched = fresh_block(self);
-        add_block_param(self, switched, types::I64);
+        let switched = self.body.core.builder.create_block();
+        self.body
+            .core
+            .builder
+            .append_block_param(switched, types::I64);
         self.foreign_call(instance, entry, signature, buffers, (slow, switched));
-        cold_block(self, switched);
+        self.body.core.builder.set_cold_block(switched);
         self.enter(switched);
-        let status = block_param(self, switched, 0);
+        let status = self.body.core.builder.block_params(switched)[0];
         let bits = self.result_bits(signature, buffers.1);
-        wasm_table_rules::jump(self, done, &[status, bits]);
+        wasm_table_rules::jump(self.machine(), done, &[status, bits]);
     }
 }

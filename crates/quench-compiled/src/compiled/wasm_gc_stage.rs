@@ -14,7 +14,6 @@
 
 use super::wasm_stage::infallible;
 use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
-use crate::compiled::emit_machine::raw_wasm_stages::{cold_block, fresh_block};
 use quench_runtime::staged::emitted_words;
 #[path = "wasm_gc_stage/helpers.rs"]
 mod helpers;
@@ -77,7 +76,7 @@ impl WasmGc for Emitter<'_, '_> {
     fn is_object(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcIsObject,
             &[context, reference],
         )
@@ -86,7 +85,7 @@ impl WasmGc for Emitter<'_, '_> {
     fn field_slot(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot,
             &[context, reference, index],
         )
@@ -125,7 +124,7 @@ impl WasmGc for Emitter<'_, '_> {
     fn field_slot_for_write(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldSlotForWrite,
             &[context, reference, index],
         )
@@ -134,7 +133,7 @@ impl WasmGc for Emitter<'_, '_> {
     fn field_count(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldCount,
             &[context, reference],
         )
@@ -143,13 +142,13 @@ impl WasmGc for Emitter<'_, '_> {
     /// One load of the field's storage, zero-extended to the word: the field's static type says
     /// what the bits are, so no callout, box or tag test stands between the slot and the value.
     fn read_slot(&mut self, slot: ir::Value, field: GcField) -> ir::Value {
-        rules::read_field(self, field_lane(field), MemFlagsData::trusted(), slot)
+        rules::read_field(self.machine(), field_lane(field), MemFlagsData::trusted(), slot)
     }
 
     /// One store of the word's low bits to the field's storage.
     fn write_slot(&mut self, slot: ir::Value, field: GcField, value: ir::Value) {
         rules::write_field(
-            self,
+            self.machine(),
             field_lane(field),
             MemFlagsData::trusted(),
             value,
@@ -160,7 +159,7 @@ impl WasmGc for Emitter<'_, '_> {
     fn array_mutable(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcArrayMutable,
             &[context, reference],
         )
@@ -169,7 +168,7 @@ impl WasmGc for Emitter<'_, '_> {
     fn storage_admits(&mut self, source: ir::Value, destination: ir::Value) -> ir::Value {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcStorageAdmits,
             &[context, source, destination],
         )
@@ -183,7 +182,7 @@ impl WasmGc for Emitter<'_, '_> {
     ) -> ir::Value {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldsExceed,
             &[context, reference, index, extent],
         )
@@ -198,7 +197,7 @@ impl WasmGc for Emitter<'_, '_> {
     ) {
         let context = self.body.core.context;
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcFillFields,
             &[context, reference, index, extent, value],
         );
@@ -215,7 +214,7 @@ impl WasmGc for Emitter<'_, '_> {
         let context = self.body.core.context;
         let arguments = [context, destination, output, source, input, extent];
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcCopyFields,
             &arguments,
         );
@@ -232,7 +231,7 @@ impl WasmGc for Emitter<'_, '_> {
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(target.tag()));
         rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcAdmits,
             &[context, reference, tag],
         )
@@ -242,20 +241,23 @@ impl WasmGc for Emitter<'_, '_> {
     /// callout's validation error and propagates it, as a failing callout does.
     fn reject_when(&mut self, flag: ir::Value, reason: &'static str) -> Result<(), Infallible> {
         let context = self.body.core.context;
-        let (reject, next) = (fresh_block(self), fresh_block(self));
-        cold_block(self, reject);
-        rules::branch_if(self, flag, (reject, &[]), (next, &[]));
-        rules::enter(self, reject);
+        let (reject, next) = (
+            self.body.core.builder.create_block(),
+            self.body.core.builder.create_block(),
+        );
+        self.body.core.builder.set_cold_block(reject);
+        rules::branch_if(self.machine(), flag, (reject, &[]), (next, &[]));
+        rules::enter(self.machine(), reject);
         let message = self.constant(Width::I64, reason.as_ptr() as usize as i64);
         let length = self.constant(Width::I64, reason.len() as i64);
         let status = rules::call_leaf(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::GcReject,
             &[context, message, length],
         );
         self.propagate(status);
-        rules::goto(self, next, &[]);
-        rules::enter(self, next);
+        rules::goto(self.machine(), next, &[]);
+        rules::enter(self.machine(), next);
         Ok(())
     }
 }
@@ -265,7 +267,7 @@ impl Emitter<'_, '_> {
     fn gc_record_base(&mut self) -> ir::Value {
         let context = self.body.core.context;
         emitted_words::load(
-            self,
+            self.machine(),
             Lane::I64,
             MemFlagsData::trusted(),
             context,
@@ -292,7 +294,7 @@ impl Emitter<'_, '_> {
         let record = self.operate(Binary::Add, Width::I64, base, offset);
         let payload_offset = NATIVE_WASM_GC_LAYOUT.payload_offset as i32;
         emitted_words::load(
-            self,
+            self.machine(),
             Lane::I64,
             MemFlagsData::trusted(),
             record,
@@ -309,15 +311,15 @@ impl Emitter<'_, '_> {
         index: ir::Value,
         field: GcField,
     ) -> ir::Value {
-        let length = emitted_words::load(self, Lane::I64, MemFlagsData::trusted(), payload, 0);
-        let within = emitted_words::compare(self, Relation::UnsignedLess, index, length);
+        let length = emitted_words::load(self.machine(), Lane::I64, MemFlagsData::trusted(), payload, 0);
+        let within = emitted_words::compare(self.machine(), Relation::UnsignedLess, index, length);
         let element_size = self.constant(Width::I64, field.size() as i64);
         let scaled = self.operate(Binary::Multiply, Width::I64, index, element_size);
         let first = self.constant(Width::I64, ARRAY_LENGTH_BYTES as i64);
         let elements = self.operate(Binary::Add, Width::I64, payload, first);
         let element = self.operate(Binary::Add, Width::I64, elements, scaled);
         let absent = self.constant(Width::I64, 0);
-        emitted_words::select(self, within, element, absent)
+        emitted_words::select(self.machine(), within, element, absent)
     }
 }
 

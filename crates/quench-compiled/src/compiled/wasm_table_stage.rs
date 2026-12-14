@@ -15,9 +15,6 @@ use super::{
     CallContext, Emitter, Kind, Slot, Vm, invariant,
 };
 use cranelift_codegen::ir::{self, MemFlagsData, types};
-use crate::compiled::emit_machine::raw_wasm_stages::{
-    add_block_param, block_param, cold_block, enter_sealed, fresh_block,
-};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
@@ -84,7 +81,8 @@ impl Emitter<'_, '_> {
 
     /// Makes `block` the current one: the code that follows is its own.
     pub fn enter(&mut self, block: ir::Block) {
-        enter_sealed(self, block);
+        self.body.core.builder.switch_to_block(block);
+        self.body.core.builder.seal_block(block);
     }
 
     /// The address of the published words of the table at binding `table`: the instance's table
@@ -97,7 +95,7 @@ impl Emitter<'_, '_> {
     fn table_words(&mut self, table: u32) -> ir::Value {
         let context = self.body.core.context;
         let offset = (table as usize * size_of::<*const TableWords>()) as i32;
-        wasm_table_rules::table_words(self, MemFlagsData::trusted(), context, CONTEXT_TABLE_WORDS, offset)
+        wasm_table_rules::table_words(self.machine(), MemFlagsData::trusted(), context, CONTEXT_TABLE_WORDS, offset)
     }
 
     /// Lowers the target of an indirect call: the staged rule over the table, whose result,
@@ -131,12 +129,12 @@ impl Emitter<'_, '_> {
 impl WasmTable for Emitter<'_, '_> {
     fn table_range_exceeds(&mut self, index: ir::Value, extent: ir::Value) -> ir::Value {
         let words = self.site().words;
-        wasm_table_rules::table_range_exceeds(self, MemFlagsData::trusted(), words, index, extent)
+        wasm_table_rules::table_range_exceeds(self.machine(), MemFlagsData::trusted(), words, index, extent)
     }
 
     fn element_signature(&mut self, index: ir::Value) -> ir::Value {
         let words = self.site().words;
-        let (row, id) = wasm_table_rules::row_and_signature(self, MemFlagsData::trusted(), words, index);
+        let (row, id) = wasm_table_rules::row_and_signature(self.machine(), MemFlagsData::trusted(), words, index);
         self.checked_row = Some(CheckedRow {
             block: None,
             index,
@@ -171,7 +169,7 @@ impl WasmTable for Emitter<'_, '_> {
         let context = self.body.core.context;
         let target = crate::compiled::slow_paths::EngineSlowPath::TableAccepts;
         infallible(wasm_table_rules::signature_mismatch(
-            self,
+            self.machine(),
             target,
             context,
             (i64::from(site.table), i64::from(site.signature_index)),
@@ -190,12 +188,13 @@ impl WasmTable for Emitter<'_, '_> {
         otherwise: impl FnOnce(&mut Self) -> Result<ir::Value, Self::Exit>,
     ) -> Result<ir::Value, Self::Exit> {
         let equal = self.operate(Binary::Equal, Width::I64, signature, expected);
-        let (relate, join) = (fresh_block(self), fresh_block(self));
-        wasm_table_rules::branch(self, equal, (join, &[]), (relate, &[]));
-        cold_block(self, relate);
+        let builder = &mut self.body.core.builder;
+        let (relate, join) = (builder.create_block(), builder.create_block());
+        wasm_table_rules::branch(self.machine(), equal, (join, &[]), (relate, &[]));
+        self.body.core.builder.set_cold_block(relate);
         self.enter(relate);
         otherwise(self)?;
-        wasm_table_rules::jump(self, join, &[]);
+        wasm_table_rules::jump(self.machine(), join, &[]);
         self.enter(join);
         Ok(self.constant(Width::I32, 1))
     }
@@ -256,7 +255,10 @@ impl Emitter<'_, '_> {
         done: ir::Block,
     ) {
         self.enter(done);
-        let (status, bits) = (block_param(self, done, 0), block_param(self, done, 1));
+        let (status, bits) = (
+            self.body.core.builder.block_params(done)[0],
+            self.body.core.builder.block_params(done)[1],
+        );
         self.propagate(status);
         self.take_result(instruction, signature, bits);
         self.return_if_tail(instruction);
@@ -279,9 +281,10 @@ impl Emitter<'_, '_> {
     /// bits: the native call hands both on in registers, and only the cold paths spill the
     /// arguments and read the result from memory.
     fn call_exits(&mut self) -> (ir::Block, ir::Block) {
-        let (slow, done) = (fresh_block(self), fresh_block(self));
-        add_block_param(self, done, types::I64);
-        add_block_param(self, done, types::I64);
+        let builder = &mut self.body.core.builder;
+        let (slow, done) = (builder.create_block(), builder.create_block());
+        builder.append_block_param(done, types::I64);
+        builder.append_block_param(done, types::I64);
         (slow, done)
     }
 
@@ -296,12 +299,12 @@ impl Emitter<'_, '_> {
         signature: &quench_runtime::WasmSignature,
         (slow, done): (ir::Block, ir::Block),
     ) {
-        cold_block(self, slow);
+        self.body.core.builder.set_cold_block(slow);
         self.enter(slow);
         let (args, out) = self.spill_arguments(instruction, signature);
         let status = self.call_through_vm(pc, table, signature_index, row, (args, out));
         let bits = self.result_bits(signature, out);
-        wasm_table_rules::jump(self, done, &[status, bits]);
+        wasm_table_rules::jump(self.machine(), done, &[status, bits]);
     }
 }
 

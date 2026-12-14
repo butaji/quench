@@ -68,7 +68,7 @@ impl Definer<'_, '_, '_> {
                 .get(usize::from(parameter))
                 .ok_or("a parameter its call does not pass")?;
             let value = self.operand(Operand::register(*argument), rep, before)?;
-            debug_assert_eq!(self.builder.func.dfg.value_type(value), ty);
+            debug_assert_eq!(self.builder.func().dfg.value_type(value), ty);
             passed.push(value);
         }
         let abi = self.module.abi(&signature);
@@ -125,6 +125,8 @@ impl Definer<'_, '_, '_> {
 
     /// The function reference of declaration `declared` with signature `abi`, in the function being defined.
     pub(super) fn import(&mut self, declared: u32, abi: ir::Signature) -> ir::FuncRef {
-        code::import_user_function(self.builder, abi, NATIVE_FUNCTION_NAMESPACE, declared)
+        let signature = self.builder.import_signature(abi);
+        self.builder
+            .import_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, declared), signature)
     }
 }
