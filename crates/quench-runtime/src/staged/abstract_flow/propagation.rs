@@ -1,6 +1,6 @@
 //! Propagate the staged rows' frames along the shared block graph.
 use super::{AbstractFrame, Flow};
-use crate::dataflow::{Dataflow, widens_at};
+use crate::dataflow::Dataflow;
 
 impl Dataflow for Flow<'_> {
     type State = AbstractFrame;
@@ -30,17 +30,7 @@ impl Dataflow for Flow<'_> {
         into: &mut AbstractFrame,
     ) -> bool {
         let back = self.edges(from)[index] <= from;
-        // Only a growth past `WIDENING_ROUNDS` widens, so only then is the frame before it kept.
-        let widens = back && widens_at(into.rounds + 1);
-        let before = widens.then(|| into.slots.clone());
-        let grew = self.join(into, &self.sent[from][index]);
-        if grew {
-            into.rounds += 1;
-            if let Some(before) = before {
-                into.widen(&before);
-            }
-        }
-        grew
+        into.join_round(&mut self.stage.borrow_mut(), &self.sent[from][index], back)
     }
     fn transfer(&mut self, block: usize, state: &AbstractFrame) -> AbstractFrame {
         let mut frame = state.clone();

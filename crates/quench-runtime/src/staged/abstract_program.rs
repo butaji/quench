@@ -15,7 +15,6 @@ use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
-use crate::dataflow::widens_at;
 use std::collections::HashMap;
 
 use crate::typed_ir::Type;
@@ -245,15 +244,7 @@ impl Calls {
     pub(super) fn enter(&mut self, stage: &mut Abstract, callee: u32, frame: AbstractFrame) {
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
-            Some(known) => {
-                let before = known.slots.clone();
-                let grew = known.join(stage, &frame);
-                known.rounds += u32::from(grew);
-                if widens_at(known.rounds) {
-                    known.widen(&before);
-                }
-                grew
-            }
+            Some(known) => known.join_round(stage, &frame, true),
             slot => {
                 *slot = Some(frame);
                 true
