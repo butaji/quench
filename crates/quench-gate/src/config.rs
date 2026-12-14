@@ -16,7 +16,6 @@ const DEFAULT_TARGET: &str = "target";
 const QUICK_FLAG: &str = "--quick";
 const RECORD_FLAG: &str = "--record";
 const JOBS_FLAG: &str = "--jobs";
-const PASSED_FLAG: &str = "--passed";
 const ONLY_FLAG: &str = "--only";
 const STRICT_FLAG: &str = "--strict";
 const SUITES_FLAG: &str = "--suites";
@@ -35,8 +34,6 @@ pub struct Config {
     pub quick: bool,
     /// Write ratchet entries that have no value yet (a recorded value is never changed).
     pub record: bool,
-    /// Only answer whether the checked-out tree has a full pass record.
-    pub passed: bool,
     /// Run only the named step (`--only ir-budget`, or a bare name such as `aot`), on the binaries already built.
     pub only: Option<String>,
     /// Hold the AOT step to its absolute targets, not only to its ratchets (`--strict`).
@@ -67,7 +64,6 @@ impl Config {
             jobs,
             quick: false,
             record: false,
-            passed: false,
             only: None,
             strict: false,
             suites: false,
@@ -88,7 +84,6 @@ impl Config {
         match arg {
             QUICK_FLAG => self.quick = true,
             RECORD_FLAG => self.record = true,
-            PASSED_FLAG => self.passed = true,
             STRICT_FLAG => self.strict = true,
             SUITES_FLAG => self.suites = true,
             FUNCTIONS_FLAG => self.functions = true,
@@ -126,7 +121,7 @@ impl Config {
             }
             other => {
                 return Err(format!(
-                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{FUNCTIONS_FLAG}] [{JETSTREAM_FLAG} DIR]"
+                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{FUNCTIONS_FLAG}] [{JETSTREAM_FLAG} DIR]"
                 ));
             }
         }
