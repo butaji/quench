@@ -120,6 +120,7 @@ pub(super) fn enter_resolved<FORM: CallForm>(
         return Some(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
     }
     if let Some(resumed) = enter_body_of_target(cx, r, ip, i, target, (passed, argc, this)) {
+        count_lane_entry(vm, target);
         return Some(resumed);
     }
     if !FORM::PLAIN {
@@ -127,7 +128,15 @@ pub(super) fn enter_resolved<FORM: CallForm>(
     }
     let entry = LanePlainEntry::<false, false>::new(cx, (r, ip), target, passed, (this, false));
     let (registers, base) = entry.enter(argc.min(target.params));
+    count_lane_entry(vm, target);
     Some(Resumed::At(registers, base, Carried::script(cx)))
+}
+
+/// Counts the entry the lane makes of `target`'s function, once it has entered (`ProgramStore::count_lane_entry`).
+#[inline(always)]
+fn count_lane_entry(vm: &Vm, target: &ScriptCallTarget) {
+    vm.programs
+        .count_lane_entry(target.admission.program(), target.function);
 }
 
 /// The body of `target`'s entry cell, which runs for a call that keeps its result, with the values and receiver

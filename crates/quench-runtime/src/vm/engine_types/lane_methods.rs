@@ -238,8 +238,9 @@ pub struct LaneBodyHistory {
     /// Whether its next compile is the optimizing one its quick body's entries repaid
     /// (`LaneView::optimize_body`): priced already, it compiles at its next entry.
     pub optimize: bool,
-    /// The runs its retired bodies made (`EntryCell::evidence` at each retirement): entries of the
-    /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
+    /// The completions and leaves its retired bodies made (`EntryCell::evidence` at each retirement).
+    /// Kept out of `runs(u)`: a body's leaves are its exit rate, which `retire_share` judges and an
+    /// entry count does not carry. A recompile's pricing counts these with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
 }

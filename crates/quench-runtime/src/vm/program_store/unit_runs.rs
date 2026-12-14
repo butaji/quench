@@ -2,8 +2,9 @@
 //!
 //! Each program keeps one column of run counts, indexed by unit (a function's index), and a
 //! second one of loop back edges, indexed by the loop's dense index in `loop_heads`. Counting
-//! happens at the edges that make a run: a function's activation and a loop's back edge. The tiers
-//! read the columns through `Vm::runs` and `promotion_due`; no tier keeps a count of its own.
+//! happens at the edges that make a run: a function's activation (general or lane-resolved) and a
+//! loop's view-less back edge. The tiers read the columns through `Vm::runs` and `promotion_due`;
+//! no tier keeps a count of its own.
 
 use super::*;
 use crate::vm::tier_policy::{Depth, Unit, promotion_due};
@@ -54,6 +55,19 @@ impl ProgramStore {
         self.entry(id)
             .and_then(|entry| entry.unit_runs.get(unit as usize))
             .map_or(0, bump)
+    }
+
+    /// Counts one entry of `function` of program `id` that the lane makes through a resolved
+    /// target. A lane-served entry is an entry too, so it counts as `Vm::count_activation` counts
+    /// a general one: the root's runs are counted at its closure, and a Wasm function's by its tier.
+    pub fn count_lane_entry(&self, id: ProgramId, function: u32) {
+        let counted = function != crate::vm::ROOT_FUNCTION_ID
+            && self.residual(id).is_some_and(|code| {
+                code.kind != crate::bytecode::ProgramKind::Wasm
+            });
+        if counted {
+            self.count_run(id, function);
+        }
     }
 
     /// Counts one back edge of the loop headed at `header` in `function` of program `id`, and
