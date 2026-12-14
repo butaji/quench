@@ -114,6 +114,21 @@ pub(super) struct FieldSite {
     pc: usize,
 }
 
+impl FieldSite {
+    /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
+    /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
+    pub(super) fn publish_shape(self, shape: u32) -> bool {
+        // SAFETY: the context's VM outlives the lane run.
+        let vm = unsafe { &*(*self.cx).vm };
+        let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(self.cx));
+        let Some(specialization) = edge.observe(self.pc, Dep::shape(shape), SiteFact::Shape(shape), Observed::Shape(shape))
+        else {
+            return false;
+        };
+        vm.specializations().borrow_mut().publish_fact(&specialization)
+    }
+}
+
 /// The field site of the record at `ip` of the running lane's function (`cx`): its pc from the view's first record.
 pub(super) fn field_site_at(cx: *mut LaneContext, ip: Ip) -> FieldSite {
     // SAFETY: `ip` is a record of the view `base` begins (the running lane's: a row reads `base` before any native

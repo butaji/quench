@@ -75,7 +75,8 @@ impl ProgramStore {
         }
     }
 
-    /// Clears every lane view's field hints across all programs (`LaneView::clear_field_hints`).
+    /// Clears every lane view's field hints across all programs (`LaneView::clear_field_hints`). The registry now also
+    /// holds the store sites' facts (`Specializations::publish_fact`); retiring those with requickening is the next slice.
     pub(in crate::vm) fn clear_field_hints(&self) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {

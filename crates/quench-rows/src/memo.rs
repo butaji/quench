@@ -128,6 +128,14 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
         self.entries.remove(&key).map(Entry::into_residual)
     }
 
+    /// Removes the live entry of `key` and returns it, so the caller frees its frame (`Dependencies::release`) when no
+    /// change retired it: a key's entry is replaced by removing it, then inserting the new one.
+    pub fn remove(&mut self, key: &K) -> Option<Entry<Live, R>> {
+        let entry = self.entries.remove(key)?;
+        self.frames.remove(&entry.frame());
+        Some(entry)
+    }
+
     /// The bytes of the entries and the frame index: the memo's footprint.
     pub fn memory_bytes(&self) -> usize {
         self.entries.capacity() * size_of::<(K, Entry<Live, R>)>() + self.frames.capacity() * size_of::<(FrameId, K)>()

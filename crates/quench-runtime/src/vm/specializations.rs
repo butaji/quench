@@ -6,7 +6,7 @@
 
 use crate::vm::engine_types::LaneRow;
 use quench_rows::admission::{Admission, CodeBudget};
-use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan};
+use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, publish};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
@@ -37,6 +37,8 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 #[derive(Default)]
 pub struct Specializations {
     installed: Memo<Key, LaneRow>,
+    /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry.
+    facts: Memo<Site, SiteFact>,
 }
 
 impl Specializations {
@@ -73,12 +75,29 @@ impl Specializations {
         })
     }
 
-    /// Retires every installed row and every published code resting on `change`'s dependency, which advances once in
-    /// the one registry: the frames the engine requickens generic.
+    /// Publishes `specialization`'s fact as its site's entry of the facts memo, resting on its stamp, replacing the
+    /// site's previous fact (whose frame is freed). `false` where the stamp is already stale.
+    pub fn publish_fact(&mut self, specialization: &Specialization) -> bool {
+        let site = specialization.site();
+        registry(|registry| {
+            let Ok(entry) = publish(specialization.fact(), &[specialization.stamp()], registry) else {
+                return false;
+            };
+            if let Some(old) = self.facts.remove(&site) {
+                registry.release(old.frame());
+            }
+            self.facts.insert(site, entry);
+            true
+        })
+    }
+
+    /// Retires every installed row, every site fact and every published code resting on `change`'s dependency, which
+    /// advances once in the one registry: the frames the engine requickens generic.
     pub fn retire(&mut self, change: &Change) -> AffectedFrames {
         let (affected, codes) = code_readers::readers(|table| table.change(change.dependency));
         code_readers::retire_codes(codes);
         self.installed.follow(&affected);
+        self.facts.follow(&affected);
         affected
     }
 }

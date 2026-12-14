@@ -395,6 +395,8 @@ view_handler! {
                 let script: *mut LaneContext = view.memory.bytes.cast();
                 // The form the VM's own-field store left for the record (`field_store_host`).
                 if let Some(hint) = frame.stored {
+                    // The store's shape is published as the site's fact before the record keeps its hint copy.
+                    crate::dispatch_fast::quickening::field_site_at(cx, ip).publish_shape(hint.receiver);
                     set_field_hint(ip, hint);
                     // A tracked runtime's own store completes through the VM's own-field hit each time from the
                     // plain row (its layout store observes no representation): the record takes the tracked
