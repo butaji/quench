@@ -66,21 +66,7 @@ pub(crate) fn coerce_bytes_arg(
 }
 
 pub(crate) fn format_lua_float(v: f64) -> String {
-    if v.is_nan() {
-        return "nan".to_owned();
-    }
-    if v.is_infinite() {
-        return if v.is_sign_negative() { "-inf" } else { "inf" }.to_owned();
-    }
-    if v == 0.0 && v.is_sign_negative() {
-        "-0.0".to_owned()
-    } else {
-        let mut s = format!("{v}");
-        if !s.contains('.') && !s.contains('e') && !s.contains('E') {
-            s.push_str(".0");
-        }
-        s
-    }
+    quench_runtime::vm::exact_float_text(v)
 }
 
 pub(crate) fn opt_float_arg(

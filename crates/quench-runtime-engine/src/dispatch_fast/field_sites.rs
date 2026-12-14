@@ -1,6 +1,7 @@
 //! dispatch_fast: field sites.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::vm::engine_types::LeafRow;
 
 #[path = "field_sites/own_forms.rs"]
 mod own_forms;
@@ -64,18 +65,85 @@ pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
     None
 }
 
+/// Every generated row the field-site pickers return, which `project_site` finds by its image: the typed
+/// element rows of each native kind, each store opcode's plain row and one row per storage form, the
+/// nested reads of each pair of hop classes and the general reads of `this` and of a register.
+const FIELD_FORMS: &[LaneRow] = &[
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[0]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[1]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[2]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[3]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[4]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[5]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[6]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[7]),
+    lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[8]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[0]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[1]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[2]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[3]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[4]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[5]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[6]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[7]),
+    lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[8]),
+    lane_row!(generated_row; FIELD_STORE, ACC_NONE, FLAG_UNREAD),
+    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_FLAT)),
+    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_INLINE)),
+    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_EXTRAS)),
+    lane_row!(generated_row; FIELD_STORE, ACC_NONE, own_site(this_store_op(FIELD_STORE), STORE_EXTRAS_INLINE)),
+    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD),
+    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_FLAT)),
+    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_INLINE)),
+    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_EXTRAS)),
+    lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(FIELD_STORE_STRICT), STORE_EXTRAS_INLINE)),
+    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, FLAG_UNREAD),
+    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_FLAT)),
+    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_INLINE)),
+    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_EXTRAS)),
+    lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE), STORE_EXTRAS_INLINE)),
+    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD),
+    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_FLAT)),
+    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_INLINE)),
+    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_EXTRAS)),
+    lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, own_site(this_store_op(THIS_FIELD_STORE_STRICT), STORE_EXTRAS_INLINE)),
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[0][0]),
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[0][1]),
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[1][0]),
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_HOP_SITES[1][1]),
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS),
+    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER),
+];
+
+/// The field form whose image is generated row `op` at no accumulator and site fact `site`
+/// (`FIELD_FORMS`); `None` where no such form is listed.
+const fn project_site(op: u16, site: u8) -> Option<LaneRow> {
+    let mut k = 0;
+    while k < FIELD_FORMS.len() {
+        let row = FIELD_FORMS[k];
+        if let Some(LeafRow::Generated { op: row_op, acc: ACC_NONE, flag }) = row.kind().leaf()
+            && row_op == op
+            && flag == site
+        {
+            return Some(row);
+        }
+        k += 1;
+    }
+    None
+}
+
+/// The field form `project_site` projects `op` and `site` to: a picker names only listed forms.
+const fn field_form(op: u16, site: u8) -> LaneRow {
+    match project_site(op, site) {
+        Some(row) => row,
+        None => panic!("a field form of FIELD_FORMS"),
+    }
+}
+
 /// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind.
 pub(crate) const fn element_typed_row(read: bool, index: u32) -> LaneRow {
-    macro_rules! rows {
-        ($($index:literal)*) => {
-            match (read, index) {
-                $((true, $index) => lane_row!(generated_row; ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[$index]),
-                (false, $index) => lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[$index]),)*
-                _ => panic!("no native typed kind at this index"),
-            }
-        };
-    }
-    rows!(0 1 2 3 4 5 6 7 8)
+    let op = if read { ELEMENT_READ } else { ELEMENT_WRITE };
+    field_form(op, TYPED_KIND_SITES[index as usize])
 }
 
 /// The typed array kind the element record at `pc` of `view` observed, where its row is a typed
@@ -98,9 +166,11 @@ pub(crate) fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArra
 const _: [fn(&quench_runtime::vm::engine_types::LaneView, usize) -> Option<quench_runtime::tier_surface::TypedArrayKind>; 2] = [typed_element_kind, crate::compiled::lane_interface::typed_element_kind];
 
 /// Whether `kind` is the kind of a typed keyed read row (`read`) or write row, of any native kind
-/// (`element_typed_row`).
+/// (`element_typed_row`): its image is that opcode at a typed kind's site.
 pub(crate) fn is_typed_element_row(kind: RowKind, read: bool) -> bool {
-    (0..TYPED_KIND_SITES.len() as u32).any(|index| element_typed_row(read, index).kind() == kind)
+    let op = if read { ELEMENT_READ } else { ELEMENT_WRITE };
+    matches!(kind.leaf(), Some(LeafRow::Generated { op: row_op, acc: ACC_NONE, flag })
+        if row_op == op && TYPED_KIND_SITES.contains(&flag))
 }
 
 /// The opcode of the catalog's named field store of `receiver`, strict or not (`Op::field_store`),
@@ -112,21 +182,7 @@ pub(super) const fn field_store_opcode(receiver: StoreReceiver, strict: bool) ->
 /// The generated own-field store (`generated_row` of the store opcode) of a store record whose
 /// receiver and strictness `store` names.
 pub(super) const fn field_store_row(store: FieldStore) -> LaneRow {
-    field_store_row_at::<FLAG_UNREAD>(store)
-}
-
-/// `field_store_row` at site fact `FLAG`: `ADD_SITE` is the row of a store that may add its property.
-pub(super) const fn field_store_row_at<const FLAG: u8>(store: FieldStore) -> LaneRow {
-    match (store.receiver, store.strict) {
-        (StoreReceiver::Register, false) => lane_row!(generated_row; FIELD_STORE, ACC_NONE, FLAG_UNREAD),
-        (StoreReceiver::Register, true) => {
-            lane_row!(generated_row; FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD)
-        }
-        (StoreReceiver::This, false) => lane_row!(generated_row; THIS_FIELD_STORE, ACC_NONE, FLAG_UNREAD),
-        (StoreReceiver::This, true) => {
-            lane_row!(generated_row; THIS_FIELD_STORE_STRICT, ACC_NONE, FLAG_UNREAD)
-        }
-    }
+    field_form(field_store_opcode(store.receiver, store.strict), FLAG_UNREAD)
 }
 
 /// Whether store opcode `op` takes `this` as its receiver (`THIS_FIELD_STORE`, `THIS_FIELD_STORE_STRICT`).
@@ -151,29 +207,14 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
 /// (`1` untagged, `6` tagged, one instance since a store writes the same word either way), packed inline
 /// values' or the run behind extras (`7`). Narrow runs have none: their stores stay plain.
 pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow> {
-    match form {
-        PLAIN_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_FLAT))
-        } else {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_FLAT))
-        }),
-        INLINE_FORM_INDEX => Some(if const { this_store_op(OP) } {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_INLINE))
-        } else {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_INLINE))
-        }),
-        EXTRAS_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_EXTRAS))
-        } else {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_EXTRAS))
-        }),
-        HINTED_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_EXTRAS_INLINE))
-        } else {
-            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_EXTRAS_INLINE))
-        }),
-        _ => None,
-    }
+    let fact = match form {
+        PLAIN_TAGGED_FORM_INDEX => STORE_FLAT,
+        INLINE_FORM_INDEX => STORE_INLINE,
+        EXTRAS_TAGGED_FORM_INDEX => STORE_EXTRAS,
+        HINTED_TAGGED_FORM_INDEX => STORE_EXTRAS_INLINE,
+        _ => return None,
+    };
+    project_site(OP, own_site(this_store_op(OP), fact))
 }
 
 /// Requickens the plain own-field store of `script`'s record at `ip` to the instance of its hint's storage
@@ -269,19 +310,15 @@ pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
     }
 }
 
+/// The site of a nested read whose hops are the classes `[first][second]` (`nested_hop_class`).
+const NESTED_HOP_SITES: [[u8; NESTED_HOP_CLASSES]; NESTED_HOP_CLASSES] = [
+    [NESTED_FLAT_FLAT, NESTED_FLAT_INLINE],
+    [NESTED_INLINE_FLAT, NESTED_INLINE_INLINE],
+];
+
 /// The formed nested row of the classes `first` and `second` (`nested_hop_class`).
 pub(super) fn nested_formed_handler(first: usize, second: usize) -> LaneRow {
-    macro_rules! row {
-        ($site:expr) => {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site)
-        };
-    }
-    [
-        row!(NESTED_FLAT_FLAT),
-        row!(NESTED_FLAT_INLINE),
-        row!(NESTED_INLINE_FLAT),
-        row!(NESTED_INLINE_INLINE),
-    ][first * NESTED_HOP_CLASSES + second]
+    field_form(FIELD_LEAF_READ, NESTED_HOP_SITES[first][second])
 }
 
 pub(crate) const fn general_site(site: u8) -> bool {
@@ -292,12 +329,12 @@ pub(crate) const fn general_site(site: u8) -> bool {
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
 pub(super) fn general_handler(base: u16) -> LaneRow {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
+        field_form(FIELD_LEAF_READ, GENERAL_THIS)
     } else if quench_runtime::bytecode::FieldBase(base)
         .register_index()
         .is_some()
     {
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
+        field_form(FIELD_LEAF_READ, GENERAL_REGISTER)
     } else {
         lane_row!(general_step_in_lane)
     }
