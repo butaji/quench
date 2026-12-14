@@ -5,25 +5,27 @@ use super::*;
 use quench_runtime::staged::wasm_instance::binding_get;
 use quench_runtime::vm::wasm_global::InstanceBindings;
 
-lane_handler! {
+/// The instance binding's memory view, carried on from the record; `None` where the lane exits.
+fn instance_binding_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
+    let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
+    let quench_runtime::staged::Step::Value(value) =
+        quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
+    else {
+        return None;
+    };
+    let memory = resolve_memory(cx, Value::from_bits(value));
+    unsafe { (*cx).memory = memory };
+    Some(Resumed::At(r, following(ip), Carried { memory, ..view }))
+}
+
+miss_projection! { @lane
     /// The instance-binding row of the function's memory register (`step_instance_binding_of`),
     /// then the install of the bound memory's view: the carried view and the lane context's memory
     /// follow the binding the row wrote.
-    pub(crate) fn lane_instance_binding_memory<>(cx, r, ip, i, view) {
-        let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
-        let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-        let quench_runtime::staged::Step::Value(value) =
-            quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
-        else {
-            return exit(cx, LaneExit::At((ip) as usize));
-        };
-        let memory = resolve_memory(cx, Value::from_bits(value));
-        unsafe { (*cx).memory = memory };
-        let view = Carried { memory, ..view };
-        next!(cx, r, following(ip), view)
-    }
+    pub(crate) fn lane_instance_binding_memory<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = instance_binding_step(cx, r, ip, i, view), else exit; resume resumed ]
 }
-
 /// The global bound in `binding` as its register encoding (`Vm::wasm_global_load`, the staged
 /// rule), for the instance-state row of the lane context `context` (`WasmGlobals`). Anything but a
 /// global binding answers `None`, which leaves the row to its general step.

@@ -455,26 +455,28 @@ impl WasmActivation for LaneCall<'_> {
     }
 }
 
-lane_handler! {
-    /// A Wasm call to a function of the same program, through the one call step.
-    fn lane_call_known<>(cx, r, ip, i, view) {
-        let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-        match quench_runtime::staged::wasm_invoke::step_call_known_of(&mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a) {
-            Some(resumed) => resume!(cx, resumed),
-            None => return exit(cx, LaneExit::At((ip) as usize)),
-        }
-    }
+/// The call of a known function of the program, or `None` where the lane leaves.
+fn call_known_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
+    quench_runtime::staged::wasm_invoke::step_call_known_of(&mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
 }
 
-lane_handler! {
+/// The reference call of a function of the running program, or `None` where the lane leaves.
+fn call_reference_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+    let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
+    quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
+}
+
+miss_projection! { @lane
+    /// A Wasm call to a function of the same program, through the one call step.
+    fn lane_call_known<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = call_known_step(cx, r, ip, i, view), else exit; resume resumed ]
+}
+
+miss_projection! { @lane
     /// A Wasm reference call (`call_ref`, or `call_indirect` past its target check) of a
     /// function of the running program and instance, entered as `lane_call_known` enters its
     /// callee. Validation proved the callee's type. Any other callee leaves for the general loop.
-    fn lane_call_wasm_reference<>(cx, r, ip, i, view) {
-        let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-        match quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a) {
-            Some(resumed) => resume!(cx, resumed),
-            None => return exit(cx, LaneExit::At((ip) as usize)),
-        }
-    }
+    fn lane_call_wasm_reference<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = call_reference_step(cx, r, ip, i, view), else exit; resume resumed ]
 }

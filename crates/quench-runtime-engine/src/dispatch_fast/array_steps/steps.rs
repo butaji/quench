@@ -189,17 +189,20 @@ pub(super) fn push_array_step_in_lane(
     })
 }
 
-script_handler! {
+/// The innermost step's completion for its callback's return.
+fn array_step_returned_step(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Resumed {
+    let mut call = LaneCallbackReturned::innermost(cx);
+    step_callback_returned_of(&mut Concrete::new(std::ptr::null()), &mut call, r.get(i.a).to_bits(), ())
+}
+
+miss_projection! {
     /// `steps[1]` of the return trampoline (`CallbackTrampoline`): an in-lane array step's
     /// callback, a plain activation, returned. Its plain return popped its header, released its
     /// window and wrote its value to the trampoline's result register; the innermost step takes
     /// it (`array_step_returned_in_lane`).
-    pub(crate) fn array_step_returned<>(cx, r, ip, i, view) {
-        let mut call = LaneCallbackReturned::innermost(cx);
-        resume!(cx, step_callback_returned_of(&mut Concrete::new(std::ptr::null()), &mut call, r.get(i.a).to_bits(), ()))
-    }
+    pub(crate) fn array_step_returned<>(cx, r, ip, i, view)
+        chain [ resume array_step_returned_step(cx, r, i) ]
 }
-
 /// The innermost array step whose plain callback returned (`array_step_returned`), as the staged step
 /// reads it (`step_callback_returned_of`): the step applies the result (`apply_step_value_in_lane`: a
 /// map's element stored, a filter's kept, a reducer's accumulator, a find's answer), pushes the
