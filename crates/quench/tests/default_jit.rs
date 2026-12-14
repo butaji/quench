@@ -3,21 +3,36 @@ use std::process::Command;
 
 const HOT_LOOP: &str = "function f(n){let s=0;for(let i=0;i<n;i++)s=(s+i)|0;return s} for(let k=0;k<200;k++)f(100000);";
 
-/// The compiles the run's JIT statistics report: function compiles and loop-region compiles.
-fn compiles(arguments: &[&str]) -> u64 {
-    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .args(arguments)
-        .args(["-e", HOT_LOOP])
+/// Missing counters are not evidence that a tier stayed idle.
+fn traced(command: &mut Command) -> (Vec<u8>, String) {
+    let output = command
         .env("QUENCH_TRACE", "js-jit")
         .env_remove("NODE_OPTIONS")
         .output()
         .expect("run quench");
+    let trace = String::from_utf8(output.stderr).expect("UTF-8 trace");
+    assert!(output.status.success(), "{command:?} failed\n{trace}");
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        trace
+            .lines()
+            .any(|line| line.starts_with("QUENCH_TIER_EVENTS ")),
+        "missing tier events for {command:?}\n{trace}"
     );
-    String::from_utf8_lossy(&output.stderr)
+    (output.stdout, trace)
+}
+
+fn hot_trace(arguments: &[&str]) -> String {
+    traced(
+        Command::new(env!("CARGO_BIN_EXE_quench"))
+            .args(arguments)
+            .args(["-e", HOT_LOOP]),
+    )
+    .1
+}
+
+/// Function and loop-region compiles reported by the hot loop.
+fn compiles(arguments: &[&str]) -> u64 {
+    hot_trace(arguments)
         .lines()
         .filter_map(|line| line.strip_prefix("QUENCH_JS_JIT_STATS "))
         .map(|json| count_after(json, "\"compile_successes\":"))
@@ -129,19 +144,8 @@ fn b_jit_exits_leave_the_interpreters_state() {
 
 /// The function-level compile attempts (before each function's `osr` section) and the loop-region runs of a run's statistics.
 fn function_attempts_and_region_runs(flag: &str) -> (u64, u64) {
-    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .args([flag, "-e", HOT_LOOP])
-        .env("QUENCH_TRACE", "js-jit")
-        .env_remove("NODE_OPTIONS")
-        .output()
-        .expect("run quench");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let (mut attempts, mut runs) = (0, 0);
-    for json in String::from_utf8_lossy(&output.stderr)
+    for json in hot_trace(&[flag])
         .lines()
         .filter_map(|line| line.strip_prefix("QUENCH_JS_JIT_STATS "))
     {
@@ -169,15 +173,11 @@ fn b_jit_compiles_no_function_and_runs_base_regions() {
 fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/osr_transitions.js");
-    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg(flag)
-        .arg(path)
-        .env("QUENCH_TRACE", "js-jit")
-        .env_remove("NODE_OPTIONS")
-        .output()
-        .expect("run quench");
-    let trace = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{flag}: {trace}");
+    let (stdout, trace) = traced(
+        Command::new(env!("CARGO_BIN_EXE_quench"))
+            .arg(flag)
+            .arg(path),
+    );
     let mut counts = [0; 4];
     let keys = ["published", "entered", "osr_entered", "osr_left"];
     for json in trace
@@ -188,7 +188,7 @@ fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
             *count += count_after(json, &format!("\"{key}\":"));
         }
     }
-    (output.stdout, counts)
+    (stdout, counts)
 }
 
 /// Stencil regions and published function bodies must preserve the interpreter's
