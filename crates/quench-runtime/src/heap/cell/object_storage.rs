@@ -361,7 +361,7 @@ impl Object {
     ) {
         // A cached slot past the inline values is a caller bug, not a reason to panic here.
         if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, elements, slot, value) {
-            self.set_inline_property_wide(extras, slot, value);
+            self.set_inline_property_wide(extras, elements, slot, value);
         }
     }
 

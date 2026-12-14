@@ -49,39 +49,43 @@ fn assert_shared_array_census(heap: &Heap, payload_bytes: usize, header_bytes: u
 #[test]
 fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     let mut heap = Heap::new();
-    let empty_direct = heap.alloc_new_array(plain_object(), ArrayElements::new());
+    let empty_direct = heap.alloc_fresh_array(Value::NULL, ArrayElements::new());
     assert_empty_array_census(&heap);
 
-    let source = ArrayElements::from([Value::integer(1), Value::integer(2), Value::integer(3)]);
-    let source_payload_bytes = source.capacity() * size_of::<Value>();
-    let header_bytes = source.allocated_bytes() - source_payload_bytes;
-    let direct = heap.alloc_new_array(plain_object(), source.clone());
+    let source = ArrayElements::from_slice(
+        heap.element_arena_mut(),
+        &[Value::integer(1), Value::integer(2), Value::integer(3)],
+    );
+    let source_payload_bytes = source.capacity(heap.element_arena()) * size_of::<Value>();
+    let header_bytes = source.allocated_bytes(heap.element_arena()) - source_payload_bytes;
+    let direct = share_array(&mut heap, &source);
     assert!(direct.direct_array_index().is_some());
     assert_shared_array_census(&heap, source_payload_bytes, header_bytes);
 
     // A double has no narrow form, so the collection below keeps the grown backing wide.
-    heap.array_elements_mut(direct)
-        .unwrap()
-        .make_mut()
-        .push(Value::number(0.5));
+    let (elements, arena) = heap.array_elements_mut(direct).unwrap();
+    elements.make_mut(arena).push(arena, Value::number(0.5));
     let grown = heap.array_elements(direct).unwrap();
-    assert!(grown.capacity() > source.capacity());
-    let grown_payload_bytes = grown.capacity() * size_of::<Value>();
+    assert!(grown.capacity(heap.element_arena()) > source.capacity(heap.element_arena()));
+    let grown_payload_bytes = grown.capacity(heap.element_arena()) * size_of::<Value>();
     assert_eq!(
-        &*source.as_slice(),
+        source.values_cow(heap.element_arena()).as_ref(),
         &[Value::integer(1), Value::integer(2), Value::integer(3)]
     );
+    source.release(heap.element_arena_mut());
     heap.collect([empty_direct, direct]);
     let detached = heap.memory_composition();
     assert_eq!(detached.dense_array_backing_count, 1);
     assert_eq!(detached.dense_array_elements_bytes, grown_payload_bytes);
     assert_eq!(detached.dense_array_headers_bytes, header_bytes);
 
-    heap.array_elements_mut(direct)
-        .unwrap()
-        .make_mut()
-        .truncate(0);
-    assert!(heap.array_elements(direct).unwrap().is_empty());
+    let (elements, arena) = heap.array_elements_mut(direct).unwrap();
+    elements.make_mut(arena).truncate(arena, 0);
+    assert!(
+        heap.array_elements(direct)
+            .unwrap()
+            .is_empty(heap.element_arena())
+    );
     assert_census_after_release(&mut heap, grown_payload_bytes, header_bytes);
 }
 
@@ -156,7 +160,7 @@ fn object_publication_admits_preinitialized_slots_after_census() {
                 Value::NULL
             };
             let (properties, inline) = heap.initial_object_storage(1, &[value], storage != "arena");
-            let object = Object::with_property_storage(Value::NULL, properties, inline);
+            let object = heap.object_with_storage(Value::NULL, properties, inline);
             let published = publish(&mut heap, object);
             if storage == "extras" {
                 heap.object_mutation(published)

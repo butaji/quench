@@ -22,23 +22,21 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
         heap.array(array).expect("live array record")
     ));
 
-    let shared_elements = heap.array_elements(array).expect("array elements").clone();
-    let shared = heap.alloc_new_array(plain_object(), shared_elements);
-    heap.array_elements_mut(array)
-        .expect("array elements")
-        .make_mut()
-        .push(Value::integer(9));
+    let shared_elements = {
+        let (elements, arena) = heap.array_elements_mut(array).unwrap();
+        elements.retain(arena)
+    };
+    let shared = heap.alloc_fresh_array(Value::NULL, shared_elements);
+    let (elements, arena) = heap.array_elements_mut(array).unwrap();
+    elements.make_mut(arena).push(arena, Value::integer(9));
     // Growing the elements may move the backing or keep it (the allocator decides); the
     // record range stays put and each array sees its own elements.
     assert_eq!(heap.array_record_base(), Some(base));
     assert_eq!(
-        heap.array(array).unwrap().elements().as_slice(),
+        heap.array_values(array).unwrap(),
         &[Value::integer(7), Value::integer(9)][..]
     );
-    assert_eq!(
-        heap.array(shared).unwrap().elements().as_slice(),
-        &[Value::integer(7)][..]
-    );
+    assert_eq!(heap.array_values(shared).unwrap(), &[Value::integer(7)][..]);
 }
 
 #[test]
@@ -51,7 +49,8 @@ fn far_sparse_writes_over_a_holey_dense_prefix_stay_sparse() {
     heap.sparse_set(array, index, Value::number(2.0));
     assert_eq!(heap.sparse_length(array), Some(index + 1));
     assert_eq!(
-        heap.array_elements(array).map(|dense| dense.len()),
+        heap.array_elements(array)
+            .map(|dense| dense.len(heap.element_arena())),
         Some(MAX_DENSE_ARRAY_HOLE_LENGTH)
     );
     assert_eq!(heap.sparse_get(array, index), Some(Value::number(2.0)));
@@ -80,10 +79,11 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     let object = heap.alloc_object(plain_object());
     let first_child = heap.alloc(Cell::Error("first".into()));
     let second_child = heap.alloc(Cell::Error("second".into()));
-    let shared = ArrayElements::from(vec![first_child, Value::number(1.0)]);
-    let first = heap.alloc_new_array(plain_object(), shared.clone());
-    let second = heap.alloc_new_array(plain_object(), shared.clone());
-    drop(shared);
+    let shared =
+        ArrayElements::from_slice(heap.element_arena_mut(), &[first_child, Value::number(1.0)]);
+    let first = share_array(&mut heap, &shared);
+    let second = share_array(&mut heap, &shared);
+    shared.release(heap.element_arena_mut());
 
     assert!(first.direct_array_index().is_some());
     assert_eq!(object.direct_object_index(), Some(0));
@@ -93,11 +93,16 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     assert!(heap.object(object).is_some());
     assert!(heap.object(first).is_some());
     assert!(heap.get(first).is_none());
-    assert_eq!(heap.array_elements(first).unwrap().owner_count(), 2);
+    assert_eq!(
+        heap.array_elements(first)
+            .unwrap()
+            .owner_count(heap.element_arena()),
+        2
+    );
     let first_root = heap.root(first);
     {
-        let elements = heap.array_elements_mut(first).unwrap();
-        elements.make_mut().set(1, second_child);
+        let (elements, arena) = heap.array_elements_mut(first).unwrap();
+        elements.make_mut(arena).set(arena, 1, second_child);
     }
     assert_eq!(heap.collect([]), Vec::new());
     assert!(heap.is_live(first));
@@ -105,8 +110,8 @@ fn direct_array_records_trace_values_and_release_shared_backing() {
     assert!(heap.is_live(first_child));
     assert!(heap.is_live(second_child));
     let elements = heap.array_elements(first).unwrap();
-    assert_eq!(elements[1], second_child);
-    assert_eq!(elements.owner_count(), 1);
+    assert_eq!(elements.get(heap.element_arena(), 1), Some(second_child));
+    assert_eq!(elements.owner_count(heap.element_arena()), 1);
     assert!(heap.release_root(first_root));
     heap.collect([]);
     assert!(!heap.is_live(first));

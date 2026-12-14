@@ -55,8 +55,15 @@ fn a_rope_flattened_and_freed_between_collections_leaves_the_payload_ledger_bala
     let mut rope = half.clone();
     rope.push_js_string(&half);
     let value = heap.alloc_string(rope.clone());
-    assert_eq!(heap.string(value).map(JsString::flat_unit_bytes), Some(0));
-    assert_eq!(rope.units().len(), 2048);
+    let id = value.direct_string_index().unwrap();
+    let mut is_rope = None;
+    heap.string_records.for_each_live(|index, record| {
+        if index == id {
+            is_rope = Some(record.is_rope());
+        }
+    });
+    assert_eq!(is_rope, Some(true));
+    assert_eq!(heap.string(value).unwrap().units().len(), 2048);
     drop(rope);
     // The freed rope releases the units it flattened, which the ledger now holds.
     collect_minor(&mut heap, [kept]);
@@ -158,7 +165,7 @@ fn string_sweep_run(on_worker: bool) -> (usize, usize) {
         .iter()
         .map(|&value| {
             heap.string(value)
-                .map_or_else(String::new, JsString::to_host_owned)
+                .map_or_else(String::new, |text| text.to_host_owned())
         })
         .collect();
     heap.collect_with_object_roots(kept.iter().copied(), |_, _, _, _, _| {}, None, None, true);
@@ -180,7 +187,7 @@ fn assert_sweep_survivors(heap: &Heap, kept: &[Value], dead: &[Value], texts: &[
         assert_eq!(
             &heap
                 .string(value)
-                .map_or_else(String::new, JsString::to_host_owned),
+                .map_or_else(String::new, |text| text.to_host_owned()),
             text
         );
     }

@@ -48,10 +48,8 @@ fn promoted_array_records_remember_their_young_string_elements() {
         |heap| heap.alloc_new_array(plain_object(), vec![Value::UNDEFINED]),
         |heap| heap.alloc_string("young element".into()),
         |heap, owner, child| {
-            heap.array_elements_mut(owner)
-                .unwrap()
-                .make_mut()
-                .set(0, child)
+            let (elements, arena) = heap.array_elements_mut(owner).unwrap();
+            elements.make_mut(arena).set(arena, 0, child)
         },
     );
 }
