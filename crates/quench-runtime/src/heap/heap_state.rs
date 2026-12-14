@@ -75,9 +75,6 @@ pub struct Heap {
     /// allocation and growth add it, reclamation subtracts it. Pacing measures live
     /// weight with it, in the units allocation is charged in.
     pub(super) payload_bytes: usize,
-    /// The one registry of site specializations (`quench_rows::specialization`): the generation of each
-    /// dependency a quickened form rests on (a layout, the program text), which its `Specialization` is stamped with.
-    pub(super) specializations: quench_rows::Dependencies,
     /// Payload bytes grown since the last charge, below one allocation's weight.
     pub(super) uncharged_payload_bytes: usize,
     /// The string each one-unit ASCII text made since the last collection got
