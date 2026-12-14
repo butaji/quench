@@ -15,8 +15,18 @@
 //! - A **lifecycle** (`lifecycle`, `snapshot`, `registry`) is a specialization's life as types: `specialize` mints a
 //!   `Plan<Pending>`, `install` mints an `Entry<Live>` only while its generations hold, and `invalidate` retires them.
 //!
+//! The five primitives of the machine, as this crate names them:
+//! - `interpret` (`interpret`): `Semantics::step` gives an event its meaning as `M<State>`, the state with its ordered
+//!   trace; `interpret` folds it over events, and `kleisli` sequences steps.
+//! - `abstract` (`abstraction`): `Abstraction::abstract_` computes facts from a snapshot, without effects.
+//! - `specialize` (`lifecycle`): projects a program on a tier under a snapshot, minting a `Plan<Pending>`.
+//! - `memo` (`memo`): the one code cache, `Memo<R>`, keyed by combinator and stamps. Entries come only from `install`;
+//!   `retire` is its eviction.
+//! - `compose` (`combinator`): the algebra's sequential composition.
+//!
 //! This crate depends on nothing of the runtime: facts, rows, projections and the runtime depend inward on it.
 
+pub mod abstraction;
 pub mod admission;
 pub mod binding;
 pub mod combinator;
@@ -24,7 +34,9 @@ pub mod cost;
 pub mod dependencies;
 pub mod effects;
 pub mod image;
+pub mod interpret;
 pub mod lifecycle;
+pub mod memo;
 pub mod projection;
 pub mod region;
 pub mod registry;
@@ -39,8 +51,8 @@ mod laws;
 mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
-pub use binding::{Dep, Dyn, Edge, Fact, Generation, Proven, Stable, Stamp, Static};
-pub use combinator::Combinator;
+pub use binding::{Dep, DepKind, Global, Dyn, Edge, Fact, Generation, Proven, Stable, Stamp, Static};
+pub use combinator::{Combinator, compose};
 pub use cost::Cost;
 pub use dependencies::Dependencies;
 pub use effects::Effects;

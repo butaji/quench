@@ -290,7 +290,7 @@ impl Vm {
             fields: Box::new(fields),
         });
         if let Some(Cell::TemporalDuration { object, .. }) = self.library_cell_mut(value) {
-            object.set_proto(prototype);
+            object.mutation().set_prototype(prototype);
         }
         Ok(value)
     }

@@ -239,14 +239,17 @@ impl Heap {
             .into_iter()
             .find(|value| value.heap_index().is_some())
             .unwrap_or(Value::UNDEFINED);
-        let data = self
-            .object_store_mut(object, stored)
-            .expect("property owner is an object");
-        data.note_constant_write();
-        if data.store_packed_inline_values(values) {
+        let packed = self
+            .object_store_mutation(object, stored)
+            .expect("property owner is an object")
+            .store_packed_inline_values(values);
+        if packed {
             return;
         }
-        let vector = data.properties();
+        let vector = self
+            .object(object)
+            .expect("property owner is an object")
+            .properties();
         if vector.has_inline_property_storage() || vector.is_narrow() {
             for (slot, value) in values.into_iter().enumerate() {
                 self.property_set(object, slot, value);

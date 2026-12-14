@@ -64,7 +64,7 @@ impl DependentCode for Code {
 }
 
 #[test]
-fn readers_are_weak_selective_and_deduplicated() {
+fn readers_are_weak_selective_deduplicated_and_recycled() {
     let mut readers = CodeReaders::default();
     let first: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     let second: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
@@ -84,9 +84,15 @@ fn readers_are_weak_selective_and_deduplicated() {
     );
     assert!(!readers.retire(1), "an owner whose readers retired has none left");
     let third: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
+    let bytes = readers.memory_bytes();
     assert!(readers.subscribe(2, &third));
+    assert_eq!(readers.memory_bytes(), bytes, "the retired reader's slot is reused");
+    drop(second);
+    let fourth: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
+    assert!(readers.subscribe(2, &fourth));
+    assert_eq!(readers.memory_bytes(), bytes, "a dead reader is released and its slot reused");
     readers.reset();
-    assert!(!second.is_published() && !third.is_published());
+    assert!(!third.is_published() && !fourth.is_published());
 }
 
 #[test]

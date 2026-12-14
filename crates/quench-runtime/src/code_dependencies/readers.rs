@@ -26,25 +26,40 @@ impl CodeReaders {
         self.codes.get(frame.0 as usize)?.as_ref()
     }
 
-    /// Subscribes `code` to `owner`'s changes, once: a code already live on the owner is not subscribed again.
+    /// Subscribes `code` to `owner`'s changes, once: a code already live on the owner is not subscribed again. A
+    /// reader whose code is gone is released here, so its slot is reused.
     pub fn subscribe(&mut self, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
-        let dependency = Dep::new(owner);
+        let dependency = Dep::owner(owner);
         let weak = Rc::downgrade(code);
-        let subscribed = |frame| self.held(frame).is_some_and(|held| Weak::ptr_eq(held, &weak));
-        if self.registry.resting_on(dependency).any(subscribed) {
-            return true;
+        let resting: Vec<FrameId> = self.registry.resting_on(dependency).collect();
+        let mut subscribed = false;
+        for frame in resting {
+            match self.held(frame) {
+                Some(held) if held.strong_count() == 0 => self.release(frame),
+                Some(held) => subscribed |= Weak::ptr_eq(held, &weak),
+                None => {}
+            }
         }
-        let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
-        let frame = self.registry.enroll(&[stamp]);
-        debug_assert_eq!(frame.0 as usize, self.codes.len());
-        self.codes.push(Some(weak));
+        if !subscribed {
+            let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
+            let frame = self.registry.enroll(&[stamp]).0 as usize;
+            if frame == self.codes.len() {
+                self.codes.push(None);
+            }
+            self.codes[frame] = Some(weak);
+        }
         true
+    }
+
+    fn release(&mut self, frame: FrameId) {
+        self.codes[frame.0 as usize] = None;
+        self.registry.release(frame);
     }
 
     /// A change of `owner`: retires every code that read it. Whether a live reader was retired.
     #[inline(always)]
     pub(crate) fn retire(&mut self, owner: u32) -> bool {
-        self.registry.rests(Dep::new(owner)) && self.retire_readers(Dep::new(owner))
+        self.registry.rests(Dep::owner(owner)) && self.retire_readers(Dep::owner(owner))
     }
 
     #[inline(never)]
@@ -58,7 +73,7 @@ impl CodeReaders {
     /// Unlinks `owner`'s readers and gives the code still alive among them, for a caller to retire once it no longer
     /// holds the table these readers live in (`heap::Dependencies`).
     pub(crate) fn take(&mut self, owner: u32) -> Vec<Rc<dyn DependentCode>> {
-        self.invalidate(Dep::new(owner))
+        self.invalidate(Dep::owner(owner))
     }
 
     /// `take` of every owner: an event no owner names.

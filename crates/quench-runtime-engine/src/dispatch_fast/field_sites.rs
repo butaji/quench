@@ -69,7 +69,7 @@ use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT, field_site_at, qu
 
 /// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind, where `at`
 /// saw the kind's form (`requicken_typed`).
-pub(super) fn element_typed_row(at: FieldSite<'_>, read: bool, index: u32) -> LaneRow {
+pub(super) fn element_typed_row(at: FieldSite, read: bool, index: u32) -> LaneRow {
     let op = if read { ELEMENT_READ } else { ELEMENT_WRITE };
     let site = TYPED_KIND_SITES[index as usize];
     quicken_site(at, &TYPED_FORMS, op, site, PROGRAM_TEXT).expect("a typed form of TYPED_FORMS")
@@ -142,7 +142,7 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
 /// (`1` untagged, `6` tagged, one instance since a store writes the same word either way), packed inline
 /// values' or the run behind extras (`7`). Narrow runs have none: their stores stay plain.
 pub(super) fn store_formed_handler<const OP: u16>(
-    at: FieldSite<'_>,
+    at: FieldSite,
     form: usize,
 ) -> Option<LaneRow> {
     let fact = match form {
@@ -260,7 +260,7 @@ const NESTED_HOP_SITES: [[u8; NESTED_HOP_CLASSES]; NESTED_HOP_CLASSES] = [
 ];
 
 /// The formed nested row of the classes `first` and `second` (`nested_hop_class`).
-pub(super) fn nested_formed_handler(at: FieldSite<'_>, first: usize, second: usize) -> LaneRow {
+pub(super) fn nested_formed_handler(at: FieldSite, first: usize, second: usize) -> LaneRow {
     field_form(at, FIELD_LEAF_READ, NESTED_HOP_SITES[first][second], LAYOUT_FORMS)
 }
 
@@ -270,7 +270,7 @@ pub(crate) const fn general_site(site: u8) -> bool {
 
 /// The generated general read of a `GetField` by its base: `GENERAL_THIS` for `this`,
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
-pub(super) fn general_handler(at: FieldSite<'_>, base: u16) -> LaneRow {
+pub(super) fn general_handler(at: FieldSite, base: u16) -> LaneRow {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
         field_form(at, FIELD_LEAF_READ, GENERAL_THIS, PROGRAM_TEXT)
     } else if quench_runtime::bytecode::FieldBase(base)

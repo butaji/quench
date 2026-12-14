@@ -132,9 +132,10 @@ impl Vm {
         let (shared_array_buffer, _) =
             self.install_shared_array_buffer_for_realm(program, global, object_prototype)?;
         self.set_builtin_value_named(global, "SharedArrayBuffer", shared_array_buffer)?;
-        self.object_data_mut(global)
+        self.heap
+            .object_mutation(global)
             .expect("realm global is an object")
-            .set_proto(object_prototype);
+            .set_prototype(object_prototype);
         Ok((function, object_prototype))
     }
 
@@ -319,12 +320,14 @@ impl Vm {
     ) -> Result<(), JsError> {
         let (realm_error_prototype, realm_error_constructor) =
             self.install_realm_error(program, global, object_prototype)?;
-        self.object_data_mut(type_error_prototype)
+        self.heap
+            .object_mutation(type_error_prototype)
             .expect("realm TypeError prototype")
-            .set_proto(realm_error_prototype);
-        self.object_data_mut(type_error)
+            .set_prototype(realm_error_prototype);
+        self.heap
+            .object_mutation(type_error)
             .expect("realm TypeError constructor")
-            .set_proto(realm_error_constructor);
+            .set_prototype(realm_error_constructor);
         self.set_builtin_function_name(type_error, "TypeError")?;
         self.install_error_constructor_rows(
             program,
@@ -424,9 +427,10 @@ impl Vm {
             let empty_message = self.heap.alloc_string("".into());
             self.set_builtin_value_named(prototype, "message", empty_message)?;
             self.set_builtin_value_named(global, name, constructor)?;
-            self.object_data_mut(constructor)
+            self.heap
+                .object_mutation(constructor)
                 .unwrap()
-                .set_proto(realm_error_constructor);
+                .set_prototype(realm_error_constructor);
         }
         Ok(())
     }

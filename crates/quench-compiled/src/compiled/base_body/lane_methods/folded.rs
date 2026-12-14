@@ -142,7 +142,7 @@ impl Vm {
         // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
         // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
         let region = &inputs.region;
-        let kinds = crate::compiled::lane_interface::region_operand_kinds(self,
+        let specializations = crate::compiled::lane_interface::region_operand_specializations(self,
             self.active.program,
             function,
             region.header as usize..=region.backedge as usize,
@@ -154,7 +154,7 @@ impl Vm {
             realm: Some(self.realm_proof()),
             widened: &speculated,
             seen: &inputs.seen,
-            kinds: &kinds,
+            kinds: &specializations,
             typed: &typed,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).

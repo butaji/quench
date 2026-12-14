@@ -191,7 +191,7 @@ impl Vm {
                 .contains(&atom)
             || self.root_local_var_binding(p, function, atom)
             || lookup.static_owner(self).is_some()
-            || self.realm.global_lexical_bindings.contains_key(&atom)
+            || self.realm.has_binding(atom)
     }
 
     /// Where a by-name read of `atom` in `owner`, the executing activation, lands once no `with`
@@ -235,7 +235,7 @@ impl Vm {
             return Some(NameLocation::Global);
         }
         (self.global_scope_names_resolve_statically(p, owner)
-            && self.realm.global_lexical_bindings.contains_key(&atom))
+            && self.realm.has_binding(atom))
         .then_some(NameLocation::GlobalLexical(atom))
     }
 
@@ -257,7 +257,7 @@ impl Vm {
                 NameLocation::FrameLocal(slot)
             });
         }
-        if self.realm.global_lexical_bindings.contains_key(&atom) {
+        if self.realm.has_binding(atom) {
             return Some(NameLocation::GlobalLexical(atom));
         }
         if let Some((env, slot)) = lookup.static_owner(self)

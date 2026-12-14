@@ -40,8 +40,8 @@ fn prototype_references_round_trip_through_every_family() {
     ] {
         let mut object = Object::new(proto);
         assert_eq!(object.proto(), proto);
-        object.set_proto(Value::NULL);
-        object.set_proto(proto);
+        object.mutation().set_prototype(Value::NULL);
+        object.mutation().set_prototype(proto);
         assert_eq!(object.proto(), proto);
     }
 }

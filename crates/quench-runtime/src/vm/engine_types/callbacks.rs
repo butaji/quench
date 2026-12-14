@@ -1,6 +1,7 @@
 //! Callbacks and native entries: trampolines, lane callbacks and entry cells.
 
 use super::*;
+use quench_rows::specialization::{SiteFact, Specialization};
 
 /// A native a lane called from its running frame after its activations became frames
 /// (`call_native_in_lane`): the lane's `LaneContext`, the call's record and the frame count the
@@ -274,10 +275,20 @@ impl JsEntryFacts {
 }
 
 impl OperandKinds {
+    /// A site that never declined its int32 handler.
+    pub const NONE: Self = Self(0);
     /// An element access met a present dense element (`GetIndex`, `SetIndex`).
     pub const DENSE: Self = Self(1 << 6);
     /// An element read met a number of a typed array.
     pub const TYPED: Self = Self(1 << 7);
+
+    /// The kinds a site's specialization names: the bits of a `SiteFact::Operands` fact, `NONE` for any other fact.
+    pub fn of_specialization(specialization: &Specialization) -> Self {
+        match specialization.fact() {
+            SiteFact::Operands(bits) => Self(bits as u8),
+            _ => Self::NONE,
+        }
+    }
 }
 
 impl JsEntryFacts {

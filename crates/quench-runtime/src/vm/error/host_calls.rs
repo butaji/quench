@@ -26,9 +26,9 @@ impl Vm {
                 PropertyAttributes::FROZEN,
             )?;
         }
-        self.object_data_mut(object)
-            .expect("primitive wrapper")
-            .set_boxed_primitive(value);
+        self.heap
+            .set_fresh_boxed_primitive(object, value)
+            .expect("primitive wrapper");
         Ok(object)
     }
 
@@ -47,9 +47,9 @@ impl Vm {
             .or_else(|| self.primitive_prototype(value))
             .unwrap_or(self.proto.object);
         let object = self.heap.alloc_object(Self::empty_object(prototype));
-        self.object_data_mut(object)
-            .expect("bigint wrapper")
-            .set_boxed_primitive(value);
+        self.heap
+            .set_fresh_boxed_primitive(object, value)
+            .expect("bigint wrapper");
         Ok(object)
     }
 

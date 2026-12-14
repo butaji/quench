@@ -39,7 +39,7 @@ pub(crate) fn view_in_lane<'a>(
         function,
         code,
         constants,
-        vm.heap_reads(),
+        (vm.heap_reads(), vm.specializations()),
         kind,
         live,
         sites,

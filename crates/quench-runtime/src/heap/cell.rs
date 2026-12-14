@@ -43,7 +43,8 @@ pub use global_values::new_table;
 #[allow(unused_imports)]
 pub use global_values::{
     GlobalCell, GlobalFact, GlobalLayoutFact, global_layout_fact, global_value_fact,
-    note_global_shadowed, note_global_write, subscribe_global_layout, subscribe_global_value,
+    note_global_reset, note_global_shadowed, note_global_write, subscribe_global_layout,
+    subscribe_global_value,
 };
 pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
 #[allow(unused_imports)]

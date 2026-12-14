@@ -37,7 +37,7 @@ fn promoted_object_records_remember_their_young_children() {
         |heap| heap.alloc_object(plain_object()),
         |heap| heap.alloc_object(plain_object()),
         |heap, owner, child| {
-            heap.object_mut(owner)
+            heap.object_mutation(owner)
                 .unwrap()
                 .set_inline_property(0, child)
         },
@@ -64,10 +64,10 @@ fn old_owners_stay_remembered_until_their_aged_children_are_promoted_or_freed() 
     let [keeper, dropper] = [(); 2].map(|()| heap.alloc_object(plain_object()));
     heap.collect([keeper, dropper]);
     let [kept, dropped] = [(); 2].map(|()| heap.alloc_object(plain_object()));
-    heap.object_mut(keeper)
+    heap.object_mutation(keeper)
         .unwrap()
         .set_inline_property(0, kept);
-    heap.object_mut(dropper)
+    heap.object_mutation(dropper)
         .unwrap()
         .set_inline_property(0, dropped);
     collect_minor(&mut heap, [keeper, dropper]);
@@ -78,7 +78,7 @@ fn old_owners_stay_remembered_until_their_aged_children_are_promoted_or_freed() 
         "both owners hold an aged child"
     );
 
-    heap.object_mut(dropper)
+    heap.object_mutation(dropper)
         .unwrap()
         .set_inline_property(0, Value::UNDEFINED);
     collect_minor(&mut heap, [keeper, dropper]);

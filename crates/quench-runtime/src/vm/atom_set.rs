@@ -38,10 +38,6 @@ impl AtomSet {
         absent
     }
 
-    pub(super) fn clear(&mut self) {
-        self.words.clear();
-    }
-
     pub(super) fn iter(&self) -> impl Iterator<Item = Atom> + '_ {
         self.words.iter().enumerate().flat_map(|(word, &bits)| {
             (0..Self::WORD_BITS)

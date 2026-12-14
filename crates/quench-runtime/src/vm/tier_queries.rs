@@ -43,6 +43,12 @@ impl Vm {
     pub fn heap_reads(&self) -> HeapReads<'_> {
         HeapReads(&self.heap)
     }
+
+    /// The VM's specializations (`Specializations`): its sites' registry and its quickened rows, which an edge
+    /// borrows for one observation or install.
+    pub fn specializations(&self) -> &std::cell::RefCell<super::specializations::Specializations> {
+        &self.specializations
+    }
 }
 
 /// The heap writes a tier makes, each the heap's own tracked mutation.
@@ -251,19 +257,13 @@ impl Vm {
             return None;
         }
         self.heap.widen_array_elements(value);
-        // A Number store logs nothing.
-        let object = self.heap.object_store_mut(value, Value::integer(0))?;
         if !written {
-            let wide = object.elements().wide_values()?;
+            let wide = self.heap.object(value)?.elements().wide_values()?;
             return Some((wide.as_ptr().cast_mut(), wide.len()));
         }
-        if !object.holds_ordinary_elements() || object.was_used_as_prototype() {
-            return None;
-        }
-        let elements = object.elements_mut();
-        if elements.owner_count() != 1 {
-            return None;
-        }
+        // A Number store logs nothing.
+        let mut object = self.heap.object_store_mutation(value, Value::integer(0))?;
+        let elements = object.ordinary_elements_for_store()?;
         let elements = crate::vm::index::mutable_array_elements(elements);
         Some((elements.as_mut_ptr(), elements.len()))
     }

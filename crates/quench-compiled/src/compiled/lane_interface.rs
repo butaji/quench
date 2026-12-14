@@ -3,6 +3,7 @@
 //! lane facts the planners read. No other file under `compiled/` names `dispatch_fast`, so this
 //! list is the whole boundary between the two contexts, the seam the crate split cuts along.
 
+use quench_rows::specialization::Specialization;
 use quench_runtime::Value;
 use quench_runtime::bytecode::{Function, ResidualProgram, WideInstruction};
 use quench_runtime::tier_surface::{Native, TypedArrayKind};
@@ -125,8 +126,8 @@ unsafe extern "Rust" {
     pub safe fn target_forwards(target: &ScriptCallTarget) -> bool;
     #[link_name = "quench_lane_lane_context_frame"]
     pub safe fn lane_context_frame(cx: &LaneContext) -> usize;
-    #[link_name = "quench_lane_region_operand_kinds"]
-    pub safe fn region_operand_kinds(vm: &Vm, program: ProgramId, function: u32, pcs: RangeInclusive<usize>) -> Vec<OperandKinds>;
+    #[link_name = "quench_lane_region_operand_specializations"]
+    pub safe fn region_operand_specializations(vm: &Vm, program: ProgramId, function: u32, pcs: RangeInclusive<usize>) -> Vec<Specialization>;
     #[link_name = "quench_lane_proven_callee"]
     pub safe fn proven_callee(vm: &Vm, program: &ResidualProgram, site: (u32, u32), callee: u32) -> Option<DirectCallee>;
     #[link_name = "quench_lane_lane_view_optimize_due"]

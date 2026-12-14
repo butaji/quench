@@ -137,9 +137,10 @@ impl Vm {
         self.set_property(env, self.atom.runtime.bound_this, parts.this)?;
         self.set_property(env, self.atom.runtime.bound_args, parts.bound_args)?;
         let function = self.native_with_env(Native::FunctionBoundCall, env);
-        self.object_data_mut(function)
+        self.heap
+            .object_mutation(function)
             .expect("bound function has object storage")
-            .set_proto(parts.prototype);
+            .set_prototype(parts.prototype);
         let length_atom = self.atom.length;
         self.set_property_with_attributes(
             function,

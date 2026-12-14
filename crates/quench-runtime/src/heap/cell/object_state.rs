@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::bitset::BitSet;
+use crate::heap::mutation::Integrity;
 
 impl Object {
     /// Presence of [[ErrorData]] is the unforgeable Error brand.
@@ -299,22 +300,17 @@ impl Object {
     pub(super) fn mark_element_fact(&mut self, bit: u8) {
         self.extras_mut().element_facts |= bit;
     }
-    #[quench_macros::test_visible]
-    pub(crate) fn set_extensible(&mut self, value: bool) {
-        let mut properties = ValueVec::from_parts(self.meta() & VALUE_VEC_INTEGRITY_BITS, 0);
-        properties.set_extensible(value);
-        self.set_meta((self.meta() & !VALUE_VEC_INTEGRITY_BITS) | properties.into_parts().0);
-    }
     #[inline]
     pub(crate) fn is_frozen(&self) -> bool {
         self.properties().is_frozen()
     }
-    pub(crate) fn set_frozen(&mut self, value: bool) {
-        self.note_prototype_layout_change();
-        self.note_global_layout_change();
-        super::array_proofs::retire_array_storage_proofs();
+    /// The raw integrity write; `Mutation::set_integrity` notifies first.
+    pub(in crate::heap) fn set_integrity(&mut self, integrity: Integrity) {
         let mut properties = ValueVec::from_parts(self.meta() & VALUE_VEC_INTEGRITY_BITS, 0);
-        properties.set_frozen(value);
+        match integrity {
+            Integrity::Extensible(value) => properties.set_extensible(value),
+            Integrity::Frozen(value) => properties.set_frozen(value),
+        }
         self.set_meta((self.meta() & !VALUE_VEC_INTEGRITY_BITS) | properties.into_parts().0);
     }
     #[inline]

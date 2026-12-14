@@ -90,6 +90,21 @@ pub fn optional_present<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     m.raw_compare_imm(Staged::WITNESS, Relation::SignedGreaterEqual, word, i64::from(i32::MIN))
 }
 
+/// The int32-or-absent word split into its int32 (its low half, which an absent word holds as 0) and the flag that
+/// it holds an int32. The flag is read first, so the word is still whole where it is tested.
+pub fn optional_int<M: MachineScalar>(m: &mut M, word: M::Word) -> (M::Word, M::Word) {
+    let present = optional_present(m, word);
+    let int32 = m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
+    (int32, present)
+}
+
+/// The truthiness of an int32-or-absent word as a flag that is nonzero where its int32 is: both absent words have a
+/// low half of 0, so ToBoolean reads them as `false`.
+pub fn optional_truthy<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
+    let int32 = m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
+    m.raw_compare_imm(Staged::WITNESS, Relation::NotEqual, int32, 0)
+}
+
 /// An int32-or-absent word as the Number it reads as: its int32, or NaN for `undefined` (and for `null` where an
 /// operator that reads `null` as NaN never sees one, `ops::numeric`).
 pub fn optional_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
@@ -148,6 +163,37 @@ pub fn optional_as_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word
     let null = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, ValueLayout::NULL_INT32);
     let null_value = m.raw_const(Staged::WITNESS, Lane::F64, ValueLayout::NULL_NUMBER as i64);
     m.raw_select(Staged::WITNESS, null, null_value, value)
+}
+
+/// The representation a Number operand's word holds: an int32, a binary64, or an int32-or-absent word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumberHeld {
+    Int32,
+    Float64,
+    Optional,
+}
+
+/// How an operand that may be absent reads as a binary64: `null` as 0 where a relation or arithmetic reads it so
+/// (`Zero`), as NaN otherwise (`Nan`, where `undefined` is NaN too), and as a binary64 that keeps `null` apart from
+/// `undefined` where an equality compares it (`Distinct`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    Zero,
+    Nan,
+    Distinct,
+}
+
+/// The binary64 that the Number operand `word` of `held` reads as under `reading`: an int32 widened exactly, a binary64
+/// as itself (`null` as 0 under `Zero`), an int32-or-absent word by `reading`'s conversion.
+pub fn number_of<M: MachineScalar>(m: &mut M, word: M::Word, held: NumberHeld, reading: Reading) -> M::Word {
+    match (held, reading) {
+        (NumberHeld::Int32, _) => widen(m, word),
+        (NumberHeld::Float64, Reading::Zero) => null_as_zero(m, word),
+        (NumberHeld::Float64, _) => word,
+        (NumberHeld::Optional, Reading::Zero) => optional_null_zero(m, word),
+        (NumberHeld::Optional, Reading::Nan) => optional_number(m, word),
+        (NumberHeld::Optional, Reading::Distinct) => optional_as_number(m, word),
+    }
 }
 
 /// `word`, an object's address, `null`'s 0 or `undefined`'s `ValueLayout::UNDEFINED_WORD`, with `undefined` read as `null`: the one

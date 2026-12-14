@@ -66,15 +66,13 @@ impl Vm {
         unsafe {
             self.programs.retire_native_calls();
         }
+        self.discard_global_lexical_state();
         self.heap.reset();
         self.forget_learned_receivers();
         self.native.table = Default::default();
         self.frames.clear();
         self.reuse.frames.clear();
         self.realm.jobs.clear();
-        self.realm.global_lexical_declarations.clear();
-        self.realm.global_lexical_bindings.clear();
-        self.realm.immutable_global_lexical_bindings.clear();
         self.with_stack.clear();
         self.eval.direct = false;
         self.eval.parameter = false;

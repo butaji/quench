@@ -1,7 +1,7 @@
 //! dispatch_fast: operator specialization.
 use super::*;
 use crate::dispatch_fast::rewrite;
-use super::quickening::{OPERAND_KINDS, PROGRAM_TEXT, SiteEdge, quicken};
+use super::quickening::{OPERAND_KINDS, PROGRAM_TEXT, SiteEdge};
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, SiteFact};
 
@@ -109,7 +109,8 @@ pub(super) fn specialize_plain_operators(
 ) {
     for (pc, &instruction) in decoded.iter().enumerate() {
         specialize_operator_record(
-            OperatorSite { edge, pc, operator: instruction.binary_operator() },
+            OperatorSite { pc, operator: instruction.binary_operator() },
+            edge,
             instruction,
             &mut records[pc],
             constants,
@@ -136,7 +137,8 @@ fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
 /// The generic operator row of record `record`, the record at `pc` running `instruction`, where the
 /// record runs a plain form of its operator (`specialize_plain_operators`).
 fn specialize_operator_record(
-    site: OperatorSite<'_>,
+    site: OperatorSite,
+    edge: SiteEdge<'_>,
     instruction: WideInstruction,
     record: &mut RecordDraft,
     constants: &[Value],
@@ -156,9 +158,9 @@ fn specialize_operator_record(
     if form == OPERANDS_REGISTER_INT32 {
         fold_int32_constant(constants, right, record);
     }
-    if let Some(row) = arithmetic_row(site, acc, form) {
+    if let Some(row) = arithmetic_row(site, edge, acc, form) {
         rewrite::draft(record, row);
-        specialize_proven_operator(site, instruction, record, (form, acc), kinds, speculating);
+        specialize_proven_operator(site, edge, instruction, record, (form, acc), kinds, speculating);
     } else if let Some(row) = equality_row_of(acc, instruction.binary_operator()) {
         rewrite::draft(record, row);
     }
@@ -230,9 +232,9 @@ fn operand_form(
 
 /// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
 /// (`specialize_operator_record`): the projection of `guard(form, Binary at acc and operator)`.
-fn arithmetic_row(site: OperatorSite<'_>, acc: usize, form: u8) -> Option<LaneRow> {
+fn arithmetic_row(site: OperatorSite, edge: SiteEdge<'_>, acc: usize, form: u8) -> Option<LaneRow> {
     let acc = OPERATOR_ACCS[acc.min(OPERATOR_ACCS.len() - 1)];
-    project_operator(site, acc, form, PROGRAM_TEXT)
+    project_operator(site, edge, acc, form, PROGRAM_TEXT)
 }
 
 /// The accumulators an operator row takes, by the record's accumulator index.
@@ -315,18 +317,23 @@ const ARITHMETIC_OPERATORS: usize = arithmetic_operators!(all one_operator).len(
 
 /// The interpreter's projection of `guard(form, Binary at acc and operator)`: the quickened operator row
 /// whose image is that combinator (`RowKind::guard`); `None` where no such row exists.
-fn project_operator(site: OperatorSite<'_>, acc: u8, form: u8, dependency: Dep) -> Option<LaneRow> {
+fn project_operator(
+    site: OperatorSite,
+    edge: SiteEdge<'_>,
+    acc: u8,
+    form: u8,
+    dependency: Dep,
+) -> Option<LaneRow> {
     let class = quench_runtime::vm::engine_types::operand_class(form);
     let specialization =
-        site.edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
+        edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
     let op = quench_runtime::bytecode::BINARY_ROW as u16;
-    quicken(OPERATOR_GUARD_ROWS, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
+    edge.quicken(OPERATOR_GUARD_ROWS, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
 }
 
-/// An operator record's site: the edge its function is observed at, its pc and its operator.
+/// An operator record's site: its pc and its operator, observed at the edge its function is.
 #[derive(Clone, Copy)]
-struct OperatorSite<'heap> {
-    edge: SiteEdge<'heap>,
+struct OperatorSite {
     pc: usize,
     operator: u32,
 }
@@ -334,7 +341,8 @@ struct OperatorSite<'heap> {
 /// The proven form of the generic operator record `record` at `pc` (`specialize_plain_operators`), or
 /// its guarded form where the kinds prove neither register of a register pair.
 fn specialize_proven_operator(
-    site: OperatorSite<'_>,
+    site: OperatorSite,
+    edge: SiteEdge<'_>,
     instruction: WideInstruction,
     record: &mut RecordDraft,
     (form, acc): (u8, usize),
@@ -344,12 +352,12 @@ fn specialize_proven_operator(
     let (pc, generic) = (site.pc, record.row());
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let Some(proven_form) = proven_operand_form(pc, kinds, (form, acc), (left, right)) else {
-        specialize_guarded_operator(site, record, form, acc);
+        specialize_guarded_operator(site, edge, record, form, acc);
         return;
     };
     let speculative = speculative_register(kinds, pc, left) || speculative_register(kinds, pc, right);
     let dependency = if speculative { OPERAND_KINDS } else { PROGRAM_TEXT };
-    let Some(proven_handler) = project_operator(site, ACC_NONE, proven_form, dependency) else {
+    let Some(proven_handler) = project_operator(site, edge, ACC_NONE, proven_form, dependency) else {
         return;
     };
     if speculative {
@@ -408,11 +416,17 @@ fn speculative_register(
 /// instance that tests the tags once and runs the proven one. Not listed in `speculating`: its guard
 /// is the check, and its general form is the record's requicken target. A register and an int32
 /// constant keep their int32 form, which tests one tag already.
-fn specialize_guarded_operator(site: OperatorSite<'_>, record: &mut RecordDraft, form: u8, acc: usize) {
+fn specialize_guarded_operator(
+    site: OperatorSite,
+    edge: SiteEdge<'_>,
+    record: &mut RecordDraft,
+    form: u8,
+    acc: usize,
+) {
     use lane_frame::{OPERANDS_GUARDED, OPERANDS_REGISTERS};
     if form == OPERANDS_REGISTERS
         && acc == 0
-        && let Some(guarded_row) = project_operator(site, ACC_NONE, OPERANDS_GUARDED, PROGRAM_TEXT)
+        && let Some(guarded_row) = project_operator(site, edge, ACC_NONE, OPERANDS_GUARDED, PROGRAM_TEXT)
     {
         rewrite::draft(record, guarded_row);
     }

@@ -253,6 +253,7 @@ mod mark_records;
 mod mark_state;
 mod mark_values;
 mod mark_work;
+pub mod mutation;
 mod object_storage;
 mod property_adds;
 mod property_reads;
@@ -345,10 +346,6 @@ impl Heap {
             external_collection_budget: MemoryPolicy::default().pacing().minimum_external_budget,
             ..Self::default()
         }
-    }
-    /// The registry a site's edge stamps its `Specialization` from (`quench_rows::specialization::observe`).
-    pub(crate) fn specializations(&self) -> &quench_rows::Dependencies {
-        &self.specializations
     }
     #[inline(always)]
     pub(crate) fn prototype_shape_mutations(&self) -> u64 {

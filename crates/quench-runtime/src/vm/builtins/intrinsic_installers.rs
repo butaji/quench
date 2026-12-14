@@ -1,5 +1,6 @@
 //! Realm builtin installation: intrinsic installers.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 
 impl Vm {
@@ -23,9 +24,7 @@ impl Vm {
                 .insert((self.realm.globals, native), prototype);
         }
         let object_proto = self.proto.object;
-        self.object_data_mut(self.realm.globals)
-            .unwrap()
-            .set_proto(object_proto);
+        self.heap.object_mutation(self.realm.globals).unwrap().set_prototype(object_proto);
     }
 
     pub(super) fn install_console(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
@@ -209,9 +208,7 @@ impl Vm {
                 PropertyAttributes::FROZEN,
             );
         }
-        self.object_data_mut(thrower)
-            .expect("ThrowTypeError is a function object")
-            .set_extensible(false);
+        self.heap.object_mutation(thrower).expect("ThrowTypeError is a function object").set_integrity(Integrity::Extensible(false));
         self.set_builtin_value_named(global, INTRINSIC_KEY, thrower)?;
         Ok(thrower)
     }

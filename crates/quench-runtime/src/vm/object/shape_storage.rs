@@ -224,14 +224,8 @@ impl Vm {
             ),
             _ => (false, false),
         };
-        if let Some(data) = self.object_data_mut(object) {
-            data.mark_side_descriptors();
-            if index {
-                data.mark_indexed_descriptors();
-            }
-            if length {
-                data.mark_length_descriptor();
-            }
+        if let Some(mut edge) = self.heap.object_mutation(object) {
+            edge.mark_descriptors(index, length);
         }
         self.descriptors.insert((object, key), attributes);
     }

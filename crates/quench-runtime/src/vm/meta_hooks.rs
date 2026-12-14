@@ -161,7 +161,8 @@ impl Vm {
         let index = PropertyKey::string(atoms[MetaHook::Index.index()]);
         let new_index = PropertyKey::string(atoms[MetaHook::NewIndex.index()]);
         if key == index || key == new_index {
-            self.object_data_mut(object)
+            self.heap
+                .object_mutation(object)
                 .expect("descriptor checked as object")
                 .drop_descriptor_hooks();
         }
