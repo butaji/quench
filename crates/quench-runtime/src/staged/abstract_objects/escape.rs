@@ -69,6 +69,10 @@ impl Abstract {
             if let Allocation::Closure { function } = self.sites[site as usize].1 {
                 self.objects.callbacks.insert_growing(function as usize);
                 self.objects.entries.push(function);
+                // Its prototype object is reached through no cell, yet the code holds it too.
+                if let Some(&prototype) = self.site_index.get(&Position::Prototype(site)) {
+                    work.push(prototype);
+                }
             }
             let held = self
                 .objects

@@ -6,7 +6,7 @@
 
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
-use super::abstract_objects::{ELEMENTS, records, undefined};
+use super::abstract_objects::{ELEMENTS, Position, records, undefined};
 use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
@@ -290,16 +290,46 @@ impl Abstract {
         self.bindings().once == Some(owner) && (pc as usize) < self.bindings().prefix
     }
 
-    /// An ordinary data property of one record. Array indices can disappear
+    /// An ordinary data property of the one record `site` makes. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
     fn single_field(&self, site: Site, atom: u32) -> bool {
-        use super::abstract_objects::Position;
-        let Position::Allocation(owner, pc) = self.sites[site as usize].0 else {
-            return false;
-        };
-        self.allocated_once(owner, pc)
-            && !self.objects.released.contains(site as usize)
-            && self.data_field(site, atom)
+        self.unique_record(site).is_some_and(|(owner, pc)| {
+            self.allocated_once(owner, pc)
+                && !self.objects.released.contains(site as usize)
+                && self.data_field(site, atom)
+        })
+    }
+
+    /// The allocation whose one record `site` is: its own, or the closure allocation whose
+    /// prototype object it is (`closure_prototype`). A prototype is unique while no store replaced
+    /// it and no code the solve does not see holds its closure.
+    fn unique_record(&self, site: Site) -> Option<(u32, u32)> {
+        match self.sites[site as usize].0 {
+            Position::Allocation(owner, pc) => Some((owner, pc)),
+            Position::Prototype(closure) => {
+                let Position::Allocation(owner, pc) = self.sites[closure as usize].0 else {
+                    return None;
+                };
+                let kept = !self.prototype_replaced(closure)
+                    && !self.objects.released.contains(closure as usize);
+                kept.then_some((owner, pc))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a store of the program may have replaced `closure`'s prototype object: a store of
+    /// `prototype`, or of a key the solve does not know.
+    fn prototype_replaced(&self, closure: Site) -> bool {
+        [self.objects.prototype, ANY_KEY]
+            .into_iter()
+            .any(|atom| self.objects.cells.contains_key(&(closure, atom)))
+    }
+
+    /// Whether `stored` proves that `atom` of `site` was stored on every path here, to the one
+    /// record `site` makes: its own cell is present.
+    pub(super) fn proven_field(&self, site: Site, atom: u32, stored: &[Stored]) -> bool {
+        stored.contains(&Stored::Field(site, atom)) && self.single_field(site, atom)
     }
 
     /// A field that can occupy one fixed slot without array or prototype
@@ -334,7 +364,7 @@ impl Abstract {
         atom: u32,
         stored: &[Stored],
     ) -> Option<Slot> {
-        let unique = stored.contains(&Stored::Field(site, atom)) && self.single_field(site, atom);
+        let unique = self.proven_field(site, atom, stored);
         let defined = self.objects.definite.contains(&(site, atom));
         let through_receiver = (defined || self.has_field(receiver, atom))
             && !self.objects.released.contains(site as usize)
