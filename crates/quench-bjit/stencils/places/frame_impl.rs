@@ -189,8 +189,9 @@ impl Frame<Concrete> for Places {
     /// The array and object record tables and the collection epoch the dispatch payload holds, where
     /// both tables are reserved (the lane frame's `heap_records`); `None` where one is absent.
     #[inline(always)]
-    fn heap_records(&mut self, _stage: &mut Concrete) -> Option<(u64, u64, u64)> {
+    fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> {
         let payload = payload(&self.s);
+        stage.bind_dispatch(payload);
         let (arrays, objects) = (
             word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
             word_at(payload, JS_STEP_OBJECT_RECORD_BASE),

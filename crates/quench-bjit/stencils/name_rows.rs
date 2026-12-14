@@ -10,7 +10,7 @@ use crate::codes::{
     THIS_ADD_PACKED_ROW, site_edge,
 };
 use crate::heap_rows::{context_word, word_at};
-use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, PROPERTY_BUFFER_BASE};
+use crate::layout::CONTEXT_THIS;
 use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{LEFT, Places, finish_fast};
 use crate::stage::StencilStage;
@@ -29,8 +29,7 @@ fn add_row<const A: u8, const CHAINED: bool>(
     form: Form,
     object: impl FnOnce(u64) -> u64,
 ) -> Out {
-    let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
-    let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
+    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut frame = Places::new::<MEM, A, MEM>(s);
     let (shapes, site) = (hole64::<0>(), hole64::<HOLE_B>());
     let [before, after, slot] = site_edge(shapes, site);
@@ -68,8 +67,7 @@ fn this_add_row<const A: u8, const CHAINED: bool>(s: S, payload: usize, form: Fo
 /// a hit continues at TAKEN.
 #[inline(always)]
 fn name_row(s: S, payload: usize, form: Form) -> Out {
-    let header = word_at(payload, JS_STEP_PROPERTY_BUFFER) as usize;
-    let mut stage = StencilStage::storing(HOLE_B, word_at(header, PROPERTY_BUFFER_BASE), payload);
+    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let (shapes, site) = (hole64::<0>(), hole64::<HOLE_B>());
     let [before, after, slot] = site_edge(shapes, site);
