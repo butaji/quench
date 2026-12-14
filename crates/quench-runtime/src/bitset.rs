@@ -259,6 +259,7 @@ impl BitSet {
 }
 
 /// One equal-width row of bits per point, in one flat buffer.
+#[derive(Clone, Debug, Default)]
 pub struct BitRows {
     words: usize,
     bits: Vec<u64>,
@@ -278,9 +279,13 @@ impl BitRows {
         &self.bits[point * self.words..(point + 1) * self.words]
     }
 
+    pub(crate) fn row_mut(&mut self, point: usize) -> &mut [u64] {
+        &mut self.bits[point * self.words..(point + 1) * self.words]
+    }
+
     /// Joins `state` into `point`'s row; whether the row grew.
     pub(crate) fn join(&mut self, point: usize, state: &[u64]) -> bool {
-        let row = &mut self.bits[point * self.words..(point + 1) * self.words];
+        let row = self.row_mut(point);
         let mut grew = false;
         for (word, incoming) in row.iter_mut().zip(state) {
             let next = *word | incoming;

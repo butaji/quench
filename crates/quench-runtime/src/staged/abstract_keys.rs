@@ -73,6 +73,11 @@ impl Abstract {
         Some(atoms)
     }
 
+    /// The one interned name a definition can install without coercing a key.
+    pub(super) fn property_atom(&self, key: Slot) -> Option<u32> {
+        single_atom(&self.string_keys(key)?)
+    }
+
     /// Read the possible named cells, elements, or any property for an unknown key.
     #[cold]
     pub fn keyed_load(&mut self, base: Slot, key: Slot) -> Slot {

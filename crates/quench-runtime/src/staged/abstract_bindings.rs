@@ -261,7 +261,7 @@ impl AbstractFrame {
     }
 
     /// The slot whose tagged word `value` is: the register a row read last, else any type.
-    fn tagged_slot(&mut self, value: AbstractValue) -> Slot {
+    pub(super) fn tagged_slot(&mut self, value: AbstractValue) -> Slot {
         match self.tagged.take() {
             Some(slot) if slot.value == value => slot,
             _ => Slot {
@@ -342,14 +342,22 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         &mut self,
         stage: &mut Abstract,
         step: super::Protocol,
-        [value, object]: [Option<Register>; 2],
+        [first, second]: [Option<Register>; 2],
     ) -> Option<(AbstractValue, Type)> {
         match step {
             super::Protocol::Class(super::protocol_classes::ClassStep::DefineField {
                 atom,
                 ..
             }) => {
-                stage.define(self.operand(object), atom, self.operand(value));
+                stage.define(self.operand(second), atom, self.operand(first));
+                answer(Slot::ANY)
+            }
+            super::Protocol::Literal(super::protocol_literals::LiteralStep::DefinePropertyRecord {
+                mode, value: source,
+            }) => {
+                let descriptor = crate::api::DescriptorFields::for_definition(mode, self.slot(source));
+                stage.define_method(self.at.0, self.operand(first), self.operand(second), descriptor)?;
+                self.effect = Some(Effect::Virtual);
                 answer(Slot::ANY)
             }
             _ => None,

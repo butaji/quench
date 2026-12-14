@@ -152,3 +152,21 @@ fn tagged_and_computed_booleans_have_the_same_equality() {
         }
     }
 }
+
+#[test]
+fn integral_doubles_do_not_prove_integer_storage() {
+    use quench_runtime::Value;
+    use quench_runtime::staged::{Constant, abstract_frame::constant_word};
+
+    for n in [i32::MIN, -1, 0, 2, i32::MAX] {
+        let (integer, ty) = constant_word(Constant::untyped(Value::integer(n)));
+        assert!(ty.is_int32());
+        assert_eq!(integer.word.as_constant(), Some(u64::from(n as u32)));
+        for bits in [f64::from(n).to_bits(), (-0.0f64).to_bits()] {
+            let float = Value::from_float_bits64(bits);
+            let (word, ty) = constant_word(Constant::untyped(float));
+            assert_eq!(ty, Type::NUMBER);
+            assert_eq!(word.word.as_constant(), Some(bits));
+        }
+    }
+}

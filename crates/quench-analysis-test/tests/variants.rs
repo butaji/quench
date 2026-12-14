@@ -213,3 +213,29 @@ fn a_recursive_entry_starts_with_its_own_uninitialized_slots() {
     let absent = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Undefined);
     assert!(absent.is_subtype(inner.returned.ty), "{:?}", inner.returned);
 }
+
+#[test]
+fn a_specialized_body_reports_initialization_to_its_caller() {
+    let bodies = project(
+        "var value; function init(label) { value = 42; }
+         function read() { return value; } init('once'); read();",
+    );
+    let calls = targets(body(&bodies, 0));
+    assert_eq!(calls.len(), 2);
+    assert_ne!(body(&bodies, calls[0]).source as usize, calls[0]);
+    exact(body(&bodies, calls[1]), 42);
+}
+
+#[test]
+fn equal_return_values_do_not_hide_a_new_path_without_a_write() {
+    use quench_runtime::{ValueType, typed_ir::Type};
+    let bodies = project(
+        "var value; function init(flag) { if (flag) value = 42; return 0; }
+         function run(flag) { init(flag); return value; } run(true); run(false);",
+    );
+    let calls = targets(body(&bodies, 0));
+    assert_eq!(calls[0], calls[1]);
+    let result = body(&bodies, calls[0]).returned.ty;
+    assert!(Type::language(ValueType::Undefined).is_subtype(result));
+    assert!(Type::immediate(quench_runtime::Value::integer(42)).is_subtype(result));
+}

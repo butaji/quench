@@ -6,9 +6,9 @@ use crate::api::DescriptorFields;
 /// A property descriptor record over the value domain. It is the one `DescriptorFields` shape,
 /// so the descriptor fields are defined once, in the API vocabulary, and reused here and by
 /// the rooted form in `property_definition`.
-impl DescriptorFields<Value> {
+impl<T: Copy> DescriptorFields<T> {
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn data(value: Value) -> Self {
+    pub(in crate::vm) fn data(value: T) -> Self {
         Self {
             value: Some(value),
             writable: Some(true),
@@ -19,7 +19,7 @@ impl DescriptorFields<Value> {
         }
     }
 
-    pub fn for_definition(mode: PropertyDefinitionMode, value: Value) -> Self {
+    pub fn for_definition(mode: PropertyDefinitionMode, value: T) -> Self {
         use PropertyDefinitionMode::*;
         match mode {
             Method | ReadonlyMethod => Self {
@@ -37,7 +37,9 @@ impl DescriptorFields<Value> {
             },
         }
     }
+}
 
+impl DescriptorFields<Value> {
     pub(in crate::vm) fn value(value: Value) -> Self {
         Self {
             value: Some(value),

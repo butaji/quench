@@ -195,14 +195,14 @@ pub(super) struct Registers<'a> {
     pub(super) refused: Option<String>,
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
-    /// The registers this step reads as a wrapping int32 sum's int32 (`staged::demand::Wraps::low`).
-    pub(super) wrapped: &'a [bool],
+    /// The function's low-bit proof at this step, absent on edges.
+    pub(super) wrapped: Option<(&'a quench_runtime::staged::demand::Wraps, usize)>,
 }
 
 impl Registers<'_> {
     /// Whether this step reads `register` as a wrapping sum's int32.
     fn wraps(&self, register: Register) -> bool {
-        self.wrapped.get(usize::from(register)).copied().unwrap_or(false)
+        self.wrapped.is_some_and(|(proof, pc)| proof.reads_low(pc, register))
     }
 
     /// The home holding `register`'s value before the step: the one its slot's class names.
@@ -211,7 +211,14 @@ impl Registers<'_> {
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
-        let rep = self.reps.get(at)?.at(*self.before.slots.get(at)?)?;
+        let slot = *self.before.slots.get(at)?;
+        let rep = self.reps.get(at)?.at(slot)?;
+        if rep == Rep::Word {
+            let stage = self.module.stage();
+            if stage.may_lack_address(slot) && !matches!(rep_of(&stage, slot), Ok(Some(Rep::Word))) {
+                return None;
+            }
+        }
         var_for(self.vars.get(at)?, rep)
     }
 
@@ -375,10 +382,10 @@ impl Homes for Registers<'_> {
     }
 }
 
-/// Whether the program's constant `operand` is an int32 (not `-0`).
+/// Whether the program's constant `operand` has int32 storage.
 pub(super) fn constant_is_int32(program: &ResidualProgram, operand: Operand) -> bool {
     operand.constant_index()
         .and_then(|index| quench_runtime::staged::Constant::from_pool(program, usize::from(index)))
-        .and_then(|constant| constant.immediate()?.number_int32())
+        .and_then(|constant| constant.immediate()?.as_int())
         .is_some()
 }
