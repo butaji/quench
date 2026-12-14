@@ -122,9 +122,6 @@ pub struct LaneContext {
     /// holds for the whole run; calls and returns within one instance reuse
     /// it instead of resolving the binding again.
     pub resolved: (Value, MemoryView),
-    /// JavaScript calls may activate their callees without frames: the general loop
-    /// would push them in place (`Vm::user_call_activation`).
-    pub script_calls: bool,
     /// `new` may activate its callee without a frame too: the run's frame is an ordinary
     /// body, from which the general loop pushes constructions (`Vm::inline_construct_target`).
     pub script_constructs: bool,

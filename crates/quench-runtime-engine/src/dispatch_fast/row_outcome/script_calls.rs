@@ -12,7 +12,7 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     ip: Ip,
     i: &LaneInstruction,
 ) -> RowOutcome {
-    if !unsafe { (*cx).script_calls } {
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };
@@ -73,7 +73,7 @@ pub(crate) fn resolve_script_call_full_miss(
     i: &LaneInstruction,
     view: Carried,
 ) -> RowOutcome {
-    if !unsafe { (*cx).script_calls } {
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };
@@ -198,7 +198,7 @@ pub(crate) fn resolve_script_call_settles_miss(
     let target = vm
         .linked_script_call_entry(callee, &i.call_link)
         .filter(|_| !constructing_in_lane(vm, callee));
-    debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
+    debug_assert!(unsafe { hosts_script_calls_in_lane(cx) } || target.is_none());
     // SAFETY: as `Vm::script_call_entry`; the target is copied before anything allocates.
     let Some(target) = target.map(|target| unsafe { *target }).filter(ScriptCallTarget::settles) else {
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>();
@@ -274,7 +274,7 @@ pub(crate) fn resolve_script_call_leaf_prove_miss<const LEAF: u8, const ARGC: u1
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     let target = vm.linked_script_call_entry(callee, &i.call_link);
-    debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
+    debug_assert!(unsafe { hosts_script_calls_in_lane(cx) } || target.is_none());
     // SAFETY: as `Vm::script_call_entry`; nothing in the leaf resolves a target or collects.
     let Some(target) = target.map(|target| unsafe { &*target }) else {
         return RowOutcome::Sibling(lane_row!(script_call_full_miss));

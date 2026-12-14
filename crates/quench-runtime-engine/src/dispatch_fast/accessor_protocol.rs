@@ -71,7 +71,7 @@ impl AccessorCall {
         base: Value,
     ) -> Result<(Registers, Ip), Ip> {
         let vm = unsafe { vm(self.cx) };
-        if !vm.lane_stack.script_calls_allowed()
+        if !vm.lane_stack.hosts_script_calls_allowed()
             && matches!(
                 vm.function_record(getter),
                 Some(record) if matches!(record.kind(), FunctionKind::Native(_))

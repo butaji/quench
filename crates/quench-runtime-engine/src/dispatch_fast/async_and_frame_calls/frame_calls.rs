@@ -77,7 +77,7 @@ pub(in crate::dispatch_fast) unsafe fn frame_call_activation(
     let (vm, i, code) = unsafe { (vm(cx), &*record, &*(*cx).code) };
     let callee = r.get(i.b);
     // SAFETY: the context outlives the lane run.
-    if unsafe { (*cx).script_calls }
+    if unsafe { hosts_script_calls_in_lane(cx) }
         && let Some(target) = vm.in_loop_call_target(code, callee)
     {
         return push_frame_call_in_lane(
@@ -157,11 +157,11 @@ fn frame_target_admitted(
 
 /// Enters a callee the JavaScript tier promoted directly, as the general loop's in-loop call enters
 /// it (`Vm::js_jit_compiled_call`). `None` leaves the call to push its frame: a guard miss, or a
-/// forwarded call, which is pushed as the general loop's is (`Vm::try_inline_call_apply`).
+/// call that returns its callee's completion.
 fn enter_promoted_call_in_lane(call: &FrameCall, vm: &mut Vm) -> Option<Resumed> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*call.cx).code };
-    let arguments = direct_call_arguments(call.r, call.i, call.passed)?;
+    let arguments = direct_call_arguments(call.r, call.i, call.passed);
     let (program, function, _) = call.target;
     let value = vm.js_jit_compiled_call(code, (program, function), call.returns(), arguments)?;
     call.r.set(call.i.a, value);
@@ -172,21 +172,21 @@ fn enter_promoted_call_in_lane(call: &FrameCall, vm: &mut Vm) -> Option<Resumed>
     ))
 }
 
-/// The values a promoted callee is entered with directly: the call window's own, or the applied
-/// list. `None` pushes the frame instead, as a forwarded call past its first arguments does.
+/// The values a promoted callee is entered with directly: the call window's values past its first
+/// `skip` (a forwarded call's own arguments), or the applied list.
 fn direct_call_arguments<'a>(
     r: Registers,
     i: &LaneInstruction,
     passed: FrameCallArguments<'a>,
-) -> Option<&'a [Value]> {
+) -> &'a [Value] {
     match passed {
-        FrameCallArguments::Window(skip) => (skip == 0).then(|| {
+        FrameCallArguments::Window(skip) => {
             let (window, argc) = call_window(i);
             // SAFETY: the call's window is registers of the running function, which the direct
-            // call only reads.
-            unsafe { std::slice::from_raw_parts(r.0.add(window), argc) }
-        }),
-        FrameCallArguments::List(list) => Some(list),
+            // call only reads before any frame is pushed.
+            unsafe { std::slice::from_raw_parts(r.0.add(window + skip), argc - skip) }
+        }
+        FrameCallArguments::List(list) => list,
     }
 }
 

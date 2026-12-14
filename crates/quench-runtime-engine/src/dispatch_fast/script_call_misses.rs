@@ -101,7 +101,7 @@ miss_projection! {
             .linked_script_call_entry(callee, &i.call_link)
             .filter(|_| !constructing_in_lane(vm, callee));
         // A linked target exists only while the run calls script functions (`linked_script_call_entry`).
-        step debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
+        step debug_assert!(unsafe { hosts_script_calls_in_lane(cx) } || target.is_none());
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = target.map(|target| unsafe { &*target }).filter(|target| {
             !matches!(target.entry, CallEntry::Frame | CallEntry::Environment | CallEntry::Settles) && !target.forwards()
@@ -127,7 +127,7 @@ miss_projection! {
         // No entry exists while the run calls no script functions, so that case takes the full
         // form too, which exits (`script_call_full_miss`).
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link), else sibling!(script_call_full_miss);
-        step debug_assert!(unsafe { (*cx).script_calls });
+        step debug_assert!(unsafe { hosts_script_calls_in_lane(cx) });
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         // A site this form serves calls the full form once its callee's target differs.

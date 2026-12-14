@@ -214,7 +214,7 @@ fn global_name_read_resumed<const KIND: u8>(cx: *mut LaneContext, r: Registers, 
     let atom = i.imm();
     let globals = vm.realm.globals;
     if let Some(getter) = vm.cached_field_getter(globals, atom, vm.field_cache_index(i.c)) {
-        if !unsafe { (*cx).script_calls } {
+        if !unsafe { hosts_script_calls_in_lane(cx) } {
             return general_step(cx, r, ip, Carried::script_in(cx, view));
         }
         // A binding of the global object's environment calls with an `undefined`

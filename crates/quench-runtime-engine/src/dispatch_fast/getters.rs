@@ -281,7 +281,7 @@ pub(crate) fn lane_getter_step(
         GetterEntryRead::Answer(value, _) if reads => GetterStep::Answer(value),
         // `getter_activation_in_lane` declines a lane without script calls before any lookup.
         GetterEntryRead::Answer(_, getter) | GetterEntryRead::Call(getter)
-            if unsafe { (*cx).script_calls } =>
+            if unsafe { hosts_script_calls_in_lane(cx) } =>
         {
             GetterStep::Read(lane_read_getter(cx, r, ip, i, getter, base))
         }

@@ -13,7 +13,7 @@ pub(crate) fn resolve_script_call_cross_miss(
     i: &LaneInstruction,
     view: Carried,
 ) -> RowOutcome {
-    if !unsafe { (*cx).script_calls } {
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     let vm = unsafe { vm(cx) };

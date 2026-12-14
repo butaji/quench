@@ -154,7 +154,7 @@ impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneComp
         let (cx, ip, value) = (self.cx, self.ip, Value::from_bits(value));
         let Some(resumed) = complete_activation_in_lane(cx, ip, value) else {
             // A frame of a script run retires in place, as its `Return` would.
-            if unsafe { !(*cx).inline_calls && (*cx).script_calls } {
+            if unsafe { !(*cx).inline_calls && hosts_script_calls_in_lane(cx) } {
                 return Resumed::Exit(return_script_frame_in_lane(cx, ip, value, true));
             }
             return Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, value));
@@ -281,7 +281,7 @@ pub(super) fn call_native_out_in_lane(
     args: &[Value],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } {
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
         return None;
     }
     // Arguments in the call's window are held by the frame parked at the call, so the native

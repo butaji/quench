@@ -9,17 +9,28 @@ const COPY_COUNT_ASSERTED: u16 = 4;
 const CROSS_PLAIN_ARGC_2: u16 = 2;
 const CROSS_PLAIN_ARGC_3: u16 = 3;
 
-/// Sets whether the lane run calls script functions (`LaneContext::script_calls`), which the
-/// lane's admission mirrors (`LaneStack::set_script_calls`).
+/// Whether the lane run calls script functions: the lane's admission holds the fact
+/// (`Admission::NO_SCRIPT_HOST` is clear), the one representation of it.
 ///
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(always)]
-pub(super) unsafe fn set_script_calls_in_lane(cx: *mut LaneContext, allowed: bool) {
+pub(super) unsafe fn hosts_script_calls_in_lane(cx: *mut LaneContext) -> bool {
+    unsafe { vm(cx).lane_stack.hosts_script_calls_allowed() }
+}
+
+/// Sets whether the lane run calls script functions, which only the lane's admission holds
+/// (`LaneStack::set_script_host_condition`).
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline(always)]
+pub(super) unsafe fn set_hosts_script_calls_in_lane(cx: *mut LaneContext, allowed: bool) {
     unsafe {
-        (*cx).script_calls = allowed;
         (*cx).returns_script_frame = allowed && !(*cx).inline_calls;
-        vm(cx).lane_stack.set_script_calls(allowed);
+        vm(cx)
+            .lane_stack
+            .set_script_host_condition(Admission::script_host_condition(allowed));
     }
 }
 

@@ -17,7 +17,7 @@ pub(crate) fn resolve_script_construct_miss(
     let callee = r.get(i.b);
     // Under a pending construction no cached target admits the construction (`LaneStack::set_refused`).
     let admits = quench_runtime::staged::call_construct::concrete_admits_construct(
-        unsafe { (*cx).script_calls },
+        unsafe { hosts_script_calls_in_lane(cx) },
         unsafe { (*cx).script_constructs },
         vm.lane_stack.refuses(),
     );

@@ -30,7 +30,7 @@ fn job_start<'a>(
         pending,
         executing,
         inline_calls: true,
-        script_calls: true,
+        conditions: Admission::script_host_condition(true),
         script_constructs: code
             .function_get(window.entry.function as usize)
             .is_some_and(|function| {
@@ -106,8 +106,9 @@ impl Vm {
             (std::ptr::from_mut(pending), &raw mut executing),
             entered.cell,
         );
+        let conditions = start.conditions;
         let mut context = self.context_for_start(start);
-        let ip = self.drive_lane(&mut context, entered, |cx| match resume {
+        let ip = self.drive_lane(&mut context, entered, conditions, |cx| match resume {
             JobResume::Sends(_) => window.enter(cx, Entering::Resumes),
             JobResume::Throws(error) => window.enter_raising(cx, error),
         });

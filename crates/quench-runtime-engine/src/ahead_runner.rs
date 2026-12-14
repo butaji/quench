@@ -8,6 +8,7 @@ use crate::engine_prelude::*;
 #[cfg(not(feature = "lane"))]
 use crate::ext_traits::*;
 use quench_runtime::Value;
+use quench_runtime::vm::engine_types::Admission;
 use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
 use quench_runtime::compile::liveness::RegisterMasks;
 #[cfg(not(feature = "lane"))]
@@ -196,8 +197,11 @@ impl Vm {
             inline_calls,
             entered.cell,
         );
+        let conditions = start.conditions;
         let mut context = self.context_for_start(start);
-        let ip = self.drive_lane(&mut context, entered, |cx| enter_first_body(cx, view, function));
+        let ip = self.drive_lane(&mut context, entered, conditions, |cx| {
+            enter_first_body(cx, view, function)
+        });
         *frame = context.frame();
         unsafe { ip.offset_from(context.base) as usize }
     }
@@ -235,9 +239,11 @@ fn frame_start<'a>(
         pending,
         executing,
         inline_calls,
-        script_calls: inline_calls
-            && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-            && frame + 1 == vm.frames.len(),
+        conditions: Admission::script_host_condition(
+            inline_calls
+                && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
+                && frame + 1 == vm.frames.len(),
+        ),
         script_constructs: code
             .function_get(vm.frames[frame].function as usize)
             .is_some_and(|function| {

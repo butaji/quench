@@ -46,7 +46,7 @@ miss_projection! {
     pub(super) fn script_call_memo_miss<SHAPE: u8>(cx, r, ip, i, view) chain [
         let returns = i.returns_from_frame();
         // A run that admits no read call leaves the memo to the next.
-        when !unsafe { (*cx).script_calls } || (returns && !returning_call_admitted(cx)) => sibling!(script_call_full_miss);
+        when !unsafe { hosts_script_calls_in_lane(cx) } || (returns && !returning_call_admitted(cx)) => sibling!(script_call_full_miss);
         let Some(value) = memo_call_value::<SHAPE>(cx, r, ip, i), else sibling!(script_call_full_miss);
         resume memo_call_resumed(cx, r, ip, i, view, value)
     ]

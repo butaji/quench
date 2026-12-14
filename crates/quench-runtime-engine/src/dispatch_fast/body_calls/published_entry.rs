@@ -32,7 +32,10 @@ pub(crate) fn enter_published_body(
     let reaches = frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach());
     if !reaches || !body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS) {
         if reaches && body_prepare_recovery_in_lane(cx, method) {
-            return Resumed::Exit(exit(cx, LaneExit::At((base) as usize)));
+            // The lane grew in place: its registers moved, so the entry runs again from them. A second
+            // entry finds the room grown, and does not grow again.
+            // SAFETY: the context is the running lane's, and its registers are the grown window.
+            return Resumed::At(unsafe { (*cx).registers }, base, Carried::script_in(cx, view));
         }
         drop(leased);
         body_refused_in_lane(vm, own);

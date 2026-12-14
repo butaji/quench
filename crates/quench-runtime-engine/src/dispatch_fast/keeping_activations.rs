@@ -2,7 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::{ActivationCall, EntersCall, step_activation_of};
+use quench_runtime::staged::call_activation::{
+    ActivationCall, EntersCall, concrete_admits_activation, step_activation_of,
+};
 use quench_runtime::staged::call_keeping::KeepingFill;
 
 /// `activate_in_lane` for a target that keeps its passed values, or for values a forwarding
@@ -339,23 +341,25 @@ fn enter_keeping_callee(
     entry_record(target, base, constructs)
 }
 
-/// A frameless call without room on the lane stack: grow the stack, then take the
-/// general path, which pushes a frame. Out of line so the activation path saves no
-/// registers.
+/// A frameless call without room on the lane stack: the stacks grow in place, and the call is retried
+/// in the lane, where its callee is entered as an activation. A grow that still leaves the lane refusing
+/// (a collection due, the thread's limit) leaves for the general path, which pushes the frame. Out of
+/// line, so the activation path saves no registers.
 #[cold]
 #[inline(never)]
 pub(super) fn script_call_frame_in_lane(ip: Ip, room: usize) -> Ip {
     let cx = context_in_lane();
     let vm = unsafe { vm(cx) };
-    let stack = &vm.lane_stack;
     // The callee's own room, which a function of many registers makes larger than a common
     // window: reserving less would send each of its calls at this depth here again.
     let room = room.max(LANE_SCRIPT_WINDOW);
-    let full = stack.full(room);
-    // SAFETY: the lane context is live while its run materializes.
-    unsafe { vm.materialize_lane_activations(cx) };
-    vm.lane_stack.grow(full, room);
-    exit(context_in_lane(), LaneExit::At((ip) as usize))
+    vm.lane_stack.make_room(cx, room);
+    if concrete_admits_activation(lane_room(vm, room)) {
+        // The registers the call reads are the grown window's: the record runs again in the lane.
+        ip
+    } else {
+        exit(cx, LaneExit::At(ip as usize))
+    }
 }
 
 /// A Wasm view's handler for `op` where it differs from a JavaScript view's: a reference call

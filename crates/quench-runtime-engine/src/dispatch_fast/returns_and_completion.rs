@@ -406,7 +406,7 @@ fn export_frame_value(
     enter_program_in_lane(cx, frame.caller_program());
     unsafe {
         (*cx).inline_calls = false;
-        set_script_calls_in_lane(cx, true);
+        set_hosts_script_calls_in_lane(cx, true);
         (*cx).instance = Value::DELETED;
     }
     vm.wasm_export_result(value, result)

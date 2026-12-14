@@ -357,7 +357,7 @@ pub(super) fn passed_frame_call_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let returns = i.returns_from_frame();
-    if !unsafe { (*cx).script_calls } || returns && !returning_call_admitted(cx) {
+    if !unsafe { hosts_script_calls_in_lane(cx) } || returns && !returning_call_admitted(cx) {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let Some(target) = vm.in_loop_call_target(code, callee) else {

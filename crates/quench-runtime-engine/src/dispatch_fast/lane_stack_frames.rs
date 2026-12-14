@@ -226,17 +226,23 @@ impl LaneStack {
         noted.set(Some((address, target)));
     }
 
-    /// Notes whether the running lane run calls script functions (`LaneContext::script_calls`):
-    /// while it does not, every cached call misses (`Admission::NO_SCRIPT_CALLS`).
+    /// Sets the script-host condition of the running lane run: while it calls no script
+    /// functions, every cached call misses (`Admission::NO_SCRIPT_HOST`).
     #[inline(always)]
-    pub(crate) fn set_script_calls(&mut self, allowed: bool) {
-        self.set_condition(Admission::NO_SCRIPT_CALLS, !allowed);
+    pub(crate) fn set_script_host_condition(&mut self, condition: u64) {
+        self.set_condition(Admission::NO_SCRIPT_HOST, condition != 0);
     }
 
-    /// Whether the lane's admission admits script calls (`set_script_calls`).
+    /// Whether the lane's admission admits script calls, which the running run's frame decides.
     #[inline]
-    pub(crate) fn script_calls_allowed(&self) -> bool {
-        self.refused & Admission::NO_SCRIPT_CALLS == 0
+    pub(crate) fn hosts_script_calls_allowed(&self) -> bool {
+        self.refused & Admission::NO_SCRIPT_HOST == 0
+    }
+
+    /// The script-host condition word the lane's admission holds (`set_script_host_condition`).
+    #[inline(always)]
+    pub(crate) fn script_host_condition(&self) -> u64 {
+        self.refused & Admission::NO_SCRIPT_HOST
     }
 
     /// Whether the lane admits activating a script callee of `program` with no link to prove

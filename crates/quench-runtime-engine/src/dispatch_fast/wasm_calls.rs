@@ -271,6 +271,10 @@ impl WasmActivation for LaneCall<'_> {
     #[inline(always)]
     fn activation_room(&mut self) -> bool {
         let vm = unsafe { vm(self.cx) };
+        // A full record array grows in place; a limit the thread or a due collection sets stays.
+        if vm.lane_stack.activation_count() >= vm.lane_stack.frame_capacity() {
+            vm.lane_stack.make_room(self.cx, 0);
+        }
         vm.lane_stack.activation_count() < vm.lane_stack.activation_limit.get()
     }
 
@@ -293,8 +297,14 @@ impl WasmActivation for LaneCall<'_> {
 
     #[inline(always)]
     fn values_room(&mut self, registers: usize) -> bool {
+        let room = fill_room::<ACTIVATION_FILL_BLOCK>(registers);
         let vm = unsafe { vm(self.cx) };
-        vm.lane_stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(registers)
+        if vm.lane_stack.values.room() < room {
+            vm.lane_stack.make_room(self.cx, room);
+            // The values moved in place, and the call's caller registers with them.
+            self.r = unsafe { (*self.cx).registers };
+        }
+        vm.lane_stack.values.room() >= room
     }
 
     #[inline(always)]
@@ -341,7 +351,7 @@ impl WasmActivation for LaneCall<'_> {
 
     fn grow_stack(&mut self, full: LaneStackFull, room: usize) {
         let vm = unsafe { vm(self.cx) };
-        vm.lane_stack.grow(full, room);
+        vm.lane_stack.grow(self.cx, full, room);
     }
 
     #[inline(always)]

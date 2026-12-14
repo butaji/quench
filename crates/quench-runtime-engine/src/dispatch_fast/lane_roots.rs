@@ -111,7 +111,9 @@ pub(crate) struct LaneStart<'a> {
     pub(crate) pending: *mut Vec<PendingGeneralCall>,
     pub(crate) executing: *mut ExecutingProgram,
     pub(crate) inline_calls: bool,
-    pub(crate) script_calls: bool,
+    /// The run's script-host condition word (`Admission::script_host_condition`), which the
+    /// lane's admission takes while the run is live.
+    pub(crate) conditions: u64,
     pub(crate) script_constructs: bool,
     pub(crate) floor: *const std::sync::atomic::AtomicUsize,
 }
@@ -213,7 +215,6 @@ impl Vm {
             constants: std::ptr::from_ref(constants),
             inline_calls: start.inline_calls && start.code.kind == ProgramKind::Wasm,
             exit: crate::compiled::LaneExit::Terminated,
-            script_calls: start.script_calls,
             script_constructs: start.script_constructs,
             ahead_rebinds: self.rebinds_ahead(&start),
             returns_script_frame: false, // on only where `inline_calls` is
@@ -295,6 +296,7 @@ impl Vm {
         &mut self,
         context: &mut LaneContext,
         entered: LaneFloor,
+        conditions: u64,
         start: impl FnOnce(*mut LaneContext) -> Ip,
     ) -> Ip {
         self.lane_stack.refresh_activation_limit();
@@ -305,10 +307,9 @@ impl Vm {
             .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
         let epoch = self.cache_epochs.gc;
         let cx: *mut LaneContext = context;
-        // The lane's admission mirrors the run's `script_calls` (`LaneStack::set_script_calls`);
-        // the outer run's resumes after this one.
-        let outer_script_calls = self.lane_stack.script_calls_allowed();
-        self.lane_stack.set_script_calls(context.script_calls);
+        // The lane's admission takes the run's script-host condition; the outer run's resumes after this one.
+        let outer_conditions = self.lane_stack.script_host_condition();
+        self.lane_stack.set_script_host_condition(conditions);
         let (outer, outer_fuel, tls_guard) = enter_lane_tls(cx);
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
         let (first, left) = exited(cx, start(cx));
@@ -323,7 +324,7 @@ impl Vm {
         LANE_FUEL.with(|current| current.set(outer_fuel));
         retire_outer_binding(outer, self.cache_epochs.gc != epoch);
         self.leave_lane(outer, entered);
-        self.lane_stack.set_script_calls(outer_script_calls);
+        self.lane_stack.set_script_host_condition(outer_conditions);
         ip
     }
 

@@ -201,7 +201,7 @@ fn array_iteration_setup_in_lane(
     PreparedEntry,
 )> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } {
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
         return None;
     }
     let length = vm.heap_reads().array_element_len(receiver)?;

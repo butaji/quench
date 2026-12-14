@@ -33,7 +33,7 @@ const fn context_at(word: usize) -> i32 {
 }
 
 /// The words a lane construction is admitted on, each read by the tier from where it lives:
-/// `calls` and `constructs` are the run's `LaneContext::script_calls` and
+/// `calls` and `constructs` are the run's the lane's script-host condition and
 /// `LaneContext::script_constructs` (nonzero where set), `pending` is nonzero where a
 /// construction is pending (`Vm::construct_target`) or the lane stack refuses
 /// (`LaneStack::refuses`).
