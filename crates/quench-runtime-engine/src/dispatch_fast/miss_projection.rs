@@ -15,7 +15,7 @@
 ///
 /// A leading `@lane`, `@return` or `@view` names the definer that defines the handler (`lane_handler!`,
 /// `return_handler!`, `view_handler!`); without one it is `script_handler!`. A `@raw` after the definer
-/// makes the fallback continue with the raw view rather than `Carried::script_in` of it.
+/// makes the fallback continue with the raw view rather than `Carried::script_in` of it; `@script` makes it `Carried::script`.
 /// `=> requicken ROW, RULE [, when TEST]` switches the record to ROW (when TEST holds), then takes the
 /// general step; `=> refresh PAT = TEST, hold HOLD [, else sibling!(H)]` writes the hint HOLD makes from what
 /// TEST's `PAT` binds, then takes the general step (or `H` where TEST misses). `=> let Some(v) = $test, carry,
@@ -185,12 +185,16 @@ macro_rules! miss_projection {
         miss_fallback!($cx, $r, $ip, $view, $carry)
     };
     (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*) };
+    (@lane @script $($decl:tt)*) => { miss_projection!(@define lane_handler script; $($decl)*) };
     (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*) };
     (@return @raw $($decl:tt)*) => { miss_projection!(@define return_handler raw; $($decl)*) };
+    (@return @script $($decl:tt)*) => { miss_projection!(@define return_handler script; $($decl)*) };
     (@return $($decl:tt)*) => { miss_projection!(@define return_handler script_in; $($decl)*) };
     (@view @raw $($decl:tt)*) => { miss_projection!(@define view_handler raw; $($decl)*) };
+    (@view @script $($decl:tt)*) => { miss_projection!(@define view_handler script; $($decl)*) };
     (@view $($decl:tt)*) => { miss_projection!(@define view_handler script_in; $($decl)*) };
     (@raw $($decl:tt)*) => { miss_projection!(@define script_handler raw; $($decl)*) };
+    (@script $($decl:tt)*) => { miss_projection!(@define script_handler script; $($decl)*) };
     (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, carry $(, else sibling!($sibling:ident))?) => {
         $definer! {
             $(#[$meta])*
@@ -340,8 +344,11 @@ macro_rules! miss_fallback {
     };
 }
 
-/// The view a `miss_projection!` fallback continues with: its raw view, or `Carried::script_in` of it.
+/// The view a `miss_projection!` fallback continues with: its raw view, `Carried::script` of the run, or `Carried::script_in` of it.
 macro_rules! carried_view {
+    (script, $cx:ident, $view:ident) => {
+        Carried::script($cx)
+    };
     (raw, $cx:ident, $view:ident) => {
         $view
     };

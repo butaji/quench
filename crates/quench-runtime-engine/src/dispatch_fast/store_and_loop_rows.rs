@@ -210,19 +210,36 @@ pub(super) enum LoopAttempt {
     Carry(Registers, Ip, Carried),
 }
 
-script_handler! {
+/// The arrival at a loop's header record `ip` while its site holds it (`loop_header_miss`): the site's turn
+/// as its attempt makes it, continuing where the lane goes. `None` where the held row runs the record.
+fn loop_header_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried) -> Option<Resumed> {
+    // SAFETY: a record runs this handler only while a site holds it.
+    let site = unsafe { &*header_site_in_lane(ip) };
+    let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Header(site));
+    loop_edge_step(&mut frame);
+    match frame.loop_turn() {
+        // Nothing ran natively: the header record runs as the interpreter's.
+        None | Some(LoopAttempt::Declined) => {}
+        Some(LoopAttempt::At(next)) => return Some(Resumed::At(r, next, Carried::script(cx))),
+        Some(LoopAttempt::Leave(next)) => return Some(Resumed::Exit(next)),
+        Some(LoopAttempt::Resumed(resumed)) => return Some(resumed),
+        Some(LoopAttempt::Carry(registers, next, carried)) => return Some(Resumed::At(registers, next, carried)),
+    }
+    let held = site.header_row.get();
+    // No row, or a retired site's (`RETIRED_HEADER`): no record to run.
+    if held.kind() == RowKind::NONE || held.kind() == RETIRED_HEADER.kind() {
+        return Some(Resumed::At(r, ip, Carried::script(cx)));
+    }
+    None
+}
+
+miss_projection! { @script
     /// A loop's header record while its site holds it (`loop_hold_header_in_lane`): its arrival is the
     /// site's edge (`LaneFrame::at_loop_edge`), whose staged `BackEdge` row tests the stack floor and takes
     /// the site's turn, entering the loop's native code as its backward jump does; where it enters none,
     /// the record's own handler runs.
-    pub(super) fn loop_header_miss<>(cx, r, ip, i, view) {
-        // SAFETY: a record runs this handler only while a site holds it.
-        let site = unsafe { &*header_site_in_lane(ip) };
-        let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Header(site));
-        loop_edge_step(&mut frame);
-        if let Some(attempt) = frame.loop_turn() {
-            lane_attempt!(cx, r, attempt);
-        }
-        lane_at_header!(cx, r, ip, site)
-    }
+    pub(super) fn loop_header_miss<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = loop_header_resumed(cx, r, ip, view), else sibling!(unsafe { &*header_site_in_lane(ip) }.header_row.get().dispatch());
+        resume resumed
+    ]
 }

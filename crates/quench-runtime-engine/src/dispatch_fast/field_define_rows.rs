@@ -77,21 +77,26 @@ impl quench_runtime::staged::property::LocalFieldMiss for LaneLocalFieldMiss<'_>
     }
 }
 
-script_handler! {
+/// The local slot's field read at `ip` (`local_field_miss`): its value written to `i.a`, the record after it
+/// continuing. `None` where the staged miss answers nothing, which `row_get_field_miss` takes.
+fn local_field_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Resumed> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
+    let mut stage = LaneLocalFieldMiss { cx, ip, i, tier };
+    let value = quench_runtime::staged::property::step_local_field_miss_of(&mut stage)?;
+    r.set(i.a, value);
+    Some(Resumed::At(r, following(ip), Carried::script(cx)))
+}
+
+miss_projection! { @script
     /// The miss arm of a `GetField` of a local slot's row (`local_field_handler`), resolved via
     /// `staged::property::step_local_field_miss_of`. Any other read goes through
     /// `row_get_field_miss`, which may move the record to a fitting handler and makes the general read.
-    pub(crate) fn local_field_miss<>(cx, r, ip, i, view) {
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
-        let mut stage = LaneLocalFieldMiss { cx, ip, i, tier };
-        let Some(value) = quench_runtime::staged::property::step_local_field_miss_of(&mut stage) else {
-            sibling!(row_get_field_miss, r, ip, Carried::script(cx))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script(cx))
-    }
+    pub(crate) fn local_field_miss<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = local_field_resumed(cx, r, ip, i), else sibling!(row_get_field_miss);
+        resume resumed
+    ]
 }
 
 /// The nested read's hit: its record requickened, the value written; `None` where the general read takes it.
