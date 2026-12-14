@@ -94,11 +94,13 @@ impl Vm {
 
     /// Make a deferred lane native call's activations frames (`DeferredLaneCall`), as
     /// `call_native_in_lane` would have before calling: at every point that observes the frame
-    /// stack while a native runs, which guest code, a stack capture and a collection do.
+    /// stack while a native runs, which guest code, a stack capture and a collection do. Its
+    /// context is the deferred call's; the frames are `materialize_lane_activations`'s.
     #[inline(always)]
     pub(crate) fn materialize_deferred_lane(&mut self) {
-        if self.lane.deferred.is_some() {
-            self.materialize_deferred_lane_now();
+        if let Some(DeferredLaneCall { cx, .. }) = self.lane.deferred {
+            // SAFETY: the deferred call's lane runs, so its context lives.
+            unsafe { self.materialize_lane_activations(cx.cast::<LaneContext>()) };
         }
     }
 
@@ -111,9 +113,14 @@ impl Vm {
     }
 
     /// Whether the lane may run program `id`: every program in a dynamic build, else one with a loaded AOT image.
+    /// Whether program `id` has a loaded AOT image, whose bodies the lane runs and views derive from (`ahead_images`).
+    pub(crate) fn holds_ahead_image(&self, id: ProgramId, code: &ResidualProgram) -> bool {
+        self.programs.ahead_images(id, code).is_some()
+    }
+
     pub(crate) fn may_run_in_lane(&self, id: ProgramId, code: &ResidualProgram) -> bool {
         self.execution.interprets()
-            || self.programs.ahead_images(id, code).is_some()
+            || self.holds_ahead_image(id, code)
     }
 
     /// Whether an AOT image's bodies run where the lane enters them: with lane bodies, or as the only code.
@@ -142,7 +149,7 @@ impl Vm {
         if !self.execution.runs_lane || !self.may_run_in_lane(program, code) {
             return None;
         }
-        let image = self.programs.ahead_images(program, code).is_some();
+        let image = self.holds_ahead_image(program, code);
         self.programs
             .view_in_lane(program, function, |code, constants, kind, live, sites| {
                 crate::ahead_runner::view_in_lane(

@@ -3,6 +3,10 @@ pub(crate) use crate::layout::shared_words;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/stage.rs"]
 mod stage;
+// The call outcome and its status discriminant table: every call row decides and returns by it.
+#[allow(dead_code)]
+#[path = "../../quench-runtime/src/staged/helpers/call_outcome.rs"]
+pub(crate) mod call_outcome;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/helpers/requicken_trait.rs"]
 pub(crate) mod requicken_trait;

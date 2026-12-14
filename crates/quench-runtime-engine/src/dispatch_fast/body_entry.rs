@@ -5,17 +5,16 @@ use quench_runtime::staged::Concrete;
 use quench_runtime::staged::body_entry as entry_row;
 use quench_runtime::staged::call_leaf::{CONTEXT_LEAF, LeafContext, LeafEntry};
 use quench_runtime::staged::body_entry::BodyEntry;
-use quench_runtime::staged::call::EntryRoom;
+use quench_runtime::staged::call::{EntryRoom, room_fits};
 
-/// Whether the lane stack takes `target`'s activation: capacity, the guest-call budget and
-/// a due collection (`LaneStack::activation_limit`).
+/// Whether the lane stack takes `target`'s activation: its window's values and one activation
+/// past the count (capacity, the guest-call budget and a due collection, `LaneStack::activation_limit`).
 #[inline(always)]
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
-    vm.lane_stack.admits_activations(1)
-        && quench_runtime::staged::call::concrete_fits(
-            vm.lane_stack.values.room() as u64,
-            u64::from(target.room),
-        )
+    room_fits(
+        &mut Concrete::new(std::ptr::null()),
+        vm.lane_stack.entry_room(u64::from(target.room), 1, 0),
+    )
 }
 
 /// Whether `target` takes `argc` arguments and the lane stack holds it: `staged::call::admit_room` run on words.
@@ -58,9 +57,7 @@ pub(super) fn tier_prologue_resumed(
     // SAFETY: the activation just set the context to its own function's.
     let base = unsafe { (*cx).base };
     // SAFETY: the program's views outlive the lane run.
-    let own = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view);
+    let own = unsafe { own_view_in_lane(cx, function) };
     // A body warming between attempts has nothing to enter: the entry is counted and its first record runs.
     if let Some(own) = own
         && vm.programs.js_jit_lane_methods_enabled()
@@ -88,10 +85,7 @@ fn tier_prologue_entry(
     // A function of a program with a loaded AOT image enters the image's body at its first entry.
     if let Some(own) = own
         && vm.images_run_in_lane()
-        && vm
-            .programs
-            .ahead_images(unsafe { (*cx).program }, unsafe { &*(*cx).code })
-            .is_some()
+        && vm.holds_ahead_image(unsafe { (*cx).program }, unsafe { &*(*cx).code })
     {
         return image_prologue_entry(cx, r, view, function, own);
     }
@@ -301,19 +295,12 @@ pub(super) fn lane_room_in_lane(
     cx: *mut LaneContext,
     room: LaneRecoverySpace,
     pending: usize,
-) -> EntryRoom<u64, bool> {
-    let vm = unsafe { vm(cx) };
-    EntryRoom {
-        values: vm.lane_stack.values.room() as u64,
-        activations: vm
-            .lane_stack
-            .activation_limit
-            .get()
-            .saturating_sub(vm.lane_stack.activation_count() + pending) as u64,
-        need_values: room.values as u64,
-        need_activations: room.activations as u64,
-        script_calls: unsafe { (*cx).script_calls },
-    }
+) -> EntryRoom<u64> {
+    unsafe { vm(cx) }.lane_stack.entry_room(
+        room.values as u64,
+        room.activations as u64,
+        pending,
+    )
 }
 
 /// The words of the entry of `target`'s published body `method` over the lane stack's top, passed the

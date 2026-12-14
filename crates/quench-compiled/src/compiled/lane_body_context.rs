@@ -106,18 +106,18 @@ pub struct BodyRunContext {
     /// The registers of an inlined callee its lane body left inside.
     pub scratch: Vec<Value>,
     /// Whether the running body's entry admitted direct-call frames (`bind_body_entry`): a helper's completed call
-    /// binds them again for it (`Vm::rearm_direct_calls`). A nested entry keeps its caller's (`run_nested_lane_method`).
+    /// binds them again for it (`Vm::rearm_direct_calls`). A nested entry keeps its caller's (`run_lane_method`).
     pub admits_frames: bool,
 }
 
 impl BodyRunContext {
     /// Binds the payload and context to `run`'s words, written once per run: a nested entry of the same run
-    /// (`Vm::run_nested_lane_method`) and each next entry of the lane's calls find them standing. `field_entries` derives
+    /// (`Vm::run_lane_method`) and each next entry of the lane's calls find them standing. `field_entries` derives
     /// the program's field cache entries, which stand until the table moves (`Vm::rebind_lane_field_entries`). The run's VM
     /// is bound after it (`JsStepDispatch::bind_lane_storage`), so a VM that is not the last entry's makes a new run. The
     /// native stack's limit is anchored where the run binds: the lane run's frame is at one depth for all its entries (its
     /// calls are activations, not native frames), a deeper run (a native callback's) has its own context and so binds its
-    /// own, and the nested entries of one run (`Vm::run_nested_lane_method`) spend the run's budget. The interrupt and the
+    /// own, and the nested entries of one run (`Vm::run_lane_method`) spend the run's budget. The interrupt and the
     /// payload, whose address is the frame's, bind once per interrupt owner. The lane stack's storage addresses (`storage`)
     /// bind with the run: no reallocation moves them.
     /// Whether the entry bound a different run than the last one's.

@@ -3,19 +3,26 @@
 //! `stencils/call_rows.rs` (compiled by rustc, no_std) includes this file by path, and the
 //! runtime's planner (`quench-runtime/src/vm/compiled/base_region/call_plan.rs`) reads it as
 //! `quench_bjit::call_record`; the runtime's own constants for these words are checked equal
-//! there (`call_protocol_matches_the_runtime`). The status numbers are defined in
-//! `quench-runtime/src/staged/lane_protocol.rs`, mounted here by path, and re-exported.
+//! there (`call_protocol_matches_the_runtime`). The body and entry outcome (`CallOutcome`, its
+//! status table `LaneStatus`) is `quench-runtime/src/staged/helpers/call_outcome.rs`, and the helper
+//! routing is `lane_protocol.rs`; both are mounted here by path, and re-exported.
 
+#[path = "../../quench-runtime/src/staged/helpers/call_outcome.rs"]
+mod call_outcome;
 #[path = "../../quench-runtime/src/staged/lane_protocol.rs"]
 mod lane_protocol;
 // The runtime mounts this file by path inside private modules, where only some names are read.
 #[allow(unused_imports)]
+pub use call_outcome::{
+    CallOutcome, GENERAL_DISPATCH_BLOCKS, GENERAL_RETURN_STATUS_BASE, LANE_BODY_NOT_ENTERED,
+    LANE_BODY_RETURNED, LANE_BODY_THREW, LaneStatus, NATIVE_JS_STOPPED, RETURN_PC_MASK,
+    TERMINATED_STATUS, Word, return_status, return_status_pc,
+};
+#[allow(unused_imports)]
 pub use lane_protocol::{
-    BodyStatus, CALLEE_EXIT, GENERAL_DISPATCH_BLOCKS, GENERAL_RETURN_STATUS_BASE,
-    LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, LANE_BODY_THREW, LANE_CALL_BRANCHED,
-    LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED, LANE_CALL_RAISED,
-    LANE_CALL_TERMINATED, LaneCall, LaneStatus, Leave, NATIVE_JS_STOPPED, Outcome, RETURN_PC_MASK,
-    TERMINATED_STATUS, helper_outcome, return_status, return_status_pc,
+    CALLEE_EXIT, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_HOLDS, LANE_CALL_LEFT,
+    LANE_CALL_MISSED, LANE_CALL_RAISED, LANE_CALL_TERMINATED, LaneCall, Leave, Outcome,
+    helper_outcome,
 };
 
 /// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6`); a call

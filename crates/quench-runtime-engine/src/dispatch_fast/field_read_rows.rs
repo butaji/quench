@@ -1,7 +1,8 @@
 //! Field read rows: the handlers of property reads and their refresh and miss paths.
 
 use super::*;
-use super::quickening::field_site_at;
+use super::field_tier_rows::single_tier_row;
+use super::quickening::{FieldSite, field_site_at};
 
 miss_projection! {
     /// The polymorphic row's miss (`POLYMORPHIC_SITE`): a site whose entries moved to the hash
@@ -99,15 +100,7 @@ fn requicken_first_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) {
     if vm.reads_function_info(i.imm()) && i.imm() == vm.atom.length {
         // A register's `length` is most often an array's, which no function information
         // can answer.
-        let handler: LaneRow = if i.imm() == vm.atom.length
-            && quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
-            && i.b != quench_runtime::bytecode::FieldBase::NESTED
-        {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, ARRAY_LENGTH_SITE)
-        } else {
-            general_handler(field_site_at(cx, ip), i.b)
-        };
-        requicken(cx, ip, handler, rewrite::Rule::Quicken);
+        requicken(cx, ip, length_info_row(field_site_at(cx, ip), i), rewrite::Rule::Quicken);
         return;
     }
     // The generated own read of the form of no particular hint, which binds the lane's
@@ -165,171 +158,19 @@ miss_projection! {
     ]
 }
 
-/// The row a field read's site tier (`field_site_tier_in_lane`) calls for, past the primitive arms
-/// of `field_read_row`; `None` where the site keeps its own record.
-fn tier_read_row(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, base: Option<Value>, tier: FieldSiteTier) -> Option<LaneRow> {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let at = field_site_at(cx, ip);
-    match tier {
-        FieldSiteTier::Nested if nested_row_site(unsafe { vm(cx) }, code, i) => Some(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE)),
-        FieldSiteTier::Nested => Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_NESTED as u16 }>()),
-        FieldSiteTier::General => Some(general_handler(at, i.b)),
-        // A getter's own-field hint is the generated read (`GETTER_THIS`, `GETTER_REGISTER`); a
-        // local base, which no row names, reads through the getter's activation.
-        FieldSiteTier::Getter => Some(single_base_handler(
-            i.b,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_REGISTER),
-            protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>(),
-        )),
-        FieldSiteTier::Polymorphic if is_single_field_base(i.b) => Some(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE)),
-        FieldSiteTier::Polymorphic => Some(general_handler(at, i.b)),
-        _ => holder_own_row(cx, ip, i, base, tier),
-    }
-}
-
-/// The rows of the holder and own tiers (`tier_read_row`), which the other tiers' rows do not take.
-fn holder_own_row(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, base: Option<Value>, tier: FieldSiteTier) -> Option<LaneRow> {
-    let at = field_site_at(cx, ip);
-    match tier {
-        // A receiver outside the object records, such as a function, takes the cell lookup.
-        FieldSiteTier::Holder if base.is_some_and(|object| object.direct_object_index().is_none()) => {
-            Some(if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some() {
-                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_CELL_REGISTER)
-            } else {
-                general_handler(at, i.b)
-            })
-        }
-        FieldSiteTier::Holder => Some(single_base_handler(
-            i.b,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER),
-            general_handler(at, i.b),
-        )),
-        FieldSiteTier::Inherited => Some(single_base_handler(
-            i.b,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_REGISTER),
-            general_handler(at, i.b),
-        )),
-        // A receiver outside the object records, such as a function, reads its own slot by the
-        // receiver's layout id, which the record's hint holds (a loop header's keeps none).
-        FieldSiteTier::Own if base.is_some_and(|object| object.direct_object_index().is_none()) => own_cell_row(cx, ip, i, base),
-        FieldSiteTier::Own => None,
-        FieldSiteTier::Nested | FieldSiteTier::General | FieldSiteTier::Getter | FieldSiteTier::Polymorphic => {
-            unreachable!("`tier_read_row` takes these tiers")
-        }
-    }
-}
-
-/// The row a receiver outside the object records reads its own field by (`cell_own_hint`): a layout's
-/// form picks the row, and a site that cached nothing yet keeps its record.
-fn own_cell_row(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, base: Option<Value>) -> Option<LaneRow> {
-    let at = field_site_at(cx, ip);
-    match base.and_then(|object| (unsafe { vm(cx) }).cell_own_hint(object, i.c)) {
-        Some((layout, slot)) if !holds_loop_site(ip) => {
-            set_record_hint(cx, ip, layout, slot);
-            // A tagged arena run is a fixed form: the row folds the layout's form test and the slot load.
-            use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
-            let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
-            let run = form == 0;
-            Some(if run {
-                single_base_handler(i.b, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS),
-                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER), general_handler(at, i.b))
-            } else if form == EXTRAS_FORM {
-                single_base_handler(i.b, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS),
-                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER), general_handler(at, i.b))
-            } else {
-                single_base_handler(i.b, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_THIS),
-                    lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_REGISTER), general_handler(at, i.b))
-            })
-        }
-        // A site that cached nothing yet (its first read, before the general read
-        // below records an entry) keeps its record: the next miss decides by the entry,
-        // a prototype's method (`a.includes`) the held row.
-        _ if (unsafe { vm(cx) }).field_site_empty(i.c) => None,
-        // A function's own field the layout does not hold: the cached read.
-        _ => Some(single_base_handler(
-            i.b,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_REGISTER),
-            general_handler(at, i.b),
-        )),
-    }
-}
-
-/// The row a field read's miss requickens its record to: a proxy's, host geometry's or primitive's
-/// read first, else the site's tier row (`tier_read_row`).
-fn field_read_row(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, base: Option<Value>) -> Option<LaneRow> {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let at = field_site_at(cx, ip);
-    let string_base = base.is_some_and(|base| (unsafe { vm(cx) }).heap_reads().is_string(base));
-    let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, i.imm()).is_some());
-    let proxy_base = base.is_some_and(|base| (unsafe { vm(cx) }).proxy_parts(base).is_some());
-    let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
-    // A proxy's read is its `get` trap's activation on the lane (`read_get_trap`), as a getter's is.
-    if proxy_base {
-        return Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>());
-    }
-    // A site that read a typed array's, DataView's, Map's or Set's geometry mostly
-    // reads such views, as a loop over one does: the host read row answers it first.
-    if geometry_base {
-        return Some(single_base_handler(
-            i.b,
-            general_handler(at, i.b),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GEOMETRY_SITE),
-            general_handler(at, i.b),
-        ));
-    }
-    if let Some(row) = primitive_read_row(cx, ip, i, base, string_base) {
-        return Some(row);
-    }
-    tier_read_row(cx, ip, i, base, tier)
-}
-
-/// The row of a read of a string or number primitive, which reads its prototype (`None`: the tier's row).
-fn primitive_read_row(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, base: Option<Value>, string_base: bool) -> Option<LaneRow> {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let at = field_site_at(cx, ip);
-    // A string primitive reads `String.prototype`, whatever tier its entries name,
-    // where the site admits that read; any other read of one is the general read's.
-    if string_base && (unsafe { vm(cx) }).string_field_site_cacheable(code, i.imm()) {
-        return Some(single_base_handler(
-            i.b,
-            protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE),
-            protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
-        ));
-    }
-    if string_base {
-        return Some(general_handler(at, i.b));
-    }
-    // A number primitive reads `Number.prototype` where the site admits that read, as the
-    // string arm does; a `this` or nested base takes the general read.
-    if base.is_some_and(|base| base.as_number().is_some()) && (unsafe { vm(cx) }).number_field_site_cacheable(code, i.imm()) {
-        return Some(single_base_handler(
-            i.b,
-            general_handler(at, i.b),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE),
-            general_handler(at, i.b),
-        ));
-    }
-    None
-}
-
-/// `row_get_field_miss`'s outcome: its record moves to the row its site calls for, and the read
-/// continues where the caches answer it, else the general step. A local base's read takes the
-/// general step with the script view (`Carried::script`).
+/// `row_get_field_miss`'s outcome: a local base takes its local row; any other record moves to the row
+/// its base (`base_miss_row`) or its site's tier (`tier_miss_row`) calls for, and the read continues
+/// where the caches answer it, else the general step.
 fn get_field_miss_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
-    let base = unsafe { single_field_base_in_lane(cx, r, i.b) };
     if let Some(handler) = local_field_handler(cx, i) {
         requicken(cx, ip, handler, rewrite::Rule::Quicken);
         return general_step(cx, r, ip, Carried::script(cx));
     }
-    if let Some(handler) = field_read_row(cx, ip, i, base) {
+    let at = field_site_at(cx, ip);
+    let base = unsafe { single_field_base_in_lane(cx, r, i.b) };
+    let tier = field_site_tier_in_lane(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
+    let handler = base_miss_row(cx, at, i, base).or_else(|| tier_miss_row(cx, ip, at, i, base, tier));
+    if let Some(handler) = handler {
         requicken(cx, ip, handler, rewrite::Rule::Quicken);
     }
     // A read the caches answer continues in the lane; only a read they do not answer takes
@@ -352,4 +193,142 @@ miss_projection! {
     pub(super) fn row_get_field_miss<>(cx, r, ip, i, view) chain [
         resume get_field_miss_resumed(cx, r, ip, i, view)
     ]
+}
+
+/// The row of a `length` read that takes function information (`reads_function_info`): a
+/// register's `length` is most often an array's, which no function information can answer.
+fn length_info_row(at: FieldSite, i: &LaneInstruction) -> LaneRow {
+    if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some()
+        && i.b != quench_runtime::bytecode::FieldBase::NESTED
+    {
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, ARRAY_LENGTH_SITE)
+    } else {
+        general_handler(at, i.b)
+    }
+}
+
+/// The row of a `GetField` miss whose base is a proxy, a geometry view or a primitive, which
+/// the base's own read takes; `None` for any other base, whose tier decides (`tier_miss_row`).
+fn base_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, base: Option<Value>) -> Option<LaneRow> {
+    let geometry_base = base.is_some_and(|base| geometry_read_in_lane(unsafe { vm(cx) }, base, i.imm()).is_some());
+    let proxy_base = base.is_some_and(|base| (unsafe { vm(cx) }).proxy_parts(base).is_some());
+    if proxy_base {
+        // A proxy's read is its `get` trap's activation on the lane (`read_get_trap`), as a getter's is.
+        Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>())
+    } else if geometry_base {
+        // A site that read a typed array's, DataView's, Map's or Set's geometry mostly reads such
+        // views, as a loop over one does: the host read row answers it first.
+        Some(single_base_handler(
+            i.b,
+            general_handler(at, i.b),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GEOMETRY_SITE),
+            general_handler(at, i.b),
+        ))
+    } else {
+        primitive_miss_row(cx, at, i, base)
+    }
+}
+
+/// The row of a `GetField` miss whose base is a string or a number primitive: the primitive's
+/// prototype read where the site admits it, else the general read. `None` for any other base.
+fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, base: Option<Value>) -> Option<LaneRow> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let string_base = base.is_some_and(|base| (unsafe { vm(cx) }).heap_reads().is_string(base));
+    let number_base = base.is_some_and(|base| base.as_number().is_some());
+    if string_base && (unsafe { vm(cx) }).string_field_site_cacheable(code, i.imm()) {
+        // A string primitive reads `String.prototype`, whatever tier its entries name, where the
+        // site admits that read.
+        Some(single_base_handler(
+            i.b,
+            protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE),
+            protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_STRING as u16 }>(),
+        ))
+    } else if string_base {
+        Some(general_handler(at, i.b))
+    } else if number_base && (unsafe { vm(cx) }).number_field_site_cacheable(code, i.imm()) {
+        // A number primitive reads `Number.prototype` where the site admits that read, as the
+        // string arm does; a `this` or nested base takes the general read.
+        Some(single_base_handler(
+            i.b,
+            general_handler(at, i.b),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE),
+            general_handler(at, i.b),
+        ))
+    } else {
+        None
+    }
+}
+
+/// The row a single-read site of `tier` takes on a miss, for a record of base `i.b`. `cell` is the
+/// base when it is a receiver outside the object records (a heap cell), which the holder and own
+/// tiers read differently.
+fn tier_miss_row(
+    cx: *mut LaneContext,
+    ip: Ip,
+    at: FieldSite,
+    i: &LaneInstruction,
+    base: Option<Value>,
+    tier: FieldSiteTier,
+) -> Option<LaneRow> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let cell = base.filter(|object| object.direct_object_index().is_none());
+    match tier {
+        FieldSiteTier::Nested if nested_row_site(unsafe { vm(cx) }, code, i) => Some(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE)),
+        FieldSiteTier::Nested => Some(protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_NESTED as u16 }>()),
+        FieldSiteTier::General => Some(general_handler(at, i.b)),
+        // A getter's own-field hint is the generated read; a local base, which no row names, reads
+        // through the getter's activation.
+        FieldSiteTier::Getter => Some(single_tier_row(tier, i.b, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>())),
+        FieldSiteTier::Polymorphic | FieldSiteTier::Inherited => Some(single_tier_row(tier, i.b, general_handler(at, i.b))),
+        FieldSiteTier::Holder if cell.is_some() => Some(if quench_runtime::bytecode::FieldBase(i.b).register_index().is_some() {
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_CELL_REGISTER)
+        } else {
+            general_handler(at, i.b)
+        }),
+        FieldSiteTier::Holder => Some(single_tier_row(tier, i.b, general_handler(at, i.b))),
+        FieldSiteTier::Own => cell.and_then(|object| own_cell_row(cx, ip, at, i, object)),
+    }
+}
+
+/// The row of an own read of a receiver outside the object records (`cell_own_hint`): the layout's
+/// own-field row, else the cached read. `None` while the site caches no entry yet.
+fn own_cell_row(cx: *mut LaneContext, ip: Ip, at: FieldSite, i: &LaneInstruction, object: Value) -> Option<LaneRow> {
+    let vm = unsafe { vm(cx) };
+    match vm.cell_own_hint(object, i.c) {
+        Some((layout, slot)) if !holds_loop_site(ip) => {
+            set_record_hint(cx, ip, layout, slot);
+            Some(cell_layout_row(i.b, layout, at))
+        }
+        // A site that cached nothing yet (its first read, before the general read below records an
+        // entry) keeps its record: the next miss decides by the entry, a prototype's method
+        // (`a.includes`) the held row.
+        _ if vm.field_site_empty(i.c) => None,
+        // A function's own field the layout does not hold: the cached read.
+        _ => Some(single_base_handler(
+            i.b,
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_THIS),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CACHED_FIELD_REGISTER),
+            general_handler(at, i.b),
+        )),
+    }
+}
+
+/// The row of a receiver whose layout `layout` holds its own slot. A tagged arena run is a fixed
+/// form: its row folds the layout's form test and the slot load.
+fn cell_layout_row(base: u16, layout: u32, at: FieldSite) -> LaneRow {
+    use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
+    let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
+    if form == 0 {
+        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER), general_handler(at, base))
+    } else if form == EXTRAS_FORM {
+        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER), general_handler(at, base))
+    } else {
+        single_base_handler(base, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_THIS),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, CELL_OWN_REGISTER), general_handler(at, base))
+    }
 }

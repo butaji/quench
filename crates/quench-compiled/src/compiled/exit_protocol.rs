@@ -12,7 +12,7 @@
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
 use super::{LaneExit, LoopRegion};
-use quench_bjit::call_record::BodyStatus;
+use quench_bjit::call_record::{CallOutcome, Word};
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::{FrameMap, Home};
 
@@ -86,19 +86,25 @@ impl LaneExit {
     /// slot by the caller that holds it: `run_js_native_entry`'s linked step (`compiled.rs`).
     ///
     /// Readers of the status word: this function (lane bodies, OSR regions and bare stencils,
-    /// through `entry_protocol::exit`) decodes via `BodyStatus::decode`.
+    /// through `entry_protocol::exit`) decodes via `CallOutcome::decode`.
     pub fn read(status: u32, word: u64, returned_pc: impl FnOnce() -> usize) -> Self {
-        match BodyStatus::decode(status, word, || returned_pc() as u32) {
-            BodyStatus::Terminated => Self::Terminated,
-            BodyStatus::Returned { pc, value } => Self::Returned {
+        match CallOutcome::<Word>::decode(status, word, || returned_pc() as u32) {
+            CallOutcome::Terminated => Self::Terminated,
+            CallOutcome::Returned { pc, value } => Self::Returned {
                 pc: pc as usize,
                 value: Value::from_bits(value),
             },
-            BodyStatus::Threw { pc } => Self::Threw { pc: pc as usize },
-            BodyStatus::Stopped { word } => Self::decode(word),
-            BodyStatus::NotEntered => Self::Stub,
+            CallOutcome::Threw { pc } => Self::Threw { pc: pc as usize },
+            CallOutcome::Exit(word) => Self::decode(word),
+            CallOutcome::NotEntered => Self::Stub,
             // Dispatch reaches an invalid PC only before any instruction ran.
-            BodyStatus::ReturnAt { pc } => Self::At(pc as usize),
+            CallOutcome::Frame(pc) => Self::At(pc as usize),
+            CallOutcome::Sibling(_)
+            | CallOutcome::Requicken(..)
+            | CallOutcome::Next(_)
+            | CallOutcome::Resume(_) => {
+                unreachable!("a status word decodes to a body's outcome, not a call's value")
+            }
         }
     }
 

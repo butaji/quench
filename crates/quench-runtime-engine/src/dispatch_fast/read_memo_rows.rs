@@ -1,5 +1,6 @@
 //! Read memo rows: the memoized read handlers and the lane handler table entries.
 
+use super::field_tier_rows::returning_kind;
 use super::native_calls::in_place_site;
 use super::row_outcome::resolve_returning_miss;
 use super::*;
@@ -89,22 +90,12 @@ fn returning_field_row<const LEAF: u8>(cx: *mut LaneContext, r: Registers, i: &L
     // keeps the general cached read.
     let cell_receiver = unsafe { single_field_base_in_lane(cx, r, i.b) }
         .is_some_and(|object| object.direct_object_index().is_none());
-    match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
-        // A local base has no single-base kind (`is_single_field_base`).
-        tier if tier != FieldSiteTier::Nested && !is_single_field_base(i.b) => {
-            Some(field_return_row::<LEAF>(RETURNING_FIELD))
-        }
-        FieldSiteTier::Own | FieldSiteTier::Holder | FieldSiteTier::Inherited if cell_receiver => {
-            Some(field_return_row::<LEAF>(RETURNING_FIELD))
-        }
-        FieldSiteTier::Nested => Some(field_return_row::<LEAF>(RETURNING_FIELD_NESTED)),
-        FieldSiteTier::General => Some(field_return_row::<LEAF>(RETURNING_FIELD)),
-        FieldSiteTier::Getter => Some(field_return_row::<LEAF>(RETURNING_FIELD_GETTER)),
-        FieldSiteTier::Polymorphic => Some(field_return_row::<LEAF>(RETURNING_FIELD_POLYMORPHIC)),
-        FieldSiteTier::Holder => Some(field_return_row::<LEAF>(RETURNING_FIELD_HOLDER)),
-        FieldSiteTier::Inherited => Some(field_return_row::<LEAF>(RETURNING_FIELD_INHERITED)),
-        FieldSiteTier::Own => None,
-    }
+    let kind = returning_kind(
+        field_site_tier_in_lane(unsafe { vm(cx) }, code, i),
+        is_single_field_base(i.b),
+        cell_receiver,
+    )?;
+    Some(field_return_row::<LEAF>(kind))
 }
 
 /// A miss of a single-entry returning read (`RETURNING_FIELD_OWN`, `_HOLDER`, `_INHERITED`): its

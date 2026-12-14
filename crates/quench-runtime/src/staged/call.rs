@@ -181,48 +181,40 @@ impl CellFacts {
 
 /// The room a body's entry or a native call needs and the lane stack holds, as stage words: the values
 /// and the activations the stack admits past its top and pending activations, the recovery demand of
-/// the body (`LaneRecoverySpace`), and whether the lane runs its script calls.
+/// the body (`LaneRecoverySpace`). The room is a fact of the callee and the stack, never of the run's mode.
 #[derive(Clone, Copy)]
-pub struct EntryRoom<W, C> {
+pub struct EntryRoom<W> {
     /// The values past the stack's top (`LaneStack::values.room()`).
     pub values: W,
     /// The activations admitted past the pending ones (`activation_limit` less the count, saturating).
     pub activations: W,
     /// The values the body's recovery demand needs past the stack's top.
     pub need_values: W,
-    /// The activations the body's recovery demand needs.
+    /// The activations the body's recovery demand needs (0 for a body that makes none).
     pub need_activations: W,
-    /// Whether the lane runs its script calls (`script_calls`).
-    pub script_calls: C,
 }
 
 /// Whether the room `room` names fits: the one admission of a lane body's entry and of a native call.
-/// The values the window and the recovery demand need always fit, whether or not the stack holds an
-/// activation: the window is written before anything runs. A body whose recovery needs no activations
-/// fits with that; any other also needs its activations admitted and the lane's script calls run, as
-/// the leave inside its inlined calls does. A native call's recovery needs its own frame's activation,
-/// so it always takes the second arm. Frames are not an input: they never admit values the window lacks.
+/// The values the window and the recovery demand need fit the stack's values; the activations the demand
+/// needs fit the admitted ones, which a demand of none always does. The window is written before anything
+/// runs, so its values are checked whether or not the stack holds an activation. Frames are not an input:
+/// they never admit values the window lacks.
 #[inline(always)]
-pub fn room_fits<S: Stage>(stage: &mut S, room: EntryRoom<S::Word, S::Cond>) -> S::Cond {
+pub fn room_fits<S: Stage>(stage: &mut S, room: EntryRoom<S::Word>) -> S::Cond {
     let values_fit = fits(stage, room.values, room.need_values);
     let activations_fit = fits(stage, room.activations, room.need_activations);
-    let needs_none = stage.eq_imm(room.need_activations, 0u64);
-    let scripted = stage.all(activations_fit, room.script_calls);
-    let activated = stage.any(needs_none, scripted);
-    stage.all(values_fit, activated)
+    stage.all(values_fit, activations_fit)
 }
 
 /// The lane room a native call is admitted in, as stage words (`admit_native`): the values and the
 /// activations past the stack's top and count, the callee's reserve past its cell's room (its recovery
-/// values and the frame context), the activations its recovery and its own frame need, and the script
-/// calls the lane runs.
+/// values and the frame context), and the activations its recovery and its own frame need.
 #[derive(Clone, Copy)]
-pub(crate) struct NativeStack<W, C> {
+pub(crate) struct NativeStack<W> {
     pub values: W,
     pub activations: W,
     pub reserved: W,
     pub need_activations: W,
-    pub script_calls: C,
 }
 
 /// Admits a native call: leaving at `miss` unless the lane's room `stack` holds the cell's room past its
@@ -234,7 +226,7 @@ pub(crate) struct NativeStack<W, C> {
 pub(crate) fn admit_native<S: Stage>(
     stage: &mut S,
     cell: S::Word,
-    stack: NativeStack<S::Word, S::Cond>,
+    stack: NativeStack<S::Word>,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let facts = stage.load_u64(Region::EntryCell.readonly(), cell, CELL.facts_offset);
@@ -246,7 +238,6 @@ pub(crate) fn admit_native<S: Stage>(
         activations: stack.activations,
         need_values,
         need_activations: stack.need_activations,
-        script_calls: stack.script_calls,
     };
     let holds = room_fits(stage, entry);
     stage.guard(holds, miss)?;
@@ -340,7 +331,7 @@ mod tests {
     fn a_native_admission_is_the_room_rule() {
         let mut stage = Concrete::new(std::ptr::null());
         // The values stack holds `free` words past its top, with nothing reserved past the room and
-        // the activations and script calls the call's own frame needs admitted.
+        // the activations the call's own frame needs admitted.
         let mut admit = |cell: EntryCellLayoutWords, free: u64| {
             admit_native(
                 &mut stage,
@@ -350,7 +341,6 @@ mod tests {
                     activations: u64::MAX,
                     reserved: 0,
                     need_activations: 1,
-                    script_calls: true,
                 },
                 (),
             )

@@ -159,7 +159,7 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
     let image = vm
         .programs
         .residual(program)
-        .is_some_and(|code| vm.programs.ahead_images(program, code).is_some());
+        .is_some_and(|code| vm.holds_ahead_image(program, code));
     let Some(view_in_lane) =
         vm.programs
             .view_in_lane(program, function, |code, constants, kind, live, sites| {

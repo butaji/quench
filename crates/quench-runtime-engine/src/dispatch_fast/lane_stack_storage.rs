@@ -1,6 +1,8 @@
 //! The lane stack: its entry, storage and word layouts.
 
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call::room_fits;
 
 pub(crate) use crate::compiled::lane_types::{LaneStackEntry, LaneStackStorage, LaneStackWords};
 pub(crate) const PLAIN_DEPTH_OFFSET: usize = std::mem::offset_of!(PlainFrames, depth);
@@ -165,15 +167,14 @@ impl LaneStack {
     #[cold]
     #[inline(never)]
     fn plain_room_exact(&self, depth: usize, room: u16) -> bool {
-        let records = self.frames_below_plain();
         if depth == 0 {
             self.refresh_plain_bound(self.values.top().addr());
         }
-        records + depth < self.activation_limit.get()
-            && quench_runtime::staged::call::concrete_fits(
-                self.values.room() as u64,
-                u64::from(room),
-            )
+        // `activation_count` is the records and the plain depth, which `depth` is.
+        room_fits(
+            &mut Concrete::new(std::ptr::null()),
+            self.entry_room(u64::from(room), 1, 0),
+        )
     }
 
     /// The side-record flags of `activation` pushed as a header (one-frame-one-call.md F4,

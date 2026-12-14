@@ -380,6 +380,7 @@ mod deferred_callbacks;
 mod environment_steps;
 mod field_define_rows;
 mod field_read_rows;
+mod field_tier_rows;
 mod frame_pushes;
 mod handler_table;
 mod instruction_words;
@@ -393,6 +394,7 @@ mod lane_stack_frames;
 mod lane_stack_storage;
 mod lane_thread_state;
 mod lane_views;
+use lane_views::own_view_in_lane;
 mod leaf_reads;
 mod loop_continuation;
 /// The lane entries the compiled tiers call over plain types (`compiled::lane_interface`).

@@ -1,6 +1,8 @@
 //! JavaScript calls of exported Wasm functions in the lane: the lane's primitives of
 //! `wasm_activation::WasmExportCall`, whose rules order them.
 use super::*;
+use quench_runtime::staged::Concrete;
+use quench_runtime::staged::call::room_fits;
 
 /// The export a lane call resolved, as its program's code; the rest of the call stays in
 /// `LaneExportCall::call`, moved no further.
@@ -210,7 +212,10 @@ fn export_activation_admitted(vm: &Vm, count: usize, frame_storage_bytes: usize)
     frame_storage_bytes
         <= quench_runtime::stack::GuestCallGuard::remaining_storage_bytes()
             .saturating_sub(stack.wasm_storage_bytes)
-        && stack.admits_activations(1)
+        && room_fits(
+            &mut Concrete::new(std::ptr::null()),
+            stack.entry_room(0, 1, 0),
+        )
         && vm.frames.len() + stack.activation_count()
             < quench_runtime::vm::dispatch_frame::WASM_ACTIVATION_LIMIT
         && stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(count)
@@ -305,8 +310,7 @@ fn note_export_call_site(vm: &mut Vm, cx: *mut LaneContext, ip: Ip) -> (usize, u
     let caller = unsafe { (*cx).frame() };
     // SAFETY: the call record lies in the running view.
     let call_pc = unsafe { record_pc(cx, ip) };
-    vm.frames[caller].pc = call_pc + 1;
-    vm.frames[caller].pc_is_resume = true;
+    resume_at_call_site(&mut vm.frames[caller], call_pc);
     (caller, call_pc)
 }
 
