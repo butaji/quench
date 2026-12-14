@@ -298,7 +298,7 @@ fn global_declarations_survive_abrupt_script_evaluation() {
     assert!(vm.realm.declares(atom));
     assert_eq!(
         vm.realm.binding(atom),
-        Some(&Value::DELETED)
+        Some(Value::DELETED)
     );
     // A later Script's store, since `resolve_name` resolves from a running activation.
     let error = vm

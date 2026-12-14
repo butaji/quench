@@ -80,7 +80,7 @@ fn assert_global_lexical_bound(vm: &Vm, binding: quench_runtime::bytecode::Atom,
     assert!(vm.realm.declares(binding));
     assert_eq!(
         vm.realm.binding(binding),
-        Some(&Value::number(value))
+        Some(Value::number(value))
     );
 }
 
