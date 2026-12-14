@@ -50,7 +50,7 @@ impl Vm {
 
     /// An environment of the active program's function `maker` under `parent` holding none
     /// of its bindings: one slot, never read, so its storage links to its parent's as an
-    /// activation's does (`EnvironmentSlots::link`).
+    /// activation's does (`EnvironmentRuns::link`).
     #[cold]
     pub(super) fn outer_environment(&mut self, parent: Value, maker: u32) -> Value {
         let slots = self.heap.environment_runs.from_values(std::iter::once(Value::DELETED));

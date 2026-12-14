@@ -192,7 +192,7 @@ impl Value {
     }
 
     /// A slot index or length inside a sparse environment's slot storage
-    /// (`EnvironmentSlots`): a `TAG_DELETED` payload of `ENVIRONMENT_INDEX_BIT` and the number,
+    /// (`EnvironmentRuns`): a `TAG_DELETED` payload of `ENVIRONMENT_INDEX_BIT` and the number,
     /// which no guest operation produces.
     pub(crate) fn environment_index(index: u32) -> Self {
         Self(TAG_DELETED | ENVIRONMENT_INDEX_BIT | u64::from(index))

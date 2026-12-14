@@ -9,7 +9,6 @@ use super::frame_cold::FrameCold;
 use super::suspension_live::SuspensionLive;
 use crate::Value;
 use crate::compile::liveness::RegisterSet;
-use crate::heap::EnvironmentSlots;
 use crate::vm::engine_types::{WINDOW_ENVIRONMENT, WINDOW_LOCALS};
 use crate::vm::program_store::ProgramId;
 use crate::vm::register_file::RegisterFile;
@@ -116,7 +115,7 @@ impl FrameRecord {
     pub fn open_environment_window(
         &mut self,
         captured: u64,
-        own_slots: Option<*const EnvironmentSlots>,
+        own_slots: Option<*const u64>,
     ) {
         let count = self.registers.len();
         self.registers.reserve(
@@ -142,7 +141,7 @@ impl FrameRecord {
         &self,
         entries: *mut Value,
         captured: u64,
-        own_slots: Option<*const EnvironmentSlots>,
+        own_slots: Option<*const u64>,
     ) {
         match own_slots {
             None => crate::staged::call_environment::lay_out_entries(

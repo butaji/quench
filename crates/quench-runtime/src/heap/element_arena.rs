@@ -352,6 +352,11 @@ impl crate::heap::Heap {
     pub fn element_run_base(&self) -> *const u64 {
         self.element_arena.runs_base()
     }
+
+    /// The environment arena's run base (`staged::Table::EnvironmentRuns`).
+    pub fn environment_run_base(&self) -> *const u64 {
+        self.environment_runs.base()
+    }
 }
 
 /// The read primitive of an element arena: the words of a run from its first word. The arena and

@@ -54,9 +54,10 @@ const _: () = assert!(
     offset_of!(EnvironmentRunHeader, parent_run) == ENVIRONMENT_RUN_PARENT_RUN_OFFSET
 );
 
-/// The words a window's storage laid out in place takes: the storage word, then the header's words
-/// (`staged::call_environment`), so the header reads as a run's does.
-pub const IN_PLACE_SLOTS_WORDS: usize = 1 + ENVIRONMENT_RUN_HEADER_WORDS;
+/// The words a window's storage laid out in place takes: the run header's words and no more. The
+/// window's entry names the header's address (word-aligned, so untagged), so the header reads as a
+/// run's does (`staged::call_environment`).
+pub const IN_PLACE_SLOTS_WORDS: usize = ENVIRONMENT_RUN_HEADER_WORDS;
 
 /// The id of an environment's run: its first word's index in the arena. Zero names none.
 #[repr(transparent)]

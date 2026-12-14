@@ -102,6 +102,8 @@ heap_reads! {
     fn extras_record_base() -> *const crate::heap::extras_arena::ExtrasRecord;
     /// The element arena's run base (`Heap::element_run_base`).
     fn element_run_base() -> *const u64;
+    /// The environment arena's run base (`Heap::environment_run_base`).
+    fn environment_run_base() -> *const u64;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
     /// The property value arena's base (`Heap::arena_values_base`).

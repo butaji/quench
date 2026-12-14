@@ -237,15 +237,17 @@ pub(crate) const LOOP_ENTRY_ARRAY_COUNT_AT: u64 = size_of::<u64>() as u64;
 /// The runtime's `TypedArrayKind` (`heap/cell/typed_array_catalog.rs`, mounted once for both builds).
 pub(crate) use super::typed_array_catalog::TypedArrayKind;
 
-/// Layout facts for code generators reading a dense environment-slot storage
-/// (`EnvironmentSlots::dense`, `dense_plain`): the storage word holds a pointer to the slice
-/// header; the header's top bit marks a sparse storage and the rest is the length; the
-/// slots follow the header, one `Value` word each.
+/// Layout facts for code generators reading a dense environment storage
+/// (`EnvironmentRuns::dense_values`, `dense_plain`): the storage word is the run's header address, whose
+/// `len` word is the slot count and whose `flags` word's sparse bit marks a sparse run; the slots follow
+/// the header, one `Value` word each (`environment_run_layout`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeEnvironmentLayout {
-    /// Offset in the storage word of the header pointer.
-    pub header_pointer_offset: i32,
-    /// Header bit set on a sparse storage; the length is the other bits.
+    /// Offset of the header's `len` word, the slot count.
+    pub len_offset: i32,
+    /// Offset of the header's `flags` word.
+    pub flags_offset: i32,
+    /// The flags bit set on a sparse run.
     pub sparse_mark: u64,
     /// Offset from the header to the first slot.
     pub slots_offset: u64,
@@ -253,9 +255,10 @@ pub struct NativeEnvironmentLayout {
 }
 
 pub const NATIVE_ENVIRONMENT_LAYOUT: NativeEnvironmentLayout = NativeEnvironmentLayout {
-    header_pointer_offset: 0,
-    sparse_mark: super::encodings::MARK_BIT as u64,
-    slots_offset: size_of::<usize>() as u64,
+    len_offset: super::environment_run_layout::ENVIRONMENT_RUN_LEN_OFFSET as i32,
+    flags_offset: super::environment_run_layout::ENVIRONMENT_RUN_FLAGS_OFFSET as i32,
+    sparse_mark: super::environment_run_layout::ENVIRONMENT_RUN_SPARSE as u64,
+    slots_offset: super::environment_run_layout::ENVIRONMENT_RUN_HEADER_BYTES as u64,
     slot_size: size_of::<u64>() as u64,
 };
 

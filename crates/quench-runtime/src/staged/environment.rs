@@ -316,7 +316,7 @@ pub fn step_open_environment_slot_of<S: EnvironmentSlotOpen>(stage: &mut S, slot
 /// The interpreter's `environment_slot` over the storage at `storage`.
 ///
 /// # Safety
-/// `storage` addresses a live `EnvironmentSlots`.
+/// `storage` addresses a live environment storage.
 #[inline(always)]
 pub(crate) unsafe fn concrete_environment_slot(
     runs: *const u64,
@@ -330,7 +330,7 @@ pub(crate) unsafe fn concrete_environment_slot(
 /// The interpreter's `environment_slot_store` over the storage at `storage`: whether it wrote.
 ///
 /// # Safety
-/// `storage` addresses a live `EnvironmentSlots` no other reference reads, and the caller owns the store's barrier.
+/// `storage` addresses a live environment storage no other reference reads, and the caller owns the store's barrier.
 #[inline(always)]
 pub unsafe fn concrete_environment_slot_store(
     runs: *const u64,

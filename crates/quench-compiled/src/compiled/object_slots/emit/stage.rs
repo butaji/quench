@@ -407,6 +407,10 @@ impl Stage for Emit<'_, '_> {
                 Some(payload) => super::super::super::emit_js_element_run_base(self.builder, payload),
                 None => panic!("an operation addressing the element runs has its payload"),
             },
+            Table::EnvironmentRuns => match self.payload {
+                Some(payload) => super::super::super::emit_js_environment_run_base(self.builder, payload),
+                None => panic!("an operation addressing the environment runs has its payload"),
+            },
             // The table is a static that never moves; in-process code embeds its address.
             Table::Layouts => {
                 self.constant(quench_runtime::tier_surface::layouts::table_base() as u64)

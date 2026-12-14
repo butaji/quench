@@ -20,7 +20,7 @@ pub(crate) enum SlotCopy {
 }
 
 impl EnvironmentRuns {
-    /// A run whose slots own `values`, in order (`EnvironmentSlots::from_values`).
+    /// A run whose slots own `values`, in order (`EnvironmentRuns::from_values`).
     pub(crate) fn from_values(&mut self, values: impl ExactSizeIterator<Item = Value>) -> EnvironmentRun {
         let run = self.alloc(values.len() as u32);
         for (slot, value) in self.body_mut(run).iter_mut().zip(values) {
@@ -30,7 +30,7 @@ impl EnvironmentRuns {
     }
 
     /// A run of `len` slots: the `captured` ones (the bits of `captured`) own the values at `values`,
-    /// the rest are uninitialized (`DELETED`), as `EnvironmentSlots::from_captured`.
+    /// the rest are uninitialized (`DELETED`), as `EnvironmentRuns::from_captured`.
     ///
     /// # Safety
     /// `values` holds a readable value at every index `captured` names, each below `len`, and none
@@ -117,7 +117,7 @@ impl EnvironmentRuns {
     }
 
     /// The plan of the per-iteration copy of the environment `run` holds, which `environment` names
-    /// (`EnvironmentSlots::iteration_copy`): a `reset` slot is `undefined`, a `fresh` slot owns its
+    /// (`EnvironmentRuns::iteration_copy_plan`): a `reset` slot is `undefined`, a `fresh` slot owns its
     /// current value (`owned_value` reads a shared slot from its owner), and every other slot shares
     /// with the slot's current owner. The copy's default owner is the one most slots share, so a copy
     /// of a copy stays sparse. `fresh` and `reset` are sorted.

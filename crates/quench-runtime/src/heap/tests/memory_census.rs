@@ -1,6 +1,7 @@
 //! Heap and collector tests: memory census.
 
 use super::*;
+use crate::heap::EnvironmentRead;
 use crate::heap::mutation::Integrity;
 
 #[test]
@@ -187,34 +188,31 @@ fn object_publication_admits_preinitialized_slots_after_census() {
 fn memory_census_distinguishes_sparse_environment_storage_from_logical_slots() {
     let mut heap = Heap::new();
     let width = super::super::cell::SPARSE_CLONE_MIN_SLOTS;
-    let slots = EnvironmentSlots::from_values(std::iter::repeat_n(Value::UNDEFINED, width));
+    let slots = heap
+        .environment_runs
+        .from_values(std::iter::repeat_n(Value::UNDEFINED, width));
     let (owner, _) = heap.alloc_environment(
         Value::UNDEFINED,
         0,
         slots,
         EnvironmentScopeRef::of_program(0),
     );
-    let Some(crate::heap::EnvironmentRecord { slots, .. }) = heap.environment(owner) else {
-        unreachable!()
-    };
-    let sparse = slots
-        .iteration_copy(owner, &[], crate::bytecode::Resets::listed(&[]), |_, _| {
-            None
-        })
+    let owner_bytes = heap.environment_runs.allocated_bytes(slots);
+    let plan = heap
+        .clone_environment_slots(owner, &[], crate::bytecode::Resets::listed(&[]))
         .unwrap();
-    assert!(sparse.dense().is_none());
-    let sparse_bytes = sparse.0.allocated_bytes();
+    let sparse = heap.environment_runs.commit(plan);
+    assert!(!heap.environment_runs.is_dense(sparse));
+    let sparse_bytes = heap.environment_runs.allocated_bytes(sparse);
     let (copy, _) = heap.alloc_environment(owner, 0, sparse, EnvironmentScopeRef::of_program(0));
     let census = heap.memory_composition();
     assert_eq!(census.environment_logical_slots, 2 * width);
     assert_eq!(census.environment_sparse_count, 1);
     assert_eq!(
         census.environment_storage_bytes,
-        (1 + super::super::cell::ENVIRONMENT_PREFIX_WORDS) * size_of::<usize>()
-            + width * size_of::<EnvironmentSlot>()
-            + sparse_bytes
+        owner_bytes + sparse_bytes
     );
-    assert!(sparse_bytes < width * size_of::<EnvironmentSlot>());
+    assert!(sparse_bytes < owner_bytes);
     heap.collect([copy]);
     assert_eq!(
         heap.memory_composition().environment_storage_bytes,

@@ -22,16 +22,16 @@ use crate::Value;
 
 /// The environment entries after a window's registers, in words from the first of them: the
 /// environment, `DELETED` until one is made; the address of its slot storage; the captured mask;
-/// then the in-place slot storage's words (`EnvironmentSlots::lay_out_in_place`: the storage
-/// word, which holds the address of the header word, and the header word, which holds the slot
-/// count). The locals, the storage's slots, follow at `ENTRY_WORDS`. The interpreter asserts
-/// these against `dispatch_fast::WINDOW_*` and `heap::IN_PLACE_SLOTS_WORDS`.
+/// then the in-place run header's words (`lay_out_entries`: the length word, whose flags are
+/// zero, then the two link words, zero). The entry `ENTRY_SLOTS` names the header's address. The
+/// locals, the storage's slots, follow at `ENTRY_WORDS`. The interpreter asserts these against
+/// `dispatch_fast::WINDOW_*` and `heap::IN_PLACE_SLOTS_WORDS`.
 pub const ENTRY_ENVIRONMENT: u16 = 0;
 pub const ENTRY_SLOTS: u16 = 1;
 pub const ENTRY_CAPTURED: u16 = 2;
 pub const ENTRY_STORAGE: u16 = 3;
-/// The in-place storage's words: the storage word, then the header word (`ThinBoxSlice::IN_PLACE_WORDS`).
-pub const STORAGE_WORDS: u16 = 2;
+/// The in-place storage's words: the run header's (`heap::IN_PLACE_SLOTS_WORDS`).
+pub const STORAGE_WORDS: u16 = 3;
 /// Where the locals start, counted from the first entry (`crate::vm::engine_types::WINDOW_LOCALS`).
 pub const ENTRY_WORDS: u16 = ENTRY_STORAGE + STORAGE_WORDS;
 
@@ -48,8 +48,8 @@ const fn context_at(word: usize) -> i32 {
 }
 
 /// Lays out the environment entries at `entries` (the word after the window's registers) over
-/// `locals` slots living in place: `write_entries` of `DELETED` and the in-place storage at
-/// `ENTRY_STORAGE`, then the storage's two words (the header's address, then `locals`). Reads
+/// `locals` slots living in place: `write_entries` of `DELETED` and the in-place run header at
+/// `ENTRY_STORAGE`: its length (`locals`, flags zero), then the two link words, zero. Reads
 /// nothing.
 #[inline(always)]
 pub(crate) fn lay_out_entries<S: Stage>(
@@ -62,10 +62,12 @@ pub(crate) fn lay_out_entries<S: Stage>(
     let deleted = stage.constant(Value::DELETED.to_bits());
     let storage = stage.add_imm(entries, word_bytes(ENTRY_STORAGE));
     write_entries(stage, entries, deleted, storage, captured);
-    let header = stage.add_imm(storage, word_bytes(1));
-    stage.store_u64(at, storage, 0, header);
+    // The header's `len` word holds `locals` in its low half, its `flags` in the high half, zero.
     let count = stage.constant(u64::from(locals));
-    stage.store_u64(at, header, 0, count);
+    stage.store_u64(at, storage, words_at(0), count);
+    let zero = stage.constant(0);
+    stage.store_u64(at, storage, words_at(1), zero);
+    stage.store_u64(at, storage, words_at(2), zero);
 }
 
 /// Writes the three leading entries at `entries`: `ENTRY_ENVIRONMENT` (`environment`, `DELETED`

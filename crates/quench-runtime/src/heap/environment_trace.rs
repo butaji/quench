@@ -10,7 +10,7 @@
 //! whole. No reader reads the value of a program root's projection slot: reads of a global
 //! var or module import go through it, and stores check only that it is initialized.
 //!
-//! Once marking ends, every slot that no edge read is cleared (`EnvironmentSlots::
+//! Once marking ends, every slot that no edge read is cleared (`EnvironmentRuns::
 //! clear_unread`): no code can read it, and its old value may be swept. An environment read
 //! whole that holds no projection is marked and traced as any other cell, without an entry.
 

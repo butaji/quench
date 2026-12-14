@@ -2,7 +2,6 @@
 // `EnvironmentRunHeader` (`heap::environment_arena`) is const-checked against these offsets, and the
 // stencil crate mounts this file (`stencils/layout.rs`), so both builds read the same numbers. Only
 // `u32`/`u64` fields in a `#[repr(C)]` struct, so the offsets are the same in both builds.
-#![allow(dead_code)]
 
 use core::mem::{offset_of, size_of};
 

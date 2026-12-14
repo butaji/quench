@@ -22,11 +22,12 @@ pub use crate::heap::{
     TableTarget, TableWords, TypedArrayKind, WasmGcRecord, WeakHandle,
 };
 
-/// Environment storage, which a lane addresses in place.
+/// Environment storage, which a lane addresses in place: a storage is its run's header address
+/// (`EnvironmentRuns::header_address`), or an in-place window's header, read by `EnvironmentRuns`'s
+/// storage functions.
 pub use crate::heap::{
-    DecodedScope, EnvironmentRecord, EnvironmentScope, EnvironmentScopeRef, EnvironmentSlots,
-    ScopeView,
-    absent_environment_storage,
+    DecodedScope, EnvironmentRecord, EnvironmentRun, EnvironmentRuns, EnvironmentScope,
+    EnvironmentScopeRef, ScopeView, absent_environment_storage,
 };
 
 /// Proofs and facts: what compiled code holds, the subscriptions that invalidate it, and the stores

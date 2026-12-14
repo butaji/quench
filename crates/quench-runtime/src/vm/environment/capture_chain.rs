@@ -186,7 +186,7 @@ impl Vm {
     }
 
     /// Links each function environment's dense storage on the walk from `env` to `depth` to
-    /// its parent's (`EnvironmentSlots::link`), for an activation's later outer captures
+    /// its parent's (`EnvironmentRuns::link`), for an activation's later outer captures
     /// (`Reads::of_captures`): only where both are function environments other than a
     /// root, whose dense slots a capture walk reads as they are.
     #[inline(never)]

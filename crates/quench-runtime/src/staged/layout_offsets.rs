@@ -26,6 +26,11 @@ pub(crate) use super::element_run_layout::{
     ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
     ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE,
 };
+pub(crate) use super::environment_run_layout::{
+    ENVIRONMENT_RUN_EPOCH_OFFSET, ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES,
+    ENVIRONMENT_RUN_LEN_OFFSET, ENVIRONMENT_RUN_PARENT_OFFSET, ENVIRONMENT_RUN_PARENT_RUN_OFFSET,
+    ENVIRONMENT_RUN_SPARSE, ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
+};
 pub(crate) use super::object_extras::{
     RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
     RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
@@ -146,6 +151,9 @@ pub(crate) const JS_STEP_EXTRAS_RECORD_BASE: usize =
 /// The element arena's run base, which a staged read of an array's header addresses.
 pub(crate) const JS_STEP_ELEMENT_RUN_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, element_run_base);
+/// The environment arena's run base, which a staged read of an environment's header and slots addresses.
+pub(crate) const JS_STEP_ENVIRONMENT_RUN_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, environment_run_base);
 pub(crate) const JS_STEP_PROPERTY_BUFFER: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, property_buffer);
 /// What a store's barrier reads (`Stage::store_gate`): the object records' mark blocks and their
