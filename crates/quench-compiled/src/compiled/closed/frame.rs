@@ -192,6 +192,9 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
         use staged::abstract_frame::Effect;
         match self.homes.snapshot().and_then(|row| row.effect) {
+            Some(Effect::Math { call, first, second }) => {
+                return self.math_result(stage, site.result, call, (first, second));
+            }
             Some(Effect::Choice(choice)) => return self.select_literal(stage, site.result, choice),
             Some(Effect::Recognize { source, grammar, .. }) => {
                 let (text, Rep::Word) = self.operand(stage, Operand::register(source))? else {
@@ -209,6 +212,40 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 impl<H: Homes> ClosedFrame<'_, H> {
+    /// The shared Math row consumes unboxed operands and defines the
+    /// result directly in its machine domain.
+    fn math_result(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        result: Register,
+        call: staged::call_native::MathCall,
+        (first, second): (Register, Option<Register>),
+    ) -> Option<ir::Value> {
+        use staged::Domain;
+        use staged::call_native::{math_of_operands, math_operands};
+        let mut read = |register| {
+            let operand = self.operand(stage, Operand::register(register))?;
+            match math_operands(call) {
+                Domain::Int32 => int32_word(stage, false, operand),
+                Domain::Float64 => convert(stage.builder, operand.0, operand.1, Rep::Float64).ok(),
+            }
+        };
+        let left = read(first)?;
+        let (domain, word) = match second {
+            Some(register) => {
+                let right = read(register)?;
+                math_of_operands(stage, call, &[left, right])?
+            }
+            None => math_of_operands(stage, call, &[left])?,
+        };
+        let rep = match domain {
+            Domain::Int32 => Rep::Int32,
+            Domain::Float64 => Rep::Float64,
+        };
+        self.homes.write(stage.builder, result, word, rep);
+        Some(word)
+    }
+
     /// Materialize only the two result words and the discriminating address.
     fn select_literal(
         &mut self,

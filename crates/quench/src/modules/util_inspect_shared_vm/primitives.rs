@@ -86,14 +86,10 @@ pub(super) fn number_text(
     numeric_separator: bool,
 ) -> Result<String, RootedError> {
     let number = number_of(c, value).unwrap_or(f64::NAN);
-    let text = c.to_string(value)?;
     if !numeric_separator {
-        return Ok(if number == 0.0 && number.is_sign_negative() {
-            "-0".to_owned()
-        } else {
-            text
-        });
+        return quench_runtime::inspect_number(number, |text| Ok(text.to_owned()), || c.to_string(value));
     }
+    let text = c.to_string(value)?;
     let integer = number.trunc();
     let integer_root = c.number(integer);
     let integer_text = c.to_string(integer_root)?;
