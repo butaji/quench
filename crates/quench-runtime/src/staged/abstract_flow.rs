@@ -207,7 +207,7 @@ impl<'a> Flow<'a> {
                 self.missed_int(frame, pc);
             }
             self.realize_effect(pc, frame);
-            if self.no_return(pc) {
+            if !self.resume(pc, frame) {
                 return Some(AbstractControl::Raise(self.code[pc].result_register()));
             }
         }

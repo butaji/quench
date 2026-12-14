@@ -134,3 +134,68 @@ fn undefined_plus_one_beside_an_int32_may_be_nan() {
     let returned = solved_from_script("function f(k) { var u = k > 0 ? 3 : undefined; return u + 1; } f(3); f(-1);", "f").returned;
     assert!(returned.value.reals().nan, "f returns {returned:?}");
 }
+
+#[test]
+fn a_normal_return_carries_the_callees_definite_stores() {
+    returns(
+        "var x; function init() { x = 42; } function setup() { init(); }
+         function read() { return x; } setup(); read();",
+        "read",
+        42,
+    );
+}
+
+#[test]
+fn a_conditional_store_is_not_guaranteed_by_return() {
+    let result = solved_from_script(
+        "var x; function init(flag) { if (flag) return; x = 42; }
+         function read() { return x; } init(true); read(); init(false); read();",
+        "read",
+    ).returned;
+    assert!(Type::language(ValueType::Undefined).is_subtype(result.ty));
+}
+
+#[test]
+fn a_store_must_hold_for_every_returning_target() {
+    let result = solved_from_script(
+        "var x; function init() { x = 42; } function skip() {}
+         function apply(f) { f(); return x; } apply(init); apply(skip);",
+        "apply",
+    ).returned;
+    assert!(Type::language(ValueType::Undefined).is_subtype(result.ty));
+    assert!(!result.ty.is_subtype(Type::language(ValueType::Undefined)));
+}
+
+#[test]
+fn a_throwing_initializer_does_not_reach_the_next_statement() {
+    returns(
+        "var x; function init(flag) { if (flag) throw 1; x = 7; }
+         function run(flag) { init(flag); return x; }
+         run(false); run(true);",
+        "run",
+        7,
+    );
+}
+
+#[test]
+fn a_recursive_initializer_propagates_its_base_case() {
+    returns(
+        "var x; function init(n) { if (n) return init(n - 1); x = 13; }
+         function run() { init(3); return x; } run();",
+        "run",
+        13,
+    );
+}
+
+#[test]
+fn two_paths_store_the_same_bindings_in_opposite_orders() {
+    returns(
+        "var x, y; function init(flag) {
+             if (flag) { x = 19; y = 23; } else { y = 23; x = 19; }
+         }
+         function read() { return (x + y) | 0; }
+         init(true); read(); init(false); read();",
+        "read",
+        42,
+    );
+}
