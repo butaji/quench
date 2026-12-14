@@ -3,6 +3,7 @@
 //! writes. Each is a function the image's lowering names by its
 //! symbol; the link keeps the rows it names and drops the rest.
 use super::number_text::{DECIMAL_BASE, FRACTION_BITS, FRACTION_MASK, INFINITE_EXPONENT};
+use super::float_layout::BINARY64;
 use super::readline_rules;
 
 /// The text a message or a string is built in (`quench_text_*`).
@@ -284,7 +285,7 @@ pub extern "C" fn quench_number_remainder(left: f64, right: f64) -> f64 {
             return 0.0 * left;
         }
         if exponent == divisor_exponent {
-            return scaled(dividend, exponent, bits >> (u64::BITS - 1));
+            return scaled(dividend, exponent, bits >> BINARY64.sign_shift());
         }
         dividend <<= 1;
         exponent -= 1;
@@ -314,7 +315,7 @@ fn scaled(mut value: u64, mut exponent: i32, sign: u64) -> f64 {
     } else {
         value >> (1 - exponent)
     };
-    f64::from_bits(bits | (sign << (u64::BITS - 1)))
+    f64::from_bits(bits | (sign << BINARY64.sign_shift()))
 }
 
 /// `Number.prototype.toFixed(digits)` of `value` (`digits` in 0..=100, which the residual proved): the text in the

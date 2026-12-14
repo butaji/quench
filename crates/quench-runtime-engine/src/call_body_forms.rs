@@ -149,7 +149,7 @@ fn element_read_body(body: &Function) -> bool {
         && quench_runtime::staged::reads_element(element.op())
         && element.b() == field.a()
         && element.c() < body.params
-        && quench_runtime::staged::returns(done.op())
+        && done.op().is_return()
         && done.a() == element.a()
 }
 
@@ -167,7 +167,7 @@ fn capture_read_body(body: &Function) -> bool {
     leading_pair(body).is_some_and(|[load, done]| {
         quench_runtime::staged::reads_capture(load.op())
             && !load.returns_from_frame()
-            && quench_runtime::staged::returns(done.op())
+            && done.op().is_return()
             && done.a() == load.a()
     })
 }
@@ -180,7 +180,7 @@ fn this_read_body(body: &Function) -> bool {
         && leading_pair(body).is_some_and(|[load, done]| {
             quench_runtime::staged::loads_this(load.op())
                 && !load.returns_from_frame()
-                && quench_runtime::staged::returns(done.op())
+                && done.op().is_return()
                 && done.a() == load.a()
         })
 }

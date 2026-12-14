@@ -30,13 +30,13 @@
 
 use super::{Planned, World, known_call, slot};
 use quench_bjit::padded_holes;
-use quench_runtime::bytecode::{ImmediateLayout, RETURN_REGISTER, WideInstruction};
+use quench_runtime::bytecode::{ImmediateLayout, WideInstruction};
 use quench_runtime::staged::wasm_call::Call;
 use quench_runtime::staged::wasm_step::Step;
 
 /// Whether `instruction` is a call whose destination is flagged as a return.
 fn is_tail(instruction: WideInstruction) -> bool {
-    instruction.result_flags() & RETURN_REGISTER != 0
+    instruction.returns_from_frame()
 }
 
 /// The rows of the tail call at `pc` to a known function (`Call::Known`, flagged): the direct call

@@ -184,7 +184,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         match call {
             quench_runtime::staged::wasm_call::Call::Known => {
                 // A tail call (its destination flagged) calls, then leaves, as the u-jit's does.
-                if a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+                if quench_runtime::vm::engine_types::returns_from_frame_bits(a) {
                     return wasm_stitch_tail::tail(pc, instruction, self.returns, world);
                 }
                 let window =
@@ -205,7 +205,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
                 }
                 let mut rows = indirect::reference(pc, self.instructions, world)?;
                 // A flagged call returns its result: nothing follows it on this path.
-                if instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+                if instruction.returns_from_frame() {
                     rows.push(wasm_stitch_tail::leave(instruction, self.returns));
                 }
                 Some(rows)

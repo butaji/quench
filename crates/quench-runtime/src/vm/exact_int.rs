@@ -406,7 +406,9 @@ impl Vm {
         if let Some(exact) = self.as_exact_int64(value) {
             return Some(JsString::from(exact.to_string()));
         }
-        value.as_number().map(JsString::from_number)
+        value
+            .as_number()
+            .map(|number| JsString::from(number_text::float_text(number)))
     }
 
     /// Extended unary exact integer/sequence/bitwise evaluation (`UNARY_OP_*` and `ExactInt64`).
@@ -476,6 +478,7 @@ const fn extended_op_meta_hook(op: u32) -> Option<super::MetaHook> {
 }
 
 mod fast;
+pub mod number_text;
 pub(super) use fast::fast_extended_i32;
 use fast::{exact_int64_binary, fast_extended_f64};
 

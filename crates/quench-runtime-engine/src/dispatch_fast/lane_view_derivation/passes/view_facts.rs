@@ -95,13 +95,3 @@ pub(super) fn osr_table(
 ) -> Option<Box<[(crate::compiled::RegionRejection, usize)]>> {
     (!rejections.is_empty()).then(|| rejections.into_boxed_slice())
 }
-
-/// The case chains, type-erased as the view holds them (`LaneView::_case_chains`).
-pub(super) fn case_chain_handles(
-    chains: Vec<Box<case_chain::CaseChain>>,
-) -> Box<[Box<dyn std::any::Any>]> {
-    chains
-        .into_iter()
-        .map(|chain| chain as Box<dyn std::any::Any>)
-        .collect()
-}

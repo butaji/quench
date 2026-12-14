@@ -3,7 +3,7 @@ use super::super::homes::{self, Registers};
 use super::super::module::Edge;
 use super::Definer;
 use quench_layers::engine::closed::{Homes, Rep};
-use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::AbstractFrame;
@@ -58,7 +58,7 @@ impl Definer<'_, '_, '_> {
                     self.operand(Operand::register(register), Rep::Word, before)?
                 }
                 (Receiver::This { path: None }, _) => self.this.ok_or("a `this` the caller takes none of")?,
-                _ => code::constant(self.builder, types::I64, code::UNDEFINED_WORD as i64),
+                _ => code::absent(self.builder, quench_runtime::staged::closed_numbers::Absent::Undefined),
             };
             passed.push(this);
         }
@@ -68,7 +68,7 @@ impl Definer<'_, '_, '_> {
                 .get(usize::from(parameter))
                 .ok_or("a parameter its call does not pass")?;
             let value = self.operand(Operand::register(*argument), rep, before)?;
-            debug_assert_eq!(self.builder.func.dfg.value_type(value), ty);
+            debug_assert_eq!(self.builder.func().dfg.value_type(value), ty);
             passed.push(value);
         }
         let abi = self.module.abi(&signature);
@@ -86,7 +86,7 @@ impl Definer<'_, '_, '_> {
                 before,
                 refused: None,
                 this: self.this,
-                wrapped: None,
+                wrapped: &[],
             };
             homes.write(self.builder, site.result, value, rep);
             if let Some(why) = homes.refused {
@@ -126,18 +126,7 @@ impl Definer<'_, '_, '_> {
     /// The function reference of declaration `declared` with signature `abi`, in the function being defined.
     pub(super) fn import(&mut self, declared: u32, abi: ir::Signature) -> ir::FuncRef {
         let signature = self.builder.import_signature(abi);
-        let name = self
-            .builder
-            .func
-            .declare_imported_user_function(ir::UserExternalName::new(
-                NATIVE_FUNCTION_NAMESPACE,
-                declared,
-            ));
-        self.builder.import_function(ir::ExtFuncData {
-            name: ir::ExternalName::user(name),
-            signature,
-            colocated: true,
-            patchable: false,
-        })
+        self.builder
+            .import_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, declared), signature)
     }
 }

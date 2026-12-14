@@ -1,6 +1,8 @@
 //! Native field loads: the descriptors generated code reads from inline or arena storage.
 
 use super::*;
+use quench_rows::Dep;
+use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
 
 impl Vm {
     /// The primary holderless shape and slot the field cache proves for this bytecode site,
@@ -19,13 +21,14 @@ impl Vm {
         if usize::from(cache.slot) >= storage_len {
             return None;
         }
+        let specialization = self.field_shape_specialization(site, cache.receiver)?;
         let ty = self.native_slot_rep(cache.receiver, None, cache.slot);
         let storage = receiver
             .and_then(|receiver| self.heap.object_record(receiver))
             .filter(|object| object.exact_shape() == cache.receiver)
             .and_then(Object::plain_property_storage);
         Some(crate::vm::engine_types::NativeFieldLoad {
-            shape: cache.receiver,
+            specialization,
             holder: None,
             slot: cache.slot,
             storage_len,
@@ -42,23 +45,27 @@ impl Vm {
     /// Every holderless exact shape and slot the site's caches prove, for generated code to
     /// read by a shape switch: the primary entry, or a polymorphic site's own entries while
     /// they stay inline (`tier_policy::POLYMORPHISM`); none for a megamorphic site.
-    /// The own-slot load of `atom` on the object `object` holds now: its exact shape and the slot that shape
-    /// gives the name, as a cache entry would record it. An edge fact, read from the live value where a region
+    /// The own-slot load of `atom` on the object `object` holds now, for cache site `site`: its exact shape and
+    /// the slot that shape gives the name, as a cache entry would record it. An edge fact, read from the live value where a region
     /// is entered (the entry then guards that shape once), not from what a cache observed; `None` for a
     /// non-object, or a name the shape does not hold as its own.
     pub fn native_field_load_of(
         &self,
+        site: u16,
         object: Value,
         atom: Atom,
     ) -> Option<crate::vm::engine_types::NativeFieldLoad> {
         let shape = self.heap.object_record(object)?.shape();
         let slot = u16::try_from(self.shape_slot(shape, atom)?).ok()?;
-        self.native_field_entry(FieldCache {
-            receiver: shape,
-            holder: NO_FIELD_HOLDER,
-            slot,
-            holder_id: NO_FIELD_HOLDER_LAYOUT,
-        })
+        self.native_field_entry(
+            site,
+            FieldCache {
+                receiver: shape,
+                holder: NO_FIELD_HOLDER,
+                slot,
+                holder_id: NO_FIELD_HOLDER_LAYOUT,
+            },
+        )
     }
 
     #[inline]
@@ -82,7 +89,7 @@ impl Vm {
     ) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = self.native_field_descriptors(site, true);
         for load in self.inherited_native_loads(site) {
-            match loads.iter_mut().find(|known| known.shape == load.shape) {
+            match loads.iter_mut().find(|known| known.shape() == load.shape()) {
                 Some(known) => {
                     if let (Some(held), Some(more)) = (known.inherited, load.inherited)
                         && let Some(joined) = held.joined(more)
@@ -119,7 +126,16 @@ impl Vm {
             let Some((slot, value)) = self.inherited_load_answer(cache, holder) else {
                 continue;
             };
-            loads.push(Self::inherited_native_load(cache, holder, slot, value));
+            let Some(specialization) = self.field_shape_specialization(site, cache.receiver) else {
+                continue;
+            };
+            loads.push(Self::inherited_native_load(
+                cache,
+                holder,
+                slot,
+                value,
+                specialization,
+            ));
         }
         loads
     }
@@ -143,16 +159,17 @@ impl Vm {
         }
     }
 
-    /// The native load of inherited entry `cache` at `slot` of its proved `holder`, answering
-    /// `value`, with the holder's exact shape and the prototype value the proof read.
+    /// The native load of inherited entry `cache` at `slot` of its proved `holder`, answering `value`, with the
+    /// holder's exact shape and the prototype value the proof read, under the entry's `specialization`.
     fn inherited_native_load(
         cache: &InheritedFieldCache,
         holder: &Object,
         slot: u16,
         value: Value,
+        specialization: Specialization,
     ) -> crate::vm::engine_types::NativeFieldLoad {
         crate::vm::engine_types::NativeFieldLoad {
-            shape: cache.receiver,
+            specialization,
             holder: Some(holder.exact_shape()),
             slot,
             storage_len: usize::from(slot) + 1,
@@ -185,7 +202,7 @@ impl Vm {
                     .native_field_load_descriptor(site, None)
                     .into_iter()
                     .collect(),
-                _ if holders => self.native_field_entry(cache).into_iter().collect(),
+                _ if holders => self.native_field_entry(site, cache).into_iter().collect(),
                 _ => Vec::new(),
             };
         }
@@ -198,9 +215,9 @@ impl Vm {
             .filter(|_| set.overflow.is_none())
             .chain(overflow)
             .filter(|entry| holders || entry.holder == NO_FIELD_HOLDER)
-            .filter_map(|entry| self.native_field_entry(*entry))
+            .filter_map(|entry| self.native_field_entry(site, *entry))
             .collect();
-        loads.sort_unstable_by_key(|load| (load.shape, load.holder));
+        loads.sort_unstable_by_key(|load| (load.shape(), load.holder));
         loads
     }
 
@@ -227,10 +244,11 @@ impl Vm {
         crate::vm::engine_types::InheritedConstant::of(holders)
     }
 
-    /// The descriptor of one cache entry: its receiver's shape, its holder's where it names
+    /// The descriptor of one cache entry of `site`: its receiver's shape, its holder's where it names
     /// one, and the slot, which the shape that holds it must cover.
     fn native_field_entry(
         &self,
+        site: u16,
         entry: FieldCache,
     ) -> Option<crate::vm::engine_types::NativeFieldLoad> {
         if entry.receiver == NO_FIELD_RECEIVER {
@@ -244,13 +262,14 @@ impl Vm {
         if usize::from(entry.slot) >= storage_len {
             return None;
         }
+        let specialization = self.field_shape_specialization(site, entry.receiver)?;
         let ty = self.native_slot_rep(entry.receiver, holder, entry.slot);
         // The holder's layout id, where the entry kept one (`FieldCache::holder_id`); the plan
         // checks it names the holder's shape before a read guards by it.
         let holder_id = (holder.is_some() && entry.holder_id != NO_FIELD_HOLDER_LAYOUT)
             .then_some(entry.holder_id);
         Some(crate::vm::engine_types::NativeFieldLoad {
-            shape: entry.receiver,
+            specialization,
             holder,
             slot: entry.slot,
             storage_len,
@@ -262,6 +281,16 @@ impl Vm {
             holder_id,
             absent: false,
         })
+    }
+
+    /// The specialization of cache site `site` to receiver `shape` (`SiteFact::Shape`), resting on that shape
+    /// (`Dep::shape`), which the native loads of the site carry; `None` where `observe` refuses it.
+    fn field_shape_specialization(&self, site: u16, shape: u32) -> Option<Specialization> {
+        self.specializations().borrow().observe(
+            Site::cache(self.active.program.raw(), u32::from(site)),
+            Dep::shape(shape),
+            (SiteFact::Shape(shape), Observed::Shape(shape)),
+        )
     }
 
     /// The type of `slot` of the shape that holds it (`holder`, else the receiver's). Generated code

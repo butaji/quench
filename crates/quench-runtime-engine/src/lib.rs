@@ -1,5 +1,5 @@
 //! The interpreter's lane handlers (`dispatch_fast`) and the compiled tiers (`compiled`,
-//! `js_compiled`, `jit_backend`): a layer crate above the VM core (`quench_runtime::vm::layer_hooks`).
+//! `js_compiled`): a layer crate above the VM core (`quench_runtime::vm::layer_hooks`).
 //! They hold most of the runtime's generated code, so they build in their own crate.
 #![deny(warnings)]
 // Without the base JIT the compiled tiers are unreachable: an image of static support interprets.
@@ -21,8 +21,8 @@ mod build_id;
 #[cfg(feature = "jit")]
 pub use quench_compiled::regexp_native;
 pub use quench_compiled::{
-    aot_image, compiled, compiled_ext_traits, compiled_prelude, js_compiled, lifted, native_object,
-    native_program, symbol_words,
+    aot_image, compiled, compiled_ext_traits, compiled_prelude, js_compiled, lifted,
+    native_object, native_program, symbol_words,
 };
 pub mod dispatch_fast;
 pub(crate) mod engine_calls;
@@ -186,8 +186,6 @@ pub mod api {
     pub use crate::compiled::closed;
     /// What the closed projection's driver may emit besides the rows (`compiled::closed_code`).
     pub use crate::compiled::closed_code;
-    /// The Math rows of the closed projection (`compiled::closed_math`).
-    pub use crate::compiled::closed_math;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1;
     pub use crate::jit_routes::{
         JitLaneRow, LANE_ROW_GROUP, install_all_lane_rows, install_lane_fusion, install_lane_rows,

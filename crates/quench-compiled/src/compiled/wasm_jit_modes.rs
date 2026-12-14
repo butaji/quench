@@ -104,8 +104,8 @@ pub fn with_wasm_jit_mode_for_test<R>(
 pub(super) fn jit_root_opt_level(
     root: Option<usize>,
     root_only: bool,
-) -> quench_runtime::vm::jit_backend::CompileLevel {
-    use quench_runtime::vm::jit_backend::CompileLevel;
+) -> quench_emit::jit_backend::CompileLevel {
+    use quench_emit::jit_backend::CompileLevel;
     if root.is_some() && root_only {
         CompileLevel::Quick
     } else {

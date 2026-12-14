@@ -10,8 +10,9 @@ use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::value_encoding::ValueLayout;
 use quench_runtime::staged::{self, DecodeContext};
-use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::vm::native_code::NativeTarget;
 
 /// An edge of the support object (`replay_support/edges.rs`) the projection calls: its symbol, parameter and
 /// result types. A value crosses to the host only through one of these. A string is a string value's word: the
@@ -85,9 +86,8 @@ pub(super) const ENTRY_PATH: &str = "quench_entry_path";
 
 /// A string's bytes as a string value: its length word, then its bytes (`replay_support::text`'s layout).
 fn string_value(name: String, text: &str) -> NativeData {
-    const STRING_NON_ASCII: u64 = 1 << 63;
-    let flag = if text.is_ascii() { 0 } else { STRING_NON_ASCII };
-    let mut bytes = (text.len() as u64 | flag).to_le_bytes().to_vec();
+    let word = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
+    let mut bytes = word.to_le_bytes().to_vec();
     bytes.extend_from_slice(text.as_bytes());
     NativeData {
         name,
@@ -183,14 +183,17 @@ impl Module<'_> {
 /// (`commonjs::WRAPPER_PREFIX`); a program no wrapper made is its own body.
 fn module_body(program: &ResidualProgram) -> u32 {
     use quench_runtime::staged::meaning_facts::made_closure_function;
-    use quench_runtime::staged::meaning_residual::{is_load_const_opcode, is_return_opcode};
+    use quench_runtime::staged::row_facts::RowFacts;
     let code: Vec<_> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
             if program.kind != quench_runtime::bytecode::ProgramKind::Module
                 && rest
                     .iter()
-                    .all(|i| is_load_const_opcode(*i) || is_return_opcode(*i)) =>
+                    .all(|i| {
+                        let facts = RowFacts::of(*i);
+                        facts.load_constant || facts.return_record
+                    }) =>
         {
             made_closure_function(*make).unwrap_or(0)
         }
@@ -225,7 +228,7 @@ pub(super) fn object(
     target: &NativeTarget,
     entry_path: &str,
 ) -> Result<Vec<u8>, String> {
-    let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
     let entry = module_body(program);
     let constants = |index: usize| constant_at(program, index);
     let context = DecodeContext {

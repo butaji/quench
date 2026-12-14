@@ -69,7 +69,7 @@ pub fn value_fact(place: Place) -> Type {
 /// The row of the by-name access at `pc`, where the table (`Known::globals`) holds one a row takes.
 pub fn global_row(known: Known, pc: u32, instruction: WideInstruction) -> Option<Decoded> {
     match *known.globals?.get(&(pc as usize))? {
-        GlobalRead::Constant(value) if super::super::meaning_compiled::loads_name(instruction) => {
+        GlobalRead::Constant(value) if quench_runtime::staged::meaning::loads_name(instruction) => {
             Some(word_row(instruction, value))
         }
         GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. } => {
@@ -121,7 +121,7 @@ fn slot_row(known: Known, instruction: WideInstruction, access: Access) -> Optio
 /// The row of an access of a global lexical binding's word at its address: a load reads it, leaving where it is in its dead zone, and a store
 /// writes it where it is initialized. Any other access is the VM's.
 fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decoded> {
-    let row = if quench_runtime::staged::meaning_facts::is_load_name(instruction)
+    let row = if quench_runtime::staged::row_facts::RowFacts::of(instruction).load_name
         || reads_global_lexical(instruction)
     {
         Decoded {
@@ -153,7 +153,7 @@ fn lexical_row(instruction: WideInstruction, slot: LexicalSlot) -> Option<Decode
 /// Whether `instruction` stores to a global name, which may write a field of the global object that a
 /// loop's entry record holds (`Facts::Entry`), or to a script-top-level lexical, which writes the realm's record.
 pub fn stores_name(instruction: WideInstruction) -> bool {
-    crate::compiled::meaning_compiled::stores_name(instruction)
+    quench_runtime::staged::meaning::stores_name(instruction)
         || quench_runtime::staged::global_lexical_access(instruction)
             .is_some_and(|access| access.store)
 }
@@ -167,7 +167,7 @@ fn reads_global_lexical(instruction: WideInstruction) -> bool {
 /// Whether `instruction` loads a global name's value: a by-name read (`LoadName`, or a call's `LoadNameCall`),
 /// or a `typeof` read of a global name (`GlobalTypeof`).
 fn loads_global(instruction: WideInstruction) -> bool {
-    quench_runtime::staged::meaning_facts::is_load_name(instruction)
+    quench_runtime::staged::row_facts::RowFacts::of(instruction).load_name
         || quench_runtime::staged::meaning_facts::is_global_typeof_operation(
             crate::compiled::decoded(instruction).as_ref(),
         )

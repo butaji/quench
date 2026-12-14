@@ -151,7 +151,7 @@ fn environment_arguments<'a>(
     };
     // SAFETY: `ip` is a record of the running view.
     let i = unsafe { &*ip };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     if returns && !returning_call_admitted(cx) {
         return Err(exit(ip));
     }

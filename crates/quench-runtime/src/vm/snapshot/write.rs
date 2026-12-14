@@ -58,27 +58,13 @@ impl Vm {
     /// Writes the realm's globals and lexical state, the builtin prototypes, and the promise state.
     fn write_realm(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let Self { realm, .. } = self;
-        let Realm {
-            globals,
-            global_lexical_declarations,
-            global_lexical_bindings,
-            immutable_global_lexical_bindings,
-            global_lexical_states,
-            parked,
-            intrinsics,
-            jobs: _,
-            template_objects,
-            promise,
-        } = realm;
-        writer.value(*globals);
-        global_lexical_declarations.snap(writer)?;
-        global_lexical_bindings.snap(writer)?;
-        immutable_global_lexical_bindings.snap(writer)?;
-        global_lexical_states.snap(writer)?;
-        parked.snap(writer)?;
-        intrinsics.snap(writer)?;
-        template_objects.snap(writer)?;
-        promise.write_snapshot(writer)?;
+        writer.value(realm.globals);
+        realm.lexical().snap(writer)?;
+        realm.inactive_states().snap(writer)?;
+        realm.parked().snap(writer)?;
+        realm.intrinsics.snap(writer)?;
+        realm.template_objects.snap(writer)?;
+        realm.promise.write_snapshot(writer)?;
         macro_rules! write_prototypes {
             ($($field:ident),*) => { $( writer.value(self.proto.$field); )* };
         }

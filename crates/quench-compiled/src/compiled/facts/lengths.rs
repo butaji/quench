@@ -3,12 +3,12 @@
 //! (`Model`) tracks them beside the registers' types; a relation dies with either register's
 //! next write, and one to an array's length with any instruction that may change it.
 
-use super::super::meaning_compiled::is_numeric_binary;
 use super::run::Model;
 use quench_runtime::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use quench_runtime::compile::liveness::RegisterSet;
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::numeric::IncDecOperation;
+use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -242,7 +242,7 @@ impl Relations {
         instruction: WideInstruction,
     ) {
         if instruction.result_flags() != 0
-            || !is_numeric_binary(instruction)
+            || !RowFacts::of(instruction).numeric_binary
             || NumberArithmetic::from_js_instruction(
                 instruction.op(),
                 instruction.binary_operator(),
@@ -433,6 +433,7 @@ impl Model<'_> {
         use quench_runtime::staged::Operation as Staged;
         let decoded = crate::compiled::decoded(instruction);
         let completed = crate::compiled::decoded_completed(instruction);
+        let row = RowFacts::of(instruction);
         let quiet =
             matches!(
                 decoded,
@@ -449,20 +450,20 @@ impl Model<'_> {
                 )
             ) || quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
                 .is_some()
-                || super::super::meaning_compiled::is_numeric_binary(instruction)
+                || row.numeric_binary
                 || (matches!(
                     completed,
                     Some(Staged::ElementRead { .. } | Staged::ElementReadOperand { .. })
                 ) && (self.dense)(pc))
-                || plain_field_read(instruction);
+                || plain_field_read(&row, instruction);
         !quiet || self.generic.contains(&pc)
     }
 }
 
 /// Whether `instruction` is a plain named read: a region reads it from a proved data slot or
 /// leaves at its guard (`Lowering::get_field`, `unlowered`), so it never runs a getter in place.
-fn plain_field_read(instruction: WideInstruction) -> bool {
-    super::super::meaning_compiled::is_get_field(instruction) && instruction.result_flags() == 0
+fn plain_field_read(row: &RowFacts, instruction: WideInstruction) -> bool {
+    row.get_field && instruction.result_flags() == 0
 }
 
 #[path = "lengths/index.rs"]

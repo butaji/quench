@@ -8,6 +8,23 @@
 #[path = "compiled_tests.rs"]
 pub(crate) mod compiled_tests;
 
+/// The code generator's own tests (`quench-compiled`'s `jit_backend`), mounted here so they run with the engine.
+#[cfg(feature = "jit")]
+#[path = "../../quench-emit/src/jit_backend/tests.rs"]
+pub(crate) mod jit_backend_tests;
+
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+#[path = "../../quench-emit/src/jit_backend/vendor_patch_tests.rs"]
+pub(crate) mod jit_backend_vendor_patch_tests;
+
+#[cfg(feature = "jit")]
+#[path = "../../quench-emit/src/jit_backend/branch_shape_tests.rs"]
+pub(crate) mod jit_backend_branch_shape_tests;
+
+#[cfg(not(feature = "jit"))]
+#[path = "../../quench-emit/src/jit_backend/execution_only_tests.rs"]
+pub(crate) mod jit_backend_execution_only_tests;
+
 #[path = "../../quench-compiled/src/native_object/tests.rs"]
 pub(crate) mod native_object_tests;
 
@@ -106,9 +123,6 @@ pub(crate) mod compiled_guard_aarch64_tests;
 
 #[path = "../../quench-compiled/src/compiled/declared_checks_tests.rs"]
 pub(crate) mod compiled_declared_checks_tests;
-
-#[path = "../../quench-compiled/src/compiled/meaning_compiled_tests.rs"]
-pub(crate) mod compiled_meaning_compiled_tests;
 
 #[path = "../../quench-compiled/src/compiled/lane_facts_tests.rs"]
 pub(crate) mod compiled_lane_facts_tests;

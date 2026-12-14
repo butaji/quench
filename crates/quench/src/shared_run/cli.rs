@@ -119,9 +119,9 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     run_selected(scan, input)
 }
 
-/// The status of a script default mode runs as its AOT image (`aot::run_image`), when the projection compiles it:
-/// default and UltraJIT modes run a closed script as the u-jit projection of the whole program, before any engine
-/// starts. A refused script runs on the engine.
+/// The status of a script UltraJIT mode runs as its AOT image (`aot::run_image`), when the projection compiles it:
+/// UltraJIT runs a closed script as the u-jit projection of the whole program, before any engine starts; a refused
+/// script runs on the engine. Default mode starts the engine at once, so no default run pays the whole-program solve.
 #[cfg(feature = "native-execution")]
 fn image_status(
     input: &SharedInput,
@@ -129,7 +129,7 @@ fn image_status(
     jit_mode: Option<quench_runtime::JitMode>,
     argv: &[String],
 ) -> Option<ExitCode> {
-    let (None | Some(quench_runtime::JitMode::UltraOnly), false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) =
+    let (Some(quench_runtime::JitMode::UltraOnly), false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) =
         (jit_mode, interactive, input)
     else {
         return None;

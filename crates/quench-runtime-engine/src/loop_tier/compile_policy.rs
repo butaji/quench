@@ -99,7 +99,7 @@ fn region_facts(
         store_loads: native_store_loads(machine, region, r),
         entry_types: entry_types(region, r),
         string_entries: string_registers(machine, r, region),
-        operand_kinds: machine.region_operand_kinds(
+        operand_specializations: machine.region_operand_specializations(
             machine.active.program,
             function,
             region.header as usize..=region.backedge as usize,

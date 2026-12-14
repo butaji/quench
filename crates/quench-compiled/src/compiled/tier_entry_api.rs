@@ -22,7 +22,7 @@ pub fn body_may_amortize(
     tier: crate::compiled::admission::Tier,
 ) -> bool {
     super::lane_facts::EntryWork {
-        loops: body.loops(),
+        loop_work: super::lane_facts::LoopWork::of_code(body.loops()),
         calls: body.code.iter().any(|packed| {
             quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed))
         }),

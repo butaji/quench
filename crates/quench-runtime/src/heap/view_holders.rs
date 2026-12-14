@@ -41,7 +41,7 @@ pub(crate) fn live_view_changed() {
         return;
     }
     VIEW_RETIREMENTS.with(|count| count.set(count.get().saturating_add(1)));
-    holders.retire();
+    holders.into_iter().for_each(|code| code.retire());
 }
 
 #[cfg(test)]

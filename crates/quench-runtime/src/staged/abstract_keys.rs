@@ -30,7 +30,7 @@ impl Abstract {
         }
         let mut read = match key.ty.is_subtype(Type::NULLISH) {
             true => Slot::UNSET,
-            false => self.element_of(base),
+            false => self.element_at(base, key),
         };
         if !key.ty.is_subtype(index()) {
             for atom in self.objects.nullish {
@@ -45,6 +45,10 @@ impl Abstract {
     /// Number, else any property.
     #[cold]
     pub fn keyed_store(&mut self, base: Slot, key: Slot, value: Slot) {
+        // A store at or past the fewest elements may leave a hole below it; one below them replaces an element.
+        if !self.within_elements(base, key) {
+            self.holed(base);
+        }
         let cell = match key.ty.is_subtype(index()) {
             true => ELEMENTS,
             false => ANY_KEY,

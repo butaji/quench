@@ -110,7 +110,7 @@ impl Vm {
                     function,
                     code,
                     constants,
-                    self.heap_reads(),
+                    (self.heap_reads(), self.specializations()),
                     kind,
                     live,
                     sites,

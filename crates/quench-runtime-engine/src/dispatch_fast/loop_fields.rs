@@ -29,7 +29,7 @@ pub(crate) fn loop_field_stores(
         // Numeric cells cannot create heap edges. Reference-capable stores log their
         // owner once at admission; nothing collects before the run ends.
         if !writes.is_subtype(quench_runtime::typed_ir::Type::NUMBER) {
-            vm.object_store_mut(object, object)?;
+            vm.log_self_store(object)?;
         }
         entry.push_field_store(pointer);
     }

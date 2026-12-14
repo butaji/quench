@@ -30,6 +30,11 @@ const PAIR_SETTINGS_SHIFT: u32 = BODY_SHIFT + 2 * OP_BITS;
 pub const CHAIN_LINKS: usize = 4;
 const CHAIN_SETTINGS_SHIFT: u32 = BODY_SHIFT + CHAIN_LINKS as u32 * OP_BITS;
 const FORM_MASK: u64 = u16::MAX as u64;
+const GUARD_FACT_SHIFT: u32 = BODY_SHIFT + OP_BITS;
+const GUARD_FORM_SHIFT: u32 = GUARD_FACT_SHIFT + u32::BITS;
+const FACT_MASK: u64 = u32::MAX as u64;
+/// The bits a guard's form holds.
+pub const GUARD_FORM_BITS: u32 = u64::BITS - GUARD_FORM_SHIFT;
 /// The bits a leaf's form holds.
 pub const LEAF_FORM_BITS: u32 = u64::BITS - LEAF_FORM_SHIFT;
 /// The bits a pair's settings hold.
@@ -55,16 +60,19 @@ pub enum Shape {
     Pair = 4,
     /// Up to four rows as one record: `seq` of leaves.
     Chain = 5,
+    /// One staged row of an opcode specialized on a site fact: `guard(fact, leaf)`, a quickened form.
+    Guard = 6,
 }
 
 impl Shape {
-    const ALL: [Shape; 6] = [
+    const ALL: [Shape; 7] = [
         Shape::Named,
         Shape::Edge,
         Shape::Kernel,
         Shape::Leaf,
         Shape::Pair,
         Shape::Chain,
+        Shape::Guard,
     ];
 }
 
@@ -94,6 +102,13 @@ impl RowImage {
             | (op as u64 & OP_MASK) << FAMILY_BITS
             | form << (LEAF_FORM_SHIFT - BODY_SHIFT);
         Self::pack(Shape::Leaf, body)
+    }
+    /// Opcode `op`'s row at form `form`, specialized on site fact `fact` (a `SiteFact::id`).
+    pub const fn guard(op: u16, fact: u32, form: u64) -> RowImage {
+        let body = (op as u64 & OP_MASK)
+            | (fact as u64) << (GUARD_FACT_SHIFT - BODY_SHIFT)
+            | form << (GUARD_FORM_SHIFT - BODY_SHIFT);
+        Self::pack(Shape::Guard, body)
     }
     /// `first` then `second` as one record, with `settings` telling its instances apart.
     pub const fn pair(first: u16, second: u16, settings: u64) -> RowImage {
@@ -141,6 +156,17 @@ impl RowImage {
                 ((self.0 >> BODY_SHIFT) & ((1 << FAMILY_BITS) - 1)) as u8,
                 self.op_at(LEAF_OP_SHIFT),
                 self.0 >> LEAF_FORM_SHIFT,
+            )),
+            _ => None,
+        }
+    }
+    /// A guard's opcode, fact and form.
+    pub const fn as_guard(self) -> Option<(u16, u32, u64)> {
+        match self.shape() {
+            Some(Shape::Guard) => Some((
+                self.op_at(BODY_SHIFT),
+                ((self.0 >> GUARD_FACT_SHIFT) & FACT_MASK) as u32,
+                self.0 >> GUARD_FORM_SHIFT,
             )),
             _ => None,
         }
@@ -194,6 +220,10 @@ impl RowImage {
                 let (_, op, form) = self.as_leaf().expect("a leaf image");
                 Combinator::leaf(Self::leaf_ref(op, form))
             }
+            Some(Shape::Guard) => {
+                let (op, fact, form) = self.as_guard().expect("a guard image");
+                Combinator::guard(fact, Combinator::leaf(Self::leaf_ref(op, form)))
+            }
             Some(Shape::Pair) => {
                 let (a, b) = self.as_pair().expect("a pair image");
                 Combinator::seq(
@@ -215,7 +245,6 @@ impl RowImage {
 
 #[cfg(test)]
 mod tests {
-    use alloc::{vec, vec::Vec};
     use super::*;
 
     #[test]
@@ -229,6 +258,12 @@ mod tests {
         let chain = RowImage::chain([1, 2, 3, NO_OP], 0);
         assert_eq!(chain.as_chain(), Some([1, 2, 3, NO_OP]));
         assert_eq!(RowImage::NONE.shape(), None);
+        let guard = RowImage::guard(65, 5, 0x0301);
+        assert_eq!(guard.as_guard(), Some((65, 5, 0x0301)));
+        assert!(matches!(
+            guard.combinator(),
+            Combinator::Guard { fact: 5, .. }
+        ));
         assert_ne!(RowImage::named(Shape::Edge, 1).word(), 0);
     }
 

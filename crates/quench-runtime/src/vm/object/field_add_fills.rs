@@ -173,7 +173,7 @@ impl Vm {
         let Some(data) = self.heap.object(object).filter(|d| !d.has_exotic_access()) else {
             return false;
         };
-        if self.has_metatable(data) && self.atom.meta_hooks.newindex_installed {
+        if self.has_metatable(data) && self.meta_newindex_installed() {
             return false;
         }
         let disallow_add =

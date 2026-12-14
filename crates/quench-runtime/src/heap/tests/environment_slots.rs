@@ -1,5 +1,6 @@
 //! Heap and collector tests: environment slots.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 
 /// A scope with no program, eval root, binding site, dynamic bindings or `with` objects.
@@ -163,7 +164,7 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
     let extras = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::UNDEFINED]);
     heap.object_record_mut(extras)
         .unwrap()
-        .set_extensible(false);
+        .mutation().set_integrity(Integrity::Extensible(false));
     let deleted = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::DELETED]);
     assert!(heap.object(packed).unwrap().inline_properties().is_some());
     assert!(heap.object(arena).unwrap().inline_properties().is_none());
@@ -209,7 +210,7 @@ fn raw_slot_admission_records_write_domain_before_exposing_storage() {
     let pointer = unsafe { heap.flat_property_mut_ptr_unchecked(object, 0, Type::ANY) }.unwrap();
     assert_eq!(heap.slot_type(2, 0), Type::ANY);
     // A reference-capable region logs its owner before its no-GC raw writes.
-    heap.object_store_mut(object, object).unwrap();
+    heap.log_self_store(object).unwrap();
     unsafe {
         pointer.write(child);
     }

@@ -109,7 +109,7 @@ fn store_loads_or_entry(
         return cached;
     }
     machine
-        .native_field_load_of(r.get(receiver), store.atom_index())
+        .native_field_load_of(site, r.get(receiver), store.atom_index())
         .into_iter()
         .collect()
 }

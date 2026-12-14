@@ -2,7 +2,7 @@
 
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::*;
 use crate::compiled::lane_method::{LaneMethodFacts, finish_lane_method};
@@ -117,7 +117,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
@@ -269,7 +269,7 @@ fn middle_link_retires_only_its_code(heap: &mut Heap, middle: Value, other: Valu
         code.is_published(),
         "another prototype's layout change leaves the code"
     );
-    heap.object_mut(middle).unwrap().set_proto(Value::NULL);
+    heap.set_object_proto(middle, Value::NULL).unwrap();
     assert!(
         !code.is_published(),
         "a link's new prototype retires the code"

@@ -5,7 +5,7 @@ impl ImmediateRole {
     /// The catalog fixes the operator on specialized rows. Plain Binary reads its immediate.
     // Staged handlers pass a constant role across crates. Expose it before arithmetic lowering.
     #[inline(always)]
-    pub(crate) const fn fixed_binary_operator(self) -> Option<u32> {
+    pub const fn fixed_binary_operator(self) -> Option<u32> {
         match self {
             Self::AdditionOperator => Some(binary_operator::Addition),
             Self::MultiplicationOperator => Some(binary_operator::Multiplication),

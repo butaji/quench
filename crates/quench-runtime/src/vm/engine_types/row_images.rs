@@ -1,6 +1,6 @@
 //! Row kinds as combinator images (`quench_rows::RowImage`): a row's kind word packs what it composes. A row of an
-//! opcode's family is a `Leaf` of its opcode and form, a fused pair a `Pair`, a fused run a `Chain`, a kernel's
-//! head a `Kernel`, a row that proves a guard's fact an `Edge`; any other row is `Named` by a digest of its
+//! opcode's family is a `Leaf` of its opcode and form, a fused pair a `Pair`, a fused run a `Chain`, a row that
+//! proves a guard's fact an `Edge`; any other row is `Named` by a digest of its
 //! definition. The families are the engine's row macros (`lane_row!`), named here once.
 
 use crate::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
@@ -18,28 +18,21 @@ const LEAF_FAMILIES: [&[u8]; 4] = [
 ];
 /// The family of two rows as one record (`fused_rows`): opcodes `A`, `B`, then its settings.
 const PAIR_FAMILY: &[u8] = b"fused_rows";
+/// The quickened operator rows (`operator_row<OP, ACC, OPERATOR, FORM>`): opcode `OP` at accumulator `ACC`
+/// and operator `OPERATOR`, specialized on the operand form `FORM` its site proved (`guard(FORM, leaf)`).
+const OPERATOR_FAMILY: &[u8] = b"operator_row";
 /// The family of a fused run (`chain_rows`): its links, then its settings.
 const CHAIN_FAMILY: &[u8] = b"chain_rows";
-/// The heads of the kernel-shaped rows: a case chain's.
-const KERNEL_ROWS: [&[u8]; 1] = [b"case_chain_head"];
 /// The suffixes of a guard's edge rows: a miss, a first run, a refresh.
 const EDGE_SUFFIXES: [&[u8]; 3] = [b"_miss", b"_refresh", b"_first"];
 /// The family whose form is its accumulator field and site flag, packed exactly (`ACC`, `FLAG`: one byte each).
 const GENERATED_FAMILY: u8 = 0;
-/// The jump family (`row_jump`): its form is its direction, its flag, then a digest of its target-run links.
+/// The jump family (`row_jump`): its form is its direction, then its flag.
 const JUMP_FAMILY: u8 = 3;
 const FLAG_BITS: u32 = u8::BITS;
 const FLAG_MASK: u64 = u8::MAX as u64;
 /// Where a jump's flag sits in its form: past its direction bit.
 const JUMP_FLAG_SHIFT: u32 = 1;
-/// Where a jump's link digest starts in its form: past its direction bit and its flag.
-const JUMP_LINKS_SHIFT: u32 = JUMP_FLAG_SHIFT + FLAG_BITS;
-/// The bits of a jump's link digest: the rest of its form.
-const JUMP_LINK_BITS: u32 = LEAF_FORM_BITS - JUMP_LINKS_SHIFT;
-/// The parameters of a jump before its links: `BACKWARD`, `FLAG`.
-const JUMP_HEAD: usize = 2;
-/// The digest of a jump with no target run (`PREFIX`, `COPY` and `TEST` all `NO_LINK`).
-const PLAIN_JUMP_LINKS: u64 = jump_links(&[NO_LINK, NO_LINK, NO_LINK]);
 /// A chain link that is absent (`staged::NO_LINK`).
 const NO_LINK: u64 = crate::staged::NO_LINK as u64;
 
@@ -110,16 +103,10 @@ const fn leaf_form(family: u8, rest: &[u64]) -> u64 {
     if family == GENERATED_FAMILY {
         rest[0] << FLAG_BITS | rest[1]
     } else if family == JUMP_FAMILY {
-        rest[0]
-            | rest[1] << JUMP_FLAG_SHIFT
-            | jump_links(rest.split_at(JUMP_HEAD).1) << JUMP_LINKS_SHIFT
+        rest[0] | rest[1] << JUMP_FLAG_SHIFT
     } else {
         fit(digest(FNV_OFFSET_BASIS, rest), LEAF_FORM_BITS)
     }
-}
-
-const fn jump_links(links: &[u64]) -> u64 {
-    fit(digest(FNV_OFFSET_BASIS, links), JUMP_LINK_BITS)
 }
 
 const fn chain_image(params: &[u64]) -> RowImage {
@@ -140,6 +127,20 @@ const fn chain_image(params: &[u64]) -> RowImage {
     )
 }
 
+/// The operand class bit of operand form `form` (`OPERANDS_*`): each form is one class of operand pair, the bit a
+/// `SiteFact::Operands` of an operator site holds.
+pub const fn operand_class(form: u8) -> u16 {
+    1 << form
+}
+
+/// The site fact of an operator row at operand form `form`: the one operand class it was chosen for.
+const fn operand_fact(form: u64) -> u32 {
+    match quench_rows::specialization::SiteFact::Operands(operand_class(form as u8)).id() {
+        Some(id) => id,
+        None => panic!("an operand form names a class bit"),
+    }
+}
+
 /// The image of row `name` at `params`: the word its kind is (`RowKind::of`).
 pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
     if let (Some(family), [op, rest @ ..]) = (position(&LEAF_FAMILIES, name), params) {
@@ -149,13 +150,14 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
         let settings = fit(digest(FNV_OFFSET_BASIS, settings), PAIR_SETTINGS_BITS);
         return RowImage::pair(*a as u16, *b as u16, settings);
     }
+    if let (true, [op, acc, operator, fact]) = (same(name, OPERATOR_FAMILY), params) {
+        return RowImage::guard(*op as u16, operand_fact(*fact), *acc << FLAG_BITS | *operator);
+    }
     if same(name, CHAIN_FAMILY) {
         return chain_image(params);
     }
     let named = digest(fnv_bytes(FNV_OFFSET_BASIS, name), params);
-    let shape = if position(&KERNEL_ROWS, name).is_some() {
-        Shape::Kernel
-    } else if is_edge(name) {
+    let shape = if is_edge(name) {
         Shape::Edge
     } else {
         Shape::Named
@@ -168,13 +170,8 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
 pub enum LeafRow {
     /// Opcode `op`'s generated row at accumulator field `acc` and site flag `flag`.
     Generated { op: u16, acc: u8, flag: u8 },
-    /// Opcode `op`'s jump row: its direction, its flag, and whether it runs no target links.
-    Jump {
-        op: u16,
-        backward: bool,
-        flag: u8,
-        plain: bool,
-    },
+    /// Opcode `op`'s jump row: its direction and its flag.
+    Jump { op: u16, backward: bool, flag: u8 },
     /// Opcode `op`'s row of another family (a protocol or returning row).
     Other { op: u16 },
 }
@@ -195,9 +192,31 @@ impl super::RowKind {
                 op,
                 backward: form & 1 != 0,
                 flag: ((form >> JUMP_FLAG_SHIFT) & FLAG_MASK) as u8,
-                plain: form >> JUMP_LINKS_SHIFT == PLAIN_JUMP_LINKS,
             },
             _ => LeafRow::Other { op },
         })
+    }
+}
+
+/// A generated row's site flag that names no fact (`FLAG_UNREAD`): the row is the plain leaf.
+const NO_SITE_FACT: u8 = 0;
+
+impl super::RowKind {
+    /// The quickened form this row is, as the combinator it projects: `guard(fact, leaf(op, form))`, `fact` a
+    /// `SiteFact::id`. An operator row's fact is its operand class (`SiteFact::Operands`, `Shape::Guard`); a
+    /// generated row's, its site flag as the form it was chosen for (`SiteFact::Form`) over the leaf at its accumulator. A row chosen by no site fact is no quickened form.
+    pub fn quickened(self) -> Option<quench_rows::Combinator> {
+        use quench_rows::specialization::SiteFact;
+        use quench_rows::{Combinator, RowRef};
+        if self.image().as_guard().is_some() {
+            return Some(self.image().combinator());
+        }
+        match self.leaf()? {
+            LeafRow::Generated { op, acc, flag } if flag != NO_SITE_FACT => Some(Combinator::guard(
+                SiteFact::Form(u16::from(flag)).id()?,
+                Combinator::leaf(RowRef::new(op, u16::from(acc) << FLAG_BITS)),
+            )),
+            _ => None,
+        }
     }
 }

@@ -265,7 +265,14 @@ mod traits;
 pub use super::denotation::JsDenotation;
 
 /// Direct opcode predicates the runtime paths use: a catalog-generated projection with no
-/// table load (unlike `Op::class()`), for per-instruction loops.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate these predicates from the opcodes! trait columns in this catalog; delete the hand-listed `is_x => X` table below.
+/// table load (unlike `Op::class()`), for per-instruction loops.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate these predicates from the opcodes! trait columns in this catalog; delete the hand-listed `is_x => X` table below. `is_return` is already generated from its trait column.
+impl Op {
+    /// Completes the activation, returning its register A (`Traits::RETURN_VALUE`, carried by `Return` alone).
+    pub const fn is_return(self) -> bool {
+        self.traits().has(Traits::RETURN_VALUE)
+    }
+}
+
 macro_rules! op_predicates {
     ($($method:ident => $($op:ident)|+),+ $(,)?) => {
         impl Op { $(
@@ -274,7 +281,6 @@ macro_rules! op_predicates {
     };
 }
 op_predicates! {
-    is_return => Return,
     is_get_field => GetField,
     is_binary => Binary,
     is_move => Move,
@@ -306,3 +312,6 @@ op_predicates! {
 
 #[cfg(test)]
 mod class_table_tests;
+
+#[cfg(test)]
+mod raw_number_tests;

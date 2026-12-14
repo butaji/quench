@@ -442,13 +442,8 @@ impl Vm {
             .heap
             .indexed_element_len(target)
             .is_some_and(|len| slot < len);
-        match self.heap.object_mut(target) {
-            Some(object) if dense => {
-                let is_array = object.is_array();
-                if !object.replace_element_in_place_where(is_array, slot, Value::DELETED) {
-                    object.elements_mut().make_mut().set(slot, Value::DELETED);
-                }
-            }
+        match self.heap.object_mutation(target) {
+            Some(mut object) if dense => object.delete_dense_element(slot),
             _ => self.heap.sparse_set(target, index, Value::DELETED),
         }
     }

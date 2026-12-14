@@ -23,7 +23,7 @@ fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
 /// frame's own returning construct where `returning_call_admitted` admits it.
 #[inline(always)]
 pub(super) fn finishes_construction_in_lane(cx: *mut LaneContext, i: &LaneInstruction) -> bool {
-    i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
+    !i.returns_from_frame()
         || unsafe { vm(cx) }.lane_stack.has_frames()
         || returning_call_admitted(cx)
 }

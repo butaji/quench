@@ -172,7 +172,7 @@ fn plain_linked_admits_in_lane(
     argc: u16,
 ) -> bool {
     let vm = unsafe { vm(cx) };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     admits_activation_in_lane(target)
         && !target.forwards()
         && (argc <= target.params || target.drops_extra_arguments())

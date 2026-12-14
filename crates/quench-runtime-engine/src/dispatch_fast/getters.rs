@@ -207,7 +207,7 @@ pub(crate) fn lane_read_getter(
     getter: Value,
     base: Value,
 ) -> Result<(Registers, Ip), Ip> {
-    let writes = i.a & quench_runtime::bytecode::RETURN_REGISTER == 0;
+    let writes = !i.returns_from_frame();
     let mut call = LaneGetter::new(cx, (r, ip), i, GetterMemo::Read(i));
     step_getter_call_of(
         &mut Concrete::new(std::ptr::null()),
@@ -281,7 +281,7 @@ pub(crate) fn lane_getter_step(
         return GetterStep::Miss;
     };
     let vm = unsafe { vm(cx) };
-    let reads = i.a & quench_runtime::bytecode::RETURN_REGISTER == 0;
+    let reads = !i.returns_from_frame();
     match vm.getter_entry_read(base, vm.field_cache_index(i.c)) {
         GetterEntryRead::Answer(value, _) if reads => GetterStep::Answer(value),
         // `getter_activation_in_lane` declines a lane without script calls before any lookup.

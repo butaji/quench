@@ -26,11 +26,8 @@ use quench_runtime::bitset::BitSet;
 use quench_runtime::code_dependencies::Invalidation;
 use quench_runtime::folded_roots::FoldedRoots;
 use quench_runtime::vm::Vm;
-use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
+use quench_runtime::vm::native_code::relocatable_code::RelocatableCode;
 use std::cell::UnsafeCell;
-
-/// Every body starts at this alignment in the block.
-const CODE_ALIGNMENT: usize = 16;
 
 #[path = "live/lane.rs"]
 mod lane;
@@ -304,7 +301,7 @@ pub fn require_placed(
     unresolved: &[(u32, u32)],
 ) -> Result<(), String> {
     use super::super::compiled::RelocKind;
-    let names = |relocation: &quench_runtime::vm::jit_backend::relocatable_code::Relocation,
+    let names = |relocation: &quench_runtime::vm::native_code::relocatable_code::Relocation,
                  (namespace, key): (u32, u32)| {
         (relocation.namespace == namespace && relocation.key == key)
             || (namespace == RelocKind::Shape as u32
@@ -329,7 +326,7 @@ fn layout(image: &AotImage) -> Layout {
     let mut length = 0;
     let mut reserve = |code: &RelocatableCode| {
         let at = length;
-        length = (at + code.code.len()).next_multiple_of(CODE_ALIGNMENT);
+        length = (at + code.code.len()).next_multiple_of(super::CODE_ALIGNMENT as usize);
         at
     };
     let bases = image

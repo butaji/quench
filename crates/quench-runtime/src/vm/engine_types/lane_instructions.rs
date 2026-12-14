@@ -253,6 +253,12 @@ pub const MAX_IN_PLACE_ROWS: usize = 256;
 
 pub type Ip = *const LaneInstruction;
 
+/// Whether a result register `a` returns from its frame (`RETURN_REGISTER`): the one test of that flag.
+#[inline(always)]
+pub const fn returns_from_frame_bits(a: u16) -> bool {
+    a & crate::bytecode::RETURN_REGISTER != 0
+}
+
 impl LaneInstruction {
     /// The handler the lane dispatches the record to.
     #[inline]
@@ -260,10 +266,16 @@ impl LaneInstruction {
         self.handler
     }
 
+    /// Whether the record's result returns from its frame (`RETURN_REGISTER` in field `a`): the one test of that flag.
+    #[inline(always)]
+    pub const fn returns_from_frame(&self) -> bool {
+        self.a & crate::bytecode::RETURN_REGISTER != 0
+    }
+
     /// Gives a record outside every view (a tier prologue, a callback trampoline's) `handler`:
     /// no column holds its kind, and no reader asks it.
     #[inline]
-    pub fn set_detached_handler(&mut self, handler: *const (), _: RowAuthority) {
+    pub(crate) fn set_detached_handler(&mut self, handler: *const ()) {
         self.handler = handler;
     }
 

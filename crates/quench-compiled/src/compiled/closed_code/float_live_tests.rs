@@ -1,6 +1,7 @@
+use cranelift_frontend::FunctionBuilder;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use cranelift_codegen::flowgraph::ControlFlowGraph;
 use quench_runtime::bitset::BitSet;
@@ -31,11 +32,7 @@ fn function(other_outlives: bool) -> (ir::Function, ir::FuncRef, Vec<ir::Inst>) 
     let zero = builder.ins().f64const(0.0);
     builder.ins().return_(&[zero]);
     builder.seal_all_blocks();
-    builder.finalize(
-        quench_runtime::vm::jit_backend::target_isa()
-            .unwrap()
-            .frontend_config(),
-    );
+    builder.finalize(quench_emit::jit_backend::target_isa().unwrap().frontend_config());
     (function, plain, vec![first, last])
 }
 

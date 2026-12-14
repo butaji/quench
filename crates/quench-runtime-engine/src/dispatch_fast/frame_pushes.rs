@@ -357,7 +357,7 @@ fn pend_forwarding_call(
         call_pc: ret.call_pc as u32,
         destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
         completion: CallCompletion::Constructor(this),
-        returns: ret.result & quench_runtime::bytecode::RETURN_REGISTER != 0,
+        returns: quench_runtime::vm::engine_types::returns_from_frame_bits(ret.result),
         call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
         caller_program: None,
     });

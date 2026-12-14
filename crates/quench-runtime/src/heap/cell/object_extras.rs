@@ -75,15 +75,15 @@ pub(super) struct RareExtras {
     pub(super) descriptor_hooks: Option<DescriptorHooks>,
 }
 
-/// What a metatable's `__index` and `__newindex` slots hold, for each attachment to read: fixed
-/// from its marking until a write of either hook drops it (`Vm::note_meta_descriptor_write`).
+/// What a metatable's hook slots hold, for each attachment to read: fixed from its marking until a
+/// write of a hook drops it (`Vm::note_meta_descriptor_write`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DescriptorHooks {
     /// The `__index` hook where it is a table, which becomes the prototype of each table the
     /// metatable is attached to.
     pub(crate) index_table: Option<Value>,
-    /// Whether a `__newindex` hook is present.
-    pub(crate) has_newindex: bool,
+    /// The hooks present.
+    pub(crate) hooks: crate::vm::HookSet,
 }
 
 impl ObjectExtras {

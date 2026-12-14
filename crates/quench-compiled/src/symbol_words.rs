@@ -3,10 +3,10 @@
 
 /// The address of symbol `(namespace, key)`, as a 64-bit value built at `builder`.
 pub fn symbol_address(
-    builder: &mut cranelift_frontend::FunctionBuilder<'_>,
+    builder: &mut quench_emit::Builder<'_>,
     namespace: u32,
     key: u32,
 ) -> cranelift_codegen::ir::Value {
-    let symbol = quench_runtime::vm::jit_backend::declare_symbol(builder.func, namespace, key);
-    quench_runtime::staged::emitted_words::symbol_address(crate::compiled::emit_machine::raw(builder), symbol)
+    let symbol = builder.user_symbol(cranelift_codegen::ir::UserExternalName::new(namespace, key), false);
+    quench_runtime::staged::emitted_words::symbol_address(builder, symbol)
 }

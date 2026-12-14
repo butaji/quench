@@ -10,18 +10,6 @@ impl Vm {
         a.is_heap() && b.is_heap() && self.distinct_heap_values_equal(a, b)
     }
 
-    /// Whether `===` with `value` on either side is the identity of the two values' bits: `value`
-    /// is no Number and no heap value compared by content (a string, a BigInt or an exact int64).
-    pub fn identity_comparable(&self, value: Value) -> bool {
-        value.as_number().is_none()
-            && (!value.is_heap()
-                || (self.heap.string(value).is_none()
-                    && !matches!(
-                        self.heap.get(value),
-                        Some(Cell::BigInt(_) | Cell::ExactInt64(_))
-                    )))
-    }
-
     /// `heap_values_strictly_equal` of two distinct heap values, as the lane's `===` proved
     /// them before it left a pair of strings or BigInt cells here.
     #[inline(always)]

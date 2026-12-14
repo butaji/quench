@@ -9,11 +9,9 @@
 //!
 //! Owner: one pipeline (image lowering).
 
+use quench_runtime::vm::native_code::relocatable_code::RelocatableCode;
 #[cfg(target_arch = "aarch64")]
-use cranelift_codegen::binemit::Reloc;
-use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
-#[cfg(target_arch = "aarch64")]
-use quench_runtime::vm::jit_backend::relocatable_code::Relocation;
+use quench_runtime::vm::native_code::relocatable_code::{RelocKind, Relocation};
 
 #[cfg(target_arch = "aarch64")]
 mod encoding {
@@ -48,19 +46,19 @@ pub fn rewrite(code: &mut RelocatableCode) -> Result<(), String> {
     {
         let mut relocations = Vec::with_capacity(code.relocations.len());
         for relocation in code.relocations.iter() {
-            if relocation.kind != Reloc::Abs8 {
+            if relocation.kind != RelocKind::Abs8 {
                 relocations.push(*relocation);
                 continue;
             }
             let [page, offset] = page_reference(&mut code.code, relocation.offset)?;
             relocations.push(Relocation {
                 offset: page,
-                kind: Reloc::Aarch64AdrPrelPgHi21,
+                kind: RelocKind::Aarch64AdrPrelPgHi21,
                 ..*relocation
             });
             relocations.push(Relocation {
                 offset,
-                kind: Reloc::Aarch64AddAbsLo12Nc,
+                kind: RelocKind::Aarch64AddAbsLo12Nc,
                 ..*relocation
             });
         }

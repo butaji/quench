@@ -38,9 +38,6 @@ pub(super) fn loop_jump_row() -> LaneRow {
         JUMP,
         true,
         FLAG_LOOP,
-        quench_runtime::staged::NO_LINK,
-        quench_runtime::staged::NO_LINK,
-        quench_runtime::staged::NO_LINK
     )
 }
 

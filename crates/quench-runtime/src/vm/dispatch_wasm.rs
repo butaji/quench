@@ -5,7 +5,7 @@
 //! group's arms its enum's variants. The GC group's sub-kinds (`gc.rs`) and the
 //! atomics, which have no step group, still match opcodes.
 
-use super::wasm_table::copy_length_type;
+use crate::staged::wasm_table_ops::copy_length_type;
 use super::*;
 use crate::staged::ConcreteWasm;
 use crate::staged::machine::MachineStage as _;

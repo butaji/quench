@@ -84,7 +84,7 @@ impl Absent {
             && matches!(self, Absent::Word(ty, _) if ty == ir::types::I64)
     }
 
-    pub(super) fn materialize(self, builder: &mut FunctionBuilder<'_>) -> ir::Value {
+    pub(super) fn materialize(self, builder: &mut Builder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
             Absent::Nan => closed_code::number(builder, f64::NAN),
@@ -112,7 +112,7 @@ pub enum SlotAt {
 pub struct ElementWrite {
     pub place: staged::sealed::Place,
     pub widen: bool,
-    pub kept: Option<cranelift_frontend::Variable>,
+    pub kept: Option<quench_emit::Variable>,
 }
 
 /// An indexed store into a closed array literal (`SetIndex`) at a key its fact bounds into the literal: the
@@ -214,7 +214,7 @@ pub struct ClosedPlans {
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
-/// `null` as `closed_code::NULL_NUMBER`, an int32-or-absent word as `ABSENT_INT32` and `NULL_INT32`.
+/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Absence {
     /// As NaN, which no number equals: an operator with no absent operand, or an equality with one.

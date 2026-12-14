@@ -55,9 +55,9 @@ impl Vm {
         self.set_builtin_function_name(constructor, "String")?;
         let empty = self.heap.alloc_string(JsString::from_text(""));
         let prototype = self.heap.alloc_object(Self::empty_object(object_proto));
-        self.object_data_mut(prototype)
-            .expect("primitive prototype")
-            .set_boxed_primitive(empty);
+        self.heap
+            .set_fresh_boxed_primitive(prototype, empty)
+            .expect("primitive prototype");
         self.set_named_constant(program, prototype, "length", Value::number(0.0))?;
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;

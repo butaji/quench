@@ -4,7 +4,7 @@
 //! `Emit`): a tier that is not a projection of the staged rows does not type.
 
 use crate::Combinator;
-use crate::region::{Point, Program, Region};
+use crate::region::{Program, Region};
 use quench_stack::projection::Sealed;
 
 /// The four tiers. `UJit` and `Aot` are one projection (`Emit`) over an open and a closed world.
@@ -28,61 +28,38 @@ impl Tier {
     }
 }
 
-/// Immutable snapshots. A fact lookup cannot invoke a callback into a running VM.
-#[derive(Clone, Copy, Default)]
-pub struct Facts<'a> {
-    pub global: &'a [u32],
-    pub local: &'a [(Point, u32)],
-}
-
-impl Facts<'_> {
-    pub fn holds(&self, fact: u32) -> bool {
-        self.global.contains(&fact)
-    }
-
-    pub fn holds_at(&self, fact: u32, point: Point) -> bool {
-        self.holds(fact) || self.local.contains(&(point, fact))
+/// The facts a projection may assume: proven at edges, never checked again in the residual.
+pub trait Facts {
+    fn holds(&self, fact: u32) -> bool;
+    /// Whether `fact` holds at a program point (a closed program's per-point facts); by default, wherever it holds.
+    fn holds_at(&self, fact: u32, point: crate::region::Point) -> bool {
+        let _ = point;
+        self.holds(fact)
     }
 }
 
-mod sealed {
-    pub trait Input {}
-}
-
-impl sealed::Input for Combinator {}
-impl sealed::Input for Region {}
-impl sealed::Input for Program {}
-
-/// A whole program in its source representation. The projection fixes the exact
-/// source type, so an emitter can borrow it without materializing a second CFG.
-pub struct ProgramRef<'a, Source>(pub &'a Source);
-
-impl<Source> sealed::Input for ProgramRef<'_, Source> {}
-
-/// Each projection chooses its input shape once. A whole-program emitter cannot be
-/// asked to project a lone row. Installation is outside this read-only interface.
+/// A tier: specializes rows on facts. The one entry each tier has; raw emitters are private to its implementation.
 pub trait Projection: Sealed {
     const TIER: Tier;
-    type Input: sealed::Input;
+    /// What the tier makes: a residual it can install and run.
     type Residual;
+    /// Why a combinator has no residual on this tier yet (a row with no projection here): data, never a fallback path.
     type Refusal;
-
-    fn project(&self, input: &Self::Input, facts: Facts<'_>) -> Result<Self::Residual, Self::Refusal>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{BlockId, FunctionId};
-
-    #[test]
-    fn local_facts_never_escape_their_point() {
-        let here = Point { function: FunctionId(0), block: BlockId(0) };
-        let next = Point { block: BlockId(1), ..here };
-        let facts = Facts { global: &[1], local: &[(here, 2)] };
-        assert!(facts.holds_at(1, next));
-        assert!(facts.holds_at(2, here));
-        assert!(!facts.holds_at(2, next));
-        assert!(!facts.holds(2));
-    }
+    fn project(
+        &mut self,
+        rows: &Combinator,
+        facts: &impl Facts,
+    ) -> Result<Self::Residual, Self::Refusal>;
+    /// A region (a JIT's loop or body region): its blocks projected with their edges.
+    fn project_region(
+        &mut self,
+        region: &Region,
+        facts: &impl Facts,
+    ) -> Result<Self::Residual, Self::Refusal>;
+    /// A whole closed program (AOT): every function's region, facts per point.
+    fn project_program(
+        &mut self,
+        program: &Program,
+        facts: &impl Facts,
+    ) -> Result<Self::Residual, Self::Refusal>;
 }

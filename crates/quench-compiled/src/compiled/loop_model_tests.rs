@@ -1,6 +1,6 @@
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::tier_model::{compile_wall_permille, interpreted_ns};
 use crate::compiled::tier_policy::{Loops, PER_MILLE, Priors, Tiers};

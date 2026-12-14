@@ -114,7 +114,7 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
     if call_out_step(instruction, plain) {
         return Some(LaneHelper::CallOutStep);
     }
-    staged::meaning_residual::is_load_const_opcode(instruction).then_some(LaneHelper::ConstantStep)
+    staged::row_facts::RowFacts::of(instruction).load_constant.then_some(LaneHelper::ConstantStep)
 }
 
 /// Whether the operands of `plain` are a value step's: a unary step always, else its operands are registers or constants.
@@ -293,12 +293,14 @@ pub fn widened_rows(
 pub fn row_kinds(
     region: &LoopRegion,
     origins: &[Origin],
-    kinds: &[OperandKinds],
+    specializations: &[quench_rows::specialization::Specialization],
 ) -> Vec<Option<OperandKinds>> {
     origins
         .iter()
         .map(|origin| match origin {
-            Origin::Caller(pc) => kinds.get((*pc - region.header) as usize).copied(),
+            Origin::Caller(pc) => specializations
+                .get((*pc - region.header) as usize)
+                .map(OperandKinds::of_specialization),
             Origin::Inlined { .. } => None,
         })
         .collect()

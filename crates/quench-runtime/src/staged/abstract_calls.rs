@@ -176,6 +176,10 @@ fn script_call(
     call: Call,
     passed: Passed,
 ) -> Slot {
+    // A call of `null`, `undefined` or nothing at all raises before any callee runs: it hands nothing on.
+    if call.known.is_none() && (call.callee == Slot::UNSET || call.callee.ty.is_subtype(Type::NULLISH)) {
+        return Slot::UNSET;
+    }
     let Some(callees) = callees(stage, call.callee, call.known).filter(|known| !known.is_empty())
     else {
         return released(stage, &call, &passed);
@@ -293,7 +297,11 @@ fn native_effect(
     if all(Native::answers_time_value) && stage.time_value(receiver) {
         return Some(number);
     }
-    all(Native::takes_element).then(|| stage.element_of(receiver))
+    // A native that takes an element out (`pop`, `shift`) shrinks its receiver.
+    all(Native::takes_element).then(|| {
+        stage.holed(receiver);
+        stage.element_of(receiver)
+    })
 }
 
 /// A call the solve cannot resolve: its callee, receiver and arguments are handed to code it does

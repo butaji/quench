@@ -8,17 +8,18 @@
 //!
 //! A row's operands arrive as Cranelift values of their register homes' types (an int32 an `i32`, a
 //! binary64 an `f64`: `tier_homomorphism_tests::EmitNumberFrame`), its defined word is stored through a
-//! result pointer, and its miss edge traps. The fast path is the fewest instructions from the entry to the
-//! return, decoded as x86-64: a path that reaches the trap leaves. The same function defining its first
+//! result pointer, and its miss edge leaves. The fast path is the fewest instructions from the entry to the
+//! return, decoded as x86-64: a path that reaches the miss edge leaves. The same function defining its first
 //! operand unchanged is the harness (prologue, store, return), whose path is subtracted. A call on the
 //! path counts as one instruction: the callee is not followed.
 
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::object_slots::*;
-use crate::compiled::regions;
+use quench_emit::regions;
+use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::flow::FlowStage;
 use quench_runtime::staged::machine::{
     Binary, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Unary,
@@ -142,7 +143,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
@@ -194,8 +195,6 @@ const HEADER: &str = "# Static u-jit instruction prediction per staged Number ro
 # ir_predict. Read by quench-gate (step ir-predict; ir-budget section c-bound). Never edit by hand.\n";
 /// The register a row defines; its operands are registers 0 and 1.
 const DESTINATION: Register = 2;
-/// The trap the miss edge ends in: a decoded path reaching it leaves.
-const LEAVE_TRAP: u8 = 1;
 
 /// One row as predicted: its operation on its common facts, and the facts' operand representations.
 struct Case {
@@ -464,7 +463,7 @@ fn compiled(
     let mut native =
         ir::Function::with_name_signature(UserFuncName::user(0, 0), harness_signature(isa, kinds));
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let mut builder = Builder::new(&mut native, &mut context);
     let entry = builder.create_block();
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);
@@ -481,15 +480,15 @@ fn compiled(
         miss,
     };
     let word = operation.map_or(Ok(left), |op| defined(&mut stage, &mut frame, op))?;
-    builder
-        .ins()
-        .store(MemFlagsData::trusted(), word, result, 0);
-    builder.ins().return_(&[]);
+    // The result pointer receives the word as 64 bits, as the production result store writes it.
+    let widen = builder.func().dfg.value_type(word) == types::I32;
+    emitted_words::store_result(&mut builder, MemFlagsData::trusted(), result, word, widen);
+    emitted_words::leave(&mut builder, &[]);
     builder.switch_to_block(miss);
-    builder.ins().trap(ir::TrapCode::unwrap_user(LEAVE_TRAP));
+    emitted_words::leave(&mut builder, &[]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
-    quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
+    quench_emit::jit_backend::compile_function(native, isa, None, |compiled, _| {
         Ok(compiled.code_buffer().to_vec())
     })
     .map_err(|rejection| format!("{rejection:?}"))
@@ -576,7 +575,7 @@ fn named_rows(text: &str) -> BTreeSet<&str> {
 /// host of other CPU features prints the difference and keeps the file: the counts are that ISA's).
 #[test]
 fn ir_predict_number_rows_are_predicted_from_their_emit_projection() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     let text = render(&*isa);
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let rows = std::fs::read_to_string(directory.join(ROWS)).unwrap();

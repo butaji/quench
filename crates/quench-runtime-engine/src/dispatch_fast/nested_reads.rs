@@ -215,7 +215,8 @@ unsafe fn formed_nested_handler(
     if holds_loop_site(ip) {
         return None;
     }
-    Some(nested_formed_handler(first_class, second_class))
+    let at = super::quickening::field_site_at(cx, ip);
+    Some(nested_formed_handler(at, first_class, second_class))
 }
 
 /// The `mode` word of a formed nested record: the intermediate object's layout id (bits 0..32) and its slot

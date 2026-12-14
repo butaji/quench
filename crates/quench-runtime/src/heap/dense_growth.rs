@@ -38,8 +38,8 @@ impl Heap {
         let length = self
             .sparse_length(array)
             .or_else(|| self.array(array).map(ArrayObject::element_len));
-        if let Some(object) = self.object_mut(array) {
-            object.take_sparse();
+        if let Some(mut mutation) = self.object_mutation(array) {
+            mutation.take_sparse();
         }
         self.grow_array_elements(array, |elements| {
             elements.resize(length.unwrap_or(0), value)

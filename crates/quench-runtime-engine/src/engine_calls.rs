@@ -4,7 +4,6 @@ mod lane_runs;
 use crate::engine_prelude::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use cranelift_codegen::ir;
 use quench_runtime::vm::engine_types::CallContext;
 use quench_runtime::vm::engine_types::*;
 
@@ -353,11 +352,11 @@ const _:
     quench_runtime::vm::engine_calls::signatures::quench_engine_fn_native_js_operation_entry_for =
     quench_engine_fn_native_js_operation_entry_for;
 #[unsafe(no_mangle)]
-fn quench_engine_fn_declare_regions(function: &mut ir::Function) {
-    crate::compiled::regions::declare_regions(function)
+fn quench_engine_fn_release_compile_context() {
+    quench_emit::jit_backend::release_compile_context()
 }
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_declare_regions =
-    quench_engine_fn_declare_regions;
+const _: quench_runtime::vm::engine_calls::signatures::quench_engine_fn_release_compile_context =
+    quench_engine_fn_release_compile_context;
 
 #[unsafe(no_mangle)]
 fn quench_engine_vm_nested_lane_run(

@@ -68,11 +68,6 @@ quench-bjit = { path = "../quench-bjit" }
 quench-intl = { path = "../quench-intl", optional = true }
 quench-temporal = { path = "../quench-temporal" }
 wasmparser = "0.247"
-# The compiled execution mode: Cranelift is the code generator the generating
-# extension emits into; libc maps the resulting code executable.
-cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
-cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
-cranelift-native = { version = "=0.137.1", default-features = false }
 # Target triples of AOT images: the object format (ELF, Mach-O, COFF) follows the triple.
 target-lexicon = "0.13.5"
 libc = "0.2"

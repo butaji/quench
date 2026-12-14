@@ -36,32 +36,34 @@ pub(crate) const fn jump_row<const OP: u16>(backward: bool) -> LaneRow {
             row_jump;
             OP,
             true,
-            FLAG_UNREAD,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK
+            FLAG_UNREAD
         )
     } else {
         lane_row!(
             row_jump;
             OP,
             false,
-            FLAG_UNREAD,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK
+            FLAG_UNREAD
         )
     }
 }
-sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
-    /// The lane handler of every jump `jumps_by_row` admits, generated from its staged row as
-    /// `generated_row` is: the record's decoder (flow, or generic for a comparison) reads it, the row
-    /// steps on `Concrete` over the lane's frame, and its edge picks the continuation. A jump to
-    /// its target runs the lane's jump (`take_jump`), whose backward edge (`BACKWARD`, which the
-    /// view fixes per record) is a safepoint. `TEST` (not `NO_LINK`) is a backward jump's `FUSED_TARGET`
-    /// target run: its target's `PREFIX` row (or none), then the `COPY` row (or none), then the test `TEST`,
-    /// run in this record (`target_run`). Any other `TEST` takes the jump as it always does.
-    pub(crate) fn row_jump<OP: u16, BACKWARD: bool, FLAG: u8, PREFIX: u16, COPY: u16, TEST: u16>(cx, r, ip, i, view) {
+
+/// The instance of `row_jump_noted` with these const parameters (`sharded_handler!`).
+macro_rules! row_jump_noted {
+    ($($param:expr),+ $(,)?) => {
+        const { crate::dispatch_fast::lane_frame::row_jump_noted_handler::<$({ $param }),+>() }
+    };
+}
+
+/// The body of a comparison jump row (`row_jump`, and its twin `row_jump_noted`, which records nothing):
+/// `$notes` says whether the row notes its compare operands while its form is not yet settled.
+macro_rules! row_jump_body {
+    ($notes:expr, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) => {{
+        let cx = $cx;
+        let r = $r;
+        let ip = $ip;
+        let i = $i;
+        let view = $view;
         let cx: *mut LaneContext = row_context::<OP>(cx);
         // A loop site's backward jump (`FLAG_LOOP`) warming up takes its jump here, with the fuel
         // spent here, as the site's body does. Fuel out, or a site past its warm-up, leaves to that
@@ -78,8 +80,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         // A comparison jump's operator is a constant of its record: its first run moves the record to
         // the instance whose `FLAG` names the operator (`compare_jump_row`), where the comparison is a
         // constant and its row folds to that operator's test rather than matching every comparison.
-        if const { OP == quench_runtime::staged::COMPARE_JUMP_ROW && FLAG == FLAG_UNREAD
-            && PREFIX == quench_runtime::staged::NO_LINK && COPY == quench_runtime::staged::NO_LINK && TEST == quench_runtime::staged::NO_LINK } {
+        if const { OP == quench_runtime::staged::COMPARE_JUMP_ROW && FLAG == FLAG_UNREAD } {
             // The operator is the record's field A (`binary_operator_field`); the instance is taken only
             // where that operator names the comparison the record decodes to.
             let operator = u32::from(i.a);
@@ -118,7 +119,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         // `instanceof` of two registers decides its steady case under the constructor's proof
         // (`Vm::record_instanceof`, which calls nothing) before anything spills; any other case is the
         // plain `instanceof` instance's, which runs the whole decision.
-        if const { FLAG == FLAG_COMPARE_INSTANCEOF && TEST == quench_runtime::staged::NO_LINK } {
+        if const { FLAG == FLAG_COMPARE_INSTANCEOF } {
             let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
             let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
                 sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
@@ -210,19 +211,21 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             step_row::<OP, _>(&mut stage, &mut frame, operation)
         };
         // A Number relation decides a double itself, so no miss sees it: it notes its operand pair where
-        // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none.
-        if const { notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
+        // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none. Once
+        // the operand kinds are settled as Numbers, the record requickens to its twin, which notes nothing.
+        if const { $notes && notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
             let operands = compare_jump_operands::<FLAG>(cx, r, i);
             // SAFETY: the record is this comparison record of the running view.
-            unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) };
+            // An int32 pair notes nothing and so cannot settle the kinds: only a noted pair asks whether they did.
+            if unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) }
+                && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) }
+            {
+                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG));
+            }
         }
         match step {
             Step::Control(LaneControl::Edge(Edge::Target)) => {
-                if const { TEST != quench_runtime::staged::NO_LINK } {
-                    target_run!(cx, r, ip, carried, PREFIX, COPY, TEST)
-                } else {
-                    resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, carried, None))
-                }
+                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, carried, None))
             }
             // A table's entry is the jump record `k` places after the table record (validation places
             // `entries` of them after it), and the lane jumps from that record.
@@ -232,6 +235,25 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following(ip), carried),
             Step::Unresolved => sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view),
         }
+    }}
+}
+
+sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
+    /// The lane handler of every jump `jumps_by_row` admits, generated from its staged row as
+    /// `generated_row` is: the record's decoder (flow, or generic for a comparison) reads it, the row
+    /// steps on `Concrete` over the lane's frame, and its edge picks the continuation. A jump to
+    /// its target runs the lane's jump (`take_jump`), whose backward edge (`BACKWARD`, which the
+    /// view fixes per record) is a safepoint. Its compare operands are noted until their kinds settle.
+    pub(crate) fn row_jump<OP: u16, BACKWARD: bool, FLAG: u8>(cx, r, ip, i, view) {
+        row_jump_body!(true, cx, r, ip, i, view)
+    }
+}
+
+sharded_handler! { view_handler, row_jump_noted_shards, row_jump_noted_handler, [OP];
+    /// The twin of `row_jump` a comparison jump requickens to once its operand kinds are settled as
+    /// Numbers (`form_noted`): the same row, which records no operand feedback.
+    pub(crate) fn row_jump_noted<OP: u16, BACKWARD: bool, FLAG: u8>(cx, r, ip, i, view) {
+        row_jump_body!(false, cx, r, ip, i, view)
     }
 }
 

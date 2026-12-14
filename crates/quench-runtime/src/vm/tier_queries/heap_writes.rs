@@ -90,15 +90,29 @@ impl Vm {
     pub fn environment_mut(&mut self, value: Value) -> Option<&mut EnvironmentRecord> {
         self.heap.environment_mut(value)
     }
-    /// The record of the object `value`, for a store (`Heap::object_mut`).
+    /// Logs `owner` for a reference-capable field store it admits (`Heap::log_self_store`).
     #[inline(always)]
-    pub fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
-        self.heap.object_mut(value)
+    pub fn log_self_store(&mut self, owner: Value) -> Option<()> {
+        self.heap.log_self_store(owner)
     }
-    /// The record of the object `value`, for a store of `stored` (`Heap::object_store_mut`).
-    #[inline(always)]
-    pub fn object_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
-        self.heap.object_store_mut(value, stored)
+    /// Records the window depth of an `arguments` object (`Heap::set_arguments_window_depth`).
+    #[inline]
+    pub fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
+        self.heap.set_arguments_window_depth(arguments, depth)
+    }
+    /// Sets whether the object `value` is extensible (`Heap::set_object_extensible`).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_object_extensible(&mut self, value: Value, extensible: bool) -> Option<()> {
+        self.heap.set_object_extensible(value, extensible)
+    }
+    /// Makes the object `value` a module namespace with `bindings` (`Heap::make_module_namespace`).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn make_module_namespace(
+        &mut self,
+        value: Value,
+        bindings: Vec<(crate::bytecode::Atom, crate::vm::program_store::ProgramId, u16)>,
+    ) -> Option<()> {
+        self.heap.make_module_namespace(value, bindings)
     }
     /// Charges `bytes` of payload growth to the collector's pacing (`Heap::charge_payload_growth`).
     #[inline(always)]

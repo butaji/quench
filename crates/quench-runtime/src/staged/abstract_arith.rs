@@ -17,10 +17,9 @@ fn numeric() -> Type {
     Type::NUMBER.join(Type::language(ValueType::BigInt))
 }
 
-/// Whether no value of `ty` is a BigInt: its ToNumeric is a Number.
-fn no_bigint(ty: Type) -> bool {
-    ty.retain_languages(Type::language(ValueType::BigInt).language_bits().unwrap_or(0))
-        == Type::languages(0)
+/// Whether no value of `ty` is of the language type `kind`.
+fn lacks(ty: Type, kind: ValueType) -> bool {
+    ty.retain_languages(Type::language(kind).language_bits().unwrap_or(0)) == Type::languages(0)
 }
 
 /// What the VM's binary `operator` answers on operands of the primitive types `left` and `right`
@@ -36,10 +35,11 @@ fn binary_type(operator: u32, [left, right]: [Type; 2]) -> Type {
         }
         // A string operand makes `+` a concatenation, whatever the other converts to.
         op::Addition if left.is_subtype(string) || right.is_subtype(string) => string,
-        op::Addition => numeric().join(string),
+        op::Addition if !lacks(left, ValueType::String) || !lacks(right, ValueType::String) => numeric().join(string),
         op::ShiftRightZeroFill => Type::NUMBER,
-        // ToNumeric of a primitive other than a BigInt is a Number.
-        _ if no_bigint(left) && no_bigint(right) => Type::NUMBER,
+        // ToNumeric of a primitive other than a BigInt is a Number, and a BigInt beside a Number raises: where either
+        // operand is no BigInt, any value the operator answers is a Number (`+` of operands no string among them too).
+        _ if lacks(left, ValueType::BigInt) || lacks(right, ValueType::BigInt) => Type::NUMBER,
         _ => numeric(),
     }
 }

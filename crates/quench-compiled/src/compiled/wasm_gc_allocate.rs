@@ -309,7 +309,11 @@ impl Emitter<'_, '_> {
         let plan = self.plan;
         let reads = &plan.gc_reads[pc];
         let slot = self.operand_block(reads.len());
-        rules::spill_operands(self, slot, MemFlagsData::trusted(), reads, Self::operand_words)
+        for (index, read) in reads.iter().enumerate() {
+            let words = self.operand_words(read);
+            rules::spill_operand(self.machine(), slot, MemFlagsData::trusted(), (index, reads.len()), words);
+        }
+        rules::operand_block(self.machine(), slot, reads.len())
     }
 
     fn operand_words(&mut self, &(register, kind): &(u16, Kind)) -> [ir::Value; OPERAND_SECTIONS] {
@@ -333,10 +337,10 @@ impl Emitter<'_, '_> {
         let packed = self.constant(Width::I64, pack(instruction));
         let imm = self.constant(Width::I64, i64::from(instruction.imm()));
         let target = crate::compiled::slow_paths::EngineSlowPath::GcAllocate;
-        let status = rules::call_leaf(self, target, &[context, packed, imm, address, count, out]);
+        let status = rules::call_leaf(self.machine(), target, &[context, packed, imm, address, count, out]);
         self.propagate(status);
         if let Some(kind) = allocating_result(instruction) {
-            let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+            let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
             let value = match kind {
                 Kind::I32 => self.convert(Conversion::WrapI64, bits),
                 Kind::I64 | Kind::Reference => bits,

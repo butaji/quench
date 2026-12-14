@@ -5,9 +5,7 @@ use super::*;
 impl Vm {
     pub(crate) fn embedding_mark_untransferable(&mut self, source: RootId) -> Result<(), JsError> {
         let source = self.embedding_value(source)?;
-        if let Some(object) = self.object_data_mut(source) {
-            object.forbid_structured_transfer();
-        }
+        self.heap.forbid_structured_transfer(source);
         Ok(())
     }
 
@@ -27,9 +25,8 @@ impl Vm {
         // types (arrays, buffers, maps) retain their own clone protocol.
         if self.heap.object_record(source).is_some() {
             self.heap
-                .object_mut(source)
-                .expect("ordinary object remains live")
-                .set_structured_serialization(crate::heap::StructuredSerialization::Forbidden);
+                .set_structured_serialization(source, crate::heap::StructuredSerialization::Forbidden)
+                .expect("ordinary object remains live");
         }
         Ok(())
     }
@@ -37,11 +34,10 @@ impl Vm {
     /// Mark a host object serializable only by transfer (a MessagePort).
     pub(crate) fn embedding_require_transfer(&mut self, source: RootId) -> Result<(), JsError> {
         let source = self.embedding_value(source)?;
-        if let Some(object) = self.heap.object_mut(source) {
-            object.set_structured_serialization(
-                crate::heap::StructuredSerialization::TransferRequired,
-            );
-        }
+        self.heap.set_structured_serialization(
+            source,
+            crate::heap::StructuredSerialization::TransferRequired,
+        );
         Ok(())
     }
 

@@ -12,7 +12,7 @@ impl Emit<'_, '_> {
         test: impl FnOnce(&mut Self, ir::Value, usize, ir::Block) -> Option<()>,
     ) -> ir::Value {
         let Some(payload) = self.gate else {
-            let zero = emitted_words::constant(self, Lane::I64, 0);
+            let zero = emitted_words::constant(self.machine(), Lane::I64, 0);
             return self.ult(zero, zero);
         };
         let (logged, join) = (self.builder.create_block(), self.builder.create_block());
@@ -20,11 +20,11 @@ impl Emit<'_, '_> {
         let open = self.builder.append_block_param(join, types::I8);
         let watch = std::mem::offset_of!(super::super::super::JsStepDispatch, head.store_watch);
         test(self, payload, watch, logged).expect("an Emit guard always continues");
-        let yes = emitted_words::constant(self, Lane::I8, 1);
-        emitted_words::goto(self, join, &[yes]);
+        let yes = emitted_words::constant(self.machine(), Lane::I8, 1);
+        emitted_words::goto(self.machine(), join, &[yes]);
         self.builder.switch_to_block(logged);
-        let no = emitted_words::constant(self, Lane::I8, 0);
-        emitted_words::goto(self, join, &[no]);
+        let no = emitted_words::constant(self.machine(), Lane::I8, 0);
+        emitted_words::goto(self.machine(), join, &[no]);
         self.builder.switch_to_block(join);
         open
     }
@@ -54,11 +54,11 @@ impl Emit<'_, '_> {
             logged,
         )
         .expect("an Emit guard always continues");
-        let yes = emitted_words::constant(self, Lane::I8, 1);
-        emitted_words::goto(self, join, &[yes]);
+        let yes = emitted_words::constant(self.machine(), Lane::I8, 1);
+        emitted_words::goto(self.machine(), join, &[yes]);
         self.builder.switch_to_block(logged);
-        let no = emitted_words::constant(self, Lane::I8, 0);
-        emitted_words::goto(self, join, &[no]);
+        let no = emitted_words::constant(self.machine(), Lane::I8, 0);
+        emitted_words::goto(self.machine(), join, &[no]);
         self.builder.switch_to_block(join);
         open
     }

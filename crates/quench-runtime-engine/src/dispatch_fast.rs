@@ -151,7 +151,6 @@ pub(crate) mod derived_frames;
 pub(crate) mod local_fields;
 use local_fields::local_field_handler;
 pub(crate) mod window_bodies;
-pub(crate) use window_bodies::BodyLocals;
 pub(crate) mod lane_reads;
 pub(crate) mod loop_body;
 pub(crate) mod loop_resume;
@@ -229,7 +228,6 @@ use quench_runtime::bytecode::FORWARDED_APPLY_ARGUMENTS;
 pub(crate) mod int_kinds;
 pub(crate) mod int_steps;
 pub(crate) mod lane_dispatch;
-pub(crate) mod case_chain;
 use lane_dispatch::dispatch_in_lane;
 #[cfg(test)]
 pub(crate) mod instruction_set_tests;
@@ -360,11 +358,9 @@ mod loop_site_installation;
 #[allow(unused_imports)]
 pub use loop_site_installation::*;
 mod operator_specialization;
+pub(crate) mod quickening;
 #[allow(unused_imports)]
 pub use operator_specialization::*;
-mod target_fusion;
-#[allow(unused_imports)]
-pub use target_fusion::*;
 mod window_and_frame_specialization;
 #[allow(unused_imports)]
 pub use window_and_frame_specialization::*;

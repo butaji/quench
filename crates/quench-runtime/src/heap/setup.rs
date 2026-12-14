@@ -227,7 +227,7 @@ impl Heap {
     /// (a prototype mark's extras would keep it off them for good). `None` for a non-object.
     #[inline]
     pub(crate) fn mark_own_constant(&mut self, object: Value) -> Option<()> {
-        self.object_mut(object)?.mark_constant();
+        self.object_mutation(object)?.mark_constant();
         Some(())
     }
 
@@ -269,7 +269,7 @@ impl Heap {
         let object = self
             .prototype_object_mut(prototype)
             .expect("the prototype just read");
-        object.mark_as_prototype();
+        object.mutation().mark_as_prototype();
         if let Some(watch) = watch {
             object.watch_as(watch);
         }

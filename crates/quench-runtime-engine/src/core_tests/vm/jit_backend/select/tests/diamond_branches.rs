@@ -1,5 +1,6 @@
 //! Branch select lowering tests: diamond branches.
 
+use cranelift_frontend::FunctionBuilder;
 use super::*;
 use crate::ext_traits::*;
 

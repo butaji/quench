@@ -58,9 +58,9 @@ impl<'a> Analysis<'a> {
             UserFuncName::user(ENTRY_NAMESPACE, index as u32),
             signature,
         );
-        let mut builder_context = quench_runtime::vm::jit_backend::builder::take_context();
-        let mut builder = FunctionBuilder::new(&mut func, &mut builder_context);
-        let (block, parameters) = quench_runtime::vm::jit_backend::builder::enter(&mut builder);
+        let mut builder_context = quench_emit::jit_backend::builder::take_context();
+        let mut builder = Builder::new(&mut func, &mut builder_context);
+        let (block, parameters) = quench_emit::jit_backend::builder::enter(&mut builder);
         builder.seal_block(block);
         let (context, base, length, args, out) = (
             parameters[0],
@@ -77,7 +77,7 @@ impl<'a> Analysis<'a> {
             (context, base, length, args, out),
         );
         builder.finalize(isa.frontend_config());
-        quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
+        quench_emit::jit_backend::builder::keep_context(builder_context);
         func
     }
 }
@@ -85,7 +85,7 @@ impl<'a> Analysis<'a> {
 /// Enters the body's entry block: returns its parameters, with the base and the length (when the
 /// memory's length is passed) as the body's arguments.
 fn enter_body(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     memory: MemoryArguments,
     fixed_base: Option<i32>,
 ) -> (Vec<ir::Value>, ir::Value, Option<ir::Value>) {
@@ -100,7 +100,7 @@ fn enter_body(
     // frees the register a parameter would occupy.
     let base = match fixed_base {
         Some(fixed) => emitted_words::constant(
-            &mut object_slots::emit(builder),
+            builder,
             Lane::I64,
             i64::from(fixed),
         ),
@@ -113,9 +113,9 @@ fn enter_body(
 }
 
 /// The alias region of each `Region` in this function.
-fn alias_regions(builder: &mut FunctionBuilder<'_>) -> [ir::AliasRegion; Region::COUNT] {
+fn alias_regions(builder: &mut Builder<'_>) -> [ir::AliasRegion; Region::COUNT] {
     Region::ALL.map(|region| {
-        builder.func.dfg.alias_regions.insert(ir::AliasRegionData {
+        builder.declare_alias_region(ir::AliasRegionData {
             user_id: region as u32,
             description: format!("{region:?}").into(),
         })
@@ -138,7 +138,7 @@ struct BodyRequest<'a> {
 /// The parts that an emitter of one function's body is built from.
 struct BodyEmitterParts<'a, 'b> {
     analysis: &'a Analysis<'a>,
-    builder: FunctionBuilder<'b>,
+    builder: Builder<'b>,
     context: ir::Value,
     guarded: bool,
     regions: [ir::AliasRegion; Region::COUNT],
@@ -157,7 +157,8 @@ struct BodyEmitterParts<'a, 'b> {
 }
 
 /// The emitter of one function's body, over the builder it takes over.
-fn body_emitter<'a, 'b>(parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
+fn body_emitter<'a, 'b>(mut parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
+    parts.builder.set_callout_call_conv(parts.call_conv);
     Emitter {
         guarded: parts.guarded,
         regions: parts.regions,
@@ -171,7 +172,6 @@ fn body_emitter<'a, 'b>(parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
         length: parts.length,
         grows: parts.grows,
         memory: parts.memory,
-        trap_blocks: [None; TRAPS.len()],
         callees: vec![None; parts.plans.len()],
         callout_signature: None,
         plans: parts.plans,
@@ -197,7 +197,7 @@ fn body_emitter<'a, 'b>(parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
 
 /// The body that an emitter takes over from `builder`, polling at the VM's interrupt.
 fn emitter_body<'b>(
-    builder: FunctionBuilder<'b>,
+    builder: Builder<'b>,
     context: ir::Value,
     analysis: &Analysis<'_>,
 ) -> Body<'b> {
@@ -306,8 +306,8 @@ fn write_parameters(
 /// Checks the stack an activation that calls may still use, trapping when it is exhausted.
 fn stack_check(emitter: &mut Emitter<'_, '_>, context: ir::Value) {
     let exhausted =
-        emitted_words::stack_exhausted(emitter, invariant(), context, CONTEXT_STACK_LIMIT);
-    emitter.trap_if(exhausted, quench_runtime::WasmTrap::CallStackExhausted);
+        emitted_words::stack_exhausted(emitter.machine(), invariant(), context, CONTEXT_STACK_LIMIT);
+    emitter.machine().trap_if(exhausted, quench_runtime::WasmTrap::CallStackExhausted);
 }
 
 /// Creates the block of every reachable jump target, and of every catch, before emission so a
@@ -364,7 +364,7 @@ fn emit_instructions(
             emitter.known.clear();
             let block = emitter.block(pc);
             if open {
-                emitted_words::goto(emitter, block, &[]);
+                emitted_words::goto(emitter.machine(), block, &[]);
             }
             emitter.body.core.builder.switch_to_block(block);
         }
@@ -378,7 +378,7 @@ fn emit_instructions(
         // now so falling into it stays explicit.
         if open && emitter.blocks.get(pc + 1).is_some_and(Option::is_some) {
             let next = emitter.block(pc + 1);
-            emitted_words::goto(emitter, next, &[]);
+            emitted_words::goto(emitter.machine(), next, &[]);
             open = false;
         }
     }
@@ -403,7 +403,7 @@ fn finish_body(
 /// The entry's body: calls the function `index` through the table with the context, the memory
 /// arguments and the loaded parameters, then stores its result at `out` and leaves with its status.
 fn emit_entry(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     index: usize,
     plan: &Plan,
     memory: MemoryArguments,
@@ -416,12 +416,12 @@ fn emit_entry(
         plan.result,
         BODY_CALL_CONV,
     ));
-    let wide_context = builder.func.dfg.value_type(context) == types::I64;
+    let wide_context = builder.func().dfg.value_type(context) == types::I64;
     let mut stage = object_slots::emit(builder);
     let context = if wide_context {
         context
     } else {
-        emitted_words::zero_extend(&mut stage, context)
+        emitted_words::zero_extend(stage.machine(), context)
     };
     let lanes: Vec<Lane> = plan
         .params
@@ -431,21 +431,21 @@ fn emit_entry(
     let mut call_args = vec![context];
     call_args.extend(memory.select(base, length));
     call_args.extend(emitted_words::load_arguments(
-        &mut stage,
+        stage.machine(),
         MemFlagsData::trusted(),
         args,
         ENTRY_WORD_BYTES as i32,
         &lanes,
     ));
     let table = emitted_words::load(
-        &mut stage,
+        stage.machine(),
         Lane::I64,
         MemFlagsData::trusted(),
         context,
         CONTEXT_TABLE,
     );
     let results = emitted_words::body_results(
-        &mut stage,
+        stage.machine(),
         target_signature,
         table,
         MemFlagsData::trusted(),
@@ -455,12 +455,12 @@ fn emit_entry(
     );
     if let Some(ty) = plan.result {
         emitted_words::store_result(
-            &mut stage,
+            stage.machine(),
             MemFlagsData::trusted(),
             out,
             results[1],
             Kind::of(ty).expect("planned") == Kind::I32,
         );
     }
-    emitted_words::leave_narrowed_status(&mut stage, results[0]);
+    emitted_words::leave_narrowed_status(stage.machine(), results[0]);
 }

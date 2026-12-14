@@ -351,25 +351,3 @@ macro_rules! lane_table {
         ])
     };
 }
-
-/// The twelve forms of a back edge's target run, in the order: no prefix, then each
-/// `FUSED_TARGET_PREFIX_ROWS` row; each with each `FUSED_TARGET_ROWS` test. `$form` takes the
-/// leading const arguments (a pair's `A` and `B`), then `PREFIX` and `TEST`.
-macro_rules! target_forms {
-    ($form:ident $(, $arg:tt)*) => {
-        [
-            $form::<$($arg,)* { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::NO_LINK }, { quench_runtime::staged::FUSED_TARGET_ROWS[2] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] }, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] }, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[0] }, { quench_runtime::staged::FUSED_TARGET_ROWS[2] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] }, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] }, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[1] }, { quench_runtime::staged::FUSED_TARGET_ROWS[2] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[2] }, { quench_runtime::staged::FUSED_TARGET_ROWS[0] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[2] }, { quench_runtime::staged::FUSED_TARGET_ROWS[1] }>(),
-            $form::<$($arg,)* { quench_runtime::staged::FUSED_TARGET_PREFIX_ROWS[2] }, { quench_runtime::staged::FUSED_TARGET_ROWS[2] }>(),
-        ]
-    };
-}

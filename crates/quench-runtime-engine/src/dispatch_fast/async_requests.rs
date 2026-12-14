@@ -30,7 +30,7 @@ pub(crate) fn async_generator_next_in_lane(
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let generator = r.get(i.c);
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 || !vm.requests_in_place(generator) {
+    if i.returns_from_frame() || !vm.requests_in_place(generator) {
         return None;
     }
     // SAFETY: the call's window is registers of the running function.
@@ -56,7 +56,7 @@ pub(crate) fn async_generator_throw_in_lane(
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let generator = r.get(i.c);
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+    if i.returns_from_frame() {
         return None;
     }
     let (function, pc) = vm.throws_in_place(generator)?;

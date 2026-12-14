@@ -6,7 +6,7 @@ use quench_runtime::staged::emitted_words;
 /// The common native region core: builder, call context, interrupt check and its
 /// termination block. Frontends keep their own state representation and exit semantics.
 pub struct RegionCore<'b> {
-    pub(super) builder: FunctionBuilder<'b>,
+    pub(super) builder: Builder<'b>,
     pub(super) context: ir::Value,
     /// The VM's poll page when every entry runs through the fault-resuming trampoline.
     pub(super) poll: Option<ir::Value>,
@@ -16,9 +16,14 @@ pub struct RegionCore<'b> {
 }
 
 impl<'b> RegionCore<'b> {
+    /// The builder the machine primitives emit into.
+    pub(crate) fn machine(&mut self) -> &mut Builder<'b> {
+        &mut self.builder
+    }
+
     #[quench_macros::test_visible]
     pub(super) fn new(
-        mut builder: FunctionBuilder<'b>,
+        mut builder: Builder<'b>,
         context: ir::Value,
         poll: Option<i64>,
     ) -> Self {
@@ -32,7 +37,7 @@ impl<'b> RegionCore<'b> {
     }
 
     #[quench_macros::test_visible]
-    pub(super) fn into_builder(self) -> FunctionBuilder<'b> {
+    pub(super) fn into_builder(self) -> Builder<'b> {
         self.builder
     }
 
@@ -45,7 +50,7 @@ impl<'b> RegionCore<'b> {
             // The read faults once termination is requested, and the fault resumes as the
             // termination (`guard_fault`). Atomic, so it is neither merged nor dropped.
             emitted_words::atomic_load(
-                self,
+                &mut self.builder,
                 quench_runtime::staged::machine::Lane::I8,
                 MemFlagsData::trusted(),
                 poll,
@@ -70,7 +75,7 @@ impl<'b> RegionCore<'b> {
 }
 
 impl<'b> Deref for RegionCore<'b> {
-    type Target = FunctionBuilder<'b>;
+    type Target = Builder<'b>;
 
     fn deref(&self) -> &Self::Target {
         &self.builder
@@ -111,7 +116,7 @@ pub(super) enum Int32Extension {
 impl<'b> Body<'b> {
     #[quench_macros::test_visible]
     pub(super) fn new(
-        builder: FunctionBuilder<'b>,
+        builder: Builder<'b>,
         context: ir::Value,
         poll: Option<i64>,
         int32_extension: Int32Extension,
@@ -125,7 +130,7 @@ impl<'b> Body<'b> {
     }
 
     #[quench_macros::test_visible]
-    pub(super) fn into_builder(self) -> FunctionBuilder<'b> {
+    pub(super) fn into_builder(self) -> Builder<'b> {
         self.core.into_builder()
     }
 
@@ -152,7 +157,7 @@ impl<'b> Body<'b> {
         if ty != quench_runtime::WasmType::I32 || self.int32_extension == Int32Extension::Sign {
             return stored;
         }
-        let value = emitted_words::unary(self, Unary::Narrow(Lane::I32), stored);
+        let value = emitted_words::unary(self.machine(), Unary::Narrow(Lane::I32), stored);
         self.extended[value] = stored.into();
         value
     }
@@ -165,10 +170,10 @@ impl<'b> Body<'b> {
             Some(wide) if extension == self.int32_extension => wide,
             _ => match extension {
                 Int32Extension::Zero => {
-                    emitted_words::unary(self, Unary::ZeroExtend(Lane::I64), value)
+                    emitted_words::unary(self.machine(), Unary::ZeroExtend(Lane::I64), value)
                 }
                 Int32Extension::Sign => {
-                    emitted_words::unary(self, Unary::SignExtend(Lane::I64), value)
+                    emitted_words::unary(self.machine(), Unary::SignExtend(Lane::I64), value)
                 }
             },
         }
@@ -198,7 +203,7 @@ impl<'b> Body<'b> {
         use quench_runtime::staged::machine::Unary;
         let other = counterpart(ty);
         let converted = emitted_words::unary(
-            self,
+            self.machine(),
             Unary::Bitcast(emit_machine::of_in_lane(scalar_ir(other))),
             value,
         );

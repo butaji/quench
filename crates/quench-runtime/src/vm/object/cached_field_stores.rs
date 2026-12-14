@@ -56,7 +56,7 @@ impl Vm {
             return false;
         };
         if data.has_exotic_access()
-            || (self.atom.meta_hooks.newindex_installed && self.has_metatable(data))
+            || (self.meta_newindex_installed() && self.has_metatable(data))
         {
             return false;
         }

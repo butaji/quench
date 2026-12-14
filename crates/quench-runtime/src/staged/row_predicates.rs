@@ -1,21 +1,6 @@
-//! Predicates over an opcode's row: Number operators, Wasm record forms, and the shapes a
-//! fused record admits.
+//! Predicates over an opcode's row: Wasm record forms, and the shapes a fused record admits.
 
 use super::*;
-
-/// Whether `op` is a Number operator row: a binary or unary operator over Numbers
-/// (`JsDenotation::NumericBinary`, `NumericUnary`). Its double result may stay raw (`FUSED_RAW`),
-/// and it is the reader such a result feeds: a raw result is only read as a Number.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the numeric denotation of the opcode itself, deciding which rows keep a raw double result.
-// Delete by: a numeric result fact on the staged row (staged/meaning.rs) should replace the denotation test at the call sites.
-#[inline]
-pub const fn number_operator(op: Op) -> bool {
-    matches!(
-        op.js_denotation(),
-        crate::bytecode::JsDenotation::NumericBinary | crate::bytecode::JsDenotation::NumericUnary
-    )
-}
 
 /// Whether `op` is a conditional jump whose row answers its control edge from a comparison of
 /// two operands (`Operation::CompareJump`): a jump the lane runs as its generated row.
@@ -139,43 +124,3 @@ pub const fn binary(op: Op) -> bool {
 pub(crate) const fn conditional_jump(op: Op) -> bool {
     op.traits().has(Traits::CONDITIONAL_JUMP)
 }
-
-/// Whether `op` is a conditional test a backward jump may run in its target's place
-/// (`FUSED_TARGET`): a truthiness jump, or a comparison jump (`JumpBinaryFalse`, whose
-/// comparison may be the nullish test of `x == null`). Wasm jumps are not admitted.
-pub(crate) const fn jump_target_test(op: Op) -> bool {
-    conditional_jump(op)
-}
-
-/// Whether `op` reads a variable's value into a register (a plain local or a capture read), the prefix
-/// a back edge's target run may begin with (`FUSED_TARGET_PREFIX_ROWS`).
-#[inline]
-pub(crate) const fn reads_variable(op: Op) -> bool {
-    op.traits().has(Traits::READS_VARIABLE)
-}
-
-/// Whether `op` may begin a back edge's target run (`FUSED_TARGET`): a variable read the test after it
-/// reads, or an update the test after it reads (`increments`).
-pub(crate) const fn target_prefix(op: Op) -> bool {
-    reads_variable(op) || increments(op)
-}
-
-/// The conditional tests `FUSED_TARGET` instantiates a fused back edge for. `fuse_target_backedges`
-/// matches a target record's handler against each one's row; a target outside the list keeps its own row.
-/// Each entry passes `jump_target_test` (checked at compile time below).
-pub const FUSED_TARGET_ROWS: [u16; 3] = [
-    Op::JumpFalse as u16,
-    Op::JumpTrue as u16,
-    Op::JumpBinaryFalse as u16,
-];
-
-const _: () = {
-    let mut k = 0;
-    while k < FUSED_TARGET_ROWS.len() {
-        assert!(
-            jump_target_test(row_op(FUSED_TARGET_ROWS[k])),
-            "a FUSED_TARGET_ROWS entry is not a conditional test"
-        );
-        k += 1;
-    }
-};

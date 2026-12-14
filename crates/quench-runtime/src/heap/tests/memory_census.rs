@@ -1,5 +1,6 @@
 //! Heap and collector tests: memory census.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 
 #[test]
@@ -157,7 +158,7 @@ fn object_publication_admits_preinitialized_slots_after_census() {
             let (properties, inline) = heap.initial_object_storage(1, &[value], storage != "arena");
             let mut object = Object::with_property_storage(Value::NULL, properties, inline);
             if storage == "extras" {
-                object.set_extensible(false);
+                object.mutation().set_integrity(Integrity::Extensible(false));
             }
             let published = publish(&mut heap, object);
             assert!(published.direct_object_index().is_some());

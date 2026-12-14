@@ -3,6 +3,8 @@
 //! 2^53 and a power of ten up to 10^22) converts in one operation, and any other decimal
 //! through a fixed-size big integer (`Big`).
 
+use super::float_layout::BINARY64;
+
 /// Powers of ten a binary64 holds exactly.
 const EXACT_POWERS: [f64; 23] = [
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
@@ -14,12 +16,12 @@ const MOST_DIGITS: usize = 768;
 /// 32-bit limbs of `Big`: enough for 10^(343 + 768) shifted past a 66-bit quotient.
 const LIMBS: usize = 140;
 /// Bits of a binary64 significand, with its hidden bit.
-const SIGNIFICAND_BITS: i32 = 53;
+const SIGNIFICAND_BITS: i32 = BINARY64.fraction_bits as i32 + 1;
 pub(super) use super::number_format::{FRACTION_BITS, FRACTION_MASK};
 /// The all-ones biased exponent that marks infinity.
-pub(super) const INFINITE_EXPONENT: u64 = 2047;
+pub(super) const INFINITE_EXPONENT: u64 = BINARY64.exponent_mask();
 /// The exponent bias of binary64: the biased exponent of 2^0.
-pub(super) const EXPONENT_BIAS: i32 = 1023;
+pub(super) const EXPONENT_BIAS: i32 = BINARY64.bias();
 /// The unbiased exponent of the smallest normal binary64, 2^-1022.
 const MIN_EXPONENT: i32 = 1 - EXPONENT_BIAS;
 /// Bits of a 64-bit word: the width of the top bits `assemble` rounds from.

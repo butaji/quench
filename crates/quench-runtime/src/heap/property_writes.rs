@@ -59,30 +59,25 @@ impl Heap {
 
     pub fn property_set(&mut self, object: Value, slot: usize, value: Value) {
         self.note_value_slot(object, slot, value);
-        let vector = {
-            let data = self
-                .object_store_mut(object, value)
-                .expect("property owner is an object");
-            data.note_value_write(slot);
-            let vector = data.properties();
-            if !vector.has_inline_property_storage() {
-                Some(vector)
-            } else if data.store_inline_narrow(slot, value) {
-                return;
-            } else {
-                None
-            }
+        let stored = self
+            .object_store_mutation(object, value)
+            .expect("property owner is an object")
+            .store_value_slot(slot, value);
+        let Err(vector) = stored else {
+            return;
         };
-        match vector {
-            Some(vector) if vector.is_narrow() => self.narrow_run_set(object, vector, slot, value),
-            Some(vector) => self.properties.set(vector, slot, value),
-            None => self.widen_inline_property(object, slot, value),
+        if vector.has_inline_property_storage() {
+            self.widen_inline_property(object, slot, value);
+        } else if vector.is_narrow() {
+            self.narrow_run_set(object, vector, slot, value);
+        } else {
+            self.properties.set(vector, slot, value);
         }
     }
 
     /// Stores `value` at `slot` of `object`'s narrow run `vector`: in place when the value has a
-    /// narrow form, else into the run widened first (`object_mut`). The caller passed the
-    /// write barrier.
+    /// narrow form, else into the run widened first (`widened_property_storage`). The caller
+    /// passed the write barrier.
     #[inline(never)]
     pub(super) fn narrow_run_set(
         &mut self,
@@ -102,9 +97,8 @@ impl Heap {
         }
         self.properties.keep_shape_wide(vector);
         let vector = self
-            .object_mut(object)
-            .expect("property owner is an object")
-            .properties();
+            .widened_property_storage(object)
+            .expect("property owner is an object");
         self.properties.set(vector, slot, value);
     }
 
@@ -118,25 +112,20 @@ impl Heap {
         value: Value,
     ) {
         self.note_value_slot(object, slot, value);
-        let vector = {
-            let data = self
-                .object_store_mut(object, value)
-                .expect("property owner is an object");
-            data.note_value_write(slot);
-            let vector = data.properties();
-            if !vector.has_inline_property_storage() {
-                Some(vector)
-            } else if data.store_inline_narrow(slot, value) {
-                return;
-            } else {
-                None
-            }
+        let stored = self
+            .object_store_mutation(object, value)
+            .expect("property owner is an object")
+            .store_value_slot(slot, value);
+        let Err(vector) = stored else {
+            return;
         };
-        match vector {
-            Some(vector) if vector.is_narrow() => self.narrow_run_set(object, vector, slot, value),
+        if vector.has_inline_property_storage() {
+            self.widen_inline_property(object, slot, value);
+        } else if vector.is_narrow() {
+            self.narrow_run_set(object, vector, slot, value);
+        } else {
             // SAFETY: the caller proves that the property slot exists.
-            Some(vector) => unsafe { self.properties.set_unchecked(vector, slot, value) },
-            None => self.widen_inline_property(object, slot, value),
+            unsafe { self.properties.set_unchecked(vector, slot, value) };
         }
     }
     /// `property_set_unchecked` for the direct object `record_id` names, decoded once: its

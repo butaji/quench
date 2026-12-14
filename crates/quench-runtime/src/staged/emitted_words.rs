@@ -279,6 +279,21 @@ pub fn symbol_address<M: MachineAccess>(m: &mut M, symbol: M::Symbol) -> M::Word
     m.symbol_address(Staged::WITNESS, symbol)
 }
 
+/// The address of `slot` as a pointer of the `pointer` lane.
+pub fn slot_pointer<M: MachineAccess>(m: &mut M, pointer: Lane, slot: M::Slot) -> M::Word {
+    m.slot_pointer(Staged::WITNESS, pointer, slot)
+}
+
+/// The address of `symbol` as a pointer of the `pointer` lane.
+pub fn symbol_pointer<M: MachineAccess>(m: &mut M, pointer: Lane, symbol: M::Symbol) -> M::Word {
+    m.symbol_pointer(Staged::WITNESS, pointer, symbol)
+}
+
+/// Ends the block: no run reaches it (after a call that never returns).
+pub fn unreachable<M: MachineFlow>(m: &mut M) {
+    m.unreachable(Staged::WITNESS);
+}
+
 /// A call of the slow path `leaf` on `arguments`: its word.
 pub fn call_leaf<M: MachineAccess>(
     m: &mut M,

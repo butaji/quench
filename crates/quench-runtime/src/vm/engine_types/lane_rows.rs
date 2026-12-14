@@ -7,27 +7,6 @@
 
 use super::*;
 
-/// The right to change what a lane record runs. Residual code changes only by a rewrite: the
-/// engine's rewrite module (`dispatch_fast::rewrite`) and the runtime's own retirements
-/// (`RUNTIME_REWRITES`) each hold one claimed authority, and every writer of a record's row
-/// takes it, so no other code can change a row without claiming one, which `quench-lint`
-/// admits once per crate.
-#[derive(Clone, Copy)]
-pub struct RowAuthority(());
-
-impl RowAuthority {
-    /// The authority of a crate's one rewrite module.
-    ///
-    /// # Safety
-    /// Claimed once per crate, by the module every row change of that crate goes through.
-    pub const unsafe fn claim() -> Self {
-        Self(())
-    }
-}
-
-/// The runtime's rewrites: the retirements a lane view makes of its own rows.
-pub(crate) const RUNTIME_REWRITES: RowAuthority = RowAuthority(());
-
 /// The name of a row: the combinator it is, packed with the const parameters of its instance
 /// (`RowKind::of`, `row_images`). Two rows with one kind are one row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -152,7 +131,7 @@ impl RecordDraft {
     }
 
     #[inline(always)]
-    pub fn set_row(&mut self, row: LaneRow, _: RowAuthority) {
+    pub(crate) fn set_row(&mut self, row: LaneRow) {
         self.record.handler = row.handler;
         self.kind = row.kind;
     }
@@ -284,10 +263,10 @@ impl SpecializedRegion {
 
     /// Gives the record at `pc` row `row`.
     #[inline]
-    pub fn set_row(&self, pc: usize, row: LaneRow, authority: RowAuthority) {
+    pub(crate) fn set_row(&self, pc: usize, row: LaneRow) {
         let ip = self[pc].get();
         // SAFETY: the index belongs to this view and the lane owns the handler.
-        unsafe { set_record_row(self.first, ip, row, authority) };
+        unsafe { set_record_row(self.first, ip, row) };
     }
 
     /// All closures of a body share its read plan, including an ineligible result.
@@ -345,7 +324,7 @@ pub unsafe fn record_row(base: Ip, ip: Ip) -> LaneRow {
 /// As `kind_cell`; the lane runs on the view's thread and no reference to the record's handler
 /// field is live.
 #[inline(always)]
-pub unsafe fn set_record_row(base: Ip, ip: Ip, row: LaneRow, _: RowAuthority) {
+pub(crate) unsafe fn set_record_row(base: Ip, ip: Ip, row: LaneRow) {
     // SAFETY: the function's contract.
     unsafe {
         (*ip.cast_mut()).handler = row.handler;

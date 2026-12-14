@@ -44,7 +44,8 @@ impl Vm {
             self.capture_constructed_name(&mut object, intrinsics.call_site_constructor, true);
         }
         let site = self.heap.alloc_object(object);
-        self.object_data_mut(site)
+        self.heap
+            .object_mutation(site)
             .expect("CallSite is an ordinary object")
             .set_stack_data(StackData::CallSite(record.clone()));
         site

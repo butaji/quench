@@ -6,7 +6,7 @@ use super::*;
 // u32. The ordinary return addresses a full tagged Value in arena or holder extras. Neither
 /// A word of the running dispatch's payload (`JsStepDispatch`).
 pub(super) fn emit_js_payload_word(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     payload: ir::Value,
     offset: usize,
 ) -> ir::Value {
@@ -16,13 +16,13 @@ pub(super) fn emit_js_payload_word(
 }
 
 pub(super) fn emit_js_property_values(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     payload: ir::Value,
 ) -> (ir::Value, ir::Value) {
     use quench_runtime::staged::{emitted_words, machine::Lane, region::Region};
     let mut stage = object_slots::emit(builder);
     let header = emitted_words::load(
-        &mut stage,
+        stage.machine(),
         Lane::I64,
         invariant(),
         payload,

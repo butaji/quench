@@ -162,19 +162,9 @@ impl Definer<'_, '_, '_> {
 
     /// The address of the image's data `data`.
     pub(super) fn data_address(&mut self, data: u32) -> ir::Value {
-        let name = self
-            .builder
-            .func
-            .declare_imported_user_function(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, data));
         let symbol = self
             .builder
-            .func
-            .create_global_value(ir::GlobalValueData::Symbol {
-                name: ir::ExternalName::user(name),
-                offset: ir::Imm64::new(0),
-                colocated: true,
-                tls: false,
-            });
+            .user_symbol(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, data), true);
         code::data_address(self.builder, types::I64, symbol)
     }
 

@@ -5,7 +5,7 @@
 use crate::bytecode::{Traits, WideInstruction};
 
 /// Whether `instruction` is a `LoadConst` record, whatever the constant it loads.
-pub fn is_load_const_opcode(instruction: WideInstruction) -> bool {
+pub(crate) fn is_load_const_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_load_const()
 }
 
@@ -87,7 +87,7 @@ pub fn is_forwarding_call_opcode(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `instruction` is a `Construct` record.
-pub fn is_construct_opcode(instruction: WideInstruction) -> bool {
+pub(crate) fn is_construct_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_construct()
 }
 
@@ -111,18 +111,13 @@ pub fn is_argument_get_opcode(instruction: WideInstruction) -> bool {
     super::meaning::means(instruction, super::meaning::Meaning::ArgumentGet)
 }
 
-/// Whether `instruction` is a `Return` record.
-pub fn is_return_opcode(instruction: WideInstruction) -> bool {
-    instruction.op().is_return()
-}
-
 /// Whether `instruction` is a `DefineArrayElement` record.
 pub fn is_define_array_element_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_define_array_element()
 }
 
 /// Whether `instruction` is a `CallMethod` record (a call through its receiver's method).
-pub fn is_method_call_opcode(instruction: WideInstruction) -> bool {
+pub(crate) fn is_method_call_opcode(instruction: WideInstruction) -> bool {
     super::meaning::means(instruction, super::meaning::Meaning::MethodCall)
 }
 /// Whether `instruction` is a `MakeClosure` record (a closure over the frame's environment).

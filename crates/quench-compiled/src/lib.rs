@@ -94,7 +94,7 @@ pub mod compiled_prelude {
     pub use quench_runtime::vm::engine_types::{copy_arguments, fill_window as fill_registers};
     pub use quench_runtime::vm::error::{CompileFailureKind, JsError};
     pub use quench_runtime::vm::group_by::GroupByKind;
-    pub use quench_runtime::vm::jit_backend::{IsaBaseline, NativeTarget};
+    pub use quench_runtime::vm::native_code::{IsaBaseline, NativeTarget};
     pub use quench_runtime::vm::json::json_literal_length;
     pub use quench_runtime::vm::lane_completion::LaneCompletion;
     #[cfg(feature = "native-execution")]

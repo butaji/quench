@@ -21,7 +21,7 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRela
 // ---------------------------------------------------------------------------------------------
 
 macro_rules! arithmetic_table {
-    ($($operation:ident => $operator:ident, $method:ident, $instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
+    ($($operation:ident => $operator:ident, $method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         /// Each arithmetic row, and whether it has an int32 form (`Divide` has none: its checked
         /// form is `None` in the table, and no tier builds one).
         pub(crate) fn arithmetic_rows() -> Vec<(NumberArithmetic, bool)> {

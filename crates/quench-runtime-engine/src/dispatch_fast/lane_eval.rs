@@ -179,7 +179,7 @@ fn direct_eval_in_window(
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 || !vm.calls_direct_eval(callee) {
+    if i.returns_from_frame() || !vm.calls_direct_eval(callee) {
         return None;
     }
     let parameter_eval = ImmediateLayout::parameter_eval(i.imm());

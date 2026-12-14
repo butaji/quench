@@ -96,7 +96,7 @@ impl Emitter<'_, '_> {
     fn table_words(&mut self, table: u32) -> ir::Value {
         let context = self.body.core.context;
         let offset = (table as usize * size_of::<*const TableWords>()) as i32;
-        wasm_table_rules::table_words(self, MemFlagsData::trusted(), context, CONTEXT_TABLE_WORDS, offset)
+        wasm_table_rules::table_words(self.machine(), MemFlagsData::trusted(), context, CONTEXT_TABLE_WORDS, offset)
     }
 
     /// Lowers the target of an indirect call: the staged rule over the table, whose result,
@@ -130,12 +130,12 @@ impl Emitter<'_, '_> {
 impl WasmTable for Emitter<'_, '_> {
     fn table_range_exceeds(&mut self, index: ir::Value, extent: ir::Value) -> ir::Value {
         let words = self.site().words;
-        wasm_table_rules::table_range_exceeds(self, MemFlagsData::trusted(), words, index, extent)
+        wasm_table_rules::table_range_exceeds(self.machine(), MemFlagsData::trusted(), words, index, extent)
     }
 
     fn element_signature(&mut self, index: ir::Value) -> ir::Value {
         let words = self.site().words;
-        let (row, id) = wasm_table_rules::row_and_signature(self, MemFlagsData::trusted(), words, index);
+        let (row, id) = wasm_table_rules::row_and_signature(self.machine(), MemFlagsData::trusted(), words, index);
         self.checked_row = Some(CheckedRow {
             block: None,
             index,
@@ -170,7 +170,7 @@ impl WasmTable for Emitter<'_, '_> {
         let context = self.body.core.context;
         let target = crate::compiled::slow_paths::EngineSlowPath::TableAccepts;
         infallible(wasm_table_rules::signature_mismatch(
-            self,
+            self.machine(),
             target,
             context,
             (i64::from(site.table), i64::from(site.signature_index)),
@@ -191,11 +191,11 @@ impl WasmTable for Emitter<'_, '_> {
         let equal = self.operate(Binary::Equal, Width::I64, signature, expected);
         let builder = &mut self.body.core.builder;
         let (relate, join) = (builder.create_block(), builder.create_block());
-        wasm_table_rules::branch(self, equal, (join, &[]), (relate, &[]));
+        wasm_table_rules::branch(self.machine(), equal, (join, &[]), (relate, &[]));
         self.body.core.builder.set_cold_block(relate);
         self.enter(relate);
         otherwise(self)?;
-        wasm_table_rules::jump(self, join, &[]);
+        wasm_table_rules::jump(self.machine(), join, &[]);
         self.enter(join);
         Ok(self.constant(Width::I32, 1))
     }
@@ -305,6 +305,6 @@ impl Emitter<'_, '_> {
         let (args, out) = self.spill_arguments(instruction, signature);
         let status = self.call_through_vm(pc, table, signature_index, row, (args, out));
         let bits = self.result_bits(signature, out);
-        wasm_table_rules::jump(self, done, &[status, bits]);
+        wasm_table_rules::jump(self.machine(), done, &[status, bits]);
     }
 }

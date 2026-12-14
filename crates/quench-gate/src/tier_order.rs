@@ -5,8 +5,8 @@
 //! `QUENCH_DEV=sync-compile`, so a compile counts where it is made. A pair whose higher tier counts
 //! more than the slack over the lower one is a violation, one `program higher>lower` line, held to
 //! `crates/quench-tier-corpus/tier_order.txt`: a violation the file does not list fails the step,
-//! and a listed one that no longer occurs leaves it, so the list only shrinks. `quench-lint
-//! --census` counts its lines. Alone: `quench-gate --only tier-order`. The same ladder per op is
+//! and a listed one that no longer occurs leaves it, so the list only shrinks. Alone:
+//! `quench-gate --only tier-order`. The same ladder per op is
 //! `ir-budget`'s (`tier_inversions.txt`, `tier_inversions_default.txt`); this step holds whole programs.
 
 use std::{
@@ -57,7 +57,7 @@ const ORDER: [(&str, &str); 3] = [
 /// The share of the lower count under which the higher one is the same count (about 0.3%).
 pub(crate) const SAME_COUNT_DIVISOR: u64 = 333;
 const HEADER: &str = "# Programs a higher tier runs in more instructions than the tier under it (quench-gate step `tier-order`).\n\
-# One `program higher>lower` per line. The list may only shrink; quench-lint --census counts it.\n";
+# One `program higher>lower` per line. The list may only shrink.\n";
 
 fn corpus(config: &Config) -> Result<Vec<PathBuf>, String> {
     let mut files = cparity::kernels(&config.root.join(cparity::KERNELS))

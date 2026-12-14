@@ -14,11 +14,12 @@ use quench_runtime::staged::{NumericStage as _, Stage as _};
 use quench_runtime::staged::machine::MachineScalar as _;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::object_slots::*;
-use crate::compiled::regions;
+use quench_emit::regions;
 use quench_runtime::staged::flow::FlowStage;
+use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::machine::{
     Binary, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Unary,
 };
@@ -141,7 +142,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
@@ -247,14 +248,9 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
     /// The tagged Boolean of `condition`, read by the static predictor's `RelationValue` row
     /// (`ir_predict_tests.rs`); the agreement test runs no such row.
     fn boolean(&mut self, stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Domain) {
-        let builder = &mut *stage.builder;
-        let yes = builder
-            .ins()
-            .iconst(types::I64, quench_runtime::Value::TRUE.to_bits() as i64);
-        let no = builder
-            .ins()
-            .iconst(types::I64, quench_runtime::Value::FALSE.to_bits() as i64);
-        (builder.ins().select(condition, yes, no), Domain::Int32)
+        let yes = stage.constant(quench_runtime::Value::TRUE.to_bits());
+        let no = stage.constant(quench_runtime::Value::FALSE.to_bits());
+        (stage.select(condition, yes, no), Domain::Int32)
     }
 }
 
@@ -332,39 +328,26 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
 
 impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
-/// `value` as the 64-bit word the result pointer receives: an integer zero-extended, a binary64's bits.
-fn result_bits(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value {
-    match builder.func.dfg.value_type(value) {
-        types::I64 => value,
-        types::F64 => builder
-            .ins()
-            .bitcast(types::I64, MemFlagsData::new(), value),
-        _ => builder.ins().uextend(types::I64, value),
-    }
-}
-
 fn return_defined(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     defined: Option<(ir::Value, Domain)>,
     result: ir::Value,
     miss: ir::Block,
 ) {
     match defined {
         Some((word, fact)) => {
-            let bits = result_bits(builder, word);
-            builder
-                .ins()
-                .store(MemFlagsData::trusted(), bits, result, 0);
+            // The result pointer receives the word as 64 bits: an integer zero-extended, a binary64's bits.
+            let widen = builder.func().dfg.value_type(word) == types::I32;
+            emitted_words::store_result(builder, MemFlagsData::trusted(), result, word, widen);
             let status = if fact == Domain::Int32 {
                 DEFINED_INT32
             } else {
                 DEFINED_FLOAT64
             };
-            let status = builder.ins().iconst(types::I64, status as i64);
-            builder.ins().return_(&[status]);
+            emitted_words::exit_with_status(builder, status as i64, None);
         }
         None => {
-            builder.ins().jump(miss, &[]);
+            emitted_words::goto(builder, miss, &[]);
         }
     }
 }
@@ -388,7 +371,7 @@ fn compiled_row(
     let mut native =
         ir::Function::with_name_signature(UserFuncName::user(0, 0), row_signature(isa));
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let mut builder = Builder::new(&mut native, &mut context);
     let entry = builder.create_block();
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);
@@ -411,8 +394,7 @@ fn compiled_row(
     let defined = defined_word(&mut stage, &mut frame, operation);
     return_defined(&mut builder, defined, result, miss);
     builder.switch_to_block(miss);
-    let left = builder.ins().iconst(types::I64, LEFT as i64);
-    builder.ins().return_(&[left]);
+    emitted_words::exit_with_status(&mut builder, LEFT as i64, None);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     compile_row(isa, native)
@@ -420,9 +402,9 @@ fn compiled_row(
 
 /// The machine code of the finished row function `native`.
 fn compile_row(isa: &dyn cranelift_codegen::isa::TargetIsa, native: ir::Function) -> CodeMemory {
-    quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
+    quench_emit::jit_backend::compile_function(native, isa, None, |compiled, _| {
         CodeMemory::new(compiled.code_buffer())
-            .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)
+            .ok_or(quench_emit::jit_backend::NativeCompileRejection::Publish)
     })
     .unwrap()
 }
@@ -525,7 +507,7 @@ fn stale_allowances(split_rows: &[bool]) -> Vec<String> {
 /// rows in `WIDEN_ALLOWANCE`, each of which must still show it. Disagreements are all collected.
 #[test]
 fn emitted_number_rows_agree_with_concrete() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     let cases = shared::cases();
     let (mut rows, mut states, mut compiled, mut leaves, mut allowed) = (0, 0, 0, 0, 0);
     let mut mismatches = Vec::new();

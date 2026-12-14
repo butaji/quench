@@ -15,6 +15,14 @@ impl Vm {
         relation.of_ordering(left_string.order(right_string))
     }
 
+    /// An equality `op` of two strings, by their words, else their texts; `None` unless both are strings.
+    #[inline(always)]
+    pub(in crate::vm) fn string_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
+        let negated = op == BINARY_OP_VALUE_NOT_EQUAL || equality_operator(op).is_some_and(|(_, negated)| negated);
+        let (left_string, right_string) = (self.heap.string(left)?, self.heap.string(right)?);
+        Some((left == right || left_string == right_string) != negated)
+    }
+
     #[inline(never)]
     /// String concatenation for `+` once at least one operand is a string: the cached result
     /// when the dynamic-string cache knows the pair, otherwise both operands' string values

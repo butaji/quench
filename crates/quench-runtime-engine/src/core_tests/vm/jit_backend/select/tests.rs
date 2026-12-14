@@ -1,7 +1,8 @@
+use cranelift_frontend::FunctionBuilder;
 use super::*;
 // The cranelift names the runtime's `select` imports for its tests.
 use cranelift_codegen::ir::{self, InstBuilder};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use quench_emit::FunctionBuilderContext;
 mod diamond_branches;
 mod select_factoring;
 mod short_circuit;

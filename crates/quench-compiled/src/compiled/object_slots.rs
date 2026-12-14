@@ -8,7 +8,7 @@ use super::*;
 use quench_runtime::tier_surface::PlainPropertyStorage;
 
 /// The stage whose residual `staged` operations that address no arena emit into `builder`.
-pub fn emit<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
+pub fn emit<'a, 'b>(builder: &'a mut Builder<'b>) -> Emit<'a, 'b> {
     Emit {
         builder,
         property_values: None,
@@ -22,11 +22,11 @@ pub use quench_runtime::vm::engine_types::NativeFieldLoad;
 /// Whether the 32-bit header word `shape` is one of `shapes` (sorted, non-empty), a staged rule
 /// over the stage's machine (`emitted_words::shape_in_set`).
 pub fn shape_in_set(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     shape: ir::Value,
     shapes: &[u32],
 ) -> ir::Value {
-    quench_runtime::staged::emitted_words::shape_in_set(&mut emit(builder), shape, shapes)
+    quench_runtime::staged::emitted_words::shape_in_set(builder, shape, shapes)
 }
 
 pub use quench_runtime::vm::engine_types::InheritedConstant;
@@ -55,7 +55,7 @@ impl NativeFieldLoad {
     /// its miss asks the VM's caches and goes on, so no fact of the receiver follows from it, and
     /// its id is a symbol only the guard itself emits.
     pub fn guessed(self) -> bool {
-        self.shape & quench_runtime::staged::ic::SYMBOLIC_SHAPE != 0
+        self.shape().is_some_and(|shape| shape & quench_runtime::staged::ic::SYMBOLIC_SHAPE != 0)
     }
 
     /// Whether this is an ahead image's guess of the own slot of a construction that keeps its values
@@ -77,9 +77,10 @@ impl NativeFieldLoad {
 
     pub fn slot_dependency(self) -> Option<quench_runtime::code_dependencies::SlotDependency> {
         use quench_runtime::typed_ir::Type;
+        let shape = self.holder.or(self.shape())?;
         (self.ty != Type::ANY && self.ty != Type::NEVER).then_some(
             quench_runtime::code_dependencies::SlotDependency {
-                shape: self.holder.unwrap_or(self.shape),
+                shape,
                 slot: self.slot,
                 ty: self.ty,
             },
@@ -106,7 +107,7 @@ impl NativeFieldLoad {
         }
     }
     pub fn valid(self) -> bool {
-        self.shape & quench_runtime::value_vec::DICTIONARY_STORAGE == 0
+        self.shape().is_some_and(|shape| shape & quench_runtime::value_vec::DICTIONARY_STORAGE == 0)
             && usize::from(self.slot) < self.storage_len
             && (self.storage != Some(PlainPropertyStorage::PackedInline)
                 || self.storage_len

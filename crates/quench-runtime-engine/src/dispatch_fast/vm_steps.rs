@@ -358,13 +358,13 @@ pub(crate) unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) ->
 }
 const _: [unsafe fn(*mut LaneContext, u64) -> Option<u64>; 2] = [decided_compare_jump, crate::compiled::lane_interface::decided_compare_jump];
 
-/// The record at `call_pc` of `body` where it is a comparison jump with no result (`is_compare_jump`).
+/// The record at `call_pc` of `body` where it is a comparison jump with no result (`RowFacts::compare_jump`).
 fn compare_jump_record(
     body: &quench_runtime::bytecode::Function,
     call_pc: u64,
 ) -> Option<WideInstruction> {
     let instruction = body.widened(*body.code.get(call_pc as usize)?);
-    (quench_runtime::staged::meaning_facts::is_compare_jump(instruction)
+    (quench_runtime::staged::row_facts::RowFacts::of(instruction).compare_jump
         && instruction.result_flags() == 0)
         .then_some(instruction)
 }

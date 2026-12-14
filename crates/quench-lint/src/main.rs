@@ -10,12 +10,10 @@
 //! onto long lines (`line_packing`, reported by `--packing`, never gating). Every measure runs
 //! on the source as rustfmt lays it out (`normalize`), so reformatting cannot move one.
 //!
-//! usage: quench-lint [--update | --lower] [--packing] [ROOT...]   |   quench-lint --census [--update-census]
+//! usage: quench-lint [--update | --lower] [--packing] [ROOT...]
 //! (default roots: crates quench-bench/src tools; `--lower` reads the whole tree only)
 
 mod catalog;
-mod census;
-mod census_metrics;
 mod concepts;
 mod data_layout;
 mod decision_trees;
@@ -246,9 +244,6 @@ fn settle(oversized: &shape::Measures, request: &Request) -> usize {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|arg| arg == census::CENSUS_FLAG) {
-        return census::run(&args);
-    }
     let request = match Request::parse(args) {
         Ok(request) => request,
         Err(error) => {

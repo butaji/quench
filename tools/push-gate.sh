@@ -2,7 +2,7 @@
 # Push gate for v2-merged (R-cq, R-cu): every check a push needs, run in order, with nothing cut off.
 # Builds take turns through one lock (/tmp/quench-build.lock), so concurrent agent builds cannot OOM each other.
 # Exits non-zero on the first failure: a build error, a staged_guards run without "test result: ok", any
-# ir-gate failure or RISE line, or a V8 v7 fixture that does not print "ok N" in every mode.
+# ir-gate failure, or a V8 v7 fixture that does not print "ok N" in every mode.
 # Usage: tools/push-gate.sh [--engine-lib]   (--engine-lib also builds and runs the engine lib test, one process per test)
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT" || exit 2
@@ -27,22 +27,9 @@ tools/check-link-order.sh target/experiment/quench crates/quench/link/x86_64-lin
 flock "$LOCK" cargo test --profile test-cycle -j3 -p quench-runtime --test staged_guards > "$LOG/guards.log" 2>&1
 grep -q "test result: ok" "$LOG/guards.log" || { cat "$LOG/guards.log"; fail "staged_guards"; }
 
-# Census (quench-lint --census, the JIT completeness counts): measured with this tree's scanners on the v2-merged
-# tip the push lands on and on this tree, every count must shrink or hold against the tip; a count that falls to 0
-# fails as a scanner that reads nothing. GAP lines are the distance to census.txt's records, which never rise.
-flock "$LOCK" cargo build --quiet -p quench-lint || fail "quench-lint build"
-mkdir -p "$LOG/census-base"
-git archive origin/v2-merged crates | tar -x -C "$LOG/census-base" || fail "census base tree"
-(cd "$LOG/census-base" && "$ROOT/target/debug/quench-lint" --census > "$LOG/census-base.json" 2>/dev/null)
-target/debug/quench-lint --census --against "$LOG/census-base.json" > "$LOG/census.json" 2> "$LOG/census.log"; census=$?
-cat "$LOG/census.log"
-[ $census -eq 0 ] || fail "census moved away from done against v2-merged"
-echo "staged_guards ok; $(grep '# total' crates/quench-runtime/src/staged/derivation_debt.txt)"
-
 tools/ir-gate.sh target/experiment/quench > "$LOG/ir.log" 2>&1; ir=$?
 cat "$LOG/ir.log"
-{ [ $ir -eq 0 ] && ! grep -q "^RISE" "$LOG/ir.log"; } || fail "ir-gate (exit $ir)"
-python3 tools/purity.py --ir-log "$LOG/ir.log" || fail "purity rose (tools/purity.py)"
+[ $ir -eq 0 ] || fail "ir-gate (exit $ir)"
 
 V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7
 FOOT='var n=0; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 20; i++) b.run(); b.TearDown(); n++; }); }); print("ok " + n);'

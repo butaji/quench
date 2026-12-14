@@ -31,8 +31,8 @@ groups = {}
 files = sorted({d[0] for d in debt})
 by_file = {}
 for f, tok, n in debt: by_file.setdefault(f, []).append((tok, int(n)))
-EMIT_OK = ('/compiled/emit_machine/', '/compiled/closed_code.rs')
-TIER_OK = ('jit_mode.rs', 'vm/jit_backend.rs', '/compiled/tier_model.rs')
+EMIT_OK = ('/quench-emit/src/machine/', '/compiled/closed_code.rs')
+TIER_OK = ('jit_mode.rs', 'quench-emit/src/jit_backend.rs', '/compiled/tier_model.rs')
 def scan_file(f, toks):
     path = os.path.normpath(os.path.join(src, f))
     if not os.path.exists(path): return

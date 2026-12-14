@@ -67,7 +67,7 @@ impl Vm {
         let program = self.embedding_program()?;
         let value = self.embedding_value(root)?;
         let atom = self.intern_atom(name);
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.realm.declares(atom) {
             return self
                 .syntax_error_result(&program, "global lexical declaration already exists")
                 .map(drop);

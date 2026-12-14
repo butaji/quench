@@ -181,8 +181,8 @@ impl Vm {
         let constructor = self.get_property(p, caller, function_atom)?;
         let prototype_atom = self.prototype_atom();
         let function_prototype = self.get_property(p, constructor, prototype_atom)?;
-        if let Some(object) = self.object_data_mut(wrapper) {
-            object.set_proto(function_prototype);
+        if let Some(mut object) = self.heap.object_mutation(wrapper) {
+            object.set_prototype(function_prototype);
         }
         Ok(wrapper)
     }

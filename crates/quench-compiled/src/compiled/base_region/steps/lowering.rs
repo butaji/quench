@@ -38,6 +38,36 @@ fn typeof_arm(operator: u32) -> Option<Heap> {
     })
 }
 
+/// The staged row of a binary `instruction` that reads a register left operand (`B`) and a right operand `right_of`
+/// resolves (`C`): its operator's code, and the two sources the row reads. `None` where the meaning is no binary row
+/// (`RowFacts::binary_meaning`), the result is written to a flagged target, or the operator has no staged row.
+pub fn staged_binary_row(
+    instruction: WideInstruction,
+    right_of: impl Fn(quench_runtime::bytecode::Operand) -> Option<Source>,
+) -> Option<(u8, Source, Source)> {
+    if !quench_runtime::staged::row_facts::RowFacts::of(instruction).binary_meaning
+        || instruction.result_flags() != 0
+    {
+        return None;
+    }
+    let code = staged_binary(instruction.binary_operator())?;
+    let left = instruction.operand_b().register_index()?;
+    let right = right_of(instruction.operand_c())?;
+    Some((code, Source::Register(left), right))
+}
+
+/// The right operand of a staged binary row as the lowering reads it: a register, or the constant `known` holds
+/// for it (`constant_right`).
+fn lowered_right(instruction: WideInstruction, known: Known) -> Option<Source> {
+    instruction
+        .operand_c()
+        .register_index()
+        .map(Source::Register)
+        .or_else(|| {
+            constant_right(instruction, known).map(|value| Source::Constant(value.to_bits()))
+        })
+}
+
 /// The heap row that is the fast arm of `instruction`, where its meaning has one that a register's
 /// word (`staged::iteration`, `staged::value`) or the backing's own layout words
 /// (`elements::append_in_room`) decide.
@@ -81,13 +111,11 @@ fn empty_array_arm(instruction: WideInstruction) -> Option<Heap> {
 /// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
 /// binary with a Number constant operand has no staged binary for (it takes registers only), so both ask the staged meaning.
 fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
-    use quench_runtime::staged::meaning_facts::{denotes_set_function_name, is_binary_instruction};
+    use quench_runtime::staged::meaning_facts::denotes_set_function_name;
     if denotes_set_function_name(instruction) {
         names::of(known, instruction).map(names::Name::heap)
-    } else if is_binary_instruction(instruction) {
-        staged_binary_arm(instruction, known)
     } else {
-        None
+        staged_binary_arm(instruction, known)
     }
 }
 
@@ -125,11 +153,8 @@ fn compares_words(operator: u32) -> bool {
 /// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over a register left operand and a register
 /// or immediate constant right one (`constant_right`): `(state & 4) !== 0` runs the row, not the value step's helper.
 fn staged_binary_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
-    let code = staged_binary(instruction.binary_operator())?;
-    let right = instruction.operand_c().register_index().is_some()
-        || constant_right(instruction, known).is_some();
-    (instruction.result_flags() == 0 && instruction.operand_b().register_index().is_some() && right)
-        .then_some(Heap::Staged(code))
+    staged_binary_row(instruction, |_| lowered_right(instruction, known))
+        .map(|(code, _, _)| Heap::Staged(code))
 }
 
 /// The staged fast arm of a `Unary` no unary row takes (`staged_unary`): a `void` that returns from the frame is the
@@ -174,16 +199,9 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
 fn fast_right(instruction: WideInstruction, fast: Heap, known: Known) -> Option<Source> {
     match fast {
         Heap::Staged(_)
-            if quench_runtime::staged::meaning_facts::is_binary_instruction(instruction) =>
+            if quench_runtime::staged::row_facts::RowFacts::of(instruction).binary_meaning =>
         {
-            instruction
-                .operand_c()
-                .register_index()
-                .map(Source::Register)
-                .or_else(|| {
-                    constant_right(instruction, known)
-                        .map(|value| Source::Constant(value.to_bits()))
-                })
+            lowered_right(instruction, known)
         }
         _ => None,
     }

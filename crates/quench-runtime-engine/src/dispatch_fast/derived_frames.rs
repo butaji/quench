@@ -66,7 +66,7 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
 fn super_construct_admitted(cx: *mut LaneContext, vm: &Vm, i: &LaneInstruction) -> bool {
     // SAFETY: the running lane's context.
     let (calls, constructs) = unsafe { ((*cx).script_calls, (*cx).script_constructs) };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     !vm.lane_stack.has_frames()
         && quench_runtime::staged::call_construct::concrete_admits_construct(
             calls,
@@ -176,7 +176,7 @@ fn pending_constructor(
         call_pc: call_pc as u32,
         destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
         completion,
-        returns: i.a & quench_runtime::bytecode::RETURN_REGISTER != 0,
+        returns: i.returns_from_frame(),
         call_guard: Some(call_guard),
         caller_program,
     }

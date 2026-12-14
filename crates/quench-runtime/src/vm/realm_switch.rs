@@ -36,15 +36,10 @@ impl Vm {
             Some(parked) => self.unpark_realm_fields(global, parked),
             None => {
                 self.follow_realm_fields(global);
-                self.realm
-                    .global_lexical_states
-                    .remove(&global)
-                    .unwrap_or_default()
+                self.realm.take_inactive(global).unwrap_or_default()
             }
         };
-        self.realm.global_lexical_declarations = state.declarations;
-        self.realm.global_lexical_bindings = state.bindings;
-        self.realm.immutable_global_lexical_bindings = state.immutable_bindings;
+        self.realm.install_lexical(state);
     }
 
     /// Parks the realm `previous` being left. Returns the realm parked for `global` when it is the
@@ -55,29 +50,22 @@ impl Vm {
         previous: Value,
         global: Value,
     ) -> Option<ParkedRealm> {
-        let leaving = ParkedRealm {
-            global: previous,
-            state: GlobalLexicalState {
-                declarations: std::mem::take(&mut self.realm.global_lexical_declarations),
-                bindings: std::mem::take(&mut self.realm.global_lexical_bindings),
-                immutable_bindings: std::mem::take(
-                    &mut self.realm.immutable_global_lexical_bindings,
-                ),
-            },
-            prototypes: REALM_FOLLOWING_PROTOTYPES
-                .map(|native| *self.realm_prototype_field(native)),
-            promise_constructor: self.proto.promise_constructor,
-        };
-        match self.realm.parked.replace(leaving) {
-            Some(parked) if parked.global == global => Some(parked),
-            parked => {
-                if let Some(parked) = parked {
-                    self.realm
-                        .global_lexical_states
-                        .insert(parked.global, parked.state);
-                }
+        let prototypes =
+            REALM_FOLLOWING_PROTOTYPES.map(|native| *self.realm_prototype_field(native));
+        let leaving = ParkedRealm::new(
+            previous,
+            self.realm.take_lexical(),
+            prototypes,
+            self.proto.promise_constructor,
+        );
+        match self.realm.replace_parked(leaving) {
+            Some(parked) if parked.global() == global => Some(parked),
+            Some(parked) => {
+                self.realm
+                    .store_inactive(parked.global(), parked.into_state());
                 None
             }
+            None => None,
         }
     }
 
@@ -112,7 +100,7 @@ impl Vm {
                 .is_none_or(|intrinsic| *intrinsic == parked.promise_constructor)
         );
         self.proto.promise_constructor = parked.promise_constructor;
-        parked.state
+        parked.into_state()
     }
 
     /// Points the realm-following fields at `global`'s intrinsics, read from the intrinsics
@@ -153,12 +141,7 @@ impl Vm {
         if global == self.realm.globals {
             self.proto.promise_constructor = constructor;
             self.proto.promise = prototype;
-        } else if let Some(parked) = self
-            .realm
-            .parked
-            .as_mut()
-            .filter(|parked| parked.global == global)
-        {
+        } else if let Some(parked) = self.realm.parked_of_mut(global) {
             parked.promise_constructor = constructor;
             let index = REALM_FOLLOWING_PROTOTYPES
                 .iter()

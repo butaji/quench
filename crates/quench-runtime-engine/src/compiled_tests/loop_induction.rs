@@ -2,12 +2,14 @@
 use crate::compiled::CallContext;
 use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
 use cranelift_codegen::ir::{self, UserFuncName};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use quench_emit::Builder;
+use quench_emit::FunctionBuilderContext;
 use crate::compiled::guard_setup::poll_address;
 
 use crate::compiled_ext_traits::*;
 
-use cranelift_codegen::ir::InstBuilder;
+use crate::compiled::object_slots::emit::Emit;
+use quench_runtime::staged::flow::FlowStage as _;
 use super::*;
 
 #[path = "loop_induction/rotated_countdown.rs"]
@@ -29,14 +31,24 @@ fn assert_polls_stay_separate(native: &ir::Function, header: ir::Block, owners: 
     }
 }
 
+fn jump(core: &mut RegionCore<'_>, target: ir::Block) {
+    let mut stage = Emit {
+        builder: &mut *core,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
+    stage.jump(target, &[]);
+}
+
 #[test]
 fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     let signature = native_entry_signature(isa.pointer_type(), isa.default_call_conv());
     let mut native =
         ir::Function::with_name_signature(UserFuncName::testcase("bound_poll"), signature);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let mut builder = Builder::new(&mut native, &mut context);
     let entry = builder.create_block();
     let header = builder.create_block();
     builder.append_block_params_for_function_params(entry);
@@ -48,11 +60,11 @@ fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
         return;
     };
     let mut core = RegionCore::new(builder, activation, Some(address));
-    core.ins().jump(header, &[]);
+    jump(&mut core, header);
     core.switch_to_block(header);
     core.interrupt_safepoint();
     core.interrupt_safepoint();
-    core.ins().jump(header, &[]);
+    jump(&mut core, header);
     core.seal_all_blocks();
     core.into_builder().finalize(isa.frontend_config());
     cranelift_codegen::verify_function(&native, &*isa).unwrap();

@@ -114,26 +114,27 @@ pub struct OperandBlock<W> {
     pub out: W,
 }
 
-/// Write each read directly into the register, kind and bits sections of the stack slot.
-pub fn spill_operands<M: MachineAccess + MachineStage, R>(
+/// Write one read directly into the three sections of its stack slot.
+pub fn spill_operand<M: MachineAccess>(
     m: &mut M,
     slot: M::Slot,
     flags: M::Flags,
-    reads: &[R],
-    words: impl Fn(&mut M, &R) -> [M::Word; OPERAND_SECTIONS],
-) -> OperandBlock<M::Word> {
-    let count = reads.len();
-    for (index, read) in reads.iter().enumerate() {
-        let [register, kind, bits] = words(m, read);
-        for (word, value) in [
-            (index, register),
-            (count + index, kind),
-            (BITS_SECTION * count + index, bits),
-        ] {
-            let address = m.slot_address(Staged::WITNESS, slot, (word * WORD) as i32);
-            m.store_word(Staged::WITNESS, flags, value, address, 0);
-        }
+    (index, count): (usize, usize),
+    words: [M::Word; OPERAND_SECTIONS],
+) {
+    for (section, value) in words.into_iter().enumerate() {
+        let word = section * count + index;
+        let address = m.slot_address(Staged::WITNESS, slot, (word * WORD) as i32);
+        m.store_word(Staged::WITNESS, flags, value, address, 0);
     }
+}
+
+/// The stack slot holds the output word immediately after the operands.
+pub fn operand_block<M: MachineAccess + MachineStage>(
+    m: &mut M,
+    slot: M::Slot,
+    count: usize,
+) -> OperandBlock<M::Word> {
     let operand_address = m.slot_address(Staged::WITNESS, slot, 0);
     let count_word = m.constant(Width::I64, count as i64);
     let out = m.slot_address(

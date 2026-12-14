@@ -18,9 +18,9 @@ impl Vm {
         self.proto.number = prototype;
         self.set_builtin_value_named(number, "prototype", prototype)?;
         self.hide_prototype_property(number);
-        self.object_data_mut(prototype)
-            .expect("primitive prototype")
-            .set_boxed_primitive(Value::number(0.0));
+        self.heap
+            .set_fresh_boxed_primitive(prototype, Value::number(0.0))
+            .expect("primitive prototype");
         self.set_builtin_value_named(prototype, "constructor", number)?;
         self.install_native_rows(program, prototype, Holder::NumberPrototype)?;
         self.install_native_rows(program, number, Holder::NumberConstructor)?;
@@ -45,9 +45,9 @@ impl Vm {
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.hide_prototype_property(constructor);
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.object_data_mut(prototype)
-            .expect("primitive prototype")
-            .set_boxed_primitive(Value::number(0.0));
+        self.heap
+            .set_fresh_boxed_primitive(prototype, Value::number(0.0))
+            .expect("primitive prototype");
         self.install_realm_native_rows(prototype, Holder::NumberPrototype, global)?;
         self.install_realm_native_rows(constructor, Holder::NumberConstructor, global)?;
         self.install_number_constants(program, constructor)?;

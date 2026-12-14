@@ -19,7 +19,7 @@ pub struct NativeState {
     /// Numeric function bodies whose compile runs on the code generator's thread (`Vm::js_tier_compile`).
     pub js_tier_pending: FxHashMap<
         (ProgramId, u32),
-        jit_backend::OffThread<Option<crate::vm::engine_types::NumericImage>>,
+        native_code::OffThread<Option<crate::vm::engine_types::NumericImage>>,
     >,
     #[cfg(feature = "native-execution")]
     pub program_resolver: Option<Box<engine_types::NativeProgramResolver>>,

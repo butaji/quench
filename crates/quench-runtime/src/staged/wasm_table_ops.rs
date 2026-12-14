@@ -3,7 +3,7 @@
 //! and delta words, the reference it stores), and whether it reads the function's memory. Every
 //! tier reads this one table through `Step::Table`. The interpreter and the u-jit both run the
 //! operation's semantics once, over the VM's tables (`Vm::wasm_table_op` in
-//! `vm/compiled/wasm_table_ops_stage.rs`): the interpreter decodes its registers into the words
+//! `vm/wasm_table_op.rs`): the interpreter decodes its registers into the words
 //! it names here, the u-jit passes the same words to a callout.
 
 use crate::bytecode::{Class, Op, WideInstruction};
@@ -104,6 +104,19 @@ impl TableOp {
         }
     }
 
+    /// The index type of each word operand (`words`), by what it indexes: `None` for a word the
+    /// operation takes no index of.
+    pub const fn index_kinds(self) -> [Option<IndexKind>; 3] {
+        use IndexKind::{First, Length, Second, Word32};
+        match self {
+            Self::Size | Self::SegmentDrop => [None, None, None],
+            Self::Get | Self::Set | Self::Grow => [Some(First), None, None],
+            Self::Fill => [Some(First), Some(First), None],
+            Self::Copy => [Some(First), Some(Second), Some(Length)],
+            Self::Init | Self::MemoryInit => [Some(First), Some(Word32), Some(Word32)],
+        }
+    }
+
     /// The register of the reference the operation stores or initializes with, if any: an `I64`
     /// word holding the reference's bits.
     pub fn value(self, instruction: WideInstruction) -> Option<u16> {
@@ -113,5 +126,29 @@ impl TableOp {
             Self::Grow => Some(instruction.c()),
             _ => None,
         }
+    }
+}
+
+/// The type of one word operand of a table or memory operation, which decodes it (`TableOp::index_kinds`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IndexKind {
+    /// An index into the operation's first table (or, for `memory.init`, its memory): that table's index type.
+    First,
+    /// An index into the operation's second table: its index type.
+    Second,
+    /// A copy's length: i64 only where both tables index by i64.
+    Length,
+    /// A 32-bit word: an element segment's offset or length.
+    Word32,
+}
+
+/// The type of a copy's length: i64 only where the destination and the source both index by i64.
+pub const fn copy_length_type(
+    destination: crate::WasmType,
+    source: crate::WasmType,
+) -> crate::WasmType {
+    match (destination, source) {
+        (crate::WasmType::I64, crate::WasmType::I64) => crate::WasmType::I64,
+        _ => crate::WasmType::I32,
     }
 }

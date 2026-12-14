@@ -2,7 +2,6 @@
 //! program's functions under AOT). A region is a graph of blocks, each a combinator, with branch and join edges; a
 //! `Program` is the regions of a closed world, so a projection takes a whole program and the facts per program point.
 
-use alloc::{vec, vec::Vec};
 use crate::row::RowTable;
 use crate::{Combinator, Cost, Effects};
 
@@ -22,7 +21,10 @@ pub enum Edge {
     /// Takes `taken` where the block's last row decided true, else `other`.
     Branch { taken: BlockId, other: BlockId },
     /// One of `targets` by the block's selector, `default` otherwise.
-    Switch { targets: Vec<BlockId>, default: BlockId },
+    Switch {
+        targets: Vec<BlockId>,
+        default: BlockId,
+    },
     /// Leaves the region with its result.
     Return,
     /// Leaves to the interpreter at this point (a miss): the one exit every projection shares.
@@ -39,7 +41,10 @@ pub struct Region {
 impl Region {
     /// A region of one straight-line block.
     pub fn straight(body: Combinator) -> Self {
-        Region { blocks: vec![body], edges: vec![Edge::Return] }
+        Region {
+            blocks: vec![body],
+            edges: vec![Edge::Return],
+        }
     }
 
     /// Adds a block and the edge that leaves it; returns its id.
@@ -54,7 +59,9 @@ impl Region {
         match &self.edges[block.0 as usize] {
             Edge::Goto(to) => vec![*to],
             Edge::Branch { taken, other } => vec![*taken, *other],
-            Edge::Switch { targets, default } => targets.iter().copied().chain([*default]).collect(),
+            Edge::Switch { targets, default } => {
+                targets.iter().copied().chain([*default]).collect()
+            }
             Edge::Return | Edge::Exit => Vec::new(),
         }
     }
@@ -76,7 +83,9 @@ impl Region {
 
     /// The cost of running every block once (a static bound for picking among plans; a profile weights it).
     pub fn cost(&self, table: &impl RowTable) -> Cost {
-        self.blocks.iter().fold(Cost::ZERO, |sum, block| sum + block.cost(table))
+        self.blocks
+            .iter()
+            .fold(Cost::ZERO, |sum, block| sum + block.cost(table))
     }
 }
 
@@ -100,6 +109,13 @@ pub struct Point {
     pub block: BlockId,
 }
 
+/// An instruction of a function: where a site's facts are about and the exact point a frame resumes at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Instr {
+    pub function: FunctionId,
+    pub pc: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,14 +137,29 @@ mod tests {
     #[test]
     fn a_loop_region() {
         let leaf = |op| Combinator::leaf(RowRef::new(op, 0));
-        let mut region = Region { blocks: Vec::new(), edges: Vec::new() };
-        let head = region.push(leaf(1), Edge::Branch { taken: BlockId(1), other: BlockId(2) });
-        let body = region.push(Combinator::seq(leaf(2), Combinator::call(FunctionId(1))), Edge::Goto(head));
+        let mut region = Region {
+            blocks: Vec::new(),
+            edges: Vec::new(),
+        };
+        let head = region.push(
+            leaf(1),
+            Edge::Branch {
+                taken: BlockId(1),
+                other: BlockId(2),
+            },
+        );
+        let body = region.push(
+            Combinator::seq(leaf(2), Combinator::call(FunctionId(1))),
+            Edge::Goto(head),
+        );
         let exit = region.push(Combinator::id(), Edge::Return);
         assert_eq!(region.successors(head), vec![body, exit]);
         assert_eq!(region.cost(&Table), Cost::ir(3));
         assert!(region.effects(&Table).contains(Effects::CONTROL));
-        let program = Program { regions: vec![region, Region::straight(leaf(4))], entry: FunctionId(0) };
+        let program = Program {
+            regions: vec![region, Region::straight(leaf(4))],
+            entry: FunctionId(0),
+        };
         assert_eq!(program.region(FunctionId(1)).blocks.len(), 1);
     }
 }

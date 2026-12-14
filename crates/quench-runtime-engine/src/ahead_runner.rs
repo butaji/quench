@@ -39,7 +39,7 @@ pub(crate) fn view_in_lane<'a>(
         function,
         code,
         constants,
-        vm.heap_reads(),
+        (vm.heap_reads(), vm.specializations()),
         kind,
         live,
         sites,
@@ -98,7 +98,6 @@ fn ahead_lane_view(
         loops: Box::new([]),
         loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
-        _case_chains: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),
         tier_direct: std::cell::Cell::new(None),
         tier: std::cell::OnceCell::new(),
@@ -109,7 +108,6 @@ fn ahead_lane_view(
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
-        proven_counters: Box::new([]),
         speculative_registers: Box::new([]),
     }
 }

@@ -36,7 +36,7 @@ use quench_runtime::staged::{
 /// Whether `instruction` is a Wasm call whose destination is flagged as a return: a tail call,
 /// after which the function returns (nothing follows it on its path).
 pub fn is_tail_call(instruction: WideInstruction) -> bool {
-    instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
+    instruction.returns_from_frame()
         && matches!(
             Step::of(instruction.op(), instruction.imm()),
             Some(Step::Call(_))
@@ -176,18 +176,7 @@ impl Emitter<'_, '_> {
         }
         let signature = internal_signature(self.memory, &plan.params, plan.result, BODY_CALL_CONV);
         let signature = self.body.core.builder.import_signature(signature);
-        let name = self
-            .body
-            .core
-            .builder
-            .func
-            .declare_imported_user_function(function_name(callee));
-        let target = self.body.core.builder.import_function(ir::ExtFuncData {
-            name: ir::ExternalName::User(name),
-            signature,
-            colocated: true,
-            patchable: false,
-        });
+        let target = self.body.core.builder.import_user_function(function_name(callee), signature);
         self.callees[callee] = Some(target);
         target
     }
@@ -420,7 +409,7 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         if !self.replaces {
             return None;
         }
-        rules::tail_call(stage, self.target, &self.arguments);
+        rules::tail_call(stage.machine(), self.target, &self.arguments);
         Some(())
     }
 
@@ -431,7 +420,7 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         _this: ir::Value,
         _room: Room<ir::Value>,
     ) -> Option<Entered<ir::Value, ir::Block>> {
-        let results = rules::call_function(stage, self.target, &self.arguments);
+        let results = rules::call_function(stage.machine(), self.target, &self.arguments);
         let unfinished = stage.builder.create_block();
         stage.builder.set_cold_block(unfinished);
         Some(Entered {

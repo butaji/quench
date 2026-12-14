@@ -57,6 +57,8 @@ macro_rules! vm_field_guard {
                 return_gen: _,
         coroutines: _,
             },
+            // The running program's stamps and quickened rows; a restored program observes and installs its own.
+            specializations: _,
             reuse: ReuseSlots {
                 entry_pair: _,
                 share_entry_pair: _,

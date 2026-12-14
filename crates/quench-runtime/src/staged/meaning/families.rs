@@ -15,7 +15,7 @@ use crate::vm::operations::NumberArithmetic;
 
 /// A `JumpBinaryFalse`: a branch where the comparison of its two operands fails.
 #[inline(always)]
-pub fn is_jump_binary_false(instruction: WideInstruction) -> bool {
+pub(crate) fn is_jump_binary_false(instruction: WideInstruction) -> bool {
     matches!(performed(instruction), Some(Operation::CompareJump { .. }))
 }
 
@@ -32,7 +32,7 @@ pub fn loads_name(instruction: WideInstruction) -> bool {
 
 /// A binary operation of two operands (`Binary`): its equality row or the VM's operator.
 #[inline]
-pub fn is_binary(instruction: WideInstruction) -> bool {
+pub(crate) fn is_binary(instruction: WideInstruction) -> bool {
     // A record that also completes the frame (`return a * b`) has no plain decode; it is a binary
     // record by the staged meaning, whatever operation its plain form decodes to.
     match decoded(instruction) {
@@ -44,7 +44,7 @@ pub fn is_binary(instruction: WideInstruction) -> bool {
 
 /// A binary arithmetic operation whose operator `binary_operator` names: the equality row or the
 /// VM's operator of a `Binary` record.
-pub fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
+pub(crate) fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
     // As `is_binary`: a completing record is one by the staged meaning (`Meaning::NumericBinary`), and so is
     // a plain one that decodes to its Number operation (`numeric::binary_operation`): `a * b`, `x | 0`.
     match decoded(instruction) {
@@ -56,7 +56,7 @@ pub fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
 }
 
 /// A unary operation (`Unary`): a logical not, a `typeof` index, `void` or a bitwise not.
-pub fn is_unary(instruction: WideInstruction) -> bool {
+pub(crate) fn is_unary(instruction: WideInstruction) -> bool {
     matches!(
         performed(instruction),
         Some(
@@ -94,7 +94,7 @@ pub fn is_to_numeric(instruction: WideInstruction) -> bool {
 
 /// A named property read (`GetField`).
 #[inline(always)]
-pub fn is_get_field(instruction: WideInstruction) -> bool {
+pub(crate) fn is_get_field(instruction: WideInstruction) -> bool {
     matches!(performed(instruction), Some(Operation::GetField { .. }))
 }
 
@@ -112,7 +112,7 @@ pub fn is_load_capture(instruction: WideInstruction) -> bool {
 
 /// A read of `this` (`LoadThis`).
 #[inline]
-pub fn is_load_this(instruction: WideInstruction) -> bool {
+pub(crate) fn is_load_this(instruction: WideInstruction) -> bool {
     matches!(performed(instruction), Some(Operation::LoadThis { .. }))
 }
 
@@ -140,12 +140,6 @@ pub fn is_jump_false(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A return of a register (`Return`).
-#[inline]
-pub fn is_return(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::Return { .. }))
-}
-
 /// The record of a return of `register` (`Return`), built with the same operands a return record carries.
 #[inline]
 pub fn return_instruction(register: Register) -> WideInstruction {
@@ -171,10 +165,11 @@ pub fn stitchable(instruction: WideInstruction) -> bool {
         || stitchable_control(instruction)
 }
 
-/// The jumps, returns, capture reads and constant loads a stitched inline admits (`stitchable`).
+/// The jumps, returns, capture reads and constant loads a stitched inline admits (`stitchable`). A return
+/// of no values is not one: its decode declines it (`Vm::settle_return_count`).
 fn stitchable_control(instruction: WideInstruction) -> bool {
     is_jump(instruction)
-        || is_return(instruction)
+        || (instruction.op().is_return() && !instruction.returns_no_values())
         || is_load_capture(instruction)
         || Operation::<(), ()>::decode_constant_load(instruction).is_some()
 }
@@ -188,20 +183,20 @@ pub fn stores_name(instruction: WideInstruction) -> bool {
 /// A binary operation of the numeric lowering (the catalog's numeric-binary denotation): the catalog's property
 /// of the opcode, which `numeric_binary` rows and the stage admit by their operator.
 #[inline(always)]
-pub fn is_numeric_binary(instruction: WideInstruction) -> bool {
+pub(crate) fn is_numeric_binary(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::NumericBinary)
 }
 
 /// A unary operation of the numeric lowering (the catalog's numeric-unary denotation), as `is_numeric_binary`.
 #[inline(always)]
-pub fn is_numeric_unary(instruction: WideInstruction) -> bool {
+pub(crate) fn is_numeric_unary(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::NumericUnary)
 }
 
 /// A call through its forms (`Call`), not a construction: `Construct` decodes to the same call
 /// operation, so the record's class narrows it.
 #[inline]
-pub fn is_call(instruction: WideInstruction) -> bool {
+pub(crate) fn is_call(instruction: WideInstruction) -> bool {
     match performed(instruction) {
         Some(Operation::Call(_)) => means(instruction, Meaning::Call),
         _ => false,
@@ -212,17 +207,6 @@ pub fn is_call(instruction: WideInstruction) -> bool {
 #[inline]
 pub fn callee_register(instruction: WideInstruction) -> Option<Register> {
     is_call(instruction).then(|| instruction.register_b())
-}
-
-/// A construction (`Construct`), plain or `super(...)`.
-#[inline]
-pub fn is_construct(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::Call(_) | Operation::SuperCall { .. }) => {
-            means(instruction, Meaning::Construct)
-        }
-        _ => false,
-    }
 }
 
 /// A plain call or construction record of any form, decoded or not, read from the catalog's `PLAIN_CALL` and

@@ -2122,6 +2122,8 @@ dependencies = [
  "oxc_syntax",
  "pkg-config",
  "quench-alloc",
+ "quench-compiled",
+ "quench-emit",
  "quench-layers",
  "quench-lua",
  "quench-regexp",
@@ -2180,19 +2182,32 @@ name = "quench-compiled"
 version = "0.1.0"
 dependencies = [
  "cranelift-codegen",
- "cranelift-frontend",
  "cranelift-module",
  "cranelift-object",
  "libc",
  "object",
  "oxc_ast",
  "quench-bjit",
+ "quench-emit",
  "quench-macros",
  "quench-regexp",
+ "quench-rows",
  "quench-runtime",
  "rustc-hash",
  "smallvec",
  "wasmparser",
+]
+
+[[package]]
+name = "quench-emit"
+version = "0.1.0"
+dependencies = [
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-native",
+ "quench-macros",
+ "quench-runtime",
+ "smallvec",
 ]
 
 [[package]]
@@ -2294,6 +2309,9 @@ dependencies = [
 [[package]]
 name = "quench-replay"
 version = "0.1.0"
+dependencies = [
+ "quench-macros",
+]
 
 [[package]]
 name = "quench-rows"
@@ -2308,9 +2326,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
- "cranelift-codegen",
- "cranelift-frontend",
- "cranelift-native",
  "hashbrown 0.16.1",
  "indexmap",
  "itoa",
@@ -2359,6 +2374,7 @@ dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
  "cranelift-module",
+ "cranelift-native",
  "cranelift-object",
  "iced-x86",
  "libc",
@@ -2366,6 +2382,7 @@ dependencies = [
  "oxc_ast",
  "quench-bjit",
  "quench-compiled",
+ "quench-emit",
  "quench-macros",
  "quench-regexp",
  "quench-rows",
@@ -2430,6 +2447,13 @@ dependencies = [
 [[package]]
 name = "quench-tier-corpus"
 version = "0.1.0"
+
+[[package]]
+name = "quench-tier-order"
+version = "0.1.0"
+dependencies = [
+ "quench-rows",
+]
 
 [[package]]
 name = "quench-wasm"

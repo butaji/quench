@@ -163,7 +163,7 @@ impl Heap {
         grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
     ) -> Option<R> {
         self.grow_elements_where(
-            |heap| heap.object_mut(object).map(Object::elements_mut),
+            |heap| heap.object_mutation(object).map(|mutation| mutation.into_elements()),
             grow,
         )
     }

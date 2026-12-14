@@ -6,7 +6,7 @@ license = "MIT"
 description = "The row algebra every Quench tier projects: binding times, facts as witnesses, rows, combinators, cost, effects, projections"
 
 [lib]
-doctest = false
+doctest = true
 
 [dependencies]
 quench-stack = { path = "../quench-stack" }

@@ -30,7 +30,6 @@ mod chain_cell;
 pub(crate) use chain_cell::ChainCell;
 
 mod subject_readers;
-use crate::code_dependencies::Retired;
 use subject_readers::{SubjectReaders, retire_each};
 
 mod fact_store;
@@ -135,10 +134,23 @@ impl Drop for Table {
     }
 }
 
+/// The dependencies a retirement took out of the table (`Table::layout_readers`), to retire once
+/// the table is no longer borrowed.
+#[must_use]
+struct Retired(Vec<std::rc::Rc<dyn crate::code_dependencies::DependentCode>>);
+
+impl Retired {
+    fn retire(self) {
+        self.0
+            .into_iter()
+            .for_each(|dependency| dependency.retire());
+    }
+}
+
 impl Table {
     /// Retires what read `subject`; what held its layout is given back to retire (`Retired`).
     fn retire(&mut self, subject: u32) -> Retired {
-        let held = self.layout_readers.take(subject);
+        let held = Retired(self.layout_readers.take(subject));
         self.fuses.note_layout_change(subject);
         self.drain(subject);
         held
@@ -153,7 +165,7 @@ impl Table {
                 .iter_mut()
                 .flat_map(|record| std::mem::take(&mut record.cells)),
         );
-        self.layout_readers.take_all()
+        Retired(self.layout_readers.take_all())
     }
 
     /// Clears every proof of `kind`; the subjects that recorded a reader of it keep the

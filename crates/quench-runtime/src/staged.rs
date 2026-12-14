@@ -35,6 +35,8 @@ pub mod wasm_table_rules;
 pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
+mod abstract_prefix;
+pub mod demand;
 #[cfg(not(stencil_build))]
 mod abstract_arith;
 #[cfg(not(stencil_build))]
@@ -163,6 +165,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
+pub mod row_facts;
 pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
@@ -292,7 +295,6 @@ mod allocation;
 pub use allocation::{Allocation, InlineEmpty};
 pub mod plan_fields;
 pub mod property;
-pub mod case_select;
 mod property_write;
 pub use property::{NoPlans, PropertyFrame};
 mod apart;
@@ -346,6 +348,7 @@ pub(crate) mod wasm_simd_concrete;
 pub mod wasm_simd_lanes;
 pub mod wasm_simd_rules;
 pub mod wasm_step;
+pub mod wasm_table_bulk;
 pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]

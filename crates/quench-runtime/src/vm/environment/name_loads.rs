@@ -125,7 +125,7 @@ impl Vm {
             return self.get_property(p, self.realm.globals, atom);
         }
         if let Some(atom) = lexical_atom
-            && let Some(value) = self.realm.global_lexical_bindings.get(&atom).copied()
+            && let Some(value) = self.realm.binding(atom)
         {
             return self.checked_binding_read(p, atom, value);
         }
@@ -254,10 +254,9 @@ impl Vm {
             NameLocation::Dynamic(slot) => self
                 .dynamic_slot_value(self.owner_view(owner), slot)
                 .ok_or_else(|| JsError("invalid dynamic binding".into()))?,
-            NameLocation::GlobalLexical(name) => *self
+            NameLocation::GlobalLexical(name) => self
                 .realm
-                .global_lexical_bindings
-                .get(&name)
+                .binding(name)
                 .ok_or_else(|| JsError("invalid global lexical binding".into()))?,
         };
         self.checked_binding_read(p, atom, value)

@@ -41,6 +41,10 @@ mod edges;
 mod frames;
 #[path = "../../../quench-runtime/src/number_shortest.rs"]
 mod number_shortest;
+/// The value encoding, the rows' own (`staged::value_encoding::ValueLayout`). It reads `crate::float_layout` below.
+#[path = "../../../quench-runtime/src/staged/value_encoding.rs"]
+#[allow(dead_code)]
+mod value_encoding;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
 #[cfg(all(
     target_os = "linux",
@@ -68,7 +72,7 @@ mod utf8 {
 mod number_text;
 
 /// The words of the site table the build writes (one definition with the build's).
-#[path = "../../../quench-runtime/src/vm/jit_backend/site_layout.rs"]
+#[path = "../../../quench-runtime/src/vm/native_code/site_layout.rs"]
 mod site_layout;
 /// Where a throw resumes (one definition with the process's own residual run).
 #[path = "unwind.rs"]

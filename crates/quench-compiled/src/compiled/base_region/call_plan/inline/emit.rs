@@ -130,26 +130,20 @@ impl Emitter<'_> {
     /// register or Number-constant right one, its miss the leave at the callee's instruction (`Step::Guard`), which the
     /// interpreter resumes in the materialized frame. No helper runs behind it, so it names no caller record.
     fn compare_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !quench_runtime::staged::meaning_facts::is_binary_instruction(renamed)
-            || renamed.result_flags() != 0
-        {
-            return None;
-        }
-        let code = crate::compiled::base_region::decode::staged_binary(renamed.binary_operator())?;
-        let left = renamed.operand_b().register_index()?;
-        let right = match renamed.operand_c().register_index() {
-            Some(register) => Source::Register(register),
-            None => {
-                let index = renamed.operand_c().constant_index()?;
-                Source::Constant(Value::number((self.callee.numbers)(usize::from(index))?).to_bits())
-            }
-        };
-        let fast = Heap::Staged(code);
+        let (code, left, right) =
+            crate::compiled::base_region::steps::lowering::staged_binary_row(renamed, |operand| {
+                if let Some(register) = operand.register_index() {
+                    return Some(Source::Register(register));
+                }
+                let index = operand.constant_index()?;
+                let number = (self.callee.numbers)(usize::from(index))?;
+                Some(Source::Constant(Value::number(number).to_bits()))
+            })?;
         Some(Decoded {
-            a: Some(Source::Register(left)),
+            a: Some(left),
             b: Some(right),
             ..Decoded::step(
-                crate::compiled::base_region::steps::Step::Guard(fast),
+                crate::compiled::base_region::steps::Step::Guard(Heap::Staged(code)),
                 Some(renamed.result_register()),
             )
         })
@@ -219,7 +213,7 @@ impl Emitter<'_> {
             let source = self.callee.code[pc as usize];
             let first = index == 0 || unfolded.origin[index - 1] != Some(pc);
             let returning = unfold::returns_result(source);
-            let completes = quench_runtime::staged::returns(source.op()) || (returning && !first);
+            let completes = source.op().is_return() || (returning && !first);
             let decoded = self.row(pc, *instruction)?;
             // A leave between the computation and the return resumes at the instruction, which a row
             // reading what it wrote would apply twice.

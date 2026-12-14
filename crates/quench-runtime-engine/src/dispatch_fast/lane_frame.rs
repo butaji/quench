@@ -9,7 +9,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Comparison, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
+    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
     FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
@@ -38,9 +38,6 @@ pub(crate) enum NameBinding {
     Read(NameRead),
 }
 
-#[macro_use]
-#[path = "lane_frame/staged_macros.rs"]
-mod staged_macros;
 #[path = "lane_frame/hosts.rs"]
 mod hosts;
 use hosts::*;
@@ -95,9 +92,6 @@ pub(crate) use jumps::*;
 #[path = "lane_frame/property_misses.rs"]
 mod property_misses;
 pub(crate) use property_misses::{property_miss_of, reads_this};
-#[path = "lane_frame/target_runs.rs"]
-mod target_runs;
-pub(crate) use target_runs::*;
 #[path = "lane_frame/compare_flags.rs"]
 mod compare_flags;
 use compare_flags::*;
@@ -332,7 +326,7 @@ pub(crate) use suspends::*;
 // The fusion handlers and their install passes (`fuse_rows`, `fuse_chains`), in their own module.
 #[path = "lane_frame/fused.rs"]
 pub(crate) mod fused;
-pub(crate) use fused::{chain_row, fused_row, is_window_row};
+pub(crate) use fused::{chain_row, fused_row};
 #[cfg(feature = "lane")]
 pub(crate) use fused::{fuse_chains, fuse_rows};
 

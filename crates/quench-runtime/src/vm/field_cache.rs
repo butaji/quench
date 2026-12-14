@@ -85,12 +85,10 @@ impl Vm {
         site: u16,
     ) -> GlobalNameRead {
         let globals = self.realm.globals;
-        if self.realm.global_lexical_declarations.contains(&atom) {
+        if self.realm.declares(atom) {
             return self
                 .realm
-                .global_lexical_bindings
-                .get(&atom)
-                .copied()
+                .binding(atom)
                 .filter(|value| !value.is_deleted())
                 .map_or(GlobalNameRead::Uninitialized, |value| {
                     GlobalNameRead::Value(value, None)
@@ -115,23 +113,9 @@ impl Vm {
     #[inline(always)]
     pub fn global_lexical_at(&self, atom: Atom, index: u16) -> Option<Value> {
         self.realm
-            .global_lexical_bindings
-            .get_index(usize::from(index))
-            .filter(|(bound, value)| **bound == atom && !value.is_deleted())
+            .binding_at(usize::from(index))
+            .filter(|(bound, value)| *bound == atom && !value.is_deleted())
             .map(|(_, value)| *value)
-    }
-
-    /// The value of the active realm's initialized `const` global binding `atom`, which it keeps
-    /// for the realm's life; `Err(true)` while it may still become one (undeclared,
-    /// or in its temporal dead zone), `Err(false)` where it never will (a mutable binding).
-    pub fn global_const(&self, atom: Atom) -> Result<Value, bool> {
-        let realm = &self.realm;
-        match realm.global_lexical_bindings.get(&atom) {
-            None => Err(true),
-            Some(_) if !realm.immutable_global_lexical_bindings.contains(atom as usize) => Err(false),
-            Some(value) if value.is_deleted() => Err(true),
-            Some(value) => Ok(*value),
-        }
     }
 
     /// The store of `value` to the global lexical binding `atom` through its realm index slot, where
@@ -140,12 +124,12 @@ impl Vm {
     /// and the by-name store settles it: a temporal dead zone, a const, or a stale index.
     pub(super) fn global_lexical_store_at(&mut self, atom: Atom, index: u16, value: Value) -> bool {
         let index = usize::from(index);
-        let Some((bound, current)) = self.realm.global_lexical_bindings.get_index(index) else {
+        let Some((bound, current)) = self.realm.binding_at(index) else {
             return false;
         };
-        if *bound != atom
+        if bound != atom
             || current.is_deleted()
-            || self.realm.immutable_global_lexical_bindings.contains(atom as usize)
+            || self.realm.is_immutable(atom)
         {
             return false;
         }

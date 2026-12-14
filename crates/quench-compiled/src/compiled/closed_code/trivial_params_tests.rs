@@ -1,6 +1,7 @@
+use cranelift_frontend::FunctionBuilder;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use cranelift_codegen::entity::SecondaryMap;
 use cranelift_codegen::ir::BlockArg;
@@ -34,11 +35,7 @@ fn looping(changes: bool) -> ir::Function {
     builder.switch_to_block(exit);
     builder.ins().return_(&[held]);
     builder.seal_all_blocks();
-    builder.finalize(
-        quench_runtime::vm::jit_backend::target_isa()
-            .unwrap()
-            .frontend_config(),
-    );
+    builder.finalize(quench_emit::jit_backend::target_isa().unwrap().frontend_config());
     function
 }
 

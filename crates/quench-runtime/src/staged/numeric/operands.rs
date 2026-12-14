@@ -28,9 +28,11 @@ pub(super) fn operands<S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `operand`'s int32 word: a constant int32 is the stage's own constant (`i32_constant`), so a constant
-/// left operand folds in every tier; any other operand is `int_operand`'s.
+/// left operand folds in every tier; any other operand is `int_operand`'s. It is also how an exact
+/// integer operator (`ArithmeticMode::Exact`) reads its operands: `None` for a value that is not an
+/// int32, whose exact integer the VM holds.
 #[inline(always)]
-pub(super) fn int32_word<S: NumericStage, F: ArithFrame<S>>(
+pub(in crate::staged) fn int32_word<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operand: Operand,

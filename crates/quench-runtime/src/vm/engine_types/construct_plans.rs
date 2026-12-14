@@ -1,6 +1,7 @@
 //! Construct plans: how a constructor's object is laid out, its fields and inherited constants.
 
 use super::*;
+use quench_rows::specialization::{SiteFact, Specialization};
 
 /// The identity slots of the in-place native rows: one per builtin row, then one per Math row,
 /// then one per lean row.
@@ -201,7 +202,9 @@ pub struct OwnConstant {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeFieldLoad {
-    pub shape: u32,
+    /// The receiver shape the site's cache proved, as the cache site's specialization (`SiteFact::Shape`), resting on
+    /// that shape (`Dep::shape`).
+    pub specialization: Specialization,
     /// The exact shape of the receiver's prototype, an object record, that holds the slot;
     /// `None` for the receiver's own (`FieldCache::holder`).
     pub holder: Option<u32>,
@@ -233,6 +236,16 @@ pub struct NativeFieldLoad {
     /// For a holder read, whether the proved chain holds no member of the name: the read answers
     /// `undefined` (its `inherited` value) and `slot` names nothing to load.
     pub absent: bool,
+}
+
+impl NativeFieldLoad {
+    /// The receiver shape the load reads: the payload of its `SiteFact::Shape`; `None` for any other fact.
+    pub fn shape(&self) -> Option<u32> {
+        match self.specialization.fact() {
+            SiteFact::Shape(shape) => Some(shape),
+            _ => None,
+        }
+    }
 }
 
 /// An inherited read's values, each fixed by the receiver's prototype link that names its

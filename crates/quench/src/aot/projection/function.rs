@@ -17,15 +17,15 @@ use super::homes::{self, Registers, Reps, Vars};
 use super::module::Module;
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
-    FunctionBuilder, FunctionBuilderContext,
+    Builder, FunctionBuilderContext,
 };
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{
-    Op, Operand, Register, WideInstruction, falls_into_next, for_each_instruction_successor,
+    Operand, Register, WideInstruction, falls_into_next, for_each_instruction_successor,
 };
 use quench_runtime::staged::abstract_flow::Solved;
+use quench_runtime::staged::demand::Wraps;
 use quench_runtime::staged;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -40,8 +40,8 @@ pub(super) struct Signature {
     reps: Vec<Reps>,
     /// The representation each parameter of `homes` is passed in.
     passed: Vec<Rep>,
-    /// Each pc's wrapped register (`wraps::wraps`): an int32 sum the pc before defined for this pc's ToInt32 alone.
-    wraps: Vec<Option<Register>>,
+    /// The wrapping int32 sums and the reads that take their int32s (`staged::demand`).
+    wraps: Wraps,
     /// Whether the function takes its `this`, a record's address, as its first parameter.
     this: bool,
 }
@@ -55,18 +55,43 @@ fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> 
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Register>>), String> {
+fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
     let function = module.program.function(index as usize);
     let solved = solved(module, index)?;
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
     let code: Vec<WideInstruction> = function.instructions().collect();
-    plan_definitions(module, solved, &code, &mut reps)?;
+    let hosts = host_paths(module.program, &code);
+    for (pc, instruction) in code.iter().enumerate() {
+        if solved.before.get(pc).is_none_or(Option::is_none) {
+            continue;
+        }
+        let Some(register) = instruction.defined_register() else {
+            continue;
+        };
+        if hosts[pc].is_some() {
+            continue;
+        }
+        let mut defined = instruction.split_return().1.then_some(solved.returned);
+        for_each_instruction_successor(pc, *instruction, |successor| {
+            if let Some(Some(after)) = solved.before.get(successor) {
+                defined = Some(after.slots[usize::from(register)]);
+            }
+        });
+        if let Some(slot) = defined {
+            let at = usize::from(register);
+            let op = instruction.op();
+            let rep =
+                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
+            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
+        }
+    }
     let wraps = match function.handlers.is_empty() {
         true => wrapped(module, (&code, &solved), &reps),
-        false => vec![None; code.len() + 1],
+        false => Wraps::default(),
     };
-    for register in wraps.iter().flatten() {
-        let at = usize::from(*register);
+    let wrapped = code.iter().zip(&wraps.wrapping).filter(|(_, wrapping)| **wrapping);
+    for register in wrapped.filter_map(|(instruction, _)| instruction.defined_register()) {
+        let at = usize::from(register);
         reps[at] = reps[at].with(Some(Rep::Int32))?;
     }
     if index != module.entry {
@@ -81,47 +106,9 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Regist
     Ok((reps, wraps))
 }
 
-/// Reserve the storage needed by every reached definition, including a fused return's temporary.
-fn plan_definitions(
-    module: &Module<'_>,
-    solved: &Solved,
-    code: &[WideInstruction],
-    reps: &mut [Reps],
-) -> Result<(), String> {
-    let hosts = host_paths(module.program, code);
-    for (pc, instruction) in code.iter().enumerate() {
-        if solved.before.get(pc).is_none_or(Option::is_none) {
-            continue;
-        }
-        // Emission splits a fused return into a definition followed by a read of its result.
-        let (operation, returning) = instruction.split_return();
-        let Some(register) = operation.defined_register() else {
-            continue;
-        };
-        if hosts[pc].is_some() {
-            continue;
-        }
-        let mut defined = returning.then_some(solved.returned);
-        for_each_instruction_successor(pc, *instruction, |successor| {
-            if let Some(Some(after)) = solved.before.get(successor) {
-                defined = Some(after.slots[usize::from(register)]);
-            }
-        });
-        if let Some(slot) = defined {
-            let at = usize::from(register);
-            let op = Op::NAMES[instruction.op() as usize];
-            let rep =
-                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op}: {why}"))?;
-            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
-        }
-    }
-    Ok(())
-}
-
-/// Each pc's wrapped register (`wraps::wraps`) over the function's `code`, whose operands are int32 where the solve
-/// proves them so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Vec<Option<Register>> {
-    let leaders = leaders(code);
+/// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
+/// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
+fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
     let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
         (Some(register), Some(Some(before))) => {
             let slot = before.slots[usize::from(register)];
@@ -130,11 +117,7 @@ fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), r
         (Some(_), _) => false,
         (None, _) => homes::constant_is_int32(module.program, operand),
     };
-    let sums = |pc: usize| {
-        int32_operation(module, code[pc])
-            .is_some_and(|operation| super::wraps::sum(operation, |operand| int32(pc, operand)))
-    };
-    super::wraps::wraps(code, (reps.len(), &leaders), sums)
+    staged::demand::wraps(code, reps.len(), |pc| int32_operation(module, code[pc]), int32)
 }
 
 /// `instruction`'s Number operation over int32 operands, where it is one.
@@ -209,21 +192,21 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
 
 /// The first pc of each block: the function's start, every jump's target, and the pc after any instruction
 /// that does not only fall into it.
-pub(super) fn leaders(code: &[WideInstruction]) -> BitSet {
-    let mut leaders = BitSet::new(code.len() + 1);
-    leaders.insert(0);
+pub(super) fn leaders(code: &[WideInstruction]) -> Vec<bool> {
+    let mut leaders = vec![false; code.len() + 1];
+    leaders[0] = true;
     for (pc, instruction) in code.iter().enumerate() {
         let mut only_next = true;
         for_each_instruction_successor(pc, *instruction, |successor| {
             if successor != pc + 1 {
                 only_next = false;
-                if successor <= code.len() {
-                    leaders.insert(successor);
+                if let Some(leader) = leaders.get_mut(successor) {
+                    *leader = true;
                 }
             }
         });
         if !only_next || !falls_into_next(pc, *instruction) {
-            leaders.insert(pc + 1);
+            leaders[pc + 1] = true;
         }
     }
     leaders
@@ -233,7 +216,7 @@ pub(super) fn leaders(code: &[WideInstruction]) -> BitSet {
 struct Definer<'m, 'b, 'f> {
     module: &'m Module<'m>,
     index: u32,
-    builder: &'b mut FunctionBuilder<'f>,
+    builder: &'b mut Builder<'f>,
     signature: Signature,
     vars: Vec<Vars>,
     blocks: Vec<Option<ir::Block>>,
@@ -256,17 +239,17 @@ pub(super) fn define(
         .ok_or("a function without its declaration")?;
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
     let mut function = ir::Function::with_name_signature(name, module.abi(&signature));
-    let mut builder = FunctionBuilder::new(&mut function, context);
+    let mut builder = Builder::new(&mut function, context);
     let code: Vec<WideInstruction> = module
         .program
         .function(index as usize)
         .instructions()
         .collect();
     let leaders = leaders(&code);
-    let mut blocks = vec![None; code.len() + 1];
-    for pc in leaders.iter() {
-        blocks[pc] = Some(builder.create_block());
-    }
+    let blocks = leaders
+        .iter()
+        .map(|&leader| leader.then(|| builder.create_block()))
+        .collect();
     let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
     let mut definer = Definer {
         module,
@@ -327,7 +310,7 @@ impl Definer<'_, '_, '_> {
                 continue;
             };
             open = self.instruction(pc, instruction, before).map_err(|why| {
-                format!("pc {pc} {}: {why}", Op::NAMES[instruction.op() as usize])
+                format!("pc {pc} {:?}: {why}", instruction.op())
             })?;
         }
         if open {
@@ -408,7 +391,7 @@ impl Definer<'_, '_, '_> {
             before,
             refused: None,
             this: self.this,
-            wrapped: self.signature.wraps[pc],
+            wrapped: self.signature.wraps.low.get(pc).map_or(&[], Vec::as_slice),
         };
         let stepped = closed::step(
             self.builder,

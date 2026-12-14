@@ -25,12 +25,6 @@ pub const ENGINE: Suite = Suite {
     target: &["--lib"],
     prefix: "",
 };
-/// The core's structural guards (`quench-runtime/tests/staged_guards`).
-pub const STAGED_GUARDS: Suite = Suite {
-    package: "quench-runtime",
-    target: &["--test", "staged_guards"],
-    prefix: "",
-};
 
 const TEST_PREFIX: &str = "test ";
 const RESULT_SEPARATOR: &str = " ... ";
@@ -116,14 +110,4 @@ pub fn tally(
         failed,
         excerpt: finished.excerpt(),
     })
-}
-
-/// Runs the selection, every test of which must pass; returns how many did.
-pub fn run(config: &Config, suite: &Suite, filters: &[&str]) -> Result<usize, String> {
-    let tally = tally(config, suite, crate::config::PROFILE, filters)?;
-    if tally.failed.is_empty() {
-        Ok(tally.passed.len())
-    } else {
-        Err(tally.excerpt)
-    }
 }

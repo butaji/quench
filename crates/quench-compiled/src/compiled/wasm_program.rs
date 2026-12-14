@@ -329,7 +329,7 @@ impl Vm {
         if diagnostics_enabled {
             eprintln!("QUENCH_WASM_JIT_OPT_LEVEL {}", level.opt_level());
         }
-        Some(Some(quench_runtime::vm::jit_backend::target_isa_level(
+        Some(Some(quench_emit::jit_backend::target_isa_level(
             level,
         )?))
     }

@@ -9,21 +9,13 @@
 use quench_runtime::bytecode::{Register, WideInstruction};
 
 pub use quench_runtime::staged::CallForm;
-/// The family queries every compiled tier asks of a record, answered by the staged decode (`staged/meaning.rs`).
-pub use quench_runtime::staged::meaning::{
-    is_binary, is_binary_arithmetic, is_get_field, is_jump_binary_false, is_load_this,
-    is_numeric_binary, is_numeric_unary, is_unary, loads_name, stitchable, stores_name,
-};
+/// The name-family queries the base region still asks of a record, answered by the staged decode (`staged/meaning/families.rs`).
+pub use quench_runtime::staged::meaning::{loads_name, stitchable, stores_name};
 
 /// The call form `instruction` makes (`CallForm::of`, the staged module's form of every
 /// call-family record, eval calls and array constructions included).
 pub fn call_form(instruction: WideInstruction) -> Option<CallForm> {
     CallForm::of(instruction)
-}
-
-/// A plain call through a callee register and a window (`Call`).
-pub fn is_call(instruction: WideInstruction) -> bool {
-    call_form(instruction).is_some_and(|form| form == CallForm::Plain)
 }
 
 /// A call of a function the record names (`CallKnown`).
@@ -35,12 +27,6 @@ pub fn is_call_known(instruction: WideInstruction) -> bool {
 #[inline(always)]
 pub fn is_ordinary_call(instruction: WideInstruction) -> bool {
     call_form(instruction).is_some_and(|form| matches!(form, CallForm::Plain | CallForm::Array))
-}
-
-/// A construction, plain or `super(...)`.
-#[inline(always)]
-pub fn is_construct(instruction: WideInstruction) -> bool {
-    call_form(instruction).is_some_and(|form| matches!(form, CallForm::Construct | CallForm::Super))
 }
 
 /// Whether a region rejection's opcode is a plain call (`Operation::encode_call`), the stop the inliner takes over

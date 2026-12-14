@@ -148,7 +148,9 @@ fn completed_construction(
     instruction: WideInstruction,
     step: Result<StepResult, JsError>,
 ) -> Result<StepResult, JsError> {
-    if meaning_compiled::is_construct(instruction) && site.dispatch.allow_inline_calls {
+    if quench_runtime::staged::row_facts::RowFacts::of(instruction).construct
+        && site.dispatch.allow_inline_calls
+    {
         site.vm
             .complete_pushed_call(site.program, site.dispatch.frame, instruction, step)
     } else {

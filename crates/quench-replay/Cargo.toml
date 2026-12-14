@@ -14,3 +14,10 @@ bench = false
 
 [lints]
 workspace = true
+
+# The shared value layout exposes its internals to the runtime test suite.
+[features]
+test-support = ["dep:quench-macros"]
+
+[dependencies]
+quench-macros = { path = "../quench-macros", optional = true }

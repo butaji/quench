@@ -90,7 +90,7 @@ fn returns_true(
             constants.get(result.constant_index()),
             Some(quench_runtime::bytecode::Constant::Boolean(true))
         )
-        && quench_runtime::staged::returns(done.op())
+        && done.op().is_return()
         && done.register_a() == result.result_register()
 }
 

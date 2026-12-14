@@ -1,6 +1,7 @@
+use cranelift_frontend::FunctionBuilder;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::native_object::leaves::LeafSplicer;
 use crate::native_object::module::define_code;
@@ -19,7 +20,7 @@ use cranelift_codegen::ir::{AbiParam, InstBuilder};
 const PROGRAM_EXIT_STATUS: i64 = 42;
 
 fn signature() -> ir::Signature {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     let mut signature = ir::Signature::new(isa.default_call_conv());
     signature.returns.push(AbiParam::new(types::I32));
     signature
@@ -41,7 +42,7 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
         builder.ins().iconst(types::I32, PROGRAM_EXIT_STATUS)
     };
     builder.ins().return_(&[result]);
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     builder.finalize(isa.frontend_config());
     NativeFunction::Definition {
         name: name.into(),
@@ -63,12 +64,8 @@ fn call_target_result(builder: &mut FunctionBuilder, target: u32) -> ir::Value {
         colocated: false,
         patchable: false,
     });
-    // The program's entry, a direct call the machine makes (`MachineAccess::call_function`).
-    quench_runtime::staged::scalar_stage_rules::call_direct(
-        crate::compiled::emit_machine::raw(builder),
-        target,
-        &[],
-    )[0]
+    let call = builder.ins().call(target, &[]);
+    builder.inst_results(call)[0]
 }
 
 #[test]
@@ -111,7 +108,7 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
 
 #[test]
 fn object_links_and_loads_relocated_program_data() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     let main = program_loading_function(&*isa);
     let object = emit_native_module(
         "native-data",

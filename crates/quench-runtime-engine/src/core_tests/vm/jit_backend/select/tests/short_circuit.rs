@@ -1,5 +1,6 @@
 //! Branch select lowering tests: short-circuit tests over total values merge into one test.
 
+use cranelift_frontend::FunctionBuilder;
 use super::*;
 
 /// `if ((x & 5) != 0 || x == 2) r = r + 1; return r` with the `||` as two branches into the increment, the second

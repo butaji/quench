@@ -1,7 +1,9 @@
 pub mod builtin_table;
 pub mod engine_types;
+pub mod rewrite;
+pub mod specializations;
 pub mod fact_edge;
-pub mod jit_backend;
+pub mod native_code;
 mod host_intrinsic;
 pub mod lazy_table;
 #[cfg(feature = "native-execution")]
@@ -39,7 +41,7 @@ pub mod specialize;
 pub mod specializer;
 #[cfg(unix)]
 pub use engine_types::NativeFaultHandler;
-pub use jit_backend::{IsaBaseline, NativeTarget};
+pub use native_code::{IsaBaseline, NativeTarget};
 pub mod shape_stability;
 pub mod shape_transitions;
 pub mod snapshot;
@@ -62,6 +64,7 @@ mod vm_reports;
 mod vm_setup;
 pub mod wasm_indirect;
 pub mod wasm_table;
+pub mod wasm_table_op;
 use crate::Value;
 use crate::bytecode::{
     Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
@@ -122,9 +125,10 @@ pub mod builtins;
 pub mod coroutine;
 pub use coroutine::{CoroutineResume, CoroutineStatus};
 pub(crate) mod exact_int;
+pub use exact_int::number_text::float_text as exact_float_text;
 pub mod meta_hooks;
 mod multi_return;
-pub use meta_hooks::{META_HOOK_COUNT, MetaHook};
+pub use meta_hooks::{HookSet, META_HOOK_COUNT, MetaHook};
 pub mod call_arguments;
 pub mod call_printer;
 pub mod inplace;
@@ -395,6 +399,9 @@ pub struct Vm {
     pub frames: Vec<Box<Frame>>,
     /// Objects, buffers and sizes kept for reuse instead of made anew.
     pub reuse: ReuseSlots,
+    /// The registry its sites are stamped against and the memo of the rows it quickened (`Specializations`).
+    /// One cell: an edge installs through it while the VM is shared (a view's derivation, a row's miss).
+    pub(crate) specializations: std::cell::RefCell<specializations::Specializations>,
     /// Per-program state beside the program store: contexts, cache layouts and first-call chunks.
     program: ProgramState,
     /// Proved facts about intrinsics and prototype chains, each retired when what it read changes.

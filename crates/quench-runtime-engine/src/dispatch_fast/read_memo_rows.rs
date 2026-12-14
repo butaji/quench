@@ -16,7 +16,7 @@ script_handler! {
     /// then keeps; a run that admits no read call (`returning_call_admitted`) takes it
     /// once.
     pub(super) fn script_call_memo_miss<SHAPE: u8>(cx, r, ip, i, view) {
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = i.returns_from_frame();
         // A run that admits no read call leaves the memo to the next.
         if !unsafe { (*cx).script_calls } || (returns && !returning_call_admitted(cx)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))

@@ -238,9 +238,9 @@ impl Emitter<'_, '_> {
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(tag_slot));
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
-        let status = rules::call_leaf(self, target, &[context, tag, address, count, out]);
+        let status = rules::call_leaf(self.machine(), target, &[context, tag, address, count, out]);
         self.propagate(status);
-        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(instruction.a(), Kind::Reference, bits);
     }
 
@@ -258,11 +258,11 @@ impl Emitter<'_, '_> {
                 WORD.trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = rules::slot_address(self, slot, 0);
+        let out = rules::slot_address(self.machine(), slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionMatch;
-        let status = rules::call_leaf(self, target, &[context, exception, tag, out]);
+        let status = rules::call_leaf(self.machine(), target, &[context, exception, tag, out]);
         self.propagate(status);
-        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         let flag = self.convert(Conversion::WrapI64, bits);
         self.write(instruction.a(), Kind::I32, flag);
     }
@@ -283,12 +283,12 @@ impl Emitter<'_, '_> {
                 WORD.trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = rules::slot_address(self, slot, 0);
+        let out = rules::slot_address(self.machine(), slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionPayload;
-        let status = rules::call_leaf(self, target, &[context, exception, index, code, out]);
+        let status = rules::call_leaf(self.machine(), target, &[context, exception, index, code, out]);
         self.propagate(status);
         let kind = payload_kind(PayloadType::of_code(instruction.c()).expect("planned"));
-        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         let value = match kind {
             Kind::I32 => self.convert(Conversion::WrapI64, bits),
             Kind::I64 | Kind::Reference => bits,
@@ -302,7 +302,7 @@ impl Emitter<'_, '_> {
         let exception = self.read(instruction.a(), Kind::Reference);
         let context = self.body.core.context;
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionThrow;
-        let status = rules::call_leaf(self, target, &[context, exception]);
+        let status = rules::call_leaf(self.machine(), target, &[context, exception]);
         self.propagate(status);
         self.leave_raised(status);
     }

@@ -3,6 +3,7 @@
 use super::*;
 use quench_runtime::bytecode::Traits;
 use quench_runtime::staged::meaning_facts as facts;
+use quench_runtime::staged::row_facts::RowFacts;
 
 /// The tier that asks whether an inlined callee's instruction may be inlined. The two answer
 /// differently, by design: a loop region takes an instruction by its opcode's `INLINABLE` trait
@@ -29,30 +30,29 @@ pub fn inlinable(instruction: WideInstruction, scope: InlineScope) -> bool {
 fn inlinable_in_lane(instruction: WideInstruction) -> bool {
     let plain =
         instruction.result_flags() == 0 || super::super::osr_loop::inlined_returning(instruction);
-    inlinable_pure(instruction, plain).unwrap_or_else(|| match () {
+    let row = RowFacts::of(instruction);
+    inlinable_pure(instruction, row, plain).unwrap_or_else(|| match () {
         // Operations native code leaves at, exactly, through the inlined frame's recovery: a
         // global name's read, a construction and a throw, typically a callee's error path.
-        _ if quench_runtime::staged::meaning_facts::is_load_name(instruction)
-            || quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) =>
-        {
+        _ if row.load_name || quench_runtime::staged::Operation::<u64, ()>::is_throw(instruction) => {
             instruction.result_flags() == 0
         }
         // A construction whose result the callee returns (`return new X(...)`, a returning
         // construct) splits into the construction and the frame's return (`emit_returning`), as a
         // returning call does.
-        _ if super::super::meaning_compiled::is_construct(instruction) => plain,
-        _ if super::super::meaning_compiled::is_call(instruction) => {
+        _ if row.construct => plain,
+        _ if row.plain_call => {
             returns_or_keeps(instruction)
                 && !instruction.direct_eval()
                 && !instruction.parameter_eval()
         }
-        _ => plain && super::super::meaning_compiled::is_numeric_binary(instruction),
+        _ => plain && row.numeric_binary,
     })
 }
 
 /// Whether `instruction` is inlinable where it is a scalar, element, `this`, capture, field or unary
-/// operation, given whether it is `plain`; `None` for the other instructions.
-fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
+/// operation, given its `row` facts and whether it is `plain`; `None` for the other instructions.
+fn inlinable_pure(instruction: WideInstruction, row: RowFacts, plain: bool) -> Option<bool> {
     Some(match () {
         _ if instruction.op().traits().has(
             Traits::SCALAR_REGION
@@ -70,13 +70,13 @@ fn inlinable_pure(instruction: WideInstruction, plain: bool) -> Option<bool> {
         {
             plain && ImmediateLayout::capture_depth(instruction.imm()) == 0
         }
-        _ => return inlinable_access(instruction, plain),
+        _ => return inlinable_access(instruction, row, plain),
     })
 }
 
-/// Whether `instruction` is an inlinable field or unary operation, given whether it is `plain`
-/// (see `inlinable_pure`); `None` for the other instructions.
-fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
+/// Whether `instruction` is an inlinable field or unary operation, given its `row` facts and whether
+/// it is `plain` (see `inlinable_pure`); `None` for the other instructions.
+fn inlinable_access(instruction: WideInstruction, row: RowFacts, plain: bool) -> Option<bool> {
     Some(match () {
         // A nested lookup's chain names its base by the function's registers; the lowering
         // renames it through the frame (`Lowering::get_field`), and its sink stores to `this`.
@@ -96,7 +96,7 @@ fn inlinable_access(instruction: WideInstruction, plain: bool) -> Option<bool> {
         _ if facts::is_set_field_operation(crate::compiled::decoded(instruction).as_ref()) => plain,
         // A fused `typeof` test (`Lowering::typeof_test`), a `typeof` switch's index
         // (`Lowering::typeof_index`); any other unary leaves where the lowering has none.
-        _ if super::super::meaning_compiled::is_unary(instruction) => plain,
+        _ if row.unary => plain,
         _ => return None,
     })
 }
@@ -115,7 +115,7 @@ pub fn restartable(
         {
             false
         }
-        _ if super::super::meaning_compiled::is_call(*instruction) => false,
+        _ if RowFacts::of(*instruction).plain_call => false,
         _ if facts::is_set_field_operation(crate::compiled::decoded(instruction).as_ref()) => false,
         _ if facts::is_number_inc_dec_operation(
             crate::compiled::decoded_completed(instruction).as_ref(),

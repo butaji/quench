@@ -81,11 +81,12 @@ impl Vm {
             builtins: &BuiltinTable::ALL,
             specialized: true,
             heap: Heap::new(),
-            realm: Self::empty_realm(),
+            realm: Realm::empty(),
             proto: Prototypes::UNSET,
             frames: vec![],
             with_stack: vec![],
             reuse: ReuseSlots::new(),
+            specializations: Default::default(),
             program: ProgramState::new(),
             proof: RuntimeProofs::new(),
             lane_stack: Default::default(),
@@ -128,22 +129,6 @@ impl Vm {
             to_precision: u32::MAX,
             runtime: RuntimeAtoms::default(),
             meta_hooks: meta_hooks::MetaHookState::default(),
-        }
-    }
-
-    /// A realm with no globals, bindings or intrinsics installed yet.
-    fn empty_realm() -> Realm {
-        Realm {
-            globals: Value::NULL,
-            global_lexical_declarations: super::AtomSet::default(),
-            global_lexical_bindings: Default::default(),
-            immutable_global_lexical_bindings: crate::bitset::BitSet::default(),
-            global_lexical_states: FxHashMap::default(),
-            parked: None,
-            intrinsics: RealmIntrinsics::default(),
-            jobs: std::collections::VecDeque::new(),
-            template_objects: FxHashMap::default(),
-            promise: Default::default(),
         }
     }
 

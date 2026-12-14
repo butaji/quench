@@ -25,16 +25,13 @@ use cranelift_codegen::{
     isa::{CallConv, TargetIsa},
 };
 use quench_bjit::call_record::CallRecord;
-use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
+use quench_runtime::vm::native_code::relocatable_code::RelocatableCode;
 use std::collections::BTreeMap;
 
 #[path = "object/entry.rs"]
 mod entry;
 use entry::entry_table;
 
-/// The system linker's name of lane helper number `helper`, which the runtime binds.
-/// Every body starts at this alignment in the object.
-const CODE_ALIGNMENT: u64 = 16;
 /// The declaration index of the ABI header import, the object's first symbol.
 const ABI_DECLARATION: u32 = 0;
 /// The image file's data record (`file::to_bytes`), which the executable reads its image from.
@@ -76,7 +73,7 @@ pub fn emit(
     namespace: &str,
     target: &super::ImageTarget,
 ) -> Result<NativeJsModule, String> {
-    let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
     let isa = &*isa;
     let mut functions = vec![NativeFunction::Import {
         name: quench_runtime::NATIVE_JS_ABI_SYMBOL.into(),
@@ -251,7 +248,7 @@ fn definition(
                 targets.of(reloc.namespace, reloc.key, reloc.addend)?;
             Ok(NativeReloc {
                 offset: reloc.offset as u32,
-                kind: reloc.kind,
+                kind: quench_emit::jit_backend::relocatable_code::code_generator_kind(reloc.kind),
                 namespace,
                 index,
                 addend,
@@ -262,7 +259,7 @@ fn definition(
         name,
         signature: ir::Signature::new(targets.conv),
         code: code.code.to_vec(),
-        alignment: CODE_ALIGNMENT,
+        alignment: super::CODE_ALIGNMENT,
         relocations,
     }))
 }
@@ -359,7 +356,7 @@ fn regexp_data(
             name: format!("{namespace}_regexp_{index}"),
             signature: ir::Signature::new(conv),
             code: regexp.code.to_vec(),
-            alignment: CODE_ALIGNMENT,
+            alignment: super::CODE_ALIGNMENT,
             relocations: Vec::new(),
         }));
         function_addresses.push(NativeFunctionAddress {
