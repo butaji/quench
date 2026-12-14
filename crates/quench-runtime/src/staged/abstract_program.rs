@@ -129,6 +129,8 @@ impl Abstract {
 pub struct Calls {
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
+    /// What each function throws out of itself (`Solved::exits`): what a call of it throws out of its caller.
+    pub(super) abrupt: Vec<Slot>,
     pub(super) counts: Vec<Count>,
     /// Program-wide cells initialized on every normal exit. None until a return is reachable.
     normal: Vec<Option<Vec<Stored>>>,
@@ -154,6 +156,7 @@ impl Calls {
         Self {
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
+            abrupt: vec![Slot::UNSET; functions],
             counts: vec![Count::Pending; functions],
             normal: vec![None; functions],
             rounds: crate::dataflow::Widening::default(),
@@ -214,6 +217,7 @@ impl Calls {
         self.origins.push(source);
         self.entries.push(None);
         self.returned.push(Slot::UNSET);
+        self.abrupt.push(Slot::UNSET);
         self.counts.push(Count::Pending);
         self.normal.push(None);
         self.callers.push(Vec::new());
@@ -294,6 +298,21 @@ impl Calls {
             joined = joined.widened(before);
         }
         self.returned[index] = joined;
+        self.wake_callers(index);
+    }
+
+    /// Joins what function `index` throws out of itself into `abrupt`; its callers run again where that grew.
+    #[cold]
+    fn throws(&mut self, stage: &mut Abstract, index: usize, thrown: Option<Slot>) {
+        let before = self.abrupt[index];
+        let mut joined = before.join(stage, thrown.unwrap_or(Slot::UNSET));
+        if joined == before {
+            return;
+        }
+        if self.rounds.visit(index) {
+            joined = joined.widened(before);
+        }
+        self.abrupt[index] = joined;
         self.wake_callers(index);
     }
 
@@ -427,6 +446,7 @@ fn propagate(
             Some((program, index as u32, &mut calls)),
         );
         calls.returns(stage, index, &function);
+        calls.throws(stage, index, function.exits.abrupt);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
         enter_released(stage, program, &mut calls);

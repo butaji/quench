@@ -34,7 +34,8 @@ pub enum Missing {
     Unread,
     /// A fused return with no normal result to return.
     NoReturnValue,
-    /// A throw: exception flow the image does not lower.
+    /// A throw, or a call of a callee that may throw out of itself (`Exits::abrupt`): exception flow the image does
+    /// not lower.
     Throw,
     /// A branch table: multi-way control flow the image does not lower.
     BranchTable,
