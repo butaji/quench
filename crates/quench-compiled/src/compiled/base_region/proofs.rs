@@ -10,6 +10,7 @@
 //! access. A proof the entry seed alone reaches needs no such gate: a resume stub re-runs the declared entry rows.
 
 use super::*;
+use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
 
 /// What one row runs knowing: the registers whose value was proved a direct object, by the register that
@@ -409,15 +410,16 @@ fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Optio
             && let Some(register) = row.a.and_then(register_of)
             && held.shapes.contains(&register)
         {
-            constant_read(row);
+            constant_read(row, Assumes::NONE.assume::<Shape>());
         }
     }
 }
 
 /// A class receiver's held read whose shape and link hold at the row (`Proved::shapes`): the prototype's value as a
-/// constant load of its tagged word. A Number value keeps the held read, a constant Number being no tagged word a row
-/// writes as it is.
-fn constant_read(row: &mut Decoded) {
+/// constant load of its tagged word. The residual assumes the shape there (`Assumes<Cons<Shape, Nil>>`), so the held
+/// read's shape check (`Assumes::check`, which the held read needs `Lacks<Shape>` for) is not emitted. A Number value keeps
+/// the held read, a constant Number being no tagged word a row writes as it is.
+fn constant_read(row: &mut Decoded, _shape: Assumes<Cons<Shape, Nil>>) {
     if Value::from_bits(row.hole).as_number().is_some() {
         return;
     }

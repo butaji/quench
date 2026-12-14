@@ -34,6 +34,7 @@ pub mod cost;
 pub mod depth;
 pub mod dependencies;
 pub mod effects;
+pub mod guard;
 pub mod image;
 pub mod interpret;
 pub mod lifecycle;
