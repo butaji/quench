@@ -7,6 +7,8 @@
 //! in `src/staged/`.
 extern crate quench_layers;
 
+#[path = "../../build_input.rs"]
+mod build_input;
 #[path = "staged_guards/coverage.rs"]
 mod coverage;
 #[path = "staged_guards/debt_scope.rs"]
