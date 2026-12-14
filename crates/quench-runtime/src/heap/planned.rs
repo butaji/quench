@@ -241,10 +241,10 @@ impl Heap {
         shape: u32,
     ) -> bool {
         let referent = self.stored_referent(value);
-        self.append_unlogged(record_id, value, |data, properties| {
+        self.append_unlogged(record_id, value, |data, properties, extras| {
             let admitted = data.admits_reserved_append(properties, slot);
             if admitted {
-                data.append_reserved(properties, slot, value, shape, referent);
+                data.append_reserved(properties, extras, slot, value, shape, referent);
             }
             admitted
         })

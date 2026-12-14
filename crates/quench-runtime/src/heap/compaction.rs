@@ -100,7 +100,7 @@ impl Heap {
         self.object_records.for_each_live(|record_id, object| {
             push_compact_owner(
                 &mut direct_owners,
-                object.properties(),
+                object.properties(&self.extras_arena),
                 record_id,
                 Value::direct_object,
             );
@@ -108,7 +108,7 @@ impl Heap {
         self.function_records.for_each_live(|record_id, function| {
             push_compact_owner(
                 &mut direct_owners,
-                function.object.properties(),
+                function.object.properties(&self.extras_arena),
                 record_id,
                 Value::direct_function,
             );
@@ -117,7 +117,7 @@ impl Heap {
         self.array_records.for_each_live(|record_id, array| {
             push_compact_owner(
                 &mut direct_owners,
-                array.properties(),
+                array.properties(&self.extras_arena),
                 record_id,
                 Value::direct_array,
             );
@@ -130,7 +130,7 @@ impl Heap {
         self.promise_records.for_each_live(|record_id, promise| {
             push_compact_owner(
                 direct_owners,
-                promise.object.properties(),
+                promise.object.properties(&self.extras_arena),
                 record_id,
                 Value::direct_promise,
             );
@@ -138,7 +138,7 @@ impl Heap {
         self.iterator_records.for_each_live(|record_id, iterator| {
             push_compact_owner(
                 direct_owners,
-                iterator.object.properties(),
+                iterator.object.properties(&self.extras_arena),
                 record_id,
                 Value::direct_iterator,
             );
@@ -147,7 +147,7 @@ impl Heap {
             .for_each_live(|record_id, collection| {
                 push_compact_owner(
                     direct_owners,
-                    collection.object.properties(),
+                    collection.object.properties(&self.extras_arena),
                     record_id,
                     Value::direct_collection,
                 );
@@ -190,13 +190,14 @@ impl Heap {
             slots: &mut self.slots,
         };
         let properties = &mut self.properties;
+        let extras = &mut self.extras_arena;
         for (_, owner) in owners {
             let object = spaces.owner_object(owner);
-            let mut vector = object.properties();
+            let mut vector = object.properties(extras);
             // A plain object's values may take a narrow run (`value_vec::NARROW_FORM`).
             let narrows = Self::compacts_narrow(owner, object);
             target += properties.compact_vector(&mut vector, target, narrows);
-            object.set_properties(vector, properties);
+            object.set_properties(vector, properties, extras);
         }
         properties.finish_compaction(target);
     }

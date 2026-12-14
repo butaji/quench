@@ -44,9 +44,7 @@ impl ArrayObject {
         };
         let mut object = object;
         debug_assert!(object.proto() == prototype);
-        debug_assert!(
-            !object.has_extras() && object.payload == u64::from(EMPTY_POSITION)
-        );
+        debug_assert!(!object.has_extras() && object.payload == u64::from(EMPTY_POSITION));
         // No extras and no property store: the payload word takes the backing.
         object.payload = elements.into_raw();
         Self { object }
@@ -90,7 +88,8 @@ impl ArrayObject {
                     .is_none_or(|values| values.iter().all(|value| value.is_undefined()))
             );
             debug_assert!(
-                object.inline_properties(extras).is_some() || object.payload == u64::from(EMPTY_POSITION)
+                object.inline_properties(extras).is_some()
+                    || object.payload == u64::from(EMPTY_POSITION)
             );
             object.layout = layout;
             object.payload = u64::from(EMPTY_POSITION);
@@ -132,7 +131,11 @@ impl ArrayObject {
 
     /// The array of `object`, an array's object in its array form (`new`), and `elements`:
     /// they go to its extras, or to its payload word where it has none.
-    pub(super) fn attach(mut object: Object, elements: super::ArrayElements, extras: &mut ExtrasArena) -> Self {
+    pub(super) fn attach(
+        mut object: Object,
+        elements: super::ArrayElements,
+        extras: &mut ExtrasArena,
+    ) -> Self {
         debug_assert!(object.is_array());
         match object.extras_mut_existing(extras) {
             Some(record) => record.elements = elements,
@@ -166,28 +169,31 @@ impl ArrayObject {
     }
 
     #[inline]
-    pub(crate) fn element_len(&self) -> usize {
-        self.object.element_len_where(true)
+    pub(crate) fn element_len(&self, extras: &ExtrasArena) -> usize {
+        self.object.element_len_where(true, extras)
     }
 
     #[inline]
-    pub(crate) fn element_at(&self, slot: usize) -> Option<Value> {
-        self.object.element_at_where(true, slot)
+    pub(crate) fn element_at(&self, slot: usize, extras: &ExtrasArena) -> Option<Value> {
+        self.object.element_at_where(true, slot, extras)
     }
 
     #[inline]
-    pub(crate) fn elements_if_backed(&self) -> Option<&super::ArrayElements> {
-        (!self.is_inline_elements()).then(|| self.elements())
+    pub(crate) fn elements_if_backed<'a>(
+        &'a self,
+        extras: &'a ExtrasArena,
+    ) -> Option<&'a super::ArrayElements> {
+        (!self.is_inline_elements()).then(|| self.elements(extras))
     }
 
     #[inline]
-    pub(crate) fn holds_only_int32_elements(&self) -> bool {
+    pub(crate) fn holds_only_int32_elements(&self, extras: &ExtrasArena) -> bool {
         if self.is_inline_elements() {
             self.inline_narrow_elements()
                 .iter()
                 .all(|word| word & crate::staged::value_encoding::NARROW_INTEGER_FLAG != 0)
         } else {
-            self.elements().holds_only_int32()
+            self.elements(extras).holds_only_int32()
         }
     }
 
@@ -202,29 +208,35 @@ impl ArrayObject {
     }
 
     #[inline(always)]
-    pub fn elements(&self) -> &super::ArrayElements {
+    pub fn elements<'a>(&'a self, extras: &'a ExtrasArena) -> &'a super::ArrayElements {
         debug_assert!(!self.is_inline_elements());
-        self.object.elements_where(true)
+        self.object.elements_where(true, extras)
     }
 
     /// The elements for any change, including their backing's: the running lane's array
     /// storage proofs retire first (`retire_array_storage_proofs`).
     #[inline(always)]
-    pub fn elements_mut(&mut self) -> &mut super::ArrayElements {
-        self.announce_shrinking();
-        self.elements_raw_mut()
+    pub fn elements_mut<'a>(
+        &'a mut self,
+        extras: &'a mut ExtrasArena,
+    ) -> &'a mut super::ArrayElements {
+        self.announce_shrinking(extras);
+        self.elements_raw_mut(extras)
     }
 
     /// The elements for a change no proof observes (`elements_mut` announces one first).
     #[inline(always)]
-    pub(super) fn elements_raw_mut(&mut self) -> &mut super::ArrayElements {
-        self.object.elements_raw_mut_where(true)
+    pub(super) fn elements_raw_mut<'a>(
+        &'a mut self,
+        extras: &'a mut ExtrasArena,
+    ) -> &'a mut super::ArrayElements {
+        self.object.elements_raw_mut_where(true, extras)
     }
 
     /// `Object::announce_shrinking` of this array's object.
     #[inline(always)]
-    pub(crate) fn announce_shrinking(&self) {
-        self.object.announce_shrinking();
+    pub(crate) fn announce_shrinking(&self, extras: &ExtrasArena) {
+        self.object.announce_shrinking(extras);
     }
 
     /// Whether it owns nothing at all: inline elements, no extras, or the shared empty headers.
@@ -238,33 +250,33 @@ impl ArrayObject {
     /// Whether a dead array owns anything its drop frees: extras, or an element allocation
     /// it counts among its backing's owners. Inline elements, young runs and empty headers need none.
     #[inline]
-    pub(crate) fn needs_drop(&self) -> bool {
+    pub(crate) fn needs_drop(&self, extras: &ExtrasArena) -> bool {
         !self.is_inline_elements()
-            && (self.object.has_extras() || self.elements().owner_count() != 0)
+            && (self.object.has_extras() || self.elements(extras).owner_count() != 0)
     }
 
     /// `ArrayElements::survive_nursery`: the same values, so no proof or dependent retires.
-    pub(crate) fn survive_nursery(&mut self) {
+    pub(crate) fn survive_nursery(&mut self, extras: &mut ExtrasArena) {
         if !self.is_inline_elements() {
-            self.elements_raw_mut().survive_nursery();
+            self.elements_raw_mut(extras).survive_nursery();
         }
     }
 
     /// `ArrayElements::widen`: the same values, so no dependent retires; a proof of the
     /// narrow backing proves no index (`ArrayStorageProofs::prove`), so none reads it.
     #[inline]
-    pub(crate) fn widen_elements(&mut self) {
-        if !self.is_inline_elements() && self.elements().is_encoded() {
-            self.elements_raw_mut().widen();
+    pub(crate) fn widen_elements(&mut self, extras: &mut ExtrasArena) {
+        if !self.is_inline_elements() && self.elements(extras).is_encoded() {
+            self.elements_raw_mut(extras).widen();
         }
     }
 
     /// `ArrayElements::narrow_in_place`: the same values, so no proof or dependent retires.
-    pub(crate) fn narrow_elements(&mut self) -> usize {
+    pub(crate) fn narrow_elements(&mut self, extras: &mut ExtrasArena) -> usize {
         if self.is_inline_elements() {
             0
         } else {
-            self.elements_raw_mut().narrow_in_place()
+            self.elements_raw_mut(extras).narrow_in_place()
         }
     }
 
@@ -272,9 +284,14 @@ impl ArrayObject {
     /// backing (`ArrayElements::replace_in_place`); `false` changes nothing. A replacement
     /// changes no backing, so no array storage proof retires; a prototype's dependents do.
     #[inline(always)]
-    pub(crate) fn replace_in_place(&mut self, index: usize, value: Value) -> bool {
+    pub(crate) fn replace_in_place(
+        &mut self,
+        index: usize,
+        value: Value,
+        extras: &mut ExtrasArena,
+    ) -> bool {
         self.object
-            .replace_element_in_place_where(true, index, value)
+            .replace_element_in_place_where(true, index, value, extras)
     }
 }
 
@@ -286,7 +303,7 @@ impl ArrayObject {
         if self.is_inline_elements() {
             object.payload = self.object.payload;
         } else if !object.has_extras() {
-            object.payload = self.elements().clone().into_raw();
+            object.payload = self.elements(extras).clone().into_raw();
         }
         Self { object }
     }
@@ -322,11 +339,12 @@ impl std::ops::DerefMut for ArrayObject {
 
 impl std::fmt::Debug for ArrayObject {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A backing held in the extras arena is not reachable from a formatter.
         let elements: Box<dyn std::fmt::Debug> = if self.is_inline_elements() {
             let unpacked = Object::unpack_inline(self.object.payload);
             Box::new(unpacked)
         } else {
-            Box::new(self.elements().clone())
+            Box::new("(in the extras arena)")
         };
         formatter
             .debug_struct("ArrayObject")
@@ -373,21 +391,26 @@ impl Object {
 
     /// The length of its dense element storage, safe for both backed and inline arrays.
     #[inline(always)]
-    pub(crate) fn element_len_where(&self, array: bool) -> usize {
+    pub(crate) fn element_len_where(&self, array: bool, extras: &ExtrasArena) -> usize {
         if array && self.is_inline_array_elements() {
             self.inline_element_len()
         } else {
-            self.elements_where(array).len()
+            self.elements_where(array, extras).len()
         }
     }
 
     /// The dense element at `slot`, safe for both backed and inline arrays.
     #[inline(always)]
-    pub(crate) fn element_at_where(&self, array: bool, slot: usize) -> Option<Value> {
+    pub(crate) fn element_at_where(
+        &self,
+        array: bool,
+        slot: usize,
+        extras: &ExtrasArena,
+    ) -> Option<Value> {
         if array && self.is_inline_array_elements() {
             (slot < INLINE_PROPERTY_COUNT).then(|| Value::from_narrow(self.payload_narrow(slot)))
         } else {
-            self.elements_where(array).get(slot)
+            self.elements_where(array, extras).get(slot)
         }
     }
 

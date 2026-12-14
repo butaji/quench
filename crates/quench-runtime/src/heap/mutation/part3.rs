@@ -7,8 +7,8 @@ use crate::value::Value;
 impl Heap {
     /// Marks the object `object` as not transferable by structured clone, a host marker no compiled code reads.
     pub(crate) fn forbid_structured_transfer(&mut self, object: Value) -> Option<()> {
-        self.object_mut(object)
-            .map(|object| object.forbid_structured_transfer())
+        self.widened_object_and_arena(object)
+            .map(|(object, _, extras)| object.forbid_structured_transfer(extras))
     }
 
     /// Sets the structured-serialization policy of `object`, a host marker that no compiled code reads.
@@ -17,20 +17,20 @@ impl Heap {
         object: Value,
         policy: StructuredSerialization,
     ) -> Option<()> {
-        self.object_mut(object)
-            .map(|object| object.set_structured_serialization(policy))
+        self.widened_object_and_arena(object)
+            .map(|(object, _, extras)| object.set_structured_serialization(extras, policy))
     }
 }
 
 impl Mutation<'_> {
     /// Notes a write to the global binding at `index` of this global object.
     pub(crate) fn note_global_binding_write(&mut self, index: u32) {
-        self.object.note_global_binding_write(index);
+        self.object.note_global_binding_write(self.extras, index);
     }
 
     /// Readies this object's prototype lookup state when it is used as a prototype.
     pub(crate) fn prepare_prototype_lookup(&mut self) {
-        self.object.prepare_prototype_lookup();
+        self.object.prepare_prototype_lookup(self.extras);
     }
 
     /// Deletes the present dense element at `slot`, in place when the elements allow it.
@@ -38,10 +38,10 @@ impl Mutation<'_> {
         let is_array = self.object.is_array();
         if !self
             .object
-            .replace_element_in_place_where(is_array, slot, Value::DELETED)
+            .replace_element_in_place_where(is_array, slot, Value::DELETED, self.extras)
         {
             self.object
-                .elements_mut()
+                .elements_mut(self.extras)
                 .make_mut()
                 .set(slot, Value::DELETED);
         }
@@ -50,10 +50,12 @@ impl Mutation<'_> {
     /// The elements for an in-place store by a loop region: `None` unless they are ordinary, no
     /// prototype's dependents read them and their backing is owned alone.
     pub(crate) fn ordinary_elements_for_store(&mut self) -> Option<&mut ArrayElements> {
-        if !self.object.holds_ordinary_elements() || self.object.was_used_as_prototype() {
+        if !self.object.holds_ordinary_elements(self.extras)
+            || self.object.was_used_as_prototype(self.extras)
+        {
             return None;
         }
-        let elements = self.object.elements_mut();
+        let elements = self.object.elements_mut(self.extras);
         (elements.owner_count() == 1).then_some(elements)
     }
 }

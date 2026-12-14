@@ -278,7 +278,10 @@ impl Object {
 
     #[quench_macros::test_visible]
     #[inline(always)]
-    pub(crate) fn inline_properties(&self, extras: &ExtrasArena) -> Option<[Value; INLINE_PROPERTY_COUNT]> {
+    pub(crate) fn inline_properties(
+        &self,
+        extras: &ExtrasArena,
+    ) -> Option<[Value; INLINE_PROPERTY_COUNT]> {
         (self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == OBJECT_INLINE_STORAGE)
             .then(|| self.inline_values(extras))
     }
@@ -324,7 +327,12 @@ impl Object {
     /// Stores `value` at inline `slot`, moving the inline values into extras when the payload
     /// word cannot hold it.
     #[cfg(test)]
-    pub(crate) fn set_inline_property(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) {
+    pub(crate) fn set_inline_property(
+        &mut self,
+        extras: &mut ExtrasArena,
+        slot: usize,
+        value: Value,
+    ) {
         // A cached slot past the inline values is a caller bug, not a reason to panic here.
         if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, slot, value) {
             self.set_inline_property_wide(extras, slot, value);
@@ -335,7 +343,12 @@ impl Object {
     /// cannot hold `value`; `false` leaves the object unchanged for the caller to move its
     /// values to the arena.
     #[inline(always)]
-    pub(crate) fn store_inline_narrow(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) -> bool {
+    pub(crate) fn store_inline_narrow(
+        &mut self,
+        extras: &mut ExtrasArena,
+        slot: usize,
+        value: Value,
+    ) -> bool {
         debug_assert!(self.properties(extras).has_inline_property_storage());
         debug_assert!(slot < INLINE_PROPERTY_COUNT);
         match (self.has_extras(), value.to_narrow()) {
@@ -386,6 +399,7 @@ impl Object {
     pub(crate) fn append_reserved(
         &mut self,
         properties: &mut ValueArena,
+        extras: &mut ExtrasArena,
         slot: usize,
         value: Value,
         shape: u32,
@@ -395,7 +409,7 @@ impl Object {
         debug_assert!(self.admits_reserved_append(properties, slot));
         // SAFETY: `admits_reserved_append` found the reservation's room for the value.
         unsafe { properties.push_reserved(self.properties_plain(), slot, value) };
-        self.set_shape(shape, properties);
+        self.set_shape(shape, properties, extras);
     }
 
     /// Appends `value` at `slot` and moves to `shape`, the add `admits_plain_append` admitted.
@@ -404,6 +418,7 @@ impl Object {
     pub(crate) fn append_plain(
         &mut self,
         properties: &mut ValueArena,
+        extras: &mut ExtrasArena,
         slot: usize,
         value: Value,
         shape: u32,
@@ -419,7 +434,7 @@ impl Object {
             // SAFETY: `admits_plain_append` found the arena range's room for the value.
             None => unsafe { properties.push_in_place(self.properties_plain(), slot, value) },
         }
-        self.set_shape(shape, properties);
+        self.set_shape(shape, properties, extras);
     }
 
     /// The half of the payload word that holds inline `slot`, the first the lower: one
@@ -491,7 +506,12 @@ impl Object {
     /// Stores `value` into inline `slot` of an `Extended` object (`exact_storage`), whose
     /// extras hold its inline values.
     #[inline(always)]
-    pub(crate) fn store_extended_inline(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) {
+    pub(crate) fn store_extended_inline(
+        &mut self,
+        extras: &mut ExtrasArena,
+        slot: usize,
+        value: Value,
+    ) {
         self.extras_mut_existing(extras)
             .expect("an extended object has extras")
             .inline_properties[slot] = value;
@@ -499,7 +519,12 @@ impl Object {
 
     /// `set_inline_property` into extras: the object has them, or `value` has no narrow form.
     #[cold]
-    pub(super) fn set_inline_property_wide(&mut self, extras: &mut ExtrasArena, slot: usize, value: Value) {
+    pub(super) fn set_inline_property_wide(
+        &mut self,
+        extras: &mut ExtrasArena,
+        slot: usize,
+        value: Value,
+    ) {
         let mut values = self.inline_values(extras);
         values[slot] = value;
         self.store_inline_values(extras, values);

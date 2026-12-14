@@ -119,7 +119,11 @@ impl Heap {
     /// `object_mut` for a store of `stored`: the write barrier applies only when `stored`
     /// is a heap reference.
     #[inline(always)]
-    pub(in crate::heap) fn object_store_mut(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
+    pub(in crate::heap) fn object_store_mut(
+        &mut self,
+        value: Value,
+        stored: Value,
+    ) -> Option<&mut Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             // A narrow run stays: the stores that borrow this way (`property_set`) take a
@@ -246,15 +250,15 @@ impl Heap {
     #[quench_macros::test_visible]
     /// Changes a published object's shape, retiring target-shape readers first.
     pub(crate) fn set_object_shape(&mut self, value: Value, shape: u32) {
-        let (object, arena, _) = self
+        let (object, arena, extras) = self
             .object_and_arena_mut(value)
             .expect("shape owner is an object");
-        object.set_shape(shape, arena);
+        object.set_shape(shape, arena, extras);
     }
 
     /// A detached object may be a clone of a published one; notify conservatively.
     pub(crate) fn set_detached_object_shape(&mut self, object: &mut Object, shape: u32) {
-        object.set_shape(shape, &mut self.properties);
+        object.set_shape(shape, &mut self.properties, &mut self.extras_arena);
     }
 
     /// Logs `owner` for the reference-capable field store it admits (`Vm::log_self_store`):
@@ -267,23 +271,25 @@ impl Heap {
     /// Records the depth of the window that an `arguments` object's element writes find their
     /// parameter at (`Object::set_window_depth`).
     pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
-        if let Some(object) = self.object_mut(arguments) {
-            object.set_window_depth(depth);
+        if let Some((object, _, extras)) = self.widened_object_and_arena(arguments) {
+            object.set_window_depth(extras, depth);
         }
     }
 
     /// Sets the internal prototype of `value`, notifying what depends on its layout.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_proto(&mut self, value: Value, proto: Value) -> Option<()> {
-        self.object_mut(value)?.mutation().set_prototype(proto);
+        let (object, _, extras) = self.widened_object_and_arena(value)?;
+        object.mutation(extras).set_prototype(proto);
         Some(())
     }
 
     /// Sets whether the object `value` is extensible (`Mutation::set_integrity`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_extensible(&mut self, value: Value, extensible: bool) -> Option<()> {
-        self.object_mut(value)?
-            .mutation()
+        let (object, _, extras) = self.widened_object_and_arena(value)?;
+        object
+            .mutation(extras)
             .set_integrity(crate::heap::mutation::Integrity::Extensible(extensible));
         Some(())
     }
@@ -296,11 +302,12 @@ impl Heap {
         value: Value,
         bindings: Vec<(Atom, crate::vm::program_store::ProgramId, u16)>,
     ) -> Option<()> {
-        let object = self.object_mut(value)?;
-        object.mutation().set_prototype(Value::NULL);
-        object.set_module_namespace();
-        object.set_module_bindings(bindings);
-        object.mutation()
+        let (object, _, extras) = self.widened_object_and_arena(value)?;
+        object.mutation(extras).set_prototype(Value::NULL);
+        object.set_module_namespace(extras);
+        object.set_module_bindings(extras, bindings);
+        object
+            .mutation(extras)
             .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         Some(())
     }

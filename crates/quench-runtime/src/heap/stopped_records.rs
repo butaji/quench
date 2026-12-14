@@ -78,8 +78,9 @@ impl StoppedRecordSweep<'_> {
     /// property run's owner for a compaction, or for the evacuation of its young run.
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
-        let dispose =
-            |_record_id: RecordId, object: &Object| object.release_storage(self.properties, self.extras);
+        let dispose = |_record_id: RecordId, object: &Object| {
+            object.release_storage(self.properties, self.extras)
+        };
         self.object_records.sweep_disposing(
             flags.full,
             flags.age,
@@ -116,12 +117,16 @@ impl StoppedRecordSweep<'_> {
             flags.full || flags.compacts || flags.young_function_runs,
             |record| match record {
                 RecordSweep::Keep(record_id, function) => {
-                    if flags.compacts && function.object.properties(self.extras).has_compact_range() {
+                    if flags.compacts && function.object.properties(self.extras).has_compact_range()
+                    {
                         self.lists.direct_property_owners.push((
                             function.object.properties(self.extras).start_offset(),
                             Value::direct_function(record_id),
                         ));
-                    } else if flags.young_runs.hold(function.object.properties(self.extras)) {
+                    } else if flags
+                        .young_runs
+                        .hold(function.object.properties(self.extras))
+                    {
                         note_young_owner(
                             &mut self.lists.young_owners,
                             function.object.properties(self.extras).start_offset(),
@@ -130,7 +135,8 @@ impl StoppedRecordSweep<'_> {
                     }
                 }
                 RecordSweep::Dead(_record_id, function) => {
-                    self.properties.release(function.object.properties(self.extras));
+                    self.properties
+                        .release(function.object.properties(self.extras));
                 }
             },
         )
@@ -202,7 +208,12 @@ impl StoppedRecordSweep<'_> {
                     if full {
                         *self.live_payload_bytes += collection.payload_bytes();
                     }
-                    if compacts && collection.object.properties(self.extras).has_compact_range() {
+                    if compacts
+                        && collection
+                            .object
+                            .properties(self.extras)
+                            .has_compact_range()
+                    {
                         self.lists.direct_property_owners.push((
                             collection.object.properties(self.extras).start_offset(),
                             Value::direct_collection(record_id),
@@ -233,11 +244,12 @@ impl StoppedRecordSweep<'_> {
             if array.owns_nothing() {
                 return false;
             }
+            let extras: &ExtrasArena = &*self.extras;
             *self.payload_bytes = self
                 .payload_bytes
-                .saturating_sub(array_payload_bytes(array));
-            self.properties.release_ordinary(array.properties());
-            array.needs_drop()
+                .saturating_sub(array_payload_bytes(array, extras));
+            self.properties.release_ordinary(array.properties(extras));
+            array.needs_drop(extras)
         };
         self.array_records.sweep_disposing(
             self.flags.full,
@@ -249,6 +261,7 @@ impl StoppedRecordSweep<'_> {
                     &mut *self.lists,
                     &mut *self.live_payload_bytes,
                     self.flags,
+                    &*self.extras,
                     record,
                 )
             },
@@ -263,24 +276,25 @@ fn list_surviving_array(
     lists: &mut SweepLists,
     live_payload_bytes: &mut usize,
     flags: SweepFlags,
+    extras: &ExtrasArena,
     record: RecordSweep<'_, ArrayObject>,
 ) {
     let RecordSweep::Keep(record_id, array) = record else {
         return;
     };
     if flags.full {
-        *live_payload_bytes += array_payload_bytes(array);
+        *live_payload_bytes += array_payload_bytes(array, extras);
     }
-    if let Some(elements) = array.elements_if_backed() {
+    if let Some(elements) = array.elements_if_backed(extras) {
         if elements.is_young() {
             lists.young_arrays.push(record_id);
         } else if flags.full && elements.may_narrow() {
             lists.narrowable_arrays.push(record_id);
         }
     }
-    if flags.compacts && array.properties().has_compact_range() {
+    if flags.compacts && array.properties(extras).has_compact_range() {
         lists.direct_property_owners.push((
-            array.properties().start_offset(),
+            array.properties(extras).start_offset(),
             Value::direct_array(record_id),
         ));
     }

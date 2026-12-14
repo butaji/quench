@@ -1,15 +1,15 @@
 //! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
-use super::*;
 use super::collection_entries::CollectionArenas;
 use super::element_arena::ElementArena;
+use super::*;
 
 #[derive(Default)]
 pub struct Heap {
     pub(super) slots: SlotArena,
     pub(super) object_records: ObjectRecordSpace,
     /// Object extras records and their rare extras.
-    pub(super) extras_arena: ExtrasArena,
+    pub(crate) extras_arena: ExtrasArena,
     pub(super) array_records: ArrayRecordSpace,
     pub(super) function_records: FunctionRecordSpace,
     pub(super) promise_records: PromiseRecordSpace,

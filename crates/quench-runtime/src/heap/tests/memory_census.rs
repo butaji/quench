@@ -1,7 +1,7 @@
 //! Heap and collector tests: memory census.
 
-use crate::heap::mutation::Integrity;
 use super::*;
+use crate::heap::mutation::Integrity;
 
 #[test]
 fn ordinary_object_payloads_live_in_compact_records() {
@@ -156,11 +156,13 @@ fn object_publication_admits_preinitialized_slots_after_census() {
                 Value::NULL
             };
             let (properties, inline) = heap.initial_object_storage(1, &[value], storage != "arena");
-            let mut object = Object::with_property_storage(Value::NULL, properties, inline);
-            if storage == "extras" {
-                object.mutation().set_integrity(Integrity::Extensible(false));
-            }
+            let object = Object::with_property_storage(Value::NULL, properties, inline);
             let published = publish(&mut heap, object);
+            if storage == "extras" {
+                heap.object_mutation(published)
+                    .unwrap()
+                    .set_integrity(Integrity::Extensible(false));
+            }
             assert!(published.direct_object_index().is_some());
             assert_eq!(
                 heap.slot_type(1, 0),

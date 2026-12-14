@@ -1,7 +1,7 @@
 //! The sweep's borrowed state and results: slot slabs, parallel results, stopped strings.
 
-use super::*;
 use super::string_arena::StringArenas;
+use super::*;
 
 pub(crate) struct Slot {
     pub(super) cell: Option<Cell>,
@@ -47,6 +47,10 @@ pub(super) struct ParallelSweepResult {
     pub(super) property_owners: Vec<u64>,
     pub(super) free_slots: FreeSlotBitmap,
     pub(super) released_properties: Vec<ValueVec>,
+    /// The extras records of the dead objects, released in settlement (the arena is shared by
+    /// the workers while they sweep).
+    pub(super) released_extras:
+        Vec<crate::heap::side_arena::ArenaId<crate::heap::extras_arena::ExtrasRecord>>,
     pub(super) rc_cells: Vec<StoppedCellDrop>,
     pub(super) external_bytes: usize,
     pub(super) live_payload_bytes: usize,

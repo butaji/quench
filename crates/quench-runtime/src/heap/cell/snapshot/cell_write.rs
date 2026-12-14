@@ -9,17 +9,21 @@ fn write_view_length(writer: &mut Writer, length: ViewLength) {
 
 impl Cell {
     /// Writes this cell, or refuses one a snapshot cannot hold.
-    pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut Writer,
+        extras: &ExtrasArena,
+    ) -> SnapshotResult<()> {
         match self {
             Self::ArrayBuffer { .. } | Self::TypedArray { .. } | Self::DataView { .. } => {
-                write_buffer_cell(self, writer)
+                write_buffer_cell(self, writer, extras)
             }
             Self::WeakMap { .. }
             | Self::WeakSet { .. }
             | Self::WeakRef { .. }
-            | Self::FinalizationRegistry { .. } => write_weak_cell(self, writer),
+            | Self::FinalizationRegistry { .. } => write_weak_cell(self, writer, extras),
             Self::ShadowRealm { .. } | Self::Proxy { .. } | Self::BindingReference { .. } => {
-                write_reference_cell(self, writer)
+                write_reference_cell(self, writer, extras)
             }
             Self::BigInt(_)
             | Self::Date { .. }
@@ -27,14 +31,14 @@ impl Cell {
             | Self::Error(_)
             | Self::Promise(_)
             | Self::PromiseResolvingState { .. }
-            | Self::AccessorPair { .. } => write_value_cell(self, writer),
+            | Self::AccessorPair { .. } => write_value_cell(self, writer, extras),
             Self::WasmTag {
                 object,
                 declarations,
                 ty,
             } if crate::vm::js_tag_type() == (declarations.clone(), *ty) => {
                 writer.u8(tag::JS_TAG);
-                write_object(writer, object)
+                write_object(writer, extras, object)
             }
             _ => Err(unsupported_cell(self)),
         }
@@ -57,7 +61,7 @@ fn unsupported_cell(cell: &Cell) -> SnapshotError {
     })
 }
 
-fn write_buffer_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
+fn write_buffer_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> SnapshotResult<()> {
     match cell {
         Cell::ArrayBuffer {
             object,
@@ -69,6 +73,7 @@ fn write_buffer_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
             immutable,
         } => write_array_buffer(
             writer,
+            extras,
             object,
             bytes,
             *shared,
@@ -81,25 +86,26 @@ fn write_buffer_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
             object,
             buffer,
             length,
-        } => write_typed_array(writer, object, *buffer, *length),
+        } => write_typed_array(writer, extras, object, *buffer, *length),
         Cell::DataView {
             object,
             buffer,
             length,
-        } => write_data_view(writer, object, *buffer, *length),
+        } => write_data_view(writer, extras, object, *buffer, *length),
         _ => unreachable!("the buffer group holds only array buffers and views"),
     }
 }
 
 fn write_typed_array(
     writer: &mut Writer,
+    extras: &ExtrasArena,
     object: &BufferViewObject,
     buffer: Value,
     length: ViewLength,
 ) -> SnapshotResult<()> {
     writer.u8(tag::TYPED_ARRAY);
     typed_array_kind::write(writer, object.native.kind());
-    write_object(writer, &object.object)?;
+    write_object(writer, extras, &object.object)?;
     writer.u64(object.offset as u64);
     writer.value(buffer);
     write_view_length(writer, length);
@@ -108,12 +114,13 @@ fn write_typed_array(
 
 fn write_data_view(
     writer: &mut Writer,
+    extras: &ExtrasArena,
     object: &BufferViewObject,
     buffer: Value,
     length: ViewLength,
 ) -> SnapshotResult<()> {
     writer.u8(tag::DATA_VIEW);
-    write_object(writer, &object.object)?;
+    write_object(writer, extras, &object.object)?;
     writer.u64(object.offset as u64);
     writer.value(buffer);
     write_view_length(writer, length);
@@ -122,6 +129,7 @@ fn write_data_view(
 
 fn write_array_buffer(
     writer: &mut Writer,
+    extras: &ExtrasArena,
     object: &Object,
     bytes: &BufferBytes,
     shared: bool,
@@ -136,7 +144,7 @@ fn write_array_buffer(
         ));
     };
     writer.u8(tag::ARRAY_BUFFER);
-    write_object(writer, object)?;
+    write_object(writer, extras, object)?;
     writer.bytes(contents);
     writer.bool(pinned_residue.is_some());
     writer.len(pinned_residue.unwrap_or_default());
@@ -148,11 +156,11 @@ fn write_array_buffer(
     Ok(())
 }
 
-fn write_weak_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
+fn write_weak_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> SnapshotResult<()> {
     match cell {
         Cell::WeakMap { object, entries } => {
             writer.u8(tag::WEAK_MAP);
-            write_object(writer, object)?;
+            write_object(writer, extras, object)?;
             writer.len(entries.len());
             for (key, value) in entries.iter() {
                 writer.value(*key);
@@ -161,19 +169,19 @@ fn write_weak_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
         }
         Cell::WeakSet { object, entries } => {
             writer.u8(tag::WEAK_SET);
-            write_object(writer, object)?;
+            write_object(writer, extras, object)?;
             writer.values(&entries.to_vec());
         }
         Cell::WeakRef { object, target } => {
             writer.u8(tag::WEAK_REF);
-            write_object(writer, object)?;
+            write_object(writer, extras, object)?;
             writer.option_value(target.map(|handle| handle.value));
         }
         Cell::FinalizationRegistry {
             object,
             callback,
             entries,
-        } => write_finalization_registry(writer, object, *callback, entries)?,
+        } => write_finalization_registry(writer, extras, object, *callback, entries)?,
         _ => unreachable!("the weak group holds only weak collections and references"),
     }
     Ok(())
@@ -181,12 +189,13 @@ fn write_weak_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
 
 fn write_finalization_registry(
     writer: &mut Writer,
+    extras: &ExtrasArena,
     object: &Object,
     callback: Value,
     entries: &FinalizationEntries,
 ) -> SnapshotResult<()> {
     writer.u8(tag::FINALIZATION_REGISTRY);
-    write_object(writer, object)?;
+    write_object(writer, extras, object)?;
     writer.value(callback);
     writer.len(entries.len());
     for entry in entries.iter() {
@@ -197,7 +206,11 @@ fn write_finalization_registry(
     Ok(())
 }
 
-fn write_reference_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
+fn write_reference_cell(
+    cell: &Cell,
+    writer: &mut Writer,
+    extras: &ExtrasArena,
+) -> SnapshotResult<()> {
     match cell {
         Cell::ShadowRealm {
             object,
@@ -205,7 +218,7 @@ fn write_reference_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> 
             realm_global,
         } => {
             writer.u8(tag::SHADOW_REALM);
-            write_object(writer, object)?;
+            write_object(writer, extras, object)?;
             writer.value(*caller_global);
             writer.value(*realm_global);
         }
@@ -216,7 +229,7 @@ fn write_reference_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> 
             handler,
         } => {
             writer.u8(tag::PROXY);
-            write_object(writer, object)?;
+            write_object(writer, extras, object)?;
             proxy_kind::write(writer, *kind);
             writer.value(*target);
             writer.value(*handler);
@@ -236,7 +249,7 @@ fn write_reference_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> 
     Ok(())
 }
 
-fn write_value_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
+fn write_value_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> SnapshotResult<()> {
     if write_scalar_value_cell(cell, writer) {
         return Ok(());
     }
@@ -247,16 +260,16 @@ fn write_value_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
         } => {
             writer.u8(tag::DATE);
             writer.f64(*milliseconds);
-            write_object(writer, object)?;
+            write_object(writer, extras, object)?;
         }
-        Cell::RegExp { object, meta } => write_regexp(writer, object, meta)?,
+        Cell::RegExp { object, meta } => write_regexp(writer, extras, object, meta)?,
         Cell::Error(message) => {
             writer.u8(tag::ERROR);
             writer.str(message);
         }
         Cell::Promise(promise) => {
             writer.u8(tag::PROMISE);
-            promise.write_snapshot(writer)?;
+            promise.write_snapshot(writer, extras)?;
         }
         Cell::PromiseResolvingState {
             promise,
@@ -291,9 +304,14 @@ fn write_scalar_value_cell(cell: &Cell, writer: &mut Writer) -> bool {
     true
 }
 
-fn write_regexp(writer: &mut Writer, object: &Object, meta: &RegExpMeta) -> SnapshotResult<()> {
+fn write_regexp(
+    writer: &mut Writer,
+    extras: &ExtrasArena,
+    object: &Object,
+    meta: &RegExpMeta,
+) -> SnapshotResult<()> {
     writer.u8(tag::REGEXP);
-    write_object(writer, object)?;
+    write_object(writer, extras, object)?;
     // The matcher is compiled again from the source and flags on restore.
     let RegExpMeta {
         source,

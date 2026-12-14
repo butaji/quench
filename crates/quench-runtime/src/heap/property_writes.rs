@@ -15,7 +15,8 @@ impl Heap {
         if let Some(data) = self.object(object) {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < self.properties.shape_length(shape) {
-                self.properties.note_slot_value(shape, slot, value, referent);
+                self.properties
+                    .note_slot_value(shape, slot, value, referent);
             }
         }
     }
@@ -34,11 +35,16 @@ impl Heap {
         &self,
         values: &[Value],
     ) -> SmallVec<[Referent; INLINE_PROPERTY_COUNT]> {
-        let direct = values.iter().any(|value| value.direct_object_index().is_some());
+        let direct = values
+            .iter()
+            .any(|value| value.direct_object_index().is_some());
         if !self.properties.tracks() || !direct {
             return SmallVec::new();
         }
-        values.iter().map(|&value| self.stored_referent(value)).collect()
+        values
+            .iter()
+            .map(|&value| self.stored_referent(value))
+            .collect()
     }
 
     /// `property_set` of a primitive `value` over a primitive in `slot` of a cell object
@@ -51,7 +57,10 @@ impl Heap {
             return self.property_set(object, slot, value);
         };
         let Self {
-            slots, properties, ..
+            slots,
+            properties,
+            extras_arena: extras,
+            ..
         } = self;
         let Some(data) = slots
             .get_mut(index as usize)
@@ -61,9 +70,9 @@ impl Heap {
             return self.property_set(object, slot, value);
         };
         debug_assert!(
-            data.properties().has_inline_property_storage()
+            data.properties(extras).has_inline_property_storage()
                 || properties
-                    .get(data.properties(), slot)
+                    .get(data.properties(extras), slot)
                     .is_none_or(|old| old.heap_index().is_none())
         );
         if properties.tracks() {
@@ -72,11 +81,11 @@ impl Heap {
                 properties.note_slot_value(shape, slot, value, Referent::Unseen);
             }
         }
-        data.note_value_write(slot);
-        let vector = data.properties();
+        data.note_value_write(extras, slot);
+        let vector = data.properties(extras);
         if !vector.has_inline_property_storage() {
             properties.set(vector, slot, value);
-        } else if !data.store_inline_narrow(slot, value) {
+        } else if !data.store_inline_narrow(extras, slot, value) {
             self.property_set(object, slot, value);
         }
     }
@@ -179,7 +188,15 @@ impl Heap {
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
         let referent = self.stored_referent(value);
         let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
-        store_exact_slot(data, &mut self.properties, slot, value, layout, referent)
+        store_exact_slot(
+            data,
+            &mut self.properties,
+            &mut self.extras_arena,
+            slot,
+            value,
+            layout,
+            referent,
+        )
     }
 
     /// Whether the write barrier logs a store of `value` into the object record `record_id`
@@ -207,7 +224,15 @@ impl Heap {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
         let referent = self.stored_referent(value);
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
-        store_exact_slot(data, &mut self.properties, slot, value, layout, referent)
+        store_exact_slot(
+            data,
+            &mut self.properties,
+            &mut self.extras_arena,
+            slot,
+            value,
+            layout,
+            referent,
+        )
     }
 
     /// A tracked arena's store through a lane record's hint, the layout id `hint`
@@ -312,8 +337,12 @@ impl Heap {
     ) -> bool {
         // SAFETY: the caller's contract.
         if !unsafe {
-            self.properties
-                .held_slot_word(shape, usize::from(slot), value, self.stored_referent(value))
+            self.properties.held_slot_word(
+                shape,
+                usize::from(slot),
+                value,
+                self.stored_referent(value),
+            )
         } {
             return false;
         }

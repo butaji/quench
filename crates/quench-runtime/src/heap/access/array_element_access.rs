@@ -52,8 +52,8 @@ impl Heap {
         let Some((object, properties, extras)) = self.object_and_arena_mut(target) else {
             return false;
         };
-        let storage = properties.duplicate(source.properties());
-        let previous = object.copy_property_storage_from(source, storage, properties);
+        let storage = properties.duplicate(source.properties(extras));
+        let previous = object.copy_property_storage_from(source, storage, properties, extras);
         properties.release(previous);
         true
     }
@@ -163,7 +163,10 @@ impl Heap {
         grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
     ) -> Option<R> {
         self.grow_elements_where(
-            |heap| heap.object_mutation(object).map(|mutation| mutation.into_elements()),
+            |heap| {
+                heap.object_mutation(object)
+                    .map(|mutation| mutation.into_elements())
+            },
             grow,
         )
     }

@@ -12,34 +12,34 @@ impl Heap {
         object: Value,
         address: usize,
     ) -> Option<()> {
-        self.object_mut(object)
-            .map(|object| object.set_external_address(address))
+        self.widened_object_and_arena(object)
+            .map(|(object, _, extras)| object.set_external_address(extras, address))
     }
 
     /// Marks the fresh object `object` as an arguments object: a metadata write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_object(&mut self, object: Value) -> Option<()> {
-        self.object_mut(object)
-            .map(|object| object.set_arguments_object())
+        self.widened_object_and_arena(object)
+            .map(|(object, _, extras)| object.set_arguments_object(extras))
     }
 
     /// Records that the fresh arguments object `object` maps its first `count` parameters: a metadata
     /// write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_map(&mut self, object: Value, count: usize) -> Option<()> {
-        self.object_mut(object)
-            .map(|object| object.set_arguments_map(count))
+        self.widened_object_and_arena(object)
+            .map(|(object, _, extras)| object.set_arguments_map(extras, count))
     }
 }
 
 impl Mutation<'_> {
     /// Sets the stack slot that an error or call site's `stack` accessor reads at each access.
     pub fn set_stack_data(&mut self, data: StackData) {
-        self.object.set_stack_data(data);
+        self.object.set_stack_data(self.extras, data);
     }
 
     /// The table of the global values code reads from this object, made on first use; a read
     /// that folds a value from it then holds the table's cells.
     pub fn observe_global_values(&mut self) -> u32 {
-        self.object.global_values_table()
+        self.object.global_values_table(self.extras)
     }
 
     /// Overwrites the present dense element `index` with `value`, copying a shared backing first.
@@ -47,12 +47,13 @@ impl Mutation<'_> {
     pub fn replace_dense_element<const ARRAY: bool>(&mut self, index: usize, value: Value) {
         if self
             .object
-            .replace_element_in_place_where(ARRAY, index, value)
+            .replace_element_in_place_where(ARRAY, index, value, self.extras)
         {
             return;
         }
-        self.object.announce_shrinking();
-        mutable_array_elements(self.object.elements_raw_mut_where(ARRAY)).set(index, value);
+        self.object.announce_shrinking(self.extras);
+        mutable_array_elements(self.object.elements_raw_mut_where(ARRAY, self.extras))
+            .set(index, value);
     }
 
     /// Overwrites the present, non-deleted dense element `index` when the object's element
@@ -62,8 +63,12 @@ impl Mutation<'_> {
         index: usize,
         value: Value,
     ) -> bool {
+        let extras = &mut *self.extras;
         let data = &mut *self.object;
-        if data.has_indexed_descriptors() || data.is_frozen() || data.arguments_map().is_some() {
+        if data.has_indexed_descriptors(extras)
+            || data.is_frozen(extras)
+            || data.arguments_map(extras).is_some()
+        {
             return false;
         }
         let (slot, stored) = if ARRAY && data.is_one_based_array() {
@@ -80,16 +85,16 @@ impl Mutation<'_> {
             (index, value)
         };
         if !data
-            .element_at_where(ARRAY, slot)
+            .element_at_where(ARRAY, slot, extras)
             .is_some_and(|present| !present.is_deleted())
         {
             return false;
         }
         // A backing the object owns alone is written in place, which changes no backing (so no
         // array storage proof retires); a shared one is copied first.
-        if !data.replace_element_in_place_where(ARRAY, slot, stored) {
-            data.announce_shrinking();
-            mutable_array_elements(data.elements_raw_mut_where(ARRAY)).set(slot, stored);
+        if !data.replace_element_in_place_where(ARRAY, slot, stored, extras) {
+            data.announce_shrinking(extras);
+            mutable_array_elements(data.elements_raw_mut_where(ARRAY, extras)).set(slot, stored);
         }
         true
     }

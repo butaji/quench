@@ -13,7 +13,11 @@ impl Object {
     }
 
     /// How structured serialization treats this object.
-    pub(crate) fn set_structured_serialization(&mut self, extras: &mut ExtrasArena, policy: StructuredSerialization) {
+    pub(crate) fn set_structured_serialization(
+        &mut self,
+        extras: &mut ExtrasArena,
+        policy: StructuredSerialization,
+    ) {
         self.rare_mut(extras).structured_serialization = policy;
     }
 
@@ -98,11 +102,7 @@ impl Object {
             Some(StackData::Formatted(value)) => visit(*value),
             None => {}
         }
-        for &value in rare
-            .sparse
-            .iter()
-            .flat_map(|sparse| sparse.values.values())
-        {
+        for &value in rare.sparse.iter().flat_map(|sparse| sparse.values.values()) {
             visit(value);
         }
     }
@@ -119,7 +119,11 @@ impl Object {
         self.rare(extras)?.descriptor_hooks
     }
 
-    pub(crate) fn set_descriptor_hooks(&mut self, extras: &mut ExtrasArena, hooks: DescriptorHooks) {
+    pub(crate) fn set_descriptor_hooks(
+        &mut self,
+        extras: &mut ExtrasArena,
+        hooks: DescriptorHooks,
+    ) {
         self.rare_mut(extras).descriptor_hooks = Some(hooks);
     }
 
@@ -134,7 +138,13 @@ impl Object {
         self.rare(extras)?.value_keys.as_deref()?.get(norm)
     }
 
-    pub(crate) fn value_key_set(&mut self, extras: &mut ExtrasArena, norm: NormalizedKey, key: Value, value: Value) {
+    pub(crate) fn value_key_set(
+        &mut self,
+        extras: &mut ExtrasArena,
+        norm: NormalizedKey,
+        key: Value,
+        value: Value,
+    ) {
         if value.is_undefined() || value.is_deleted() {
             if let Some(map) = self
                 .rare_existing_mut(extras)
@@ -154,7 +164,11 @@ impl Object {
         self.rare(extras)?.value_keys.as_deref()?.first_live()
     }
 
-    pub(crate) fn value_key_next(&self, extras: &ExtrasArena, norm: NormalizedKey) -> Result<Option<(Value, Value)>, ()> {
+    pub(crate) fn value_key_next(
+        &self,
+        extras: &ExtrasArena,
+        norm: NormalizedKey,
+    ) -> Result<Option<(Value, Value)>, ()> {
         let Some(map) = self
             .rare(extras)
             .and_then(|rare| rare.value_keys.as_deref())
@@ -167,7 +181,8 @@ impl Object {
     #[quench_macros::test_visible]
     #[inline]
     pub(crate) fn was_used_as_prototype(&self, extras: &ExtrasArena) -> bool {
-        self.rare(extras).is_some_and(|rare| rare.prototype_lookup != PrototypeLookupState::Ordinary)
+        self.rare(extras)
+            .is_some_and(|rare| rare.prototype_lookup != PrototypeLookupState::Ordinary)
     }
 
     #[quench_macros::test_visible]
@@ -175,14 +190,18 @@ impl Object {
         if !self.was_used_as_prototype(extras) {
             // A prototype's elements answer its dependents' reads: no proof replaces them.
             super::array_proofs::retire_array_storage_proofs();
-            self.note_global_layout_change();
+            self.note_global_layout_change(extras);
             self.rare_mut(extras).prototype_lookup = PrototypeLookupState::Setup;
-            self.mark_element_fact(extras, ElementFacts::PROTOTYPE | ElementFacts::OBSERVED_VALUES);
+            self.mark_element_fact(
+                extras,
+                ElementFacts::PROTOTYPE | ElementFacts::OBSERVED_VALUES,
+            );
         }
     }
 
     pub(crate) fn prototype_lookup_ready(&self, extras: &ExtrasArena) -> bool {
-        self.rare(extras).is_some_and(|rare| rare.prototype_lookup == PrototypeLookupState::Ready)
+        self.rare(extras)
+            .is_some_and(|rare| rare.prototype_lookup == PrototypeLookupState::Ready)
     }
 
     pub(crate) fn prepare_prototype_lookup(&mut self, extras: &mut ExtrasArena) {
@@ -248,14 +267,19 @@ impl Object {
         self.set_aux(self.aux() & !crate::value_vec::CONSTANT_FORM);
     }
     #[inline(always)]
-    pub(crate) fn set_shape(&mut self, shape: u32, arena: &mut ValueArena) {
+    pub(crate) fn set_shape(
+        &mut self,
+        shape: u32,
+        arena: &mut ValueArena,
+        extras: &mut ExtrasArena,
+    ) {
         self.note_constant_write();
         arena.note_shape_transition(self.shape(), shape);
         if self.was_used_as_prototype(extras) {
             arena.note_prototype_shape_mutation();
         }
         self.note_prototype_layout_change(extras);
-        self.note_global_layout_change();
+        self.note_global_layout_change(extras);
         self.renumber_shape(shape);
     }
     #[quench_macros::test_visible]
@@ -291,7 +315,7 @@ impl Object {
         self.extras_mut(extras).element_facts |= bit;
     }
     #[inline]
-    pub(crate) fn is_frozen(&self) -> bool {
+    pub(crate) fn is_frozen(&self, extras: &ExtrasArena) -> bool {
         self.properties(extras).is_frozen()
     }
     /// The raw integrity write; `Mutation::set_integrity` notifies first.
@@ -308,14 +332,10 @@ impl Object {
         self.rare(extras)?.arguments_map.as_ref()
     }
     pub(crate) fn arguments_map_mut(&mut self, extras: &mut ExtrasArena) -> Option<&mut BitSet> {
-        self.rare_existing_mut(extras)?
-            .arguments_map
-            .as_mut()
+        self.rare_existing_mut(extras)?.arguments_map.as_mut()
     }
     pub(crate) fn window_depth(&self, extras: &ExtrasArena) -> Option<usize> {
-        self.rare(extras)?
-            .window_depth
-            .map(|depth| depth as usize)
+        self.rare(extras)?.window_depth.map(|depth| depth as usize)
     }
     pub fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
         if let Some(rare) = self.rare_existing_mut(extras) {
@@ -341,7 +361,7 @@ impl Object {
     /// (`mark_sparse_elements`, which every sparse write makes). Read from the header bits
     /// and one mask of the extras' element facts.
     #[inline(always)]
-    pub(crate) fn holds_ordinary_elements(&self) -> bool {
+    pub(crate) fn holds_ordinary_elements(&self, extras: &ExtrasArena) -> bool {
         self.meta() & VALUE_VEC_INTEGRITY_BITS == 0
             && !self.has_exotic_access()
             && !self.element_facts(extras).has(ElementFacts::NOT_ORDINARY)
@@ -351,10 +371,11 @@ impl Object {
         self.brand(extras) == ObjectBrand::Arguments
     }
     #[inline]
-    pub(crate) fn has_indexed_descriptors(&self) -> bool {
-        self.element_facts(extras).has(ElementFacts::INDEXED_DESCRIPTORS)
+    pub(crate) fn has_indexed_descriptors(&self, extras: &ExtrasArena) -> bool {
+        self.element_facts(extras)
+            .has(ElementFacts::INDEXED_DESCRIPTORS)
     }
-    pub(crate) fn mark_indexed_descriptors(&mut self) {
+    pub(crate) fn mark_indexed_descriptors(&mut self, extras: &mut ExtrasArena) {
         self.note_prototype_layout_change(extras);
         super::array_proofs::retire_array_storage_proofs();
         self.mark_element_fact(extras, ElementFacts::INDEXED_DESCRIPTORS);
@@ -362,26 +383,29 @@ impl Object {
     /// Whether the object ever held sparse elements (`mark_sparse_elements`).
     #[inline(always)]
     pub(crate) fn has_sparse_elements(&self) -> bool {
-        self.element_facts(extras).has(ElementFacts::SPARSE_ELEMENTS)
+        self.element_facts(extras)
+            .has(ElementFacts::SPARSE_ELEMENTS)
     }
-    pub(crate) fn mark_sparse_elements(&mut self) {
+    pub(crate) fn mark_sparse_elements(&mut self, extras: &mut ExtrasArena) {
         self.mark_element_fact(extras, ElementFacts::SPARSE_ELEMENTS);
     }
     pub(crate) fn has_length_descriptor(&self) -> bool {
-        self.element_facts(extras).has(ElementFacts::LENGTH_DESCRIPTOR)
+        self.element_facts(extras)
+            .has(ElementFacts::LENGTH_DESCRIPTOR)
     }
-    pub(crate) fn mark_length_descriptor(&mut self) {
+    pub(crate) fn mark_length_descriptor(&mut self, extras: &mut ExtrasArena) {
         self.mark_element_fact(extras, ElementFacts::LENGTH_DESCRIPTOR);
     }
     /// Whether the VM's descriptor table may hold an entry for this object: lookups of an
     /// object without one need not probe the table.
     #[inline(always)]
     pub(crate) fn has_side_descriptors(&self) -> bool {
-        self.element_facts(extras).has(ElementFacts::SIDE_DESCRIPTORS)
+        self.element_facts(extras)
+            .has(ElementFacts::SIDE_DESCRIPTORS)
     }
     /// A prototype's side descriptors can name keys its shape lacks, which retires the
     /// proofs (its subject's, `ChainCell`) that found them absent.
-    pub(crate) fn mark_side_descriptors(&mut self) {
+    pub(crate) fn mark_side_descriptors(&mut self, extras: &mut ExtrasArena) {
         self.note_prototype_layout_change(extras);
         self.mark_element_fact(extras, ElementFacts::SIDE_DESCRIPTORS);
     }
@@ -420,22 +444,30 @@ impl Object {
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
     pub(crate) fn module_bindings(&self, extras: &ExtrasArena) -> &[(Atom, ProgramId, u16)] {
-        self.rare(extras)
-            .map_or(&[], |rare| &rare.module_bindings)
+        self.rare(extras).map_or(&[], |rare| &rare.module_bindings)
     }
     #[quench_macros::test_visible]
-    pub(crate) fn set_module_bindings(&mut self, extras: &mut ExtrasArena, bindings: Vec<(Atom, ProgramId, u16)>) {
+    pub(crate) fn set_module_bindings(
+        &mut self,
+        extras: &mut ExtrasArena,
+        bindings: Vec<(Atom, ProgramId, u16)>,
+    ) {
         self.rare_mut(extras).module_bindings = bindings;
     }
     #[inline]
     pub(crate) fn deferred_module(&self, extras: &ExtrasArena) -> Option<&crate::ModuleSource> {
         self.rare(extras)?.deferred_module.as_ref()
     }
-    pub(crate) fn set_deferred_module(&mut self, extras: &mut ExtrasArena, module: Option<crate::ModuleSource>) {
+    pub(crate) fn set_deferred_module(
+        &mut self,
+        extras: &mut ExtrasArena,
+        module: Option<crate::ModuleSource>,
+    ) {
         self.rare_mut(extras).deferred_module = module;
     }
     pub(crate) fn allocated_extra_bytes(&self, extras: &ExtrasArena) -> usize {
-        self.extras(extras).map_or(0, |_| std::mem::size_of::<ExtrasRecord>())
+        self.extras(extras)
+            .map_or(0, |_| std::mem::size_of::<ExtrasRecord>())
             + self.rare(extras).map_or(0, RareExtras::allocated_bytes)
     }
 

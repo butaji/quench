@@ -158,7 +158,7 @@ impl JsString {
     }
 }
 
-fn write_object(writer: &mut Writer, object: &Object) -> SnapshotResult<()> {
+fn write_object(writer: &mut Writer, extras: &ExtrasArena, object: &Object) -> SnapshotResult<()> {
     writer.u32(object.meta());
     writer.u32(object.aux());
     match object.extras_id() {
@@ -178,7 +178,7 @@ fn write_object(writer: &mut Writer, object: &Object) -> SnapshotResult<()> {
             writer.u32(record.raw());
         }
     }
-    writer.values(&object.elements().values_cow());
+    writer.values(&object.elements(extras).values_cow());
     Ok(())
 }
 

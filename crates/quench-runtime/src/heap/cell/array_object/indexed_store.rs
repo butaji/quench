@@ -8,7 +8,11 @@ impl Object {
     /// and an object without extras that is no array has none yet (the shared empty backing).
     /// `array` is `is_array()`, a constant where the caller's type knows it (`ArrayObject`).
     #[inline(always)]
-    pub(crate) fn elements_where<'a>(&'a self, array: bool, extras: &'a ExtrasArena) -> &'a super::ArrayElements {
+    pub(crate) fn elements_where<'a>(
+        &'a self,
+        array: bool,
+        extras: &'a ExtrasArena,
+    ) -> &'a super::ArrayElements {
         debug_assert!(!(array && self.is_inline_array_elements()));
         match self.extras(extras) {
             Some(record) => &record.elements,
@@ -45,25 +49,29 @@ impl Object {
 
     /// The indexed store of any object (`elements_where`).
     #[inline(always)]
-    pub fn elements(&self) -> &super::ArrayElements {
-        self.elements_where(self.is_array())
+    pub fn elements<'a>(&'a self, extras: &'a ExtrasArena) -> &'a super::ArrayElements {
+        self.elements_where(self.is_array(), extras)
     }
 
     /// The indexed store for any change, its backing's included: what `announce_shrinking`
     /// retires goes first.
     #[inline(always)]
-    pub fn elements_mut(&mut self) -> &mut super::ArrayElements {
-        self.announce_shrinking();
-        self.elements_raw_mut_where(self.is_array())
+    pub fn elements_mut<'a>(
+        &'a mut self,
+        extras: &'a mut ExtrasArena,
+    ) -> &'a mut super::ArrayElements {
+        self.announce_shrinking(extras);
+        let array = self.is_array();
+        self.elements_raw_mut_where(array, extras)
     }
 
     /// What a change to an object's elements that a proof may not bound retires: the proofs
     /// that read a prototype's elements, and the running lane's array storage proofs. A change
     /// the staged `array_pop` makes in place announces itself here, as `elements_mut` does.
     #[inline(always)]
-    pub(crate) fn announce_shrinking(&self) {
+    pub(crate) fn announce_shrinking(&self, extras: &ExtrasArena) {
         // A prototype's elements answer index reads of the objects it is the prototype of.
-        self.note_prototype_elements_change();
+        self.note_prototype_elements_change(extras);
         super::array_proofs::retire_array_storage_proofs();
     }
 
@@ -87,23 +95,29 @@ impl Object {
 
     /// The index keys an object's dense elements leave out, where it has any.
     #[inline(always)]
-    pub(crate) fn sparse<'a>(&'a self, extras: &'a ExtrasArena) -> Option<&'a crate::heap::SparseElements> {
+    pub(crate) fn sparse<'a>(
+        &'a self,
+        extras: &'a ExtrasArena,
+    ) -> Option<&'a crate::heap::SparseElements> {
         self.rare(extras)?.sparse.as_deref()
     }
 
     /// `sparse` for a change, made present.
-    pub(crate) fn sparse_mut<'a>(&'a mut self, extras: &'a mut ExtrasArena) -> &'a mut crate::heap::SparseElements {
+    pub(crate) fn sparse_mut<'a>(
+        &'a mut self,
+        extras: &'a mut ExtrasArena,
+    ) -> &'a mut crate::heap::SparseElements {
         self.rare_mut(extras)
             .sparse
             .get_or_insert_with(Box::default)
     }
 
     /// Takes the sparse part away, leaving the object none.
-    pub(crate) fn take_sparse(&mut self, extras: &mut ExtrasArena) -> Option<crate::heap::SparseElements> {
-        let sparse = self
-            .rare_existing_mut(extras)?
-            .sparse
-            .take()?;
+    pub(crate) fn take_sparse(
+        &mut self,
+        extras: &mut ExtrasArena,
+    ) -> Option<crate::heap::SparseElements> {
+        let sparse = self.rare_existing_mut(extras)?.sparse.take()?;
         Some(*sparse)
     }
 
@@ -115,21 +129,22 @@ impl Object {
         array: bool,
         index: usize,
         value: Value,
+        extras: &mut ExtrasArena,
     ) -> bool {
         if array && self.is_inline_array_elements() {
             if self.try_store_inline_element(index, value) {
-                self.note_prototype_elements_change();
+                self.note_prototype_elements_change(extras);
                 return true;
             }
             return false;
         }
         if !self
-            .elements_raw_mut_where(array)
+            .elements_raw_mut_where(array, extras)
             .replace_in_place(index, value)
         {
             return false;
         }
-        self.note_prototype_elements_change();
+        self.note_prototype_elements_change(extras);
         true
     }
 }

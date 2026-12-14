@@ -3,8 +3,9 @@
 //! state a full collection leaves: every cell and record marked (old), nothing young or
 //! remembered, and pacing planned from the live count.
 
-use super::*;
+use super::cell::{read_rare_table, write_rare_table};
 use super::string_record::StringRecord;
+use super::*;
 use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
 
 impl Heap {
@@ -14,13 +15,14 @@ impl Heap {
             return Err(SnapshotError::unsupported("host contexts awaiting release"));
         }
         writer.arena_sections(self.side_arenas());
+        write_rare_table(writer, &self.extras_arena)?;
         writer.len(self.slots.len());
         for slot in self.slots.iter() {
             match &slot.cell {
                 None => writer.bool(false),
                 Some(cell) => {
                     writer.bool(true);
-                    cell.write_snapshot(writer)?;
+                    cell.write_snapshot(writer, &self.extras_arena)?;
                 }
             }
         }
@@ -34,17 +36,18 @@ impl Heap {
     /// The object, array, function and promise records, then the refusal of the families a
     /// snapshot cannot keep: suspended async functions, Wasm vectors and Wasm GC objects.
     fn write_object_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        let extras = &self.extras_arena;
         write_records(writer, &self.object_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         write_records(writer, &self.array_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         write_records(writer, &self.function_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         write_records(writer, &self.promise_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         if self.await_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("a suspended async function"));
@@ -61,17 +64,18 @@ impl Heap {
     /// The iterator, collection, environment, symbol and string records, in the order
     /// `read_record_spaces` reads them.
     fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
+        let extras = &self.extras_arena;
         write_records(writer, &self.iterator_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         write_records(writer, &self.collection_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         write_records(writer, &self.environment_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         write_records(writer, &self.symbol_records, |writer, record| {
-            record.write_snapshot(writer)
+            record.write_snapshot(writer, extras)
         })?;
         write_records(writer, &self.string_records, |writer, record| {
             record.write_snapshot(writer);
@@ -94,6 +98,7 @@ impl Heap {
         heap.set_memory_policy(policy);
         let sections = reader.read_arena_sections()?;
         heap.map_side_arenas(reader, sections)?;
+        read_rare_table(reader, &mut heap.extras_arena)?;
         let slots = reader.len()?;
         for index in 0..slots {
             Self::read_slot(&mut heap, reader, index)?;
@@ -197,7 +202,11 @@ impl Heap {
             EnvironmentRecord::read_snapshot,
         )?;
         read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
-        read_records(reader, &mut heap.string_records, StringRecord::read_snapshot)?;
+        read_records(
+            reader,
+            &mut heap.string_records,
+            StringRecord::read_snapshot,
+        )?;
         read_records(reader, &mut heap.small_strings, |reader| {
             Ok(small_strings::SmallParts::written(JsString::read_snapshot(
                 reader,
@@ -217,9 +226,10 @@ impl Heap {
         for prototype in prototypes {
             let watch = self.dependencies.watch();
             let subject = watch.subject().expect("a new watch names its subject");
-            self.prototype_object_mut(prototype)
-                .expect("a restored prototype")
-                .watch_as(watch);
+            let (object, extras) = self
+                .prototype_object_mut(prototype)
+                .expect("a restored prototype");
+            object.watch_as(extras, watch);
             known.push((prototype, subject));
         }
         self.prototypes = known;
@@ -227,33 +237,34 @@ impl Heap {
 
     /// Pushes the prototypes among the restored records, family by family.
     fn push_record_prototypes(&self, prototypes: &mut Vec<Value>) {
+        let extras = &self.extras_arena;
         self.object_records.for_each_live(|id, object| {
-            if object.was_used_as_prototype() {
+            if object.was_used_as_prototype(extras) {
                 prototypes.push(Value::direct_object(id));
             }
         });
         self.array_records.for_each_live(|id, array| {
-            if array.was_used_as_prototype() {
+            if array.was_used_as_prototype(extras) {
                 prototypes.push(Value::direct_array(id));
             }
         });
         self.function_records.for_each_live(|id, function| {
-            if function.object.was_used_as_prototype() {
+            if function.object.was_used_as_prototype(extras) {
                 prototypes.push(Value::direct_function(id));
             }
         });
         self.promise_records.for_each_live(|id, promise| {
-            if promise.object.was_used_as_prototype() {
+            if promise.object.was_used_as_prototype(extras) {
                 prototypes.push(Value::direct_promise(id));
             }
         });
         self.iterator_records.for_each_live(|id, iterator| {
-            if iterator.object.was_used_as_prototype() {
+            if iterator.object.was_used_as_prototype(extras) {
                 prototypes.push(Value::direct_iterator(id));
             }
         });
         self.collection_records.for_each_live(|id, collection| {
-            if collection.object.was_used_as_prototype() {
+            if collection.object.was_used_as_prototype(extras) {
                 prototypes.push(Value::direct_collection(id));
             }
         });
@@ -261,12 +272,13 @@ impl Heap {
 
     /// Pushes the prototypes among the restored legacy cells.
     fn push_cell_prototypes(&self, prototypes: &mut Vec<Value>) {
+        let extras = &self.extras_arena;
         for (index, slot) in self.slots.iter().enumerate() {
             if slot
                 .cell
                 .as_ref()
                 .and_then(Cell::object)
-                .is_some_and(Object::was_used_as_prototype)
+                .is_some_and(|object| object.was_used_as_prototype(extras))
             {
                 prototypes.push(Value::heap(index as u32));
             }
@@ -279,8 +291,9 @@ impl Heap {
     fn live_payload_bytes(&mut self) -> usize {
         let mut payload = 0;
         self.for_each_cell(|cell| payload += cell.payload_bytes());
-        self.array_records
-            .for_each_live(|_, array| payload += external::array_payload_bytes(array));
+        self.array_records.for_each_live(|_, array| {
+            payload += external::array_payload_bytes(array, &self.extras_arena)
+        });
         self.collection_records
             .for_each_live(|_, collection| payload += collection.payload_bytes());
         self.string_records

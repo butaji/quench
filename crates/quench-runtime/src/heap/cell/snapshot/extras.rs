@@ -8,7 +8,10 @@ use crate::bitset::{BitSet, words_contain, words_for};
 use crate::heap::extras_arena::ExtrasArena;
 
 /// The rare table: its slot count, each slot's rare fields in slot order, then the free slots.
-pub(super) fn write_rare_table(writer: &mut Writer, table: &ExtrasArena) -> SnapshotResult<()> {
+pub(in crate::heap) fn write_rare_table(
+    writer: &mut Writer,
+    table: &ExtrasArena,
+) -> SnapshotResult<()> {
     let slots = table.rare_slots();
     writer.len(slots.len());
     for rare in slots {
@@ -20,7 +23,10 @@ pub(super) fn write_rare_table(writer: &mut Writer, table: &ExtrasArena) -> Snap
 }
 
 /// Restores the rare table `write_rare_table` wrote, into the heap's `extras`.
-pub(super) fn read_rare_table(reader: &mut Reader<'_>, extras: &mut ExtrasArena) -> SnapshotResult<()> {
+pub(in crate::heap) fn read_rare_table(
+    reader: &mut Reader<'_>,
+    extras: &mut ExtrasArena,
+) -> SnapshotResult<()> {
     let count = reader.len()?;
     let slots = (0..count)
         .map(|_| read_rare_slot(reader))

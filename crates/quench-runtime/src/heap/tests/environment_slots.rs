@@ -1,7 +1,7 @@
 //! Heap and collector tests: environment slots.
 
-use crate::heap::mutation::Integrity;
 use super::*;
+use crate::heap::mutation::Integrity;
 
 /// A scope with no program, eval root, binding site, dynamic bindings or `with` objects.
 fn plain_scope() -> crate::heap::EnvironmentScopeRef {
@@ -162,9 +162,9 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
     let packed = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::NULL]);
     let arena = heap.alloc_object_with_properties(Value::NULL, 2, &[link, Value::number(0.5)]);
     let extras = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::UNDEFINED]);
-    heap.object_record_mut(extras)
+    heap.object_mutation(extras)
         .unwrap()
-        .mutation().set_integrity(Integrity::Extensible(false));
+        .set_integrity(Integrity::Extensible(false));
     let deleted = heap.alloc_object_with_properties(Value::NULL, 1, &[Value::DELETED]);
     assert!(heap.object(packed).unwrap().inline_properties().is_some());
     assert!(heap.object(arena).unwrap().inline_properties().is_none());

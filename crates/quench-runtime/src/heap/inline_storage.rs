@@ -1,5 +1,6 @@
 //! An object's inline property values leaving their payload word for the arena.
 use super::cell::Object;
+use super::extras_arena::ExtrasArena;
 use super::{Heap, ValueArena};
 use crate::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
@@ -12,11 +13,11 @@ impl Heap {
         let Some((data, properties, extras)) = self.object_and_arena_mut(object) else {
             return;
         };
-        let length = properties.len(data.properties());
-        let Some(values) = data.inline_properties().filter(|_| length > 0) else {
+        let length = properties.len(data.properties(extras));
+        let Some(values) = data.inline_properties(extras).filter(|_| length > 0) else {
             return;
         };
-        widen_inline_storage(data, properties, data.shape(), length, 0, values[0]);
+        widen_inline_storage(data, properties, extras, data.shape(), length, 0, values[0]);
     }
 
     #[cold]
@@ -24,8 +25,8 @@ impl Heap {
         let (data, properties, extras) = self
             .object_and_arena_mut(object)
             .expect("property owner is an object");
-        let length = properties.len(data.properties());
-        widen_inline_storage(data, properties, data.shape(), length, slot, value);
+        let length = properties.len(data.properties(extras));
+        widen_inline_storage(data, properties, extras, data.shape(), length, slot, value);
     }
 }
 
@@ -34,15 +35,20 @@ impl Heap {
 pub(super) fn widen_inline_storage(
     data: &mut Object,
     properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
     shape: u32,
     length: usize,
     slot: usize,
     value: Value,
 ) {
-    let mut values = data.inline_properties().expect("inline storage");
+    let mut values = data.inline_properties(extras).expect("inline storage");
     values[slot] = value;
     let moved = properties.with_values(shape, &values[..length]);
-    let previous =
-        data.replace_property_storage(moved, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], properties);
+    let previous = data.replace_property_storage(
+        moved,
+        [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+        properties,
+        extras,
+    );
     properties.release(previous);
 }

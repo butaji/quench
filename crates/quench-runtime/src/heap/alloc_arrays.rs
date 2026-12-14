@@ -52,7 +52,7 @@ impl Heap {
     #[inline(always)]
     pub(super) fn alloc_admitted_array(&mut self, object: ArrayObject, prototype: Value) -> Value {
         self.mark_prototype(prototype);
-        self.charge_array_payload(array_payload_bytes(&object));
+        self.charge_array_payload(array_payload_bytes(&object, &self.extras_arena));
         let Some(record_id) = self.array_records.bump_id(&mut self.allocated) else {
             panic!("array records exhausted: the array space holds 2^30 records");
         };
