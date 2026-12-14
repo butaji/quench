@@ -76,10 +76,7 @@ fn lane_takes_ahead_image(
 ) -> bool {
     !own.respecializes()
         && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-        && vm
-            .programs
-            .ahead_images(unsafe { (*cx).program }, code)
-            .is_some()
+        && vm.holds_ahead_image(unsafe { (*cx).program }, code)
 }
 
 /// Installs `function`'s ahead-image lane body at entry, claiming its prologue for the tier when none is held

@@ -264,9 +264,7 @@ impl Vm {
 
     /// Whether the run's program has a loaded AOT image, whose bodies its lane rebinds to.
     fn rebinds_ahead(&self, start: &LaneStart<'_>) -> bool {
-        self.programs
-            .ahead_images(start.program, start.code)
-            .is_some()
+        self.holds_ahead_image(start.program, start.code)
     }
 
     /// The backward jumps a run starts with before its Wasm function is credited an entry's loop

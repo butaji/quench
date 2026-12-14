@@ -58,9 +58,7 @@ pub(super) fn tier_prologue_resumed(
     // SAFETY: the activation just set the context to its own function's.
     let base = unsafe { (*cx).base };
     // SAFETY: the program's views outlive the lane run.
-    let own = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view);
+    let own = unsafe { own_view_in_lane(cx, function) };
     // A body warming between attempts has nothing to enter: the entry is counted and its first record runs.
     if let Some(own) = own
         && vm.programs.js_jit_lane_methods_enabled()
@@ -88,10 +86,7 @@ fn tier_prologue_entry(
     // A function of a program with a loaded AOT image enters the image's body at its first entry.
     if let Some(own) = own
         && vm.images_run_in_lane()
-        && vm
-            .programs
-            .ahead_images(unsafe { (*cx).program }, unsafe { &*(*cx).code })
-            .is_some()
+        && vm.holds_ahead_image(unsafe { (*cx).program }, unsafe { &*(*cx).code })
     {
         return image_prologue_entry(cx, r, view, function, own);
     }

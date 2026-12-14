@@ -1,5 +1,6 @@
 //! Read memo rows: the memoized read handlers and the lane handler table entries.
 
+use super::field_tier_rows::returning_kind;
 use super::native_calls::in_place_site;
 use super::*;
 use quench_runtime::staged::Concrete;
@@ -180,22 +181,13 @@ script_handler! {
         // keeps the general cached read.
         let cell_receiver = unsafe { single_field_base_in_lane(cx, r, i.b) }
             .is_some_and(|object| object.direct_object_index().is_none());
-        let handler: Option<LaneRow> = match field_site_tier_in_lane(unsafe { vm(cx) }, code, i) {
-            // A local base has no single-base kind (`is_single_field_base`).
-            tier if tier != FieldSiteTier::Nested && !is_single_field_base(i.b) => {
-                Some(field_return_row::<LEAF>(RETURNING_FIELD))
-            }
-            FieldSiteTier::Own | FieldSiteTier::Holder | FieldSiteTier::Inherited if cell_receiver => {
-                Some(field_return_row::<LEAF>(RETURNING_FIELD))
-            }
-            FieldSiteTier::Nested => Some(field_return_row::<LEAF>(RETURNING_FIELD_NESTED)),
-            FieldSiteTier::General => Some(field_return_row::<LEAF>(RETURNING_FIELD)),
-            FieldSiteTier::Getter => Some(field_return_row::<LEAF>(RETURNING_FIELD_GETTER)),
-            FieldSiteTier::Polymorphic => Some(field_return_row::<LEAF>(RETURNING_FIELD_POLYMORPHIC)),
-            FieldSiteTier::Holder => Some(field_return_row::<LEAF>(RETURNING_FIELD_HOLDER)),
-            FieldSiteTier::Inherited => Some(field_return_row::<LEAF>(RETURNING_FIELD_INHERITED)),
-            FieldSiteTier::Own => None,
-        };
+        // A local base has no single-base kind (`is_single_field_base`).
+        let kind = returning_kind(
+            field_site_tier_in_lane(unsafe { vm(cx) }, code, i),
+            is_single_field_base(i.b),
+            cell_receiver,
+        );
+        let handler: Option<LaneRow> = kind.map(|kind| field_return_row::<LEAF>(kind));
         if let Some(handler) = handler {
             requicken(cx, ip, handler, rewrite::Rule::Quicken);
         }

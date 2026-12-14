@@ -19,17 +19,8 @@ impl quench_runtime::staged::property::LocalFieldMiss for LaneLocalFieldMiss<'_>
     }
 
     #[inline]
-    fn site_tier(&self) -> quench_runtime::staged::property::LocalFieldTier {
-        use quench_runtime::staged::property::LocalFieldTier;
-        match self.tier {
-            FieldSiteTier::Own => LocalFieldTier::Own,
-            FieldSiteTier::Holder => LocalFieldTier::Holder,
-            FieldSiteTier::Inherited => LocalFieldTier::Inherited,
-            FieldSiteTier::Nested
-            | FieldSiteTier::General
-            | FieldSiteTier::Getter
-            | FieldSiteTier::Polymorphic => LocalFieldTier::Other,
-        }
+    fn site_tier(&self) -> FieldSiteTier {
+        self.tier
     }
 
     #[inline]
