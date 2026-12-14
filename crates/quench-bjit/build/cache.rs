@@ -244,25 +244,35 @@ impl History {
 /// the digest, as it was, and no shard's IR is emitted again.
 pub fn tokens(source: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(source.len());
-    let mut at = 0;
+    let (mut start, mut at) = (0, 0);
     while at < source.len() {
-        let rest = &source[at..];
-        let skipped = comment(rest).or_else(|| rest[0].is_ascii_whitespace().then_some(1));
-        if let Some(width) = skipped {
-            if out.last().is_some_and(|last| *last != b' ') {
-                out.push(b' ');
+        let skip = match source[at] {
+            b'/' => comment(&source[at..]),
+            b'"' | b'\'' | b'r' => {
+                at += literal(source, at).unwrap_or(1);
+                continue;
             }
+            byte => byte.is_ascii_whitespace().then_some(1),
+        };
+        if let Some(width) = skip {
+            append_run(&mut out, &source[start..at]);
             at += width;
-            continue;
+            start = at;
+        } else {
+            at += 1;
         }
-        let width = literal(source, at).unwrap_or(1);
-        out.extend_from_slice(&source[at..at + width]);
-        at += width;
     }
-    while out.last() == Some(&b' ') {
-        out.pop();
-    }
+    append_run(&mut out, &source[start..]);
     out
+}
+
+fn append_run(out: &mut Vec<u8>, run: &[u8]) {
+    if !run.is_empty() {
+        if !out.is_empty() {
+            out.push(b' ');
+        }
+        out.extend_from_slice(run);
+    }
 }
 
 /// The width of the comment `text` starts with: a line comment through its line, a block comment through its

@@ -64,39 +64,48 @@ fn checked_row(arch: Arch, row: &mut ObjectRow, counts: &mut Counts) -> TableRow
     }
 }
 
-/// The rows packed into the byte tables `library_source` writes, in order: the index, the names,
-/// the code and the relocations. Rows with the same code bytes share them.
-fn pack_rows(rows: &[(String, TableRow)]) -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
-    let (mut index, mut names, mut code, mut relocs) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+/// The code is already resident in the rows. Keep the unique slices in
+/// first-use order until the writer streams them to the linker input.
+#[derive(Default)]
+struct Packed<'a> {
+    index: Vec<u8>,
+    names: Vec<u8>,
+    code: Vec<&'a [u8]>,
+    relocs: Vec<u8>,
+}
+
+fn pack_rows(rows: &[(String, TableRow)]) -> Packed<'_> {
+    let mut packed = Packed::default();
+    let mut code_len = 0;
     let mut placed = std::collections::HashMap::new();
     for (name, row) in rows {
-        // Rows with the same code bytes share them.
         let start = *placed.entry(row.code.as_slice()).or_insert_with(|| {
-            code.extend_from_slice(&row.code);
-            code.len() - row.code.len()
+            let start = code_len;
+            packed.code.push(&row.code);
+            code_len += row.code.len();
+            start
         });
         let fields = [
-            names.len(),
+            packed.names.len(),
             name.len(),
             start,
             row.code.len(),
             row.hot_len,
-            relocs.len() / RELOC_ENTRY_BYTES,
+            packed.relocs.len() / RELOC_ENTRY_BYTES,
             row.relocs.len(),
         ];
         for field in fields {
             let value = u32::try_from(field).expect("a stencil table field past u32");
-            index.extend_from_slice(&value.to_le_bytes());
+            packed.index.extend_from_slice(&value.to_le_bytes());
         }
-        names.extend_from_slice(name.as_bytes());
+        packed.names.extend_from_slice(name.as_bytes());
         for &(offset, class, at, addend) in &row.relocs {
-            relocs.extend_from_slice(&offset.to_le_bytes());
-            relocs.extend_from_slice(&[class, at]);
-            relocs.extend_from_slice(&addend.to_le_bytes());
+            packed.relocs.extend_from_slice(&offset.to_le_bytes());
+            packed.relocs.extend_from_slice(&[class, at]);
+            packed.relocs.extend_from_slice(&addend.to_le_bytes());
         }
     }
-    (index, names, code, relocs)
+    packed
 }
 
 /// The static `RawLibrary` named `table`: what `checks` counted over its rows, and the rows as files of bytes in
@@ -109,17 +118,22 @@ pub(super) fn library_source(
     counts: Counts,
     rows: &[(String, TableRow)],
 ) -> String {
-    let (index, names, code, relocs) = pack_rows(rows);
-    let part = |what: &str, bytes: &[u8]| {
+    use std::io::{BufWriter, Write};
+    let packed = pack_rows(rows);
+    let part = |what: &str, chunks: &[&[u8]]| {
         let file = out.join(format!("stencils_{table}_{what}.bin"));
-        fs::write(&file, bytes).unwrap();
+        let mut writer = BufWriter::new(fs::File::create(&file).unwrap());
+        for chunk in chunks {
+            writer.write_all(chunk).unwrap();
+        }
+        writer.flush().unwrap();
         format!("{what}: include_bytes!({file:?})")
     };
     let parts = [
-        part("index", &index),
-        part("names", &names),
-        part("code", &code),
-        part("relocs", &relocs),
+        part("index", &[&packed.index]),
+        part("names", &[&packed.names]),
+        part("code", &packed.code),
+        part("relocs", &[&packed.relocs]),
     ]
     .join(", ");
     let Counts { framed, unchained } = counts;

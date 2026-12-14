@@ -13,10 +13,9 @@
 //! decode into runs ending in unconditional jumps, or does not re-encode, keeps its built bytes.
 
 use iced_x86::{
-    BlockEncoder, BlockEncoderOptions, Decoder, DecoderOptions, FlowControl, Instruction,
-    InstructionBlock, Mnemonic,
+    BlockEncoder, BlockEncoderOptions, BlockEncoderResult, Decoder, DecoderOptions, FlowControl,
+    Instruction, InstructionBlock, Mnemonic,
 };
-use std::{borrow::Cow, ops::Range};
 
 /// A relocation as `build.rs` reads it: (offset, class, hole index, addend).
 pub(crate) type Reloc = (u16, u8, u8, i32);
@@ -58,16 +57,18 @@ enum Flow {
     Branch(Option<u64>),
 }
 
-struct Op<'a> {
-    ip: u64,
-    bytes: Cow<'a, [u8]>,
+struct Op {
     /// The relocations inside this instruction, as offsets from its start.
     relocs: Vec<Reloc>,
     instr: Instruction,
     flow: Flow,
 }
 
-impl Op<'_> {
+pub(crate) fn continues(r: &Reloc) -> bool {
+    r.1 == SUCCESSOR && u32::from(r.2) == NEXT
+}
+
+impl Op {
     fn target(&self) -> Option<u64> {
         match self.flow {
             Flow::Jump(target) | Flow::Branch(target) => target,
@@ -76,11 +77,7 @@ impl Op<'_> {
     }
 
     fn is_continuation(&self) -> bool {
-        self.flow == Flow::Jump(None)
-            && self
-                .relocs
-                .iter()
-                .any(|r| r.1 == SUCCESSOR && u32::from(r.2) == NEXT)
+        self.flow == Flow::Jump(None) && self.relocs.iter().any(continues)
     }
 }
 
@@ -122,11 +119,19 @@ pub(crate) fn decode(code: &[u8]) -> Vec<Instruction> {
         .collect()
 }
 
-fn operations<'a>(
-    code: &'a [u8],
-    decoded: Vec<Instruction>,
-    relocs: &[Reloc],
-) -> Option<Vec<Op<'a>>> {
+/// A relocation fixes the instruction's bytes. One DeclareByte can hold
+/// all 15 bytes of any x86 instruction, keeping one encoder offset per op.
+fn fixed(ip: u64, bytes: &[u8]) -> Instruction {
+    let mut data = Instruction::with_declare_byte(bytes).expect("one x86 instruction");
+    data.set_ip(ip);
+    data
+}
+
+fn operations(code: &[u8], decoded: Vec<Instruction>, relocs: &[Reloc]) -> Option<Vec<Op>> {
+    // Object formats need not list relocations in instruction order.
+    let mut fields = relocs.to_vec();
+    fields.sort_by_key(|r| r.0);
+    let mut fields = fields.into_iter().peekable();
     let mut ops = Vec::with_capacity(decoded.len());
     for instr in decoded {
         if instr.is_invalid() {
@@ -134,17 +139,20 @@ fn operations<'a>(
         }
         let start = usize::try_from(instr.ip() - ORIGINAL_BASE).ok()?;
         let bytes = &code[start..start + instr.len()];
-        let inside: Vec<Reloc> = relocs
-            .iter()
-            .filter(|r| (start..start + bytes.len()).contains(&(r.0 as usize)))
-            .map(|r| (r.0 - start as u16, r.1, r.2, r.3))
-            .collect();
+        let mut inside = Vec::new();
+        while let Some((offset, class, index, addend)) =
+            fields.next_if(|r| usize::from(r.0) < start + bytes.len())
+        {
+            inside.push((offset - start as u16, class, index, addend));
+        }
         let flow = flow_of(&instr, bytes, !inside.is_empty())?;
         ops.push(Op {
-            ip: instr.ip(),
-            bytes: Cow::Borrowed(bytes),
+            instr: if inside.is_empty() {
+                instr
+            } else {
+                fixed(instr.ip(), bytes)
+            },
             relocs: inside,
-            instr,
             flow,
         });
     }
@@ -163,241 +171,162 @@ fn trampoline_hole(ops: &[Op], at: usize) -> Option<(u8, i32)> {
 }
 
 /// `op`'s branch, going through `hole` itself.
-fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op<'static> {
-    let (bytes, flow) = match op.flow {
+fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op {
+    let bytes: &[u8] = match op.flow {
         Flow::Branch(_) => {
-            let condition = if op.bytes[0] == JCC_ESCAPE {
-                op.bytes[1]
-            } else {
-                op.bytes[0]
-            } & CONDITION_MASK;
-            (
-                vec![JCC_ESCAPE, JCC_NEAR_BASE | condition, 0, 0, 0, 0],
-                Flow::Branch(None),
-            )
+            // iced orders conditions by the low nibble of the Jcc opcode.
+            let condition = op.instr.condition_code() as u8 - iced_x86::ConditionCode::o as u8;
+            &[JCC_ESCAPE, JCC_NEAR_BASE | condition, 0, 0, 0, 0]
         }
-        _ => (vec![JMP_REL32, 0, 0, 0, 0], Flow::Jump(None)),
+        _ => &[JMP_REL32, 0, 0, 0, 0],
     };
     let field = u16::try_from(bytes.len() - REL32_BYTES).expect("a short instruction");
     Op {
-        ip: op.ip,
+        instr: fixed(op.instr.ip(), bytes),
         relocs: vec![(field, SUCCESSOR, index, addend)],
-        bytes: Cow::Owned(bytes),
-        flow,
-        instr: op.instr,
+        flow: hole_flow(bytes),
     }
 }
 
 /// Folds each trampoline into the branches that reach it, and drops the ones nothing reaches.
 fn fold_trampolines(ops: &mut Vec<Op>) {
     let holes: Vec<(u64, (u8, i32))> = (0..ops.len())
-        .filter_map(|at| Some((ops[at].ip, trampoline_hole(ops, at)?)))
+        .filter_map(|at| Some((ops[at].instr.ip(), trampoline_hole(ops, at)?)))
         .collect();
-    for op in ops.iter_mut() {
-        let hole = op
-            .target()
-            .and_then(|target| holes.iter().find(|(ip, _)| *ip == target));
-        if let Some((_, hole)) = hole {
-            *op = through_hole(op, *hole);
+    if holes.is_empty() {
+        return;
+    }
+    // Every edge into a trampoline is direct. After redirecting those
+    // edges it is unreachable, since the preceding op is itself a jump.
+    let find = |ip| holes.binary_search_by_key(&ip, |h| h.0).ok();
+    ops.retain_mut(|op| {
+        if let Some(at) = op.target().and_then(find) {
+            *op = through_hole(op, holes[at].1);
         }
-    }
-    let reached: Vec<u64> = ops.iter().filter_map(Op::target).collect();
-    ops.retain(|op| !holes.iter().any(|(ip, _)| *ip == op.ip) || reached.contains(&op.ip));
+        find(op.instr.ip()).is_none()
+    });
 }
 
-/// The runs of instructions that end in an unconditional jump, as ranges of `ops`; `None` where
-/// the code does not end in one (it would fall off its end).
-fn runs(ops: &[Op]) -> Option<Vec<Range<usize>>> {
-    let mut runs = Vec::new();
+/// Each run ends at an unconditional jump. Only the entry run and the
+/// unique continuation run stay hot. Both groups retain their original order.
+fn placement(ops: &[Op]) -> Option<[Vec<usize>; 2]> {
+    let (mut hot, mut cold) = (Vec::new(), Vec::new());
     let mut start = 0;
-    for at in (0..ops.len()).filter(|at| matches!(ops[*at].flow, Flow::Jump(_))) {
-        runs.push(start..at + 1);
-        start = at + 1;
-    }
-    (start == ops.len() && !runs.is_empty()).then_some(runs)
-}
-
-/// The hot and cold instruction indexes: the entry run and the run ending in `jmp HOLE_NEXT`
-/// (the only one), then the rest in address order.
-fn placement(ops: &[Op], runs: &[Range<usize>]) -> Option<[Vec<usize>; 2]> {
-    let mut continuing = (0..runs.len()).filter(|&k| ops[runs[k].end - 1].is_continuation());
-    let next = continuing.next().filter(|_| continuing.next().is_none())?;
-    let hot_runs: Vec<usize> = if next == 0 { vec![0] } else { vec![0, next] };
-    let flatten = |hot: bool| -> Vec<usize> {
-        (0..runs.len())
-            .filter(|k| hot_runs.contains(k) == hot)
-            .flat_map(|k| runs[k].clone())
-            .collect()
-    };
-    Some([flatten(true), flatten(false)])
-}
-
-/// One encoded part: where it starts in the row's code, its bytes, and where each of its
-/// instructions (`ops[k]` for `k` in `ops`) starts in them.
-struct Region {
-    start: usize,
-    ops: Vec<usize>,
-    bytes: Vec<u8>,
-    offsets: Vec<u32>,
-    first: Vec<usize>,
-}
-
-/// The encoder's instructions for `indexes`: a hole instruction as its bytes (one `db` each, only
-/// the first carrying the address a branch names), and where each op's instructions start.
-fn instructions(ops: &[Op], indexes: &[usize]) -> (Vec<Instruction>, Vec<usize>) {
-    let (mut list, mut first) = (Vec::new(), Vec::new());
-    for &k in indexes {
-        first.push(list.len());
-        if ops[k].relocs.is_empty() {
-            list.push(ops[k].instr);
+    let mut continuing = false;
+    for (at, op) in ops.iter().enumerate() {
+        if !matches!(op.flow, Flow::Jump(_)) {
             continue;
         }
-        for (n, byte) in ops[k].bytes.iter().enumerate() {
-            let mut data = Instruction::with_declare_byte_1(*byte);
-            data.set_ip(if n == 0 { ops[k].ip } else { 0 });
-            list.push(data);
+        let next = op.is_continuation();
+        if continuing && next {
+            return None;
         }
+        continuing |= next;
+        if start == 0 || next {
+            hot.extend(start..=at);
+        } else {
+            cold.extend(start..=at);
+        }
+        start = at + 1;
     }
-    (list, first)
+    (continuing && start == ops.len()).then_some([hot, cold])
 }
 
-fn encode(ops: &[Op], placement: [Vec<usize>; 2]) -> Option<Vec<Region>> {
-    let parts: Vec<(Vec<usize>, Vec<Instruction>, Vec<usize>)> = placement
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .map(|p| {
-            let (list, first) = instructions(ops, &p);
-            (p, list, first)
-        })
-        .collect();
-    let blocks: Vec<InstructionBlock> = parts
+fn encode(ops: &[Op], placement: &[Vec<usize>; 2]) -> Option<Vec<BlockEncoderResult>> {
+    let parts = placement
+        .each_ref()
+        .map(|indexes| indexes.iter().map(|&k| ops[k].instr).collect::<Vec<_>>());
+    let blocks = parts
         .iter()
         .zip([HOT_BASE, COLD_BASE])
-        .map(|((_, list, _), base)| InstructionBlock::new(list, base))
-        .collect();
-    let results = BlockEncoder::encode_slice(
+        .filter(|(list, _)| !list.is_empty())
+        .map(|(list, base)| InstructionBlock::new(list, base))
+        .collect::<Vec<_>>();
+    BlockEncoder::encode_slice(
         BITNESS,
         &blocks,
         BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS,
     )
-    .ok()?;
-    let mut start = 0;
-    let mut regions = Vec::new();
-    for ((indexes, _, first), result) in parts.into_iter().zip(results) {
-        regions.push(Region {
-            start,
-            ops: indexes,
-            offsets: result.new_instruction_offsets,
-            first,
-            bytes: result.code_buffer,
-        });
-        start += regions.last()?.bytes.len();
-    }
-    Some(regions)
+    .ok()
 }
 
-/// The encoded row: addresses of every op in the new code, and which part holds it.
-struct Placed<'a> {
-    ops: &'a [Op<'a>],
-    address: Vec<usize>,
-    region_of: Vec<usize>,
-    code: Vec<u8>,
-}
-
-impl<'a> Placed<'a> {
-    fn new(ops: &'a [Op<'a>], regions: &[Region]) -> Option<Self> {
-        let mut placed = Placed {
-            ops,
-            address: vec![0; ops.len()],
-            region_of: vec![0; ops.len()],
-            code: regions
-                .iter()
-                .flat_map(|r| r.bytes.iter().copied())
-                .collect(),
+impl Layout {
+    /// Move existing fields with the instruction. Branches crossing the hot
+    /// boundary need a LOCAL relocation because the stitcher separates the parts.
+    fn relocate(&mut self, ops: &[Op], address: &[usize], k: usize, end: usize) -> Option<()> {
+        let start = address[k];
+        for &(offset, class, index, addend) in &ops[k].relocs {
+            let field = u16::try_from(start + usize::from(offset)).ok()?;
+            self.relocs.push((field, class, index, addend));
+        }
+        let Some(target) = ops[k].target() else {
+            return Some(());
         };
-        for (n, region) in regions.iter().enumerate() {
-            for (k, &op) in region.ops.iter().enumerate() {
-                let offset = region.offsets[region.first[k]];
-                placed.address[op] = region.start
-                    + usize::try_from(offset)
-                        .ok()
-                        .filter(|_| offset != u32::MAX)?;
-                placed.region_of[op] = n;
+        let to = address[ops.binary_search_by_key(&target, |op| op.instr.ip()).ok()?];
+        if (start < self.hot_len) != (to < self.hot_len) {
+            if hole_flow(&self.code[start..end]) == Flow::Plain {
+                return None;
             }
+            let field = end - REL32_BYTES;
+            self.code[field..end].fill(0);
+            self.relocs.push((
+                u16::try_from(field).ok()?,
+                SUCCESSOR,
+                LOCAL,
+                i32::try_from(to).ok()?,
+            ));
         }
-        Some(placed)
-    }
-
-    /// The relocations of `ops[k]`, which spans `start..end` of the new code: a hole
-    /// instruction's own, moved; a branch into the other part gets a `LOCAL` one.
-    fn relocs_of(&self, k: usize, start: usize, end: usize) -> Option<Vec<Reloc>> {
-        let op = &self.ops[k];
-        if !op.relocs.is_empty() {
-            return op
-                .relocs
-                .iter()
-                .map(|r| Some((u16::try_from(start + r.0 as usize).ok()?, r.1, r.2, r.3)))
-                .collect();
-        }
-        let Some(target) = op.target() else {
-            return Some(Vec::new());
-        };
-        let target = self.ops.binary_search_by_key(&target, |o| o.ip).ok()?;
-        if self.region_of[target] == self.region_of[k] {
-            return Some(Vec::new());
-        }
-        if hole_flow(&self.code[start..end]) == Flow::Plain {
-            return None;
-        }
-        Some(vec![(
-            u16::try_from(end - REL32_BYTES).ok()?,
-            SUCCESSOR,
-            LOCAL,
-            i32::try_from(self.address[target]).ok()?,
-        )])
+        Some(())
     }
 }
 
-/// The new code and relocations of the encoded parts, once the hot part ends in `jmp HOLE_NEXT`.
-fn assemble(ops: &[Op], regions: &[Region]) -> Option<Layout> {
-    let placed = Placed::new(ops, regions)?;
-    let mut relocs = Vec::new();
-    for region in regions {
-        for (j, &k) in region.ops.iter().enumerate() {
-            let end = region
-                .ops
-                .get(j + 1)
-                .map_or(region.start + region.bytes.len(), |&next| {
-                    placed.address[next]
-                });
-            relocs.extend(placed.relocs_of(k, placed.address[k], end)?);
+/// Encoder offsets correspond one-to-one to the ops of each part. Reject
+/// rewritten instruction sequences for which iced returns no unique offset.
+fn assemble(ops: &[Op], parts: [Vec<usize>; 2]) -> Option<Layout> {
+    let blocks = encode(ops, &parts)?;
+    let hot_len = blocks.first()?.code_buffer.len();
+    let mut address = vec![0; ops.len()];
+    let mut code = Vec::new();
+    for (indexes, block) in parts.iter().zip(blocks) {
+        for (&k, offset) in indexes.iter().zip(block.new_instruction_offsets) {
+            if offset == u32::MAX {
+                return None;
+            }
+            address[k] = code.len() + usize::try_from(offset).ok()?;
+        }
+        if code.is_empty() {
+            code = block.code_buffer;
+        } else {
+            code.extend(block.code_buffer);
         }
     }
-    relocs.sort_unstable();
-    let hot_len = regions[0].bytes.len();
-    let continues = relocs.iter().any(|r| {
-        r.1 == SUCCESSOR && u32::from(r.2) == NEXT && r.0 as usize + REL32_BYTES == hot_len
-    });
-    // The encoder pre-filled each widened branch's displacement; its `LOCAL` relocation owns the field.
-    let mut code = placed.code;
-    for at in relocs.iter().filter(|r| r.2 == LOCAL).map(|r| r.0 as usize) {
-        code[at..at + REL32_BYTES].fill(0);
-    }
-    continues.then_some(Layout {
+    let mut layout = Layout {
         code,
-        relocs,
         hot_len,
-    })
+        relocs: Vec::new(),
+    };
+    let mut end = layout.code.len();
+    for k in parts.into_iter().flatten().rev() {
+        layout.relocate(ops, &address, k, end)?;
+        end = address[k];
+    }
+    layout.relocs.sort_unstable();
+    let ends_in_next = layout
+        .relocs
+        .iter()
+        .any(|r| continues(r) && usize::from(r.0) + REL32_BYTES == hot_len);
+    ends_in_next.then_some(layout)
 }
 
 /// The row with its cold exits folded and its code laid out hot part then cold part, or `None`
 /// where it is not of the shape this handles (it then keeps its built bytes).
 pub(crate) fn reorder(code: &[u8], decoded: Vec<Instruction>, relocs: &[Reloc]) -> Option<Layout> {
+    if !relocs.iter().any(continues) {
+        return None;
+    }
     let mut ops = operations(code, decoded, relocs)?;
     fold_trampolines(&mut ops);
-    let run_list = runs(&ops)?;
-    let parts = placement(&ops, &run_list)?;
-    assemble(&ops, &encode(&ops, parts)?)
+    assemble(&ops, placement(&ops)?)
 }
 
 #[cfg(test)]
@@ -420,6 +349,16 @@ mod tests {
 
     fn successor(offset: u16, hole: u8) -> Reloc {
         (offset, SUCCESSOR, hole, REL32_ADDEND)
+    }
+
+    #[test]
+    fn each_short_condition_folds_with_unsorted_relocations() {
+        for condition in 0..=CONDITION_MASK {
+            let code = [&[0x70 | condition, 5][..], &HOLE_JMP, &HOLE_JMP].concat();
+            let layout = reorder(&code, &[successor(8, EXIT0), successor(3, 0)]).unwrap();
+            assert_eq!(&layout.code[..2], &[JCC_ESCAPE, JCC_NEAR_BASE | condition]);
+            assert_eq!(layout.relocs, [successor(2, EXIT0), successor(7, 0)]);
+        }
     }
 
     /// `jne L; nop; jmp NEXT; L: jmp EXIT` becomes `jne EXIT; nop; jmp NEXT`: no cold part.
