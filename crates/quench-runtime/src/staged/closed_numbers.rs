@@ -90,6 +90,21 @@ pub fn optional_present<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     m.raw_compare_imm(Staged::WITNESS, Relation::SignedGreaterEqual, word, i64::from(i32::MIN))
 }
 
+/// The int32-or-absent word split into its int32 (its low half, which an absent word holds as 0) and the flag that
+/// it holds an int32. The flag is read first, so the word is still whole where it is tested.
+pub fn optional_int<M: MachineScalar>(m: &mut M, word: M::Word) -> (M::Word, M::Word) {
+    let present = optional_present(m, word);
+    let int32 = m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
+    (int32, present)
+}
+
+/// The truthiness of an int32-or-absent word as a flag that is nonzero where its int32 is: both absent words have a
+/// low half of 0, so ToBoolean reads them as `false`.
+pub fn optional_truthy<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
+    let int32 = m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
+    m.raw_compare_imm(Staged::WITNESS, Relation::NotEqual, int32, 0)
+}
+
 /// An int32-or-absent word as the Number it reads as: its int32, or NaN for `undefined` (and for `null` where an
 /// operator that reads `null` as NaN never sees one, `ops::numeric`).
 pub fn optional_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
