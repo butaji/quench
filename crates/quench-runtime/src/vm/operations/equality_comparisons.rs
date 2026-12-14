@@ -95,7 +95,7 @@ impl Vm {
         left: Value,
         right: Value,
     ) -> Option<bool> {
-        if self.atom.meta_hooks.atoms.is_some()
+        if self.meta_hook_installed(crate::vm::MetaHook::Eq)
             && left != right
             && self.has_eq_meta_hook(left, right)
         {

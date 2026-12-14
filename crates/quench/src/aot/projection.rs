@@ -17,6 +17,8 @@ mod homes;
 mod module;
 #[path = "projection/objects.rs"]
 mod objects;
+#[path = "projection/residual_report.rs"]
+mod residual_report;
 #[path = "projection/statics.rs"]
 mod statics;
 #[path = "projection/tier.rs"]
@@ -67,7 +69,7 @@ pub(super) fn compile(
     match built {
         Ok(object) => {
             super::image_link::link_object(&object, output, work)?;
-            report["residual"] = json!({"status": "image"});
+            report["residual"] = json!({"status": "image", "compiled": residual_report::of(object.residual())});
             report["engine_linked"] = json!(false);
             Ok(true)
         }

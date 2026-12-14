@@ -128,7 +128,7 @@ pub(crate) mod exact_int;
 pub use exact_int::number_text::float_text as exact_float_text;
 pub mod meta_hooks;
 mod multi_return;
-pub use meta_hooks::{META_HOOK_COUNT, MetaHook};
+pub use meta_hooks::{HookSet, META_HOOK_COUNT, MetaHook};
 pub mod call_arguments;
 pub mod call_printer;
 pub mod inplace;

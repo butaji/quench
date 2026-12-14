@@ -58,7 +58,7 @@ pub fn executable_link_args(ordered: bool) -> Vec<String> {
     if ordered
         && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
         && order.is_file()
-        && on_path(ORDERING_LINKER)
+        && enable_ordering_linker(&mut arguments)
     {
         arguments.push("-fuse-ld=lld".into());
         // The order's names carry no crate hashes: the linker driver resolves them (`tools/ordered-ld/cc`).
@@ -75,6 +75,39 @@ pub fn link_binaries(ordered: bool) -> Vec<String> {
         println!("cargo::rustc-link-arg-bins={argument}");
     }
     arguments
+}
+
+/// rustc also ships LLD for native GNU/Linux links. Pass the same search
+/// directory to standalone image links, which run the C driver without rustc.
+fn enable_ordering_linker(arguments: &mut Vec<String>) -> bool {
+    if on_path(ORDERING_LINKER) {
+        return true;
+    }
+    let Some(directory) = bundled_linker_directory() else {
+        return false;
+    };
+    arguments.push(format!("-B{}", directory.display()));
+    true
+}
+
+fn bundled_linker_directory() -> Option<std::path::PathBuf> {
+    let target = env::var("TARGET").ok()?;
+    if target != "x86_64-unknown-linux-gnu" || target != env::var("HOST").ok()? {
+        return None;
+    }
+    let output = std::process::Command::new(env::var_os("RUSTC")?)
+        .args(["--print", "target-libdir"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let lib = std::str::from_utf8(&output.stdout).ok()?.trim();
+    let directory = Path::new(lib).parent()?.join("bin/gcc-ld");
+    directory
+        .join(ORDERING_LINKER)
+        .is_file()
+        .then_some(directory)
 }
 
 fn on_path(program: &str) -> bool {
