@@ -186,7 +186,7 @@ impl Vm {
         self.field.keyed_adds.clear();
         self.field.add_chains.clear();
         self.field.megamorphic.clear();
-        self.field.stubs.clear();
+        self.specializations().borrow_mut().flush_field_stubs();
         self.field.holder_hints.clear();
     }
 

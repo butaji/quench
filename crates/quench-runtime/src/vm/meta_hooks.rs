@@ -254,7 +254,6 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn clear_meta_assumptions(&mut self, dependency: quench_rows::Dep) {
-        self.invalidate_site_caches();
         self.proof.symbol_load.clear();
         self.retire_dependency(dependency);
     }

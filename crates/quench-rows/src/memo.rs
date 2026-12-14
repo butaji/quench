@@ -133,6 +133,13 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
         self.entries.remove(&key).map(Entry::into_residual)
     }
 
+    /// Removes every entry and returns them, so the caller frees their frames (`Dependencies::release`) when no change
+    /// retired them.
+    pub fn drain(&mut self) -> Vec<Entry<Live, R>> {
+        self.frames.clear();
+        self.entries.drain().map(|(_, entry)| entry).collect()
+    }
+
     /// Removes the live entry of `key` and returns it, so the caller frees its frame (`Dependencies::release`) when no
     /// change retired it: a key's entry is replaced by removing it, then inserting the new one.
     pub fn remove(&mut self, key: &K) -> Option<Entry<Live, R>> {

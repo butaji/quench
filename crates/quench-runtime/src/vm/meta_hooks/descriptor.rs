@@ -53,14 +53,14 @@ impl Vm {
     pub(crate) fn set_string_prototype(&mut self, descriptor: Value) {
         self.proto.string_meta = descriptor;
         self.proto.string = self.primitive_meta_prototype(descriptor);
-        self.invalidate_field_caches();
+        self.retire_dependency(super::super::specializations::META_HOOKS);
     }
 
     /// `set_string_prototype` for number primitives.
     pub(crate) fn set_number_prototype(&mut self, descriptor: Value) {
         self.proto.number_meta = descriptor;
         self.proto.number = self.primitive_meta_prototype(descriptor);
-        self.invalidate_field_caches();
+        self.retire_dependency(super::super::specializations::META_HOOKS);
     }
 
     /// The prototype a primitive metatable `descriptor` gives its primitives: its `__index`

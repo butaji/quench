@@ -17,7 +17,7 @@ pub(super) struct ShapeKeys {
 }
 
 /// The per-shape key memo, by shape id. It is not bounded: an entry holds for the shape's life,
-/// and only compaction or `invalidate_field_caches` clears the table.
+/// and only compaction or `retire_dependency` clears the table.
 #[derive(Default)]
 pub(super) struct ShapeKeyTable {
     entries: Vec<Option<ShapeKeys>>,
@@ -155,7 +155,7 @@ impl Vm {
 
     /// The own enumerable string keys of `object` as atoms, in OrdinaryOwnPropertyKeys order,
     /// memoized per shape (`enumerable_key_table`). Shapes never change, so an entry holds for
-    /// the shape's life; compaction and `invalidate_field_caches` clear the table. `None` for
+    /// the shape's life; compaction and `retire_dependency` clear the table. `None` for
     /// every object `shape_enumerable_slots` declines (Proxy, array, typed array, String
     /// wrapper, module namespace, side descriptors, dictionary shapes), which keep the general path.
     pub(crate) fn own_enumerable_keys_cached(

@@ -5,7 +5,8 @@
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
 use crate::vm::engine_types::{LaneRow, LoopRegion};
-use crate::vm::Vm;
+use crate::vm::field_stubs::FieldStubs;
+use crate::vm::{Atom, FieldCache, Vm};
 use quench_rows::admission::{Admission, CodeBudget};
 use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, publish};
 use quench_rows::memo::{Key, Memo};
@@ -23,6 +24,12 @@ pub const OPERAND_FEEDBACK: Dep = Dep::global(Global::OperandFeedback);
 pub(in crate::vm) const META_HOOKS: Dep = Dep::global(Global::MetaHooks);
 /// A prototype changed after a lookup retained nil under a metatable (`Global::PrototypeAfterNil`).
 pub(in crate::vm) const PROTOTYPE_AFTER_NIL: Dep = Dep::global(Global::PrototypeAfterNil);
+/// The shape ids were renumbered by compaction (`Global::ShapeTable`).
+pub(in crate::vm) const SHAPE_TABLE: Dep = Dep::global(Global::ShapeTable);
+/// An object's property descriptors changed in place (`Global::ObjectDescriptors`).
+pub(in crate::vm) const OBJECT_DESCRIPTORS: Dep = Dep::global(Global::ObjectDescriptors);
+/// An object's prototype or module links changed in place (`Global::PrototypeLinks`).
+pub(in crate::vm) const PROTOTYPE_LINKS: Dep = Dep::global(Global::PrototypeLinks);
 /// The program-wide assumptions every store site's fact rests on besides its shape: a store's field hint answers to them.
 const META_ASSUMPTIONS: [Dep; 2] = [META_HOOKS, PROTOTYPE_AFTER_NIL];
 
@@ -56,6 +63,9 @@ pub struct Specializations {
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
     /// operand feedback, so a retired feedback misses.
     regions: Memo<Key, Rc<LoopRegion>>,
+    /// The megamorphic read stub cache (`field_stubs`): copies of site entries by receiver shape and name, each
+    /// resting on its receiver's shape in the registry, so a retirement of the shape evicts it.
+    pub(in crate::vm) stubs: FieldStubs,
 }
 
 /// What `Specializations::retire` retired: the frames the registry invalidated, and the sites whose facts they held.
@@ -123,8 +133,19 @@ impl Specializations {
         code_readers::retire_codes(codes);
         self.installed.follow(&affected);
         self.regions.follow(&affected);
+        registry(|registry| self.stubs.retire(registry, &affected));
         let sites = self.facts.follow(&affected).into_iter().map(|(site, _)| site).collect();
         Retired { affected, sites }
+    }
+
+    /// Records `entry` as the stub answer of reads of `atom` (`FieldStubs::insert`), enrolled on its receiver's shape.
+    pub(in crate::vm) fn record_field_stub(&mut self, atom: Atom, entry: FieldCache) {
+        registry(|registry| self.stubs.insert(registry, atom, entry));
+    }
+
+    /// Drops every stub, for a program reset that replaces the sites the stubs were recorded at.
+    pub(in crate::vm) fn flush_field_stubs(&mut self) {
+        registry(|registry| self.stubs.flush(registry));
     }
 
     /// The key of the loop headed at `header` in `function`: its kernel over the function's call, resting on the
@@ -173,12 +194,15 @@ fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec
 }
 
 impl Vm {
-    /// Retires what rests on `dependency` (`Specializations::retire`), then resets each retired store site's record to
-    /// a generic field hint, so it requickens generic on its next run. A site names a function and no program, so the
-    /// record is reset in every program's view of that function (`ProgramStore::reset_field_hint`): a generic hint is
-    /// always sound, so the extra resets cost speed only.
-    pub(in crate::vm) fn retire_dependency(&self, dependency: Dep) {
+    /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`), clears the per-site
+    /// and shape-derived caches and the method caches, then resets each retired store site's record to a generic field
+    /// hint, so it requickens generic on its next run. A site names a function and no program, so the record is reset
+    /// in every program's view of that function (`ProgramStore::reset_field_hint`): a generic hint is always sound, so
+    /// the extra resets cost speed only.
+    pub(in crate::vm) fn retire_dependency(&mut self, dependency: Dep) {
         let retired = self.specializations().borrow_mut().retire(&Change { dependency });
+        self.clear_retired_caches();
+        self.invalidate_method_caches();
         for site in retired.sites {
             if let Site::Instr(Instr { function, pc }) = site {
                 self.programs.reset_field_hint(function.0, pc);
