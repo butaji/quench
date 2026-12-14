@@ -8,20 +8,32 @@ use quench_runtime::staged::numeric::RelationValueOperation;
 mod operator_forms;
 pub(crate) use operator_forms::*;
 
+/// The int32 flag a returning constant-right `Binary` of `operator` is keyed by (`returning_operator_row`). An
+/// int32 constant changes its code only where the operation is integral (`numeric::by_facts`), which float
+/// division is not, so its rows with and without one are one instance.
+pub(crate) const fn operator_int32_key(operator: u8, int32: bool) -> bool {
+    int32 && operator as u32 != quench_runtime::vm::operations::BINARY_OP_FLOAT_DIV
+}
+
+/// The miss of a returning constant-right `Binary` of `operator` at leaf form `leaf` (`operator_return_code`).
+const fn operator_miss(operator: u8, leaf: u8) -> LaneRow {
+    protocol_miss(operator_return_code(operator, leaf))
+}
+
 script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
-    /// value) on a register and a constant, at leaf form `LEAF`, whose RETURN parameter is `MISS`
-    /// (`protocol_misses::operator_return_code`). The operator is static, so the row builds the staged
-    /// `Binary` operation directly (`numeric::int32_binary_operation` where the record's constant is an
+    /// value) on a register and a constant, at leaf form `LEAF` (`operator_leaf_key`), whose RETURN
+    /// parameter is `operator_return_code(OPERATOR, LEAF)` (`operator_miss`). The operator is static, so the
+    /// row builds the staged `Binary` operation directly (`numeric::int32_binary_operation` where the record's constant is an
     /// int32 `INT32`, else `numeric::binary_operation`): the left operand is the record's register, the
     /// right one its constant, which the record's immediate (the operator field) no longer holds, so the
     /// frame's reads answer it from the record's own constant word. It runs over the frame `returning_row`
     /// runs over, and completes the activation with its value. Any other step, and a record whose flags
     /// are not exactly the return, takes the record's protocol miss (`protocol_miss`), which completes the
     /// value itself.
-    pub(crate) fn returning_operator_row<OP: u16, OPERATOR: u8, LEAF: u8, INT32: bool, MISS: u16>(cx, r, ip, i, view) {
+    pub(crate) fn returning_operator_row<OP: u16, OPERATOR: u8, LEAF: u8, INT32: bool>(cx, r, ip, i, view) {
         if i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER {
-            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
+            sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         }
         let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
         // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
@@ -39,7 +51,7 @@ script_handler! {
             quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, destination, left, right)
         };
         let Some(number) = number else {
-            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
+            sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
@@ -58,7 +70,7 @@ script_handler! {
                 };
                 resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
             }
-            Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view),
         }
     }
 }
