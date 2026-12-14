@@ -1,7 +1,7 @@
 //! The program's object: the one solve of the closed program, each function it reaches declared with the
 //! signature its facts name, then each defined by its rows (`function`), the support object's edges imported.
 use super::function::{self, Signature};
-use super::refusal::{FunctionRefusal, ProgramRefusal, Refused};
+use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
 use quench_layers::engine::closed::Storage;
 use quench_layers::engine::closed_code::frontend::{Builder, FunctionBuilderContext};
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
@@ -219,14 +219,14 @@ pub(super) fn object(
     entry_path: &str,
     mut stage: Abstract,
 ) -> Result<Vec<u8>, ProgramRefusal> {
-    let isa = quench_emit::jit_backend::relocatable_isa(target)?;
+    let isa = quench_emit::jit_backend::relocatable_isa(target).map_err(Rule::Isa)?;
     let constants = |index| staged::Constant::from_pool(program, index);
     let context = DecodeContext {
         constant_at: Some(&constants),
         ..DecodeContext::of(program)
     };
     let (entry, solved) = solve(&mut stage, program, context);
-    let storage = Storage::of(&stage, &solved)?;
+    let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let facts = std::cell::RefCell::new(stage);
     let mut module = Module {
         program,
@@ -247,7 +247,8 @@ pub(super) fn object(
     let reached = declare(&mut module)?;
     let functions = define(&module, &reached)?;
     let data = module.data.into_inner().0;
-    emit_native_module_with_sites("quench_image", functions, data, isa, None).map_err(ProgramRefusal::from)
+    emit_native_module_with_sites("quench_image", functions, data, isa, None)
+        .map_err(|error| ProgramRefusal::from(Rule::Emit(error)))
 }
 
 /// Fix storage layouts and the ABI of every reached function before emitting any body. A function whose signature

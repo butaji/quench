@@ -4,7 +4,7 @@
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::Region;
-use super::refusal::ProgramRefusal;
+use super::refusal::{ProgramRefusal, Rule};
 use quench_rows::{Combinator, Projection, Tier};
 use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
@@ -41,17 +41,14 @@ const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::
 
 /// The snapshot an image is specialized against: the closed world, proven of `program` at the edge, or why the
 /// program is outside the contract.
-pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, String> {
+pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, Rule> {
     use quench_rows::snapshot::{Proof, Snapshot};
     use quench_rows::{Edge, Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
     let proof = Edge::scope(|edge| edge.check(ClosedWorld, program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)));
     match proof {
         Some(proof) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof])),
-        None => Err(format!(
-            "{} constructs code at run time: outside the image contract",
-            program.dynamic_code().unwrap_or_default()
-        )),
+        None => Err(Rule::DynamicCode(program.dynamic_code().unwrap_or_default())),
     }
 }
 
@@ -77,11 +74,11 @@ impl Projection for Aot<'_> {
     type Refusal = ProgramRefusal;
 
     fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, ProgramRefusal> {
-        Err(ProgramRefusal::Program("a combinator alone is no closed program".into()))
+        Err(ProgramRefusal::Program(Rule::CombinatorAlone))
     }
 
     fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, ProgramRefusal> {
-        Err(ProgramRefusal::Program("a region alone is no closed program".into()))
+        Err(ProgramRefusal::Program(Rule::RegionAlone))
     }
 
     fn project_program(
@@ -90,7 +87,7 @@ impl Projection for Aot<'_> {
         facts: &impl quench_rows::projection::Facts,
     ) -> Result<Vec<u8>, ProgramRefusal> {
         if !facts.holds(CLOSED_WORLD) {
-            return Err(ProgramRefusal::Program("an open world".into()));
+            return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
         super::module::object(program, self.target, &self.path, (self.realm)(&self.path))
     }

@@ -11,8 +11,15 @@ use quench_runtime::staged::abstract_frame::{Snapshot, Slot};
 use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::typed_ir::{Reals, Type};
 
-pub(super) use quench_layers::engine::closed::{int32_slot, rep_of, text_word};
+pub(super) use quench_layers::engine::closed::{int32_slot, text_word};
 use quench_layers::engine::closed::{convert, join, optional};
+use quench_runtime::staged::abstract_stage::Abstract;
+use super::refusal::Missing;
+
+/// The representation the solve's `slot` takes over `stage`, or why none is (`closed::rep_of`).
+pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, Missing> {
+    quench_layers::engine::closed::rep_of(stage, slot).map_err(Missing::Representation)
+}
 
 /// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, an
 /// int32-or-`undefined`. A register
@@ -66,11 +73,13 @@ pub(super) struct Reps {
 
 impl Reps {
     /// These with a definition of representation `rep` added.
-    pub(super) fn with(mut self, rep: Option<Rep>) -> Result<Self, String> {
+    pub(super) fn with(mut self, rep: Option<Rep>) -> Result<Self, Missing> {
         match rep.map(|rep| (rep, class(rep))) {
             None => {}
             Some((_, None)) => self.held = true,
-            Some((rep, Some(at))) => self.classes[at] = join(self.classes[at], Some(rep))?,
+            Some((rep, Some(at))) => {
+                self.classes[at] = join(self.classes[at], Some(rep)).map_err(Missing::Representation)?;
+            }
         }
         Ok(self)
     }
@@ -190,7 +199,7 @@ pub(super) struct Registers<'a> {
     /// The solve's frame before the step.
     pub(super) before: &'a Snapshot,
     /// Why a write found no home for its value, if one did.
-    pub(super) refused: Option<String>,
+    pub(super) refused: Option<Missing>,
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
     /// The registers this step reads as a wrapping int32 sum's int32 (`staged::demand::Wraps::low`).
@@ -329,12 +338,12 @@ impl Homes for Registers<'_> {
         let Some(vars) = self.vars.get(at).filter(|vars| var_for(vars, rep).is_some()) else {
             // Constants without a residual home are rematerialized by `held`.
             if !self.reps.get(at).is_some_and(|reps| reps.held) {
-                self.refused = Some(format!("register {register} has no home for a {rep:?}"));
+                self.refused = Some(Missing::NoHome { register, rep });
             }
             return;
         };
-        if let Err(home) = define(builder, vars, value, rep) {
-            self.refused = Some(format!("register {register} holds {home:?}, written {rep:?}"));
+        if let Err(held) = define(builder, vars, value, rep) {
+            self.refused = Some(Missing::HomeClash { register, held, rep });
         }
     }
 
@@ -363,7 +372,7 @@ impl Homes for Registers<'_> {
         _grow: quench_layers::engine::closed::ElementGrow,
         _word: ir::Value,
     ) {
-        self.refused = Some("a growing array".into());
+        self.refused = Some(Missing::GrowingArray);
     }
 
     fn grown_values(
@@ -371,7 +380,7 @@ impl Homes for Registers<'_> {
         builder: &mut Builder<'_>,
         _register: Register,
     ) -> ir::Value {
-        self.refused = Some("a growing array".into());
+        self.refused = Some(Missing::GrowingArray);
         code::constant(builder, types::I64, 0)
     }
 }

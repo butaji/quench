@@ -1,5 +1,6 @@
 //! The calls a function's rows decode, realized as direct calls of closed functions and as constructions.
 use super::super::module::Edge;
+use super::super::refusal::Missing;
 use super::{Definer, Signature};
 use quench_layers::engine::closed::Rep;
 use quench_layers::engine::closed_code::{self as code, ir};
@@ -15,9 +16,9 @@ impl Definer<'_, '_, '_> {
         pc: usize,
         site: Invocation,
         before: &Snapshot,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Missing> {
         if site.forwards {
-            return Err("a call forwarding a dynamic argument list".into());
+            return Err(Missing::Forwarding);
         }
         let arguments = site
             .arguments
@@ -29,12 +30,12 @@ impl Definer<'_, '_, '_> {
                 let value = self.edge(Edge::TimeValue, &[])[0];
                 return self.complete_call(site, None, Some((value, Rep::Float64)), before);
             }
-            Some(Effect::Callee(_)) => return Err("a callee the facts name no one function of".into()),
-            _ => return Err("a call without a resolved target".into()),
+            Some(Effect::Callee(_)) => return Err(Missing::AmbiguousCallee),
+            _ => return Err(Missing::UnresolvedCallee),
         };
         let (declared, signature) = self.module.declared[callee as usize]
             .as_ref()
-            .ok_or("a callee the solve does not reach")?;
+            .ok_or(Missing::CalleeNotReached)?;
         let constructed = match site.receiver {
             Receiver::Allocated => Some(self.allocate(pc, site.result)?),
             _ => None,
@@ -53,7 +54,7 @@ impl Definer<'_, '_, '_> {
         constructed: Option<ir::Value>,
         returned: Option<(ir::Value, Rep)>,
         before: &Snapshot,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Missing> {
         let result = match constructed {
             Some(record) => Some((record, Rep::Word)),
             None => returned,
@@ -74,7 +75,7 @@ impl Definer<'_, '_, '_> {
         (receiver, constructed): (Receiver, Option<ir::Value>),
         arguments: impl Iterator<Item = Register> + Clone,
         before: &Snapshot,
-    ) -> Result<Vec<ir::Value>, String> {
+    ) -> Result<Vec<ir::Value>, Missing> {
         let mut passed = Vec::with_capacity(signature.params.len());
         if signature.this {
             let this = match (receiver, constructed) {
@@ -83,7 +84,7 @@ impl Definer<'_, '_, '_> {
                     self.operand(Operand::register(register), Rep::Word, before)?
                 }
                 (Receiver::This { path: None }, _) => {
-                    self.this.ok_or("a `this` the caller takes none of")?
+                    self.this.ok_or(Missing::NoThis)?
                 }
                 _ => code::absent(self.builder, quench_runtime::staged::closed_numbers::Absent::Undefined),
             };
@@ -96,7 +97,7 @@ impl Definer<'_, '_, '_> {
             let argument = arguments
                 .clone()
                 .nth(usize::from(parameter))
-                .ok_or("a parameter its call does not pass")?;
+                .ok_or(Missing::UnpassedParameter)?;
             let value = self.operand(Operand::register(argument), rep, before)?;
             debug_assert_eq!(self.builder.func().dfg.value_type(value), ty);
             passed.push(value);
