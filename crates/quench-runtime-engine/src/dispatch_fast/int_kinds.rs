@@ -25,6 +25,7 @@ use quench_runtime::staged::{
     meaning_facts::reads_int32_facts,
     region_facts::{Int32Holds, OPERAND_KINDS, RegionFacts},
 };
+use quench_runtime::staged::lifetime::PlacementColumns;
 use quench_runtime::value::Value;
 
 pub(crate) use crate::compiled::lane_words::note_retired;
@@ -95,6 +96,7 @@ pub(crate) fn analyze(
     masks: Option<&RegisterMasks>,
     dynamic_scope: bool,
     speculate: bool,
+    publish: &dyn Fn(PlacementColumns),
 ) -> Option<IntKinds> {
     let registers = usize::from(function.registers);
     let width = covered(masks?)?.min(registers);
@@ -108,7 +110,8 @@ pub(crate) fn analyze(
     {
         return None;
     }
-    let region = solve((function, index), constants, decoded, speculate);
+    let (region, placements) = solve((function, index), constants, decoded, speculate);
+    publish(placements);
     kinds_of(region, width, decoded.len(), !function.handlers.is_empty())
 }
 
@@ -118,7 +121,7 @@ fn solve(
     constants: &[Value],
     decoded: &[WideInstruction],
     speculate: bool,
-) -> RegionFacts {
+) -> (RegionFacts, PlacementColumns) {
     let constant_at = |at: usize| {
         constants
             .get(at)

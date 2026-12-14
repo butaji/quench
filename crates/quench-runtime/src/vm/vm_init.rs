@@ -86,6 +86,7 @@ impl Vm {
             frames: vec![],
             with_stack: vec![],
             placements: Default::default(),
+            unpublished_placements: Default::default(),
             region_records: Vec::new(),
             reuse: ReuseSlots::new(),
             specializations: Default::default(),

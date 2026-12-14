@@ -3,7 +3,7 @@
 //! placements are (re)published, `Vm::retire_placements` re-forms its derived view's records from the forms the view
 //! already holds, so no form is built at retirement.
 
-use crate::staged::lifetime::Placement;
+use crate::staged::lifetime::{Placement, PlacementColumns};
 use crate::vm::engine_types::{LaneRow, LaneView};
 use crate::vm::rewrite::{self, Rule};
 use crate::vm::{ProgramId, Vm};
@@ -46,5 +46,21 @@ impl Vm {
         self.retire_dependency(PLACEMENTS);
         let placement = |pc: u32| self.site_placement(program, function, pc);
         self.programs.reform_allocations(program, function, &placement);
+    }
+
+    /// Queues the columns a derivation of `function` in `program` solved. Nothing is published until
+    /// `publish_placements` drains the queue.
+    pub fn queue_placements(&self, program: ProgramId, function: u32, columns: PlacementColumns) {
+        self.unpublished_placements.borrow_mut().push((program, function, columns));
+    }
+
+    /// Publishes the queued placement columns, the publication event, then re-forms each function's allocation records
+    /// under them: a view derived before its publication reads `Collector` at derivation and takes its placement here.
+    /// Called at a lane exit, where no lane run holds the records.
+    pub fn publish_placements(&mut self) {
+        for (program, function, columns) in std::mem::take(self.unpublished_placements.get_mut()) {
+            self.placements.insert((program, function), columns);
+            self.retire_placements(program, function);
+        }
     }
 }

@@ -35,6 +35,7 @@ pub(crate) fn view_in_lane<'a>(
     sites: &[FieldSite],
     image: bool,
     placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
         function,
@@ -49,6 +50,7 @@ pub(crate) fn view_in_lane<'a>(
         vm.execution.proper_tail_calls,
         vm.programs.tiers(),
         placement,
+        publish,
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution.interprets() {
@@ -72,6 +74,7 @@ pub(crate) fn view_in_lane<'a>(
     _sites: &[FieldSite],
     _image: bool,
     _placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    _publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     ahead_lane_view(code, constants, vm.programs.tiers())
 }

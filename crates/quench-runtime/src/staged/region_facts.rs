@@ -20,6 +20,7 @@ use super::abstract_flow::{Body, Solved};
 use super::int32_facts::Int32Facts;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
+use super::lifetime::{self, PlacementColumns};
 use crate::bytecode::{Function, WideInstruction};
 use crate::code_dependencies::readers;
 use quench_rows::registry::Registry;
@@ -48,29 +49,36 @@ pub struct RegionFacts {
 
 impl RegionFacts {
     /// The open solve starts every register unknown until a staged row defines it.
-    /// Both solves borrow the same instructions the interpreter has already decoded.
+    /// Both solves borrow the same instructions the interpreter has already decoded. The placement columns are
+    /// the non-speculative solve's: a placement must not depend on speculated operand kinds. A solve that took no
+    /// assumption is that solve already.
     #[cold]
     pub fn solve_open(
         (function, index): (&Function, u32),
         context: DecodeContext<'_>,
         decoded: &[WideInstruction],
         speculate: bool,
-    ) -> Self {
+    ) -> (Self, PlacementColumns) {
         let body = Body::new(function, context, decoded.into());
         let solve = |speculate| {
             let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
-            body.solve(&mut Abstract::open(speculate), context, (index, entry), None)
+            let mut stage = Abstract::open(speculate);
+            let solved = body.solve(&mut stage, context, (index, entry), None);
+            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(&stage, &[Some(solved.clone())]));
+            (solved, columns)
         };
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
-        let Solved { int32, speculated, .. } = solve(speculate);
-        if speculated.is_empty() {
-            return Self { proved: int32, operand_kinds, assumed: None };
+        let (solved, columns) = solve(speculate);
+        if solved.speculated.is_empty() {
+            return (Self { proved: solved.int32, operand_kinds, assumed: None }, columns);
         }
-        Self {
-            proved: solve(false).int32,
+        let (proved, columns) = solve(false);
+        let region = Self {
+            proved: proved.int32,
             operand_kinds,
-            assumed: Some((int32, speculated)),
-        }
+            assumed: Some((solved.int32, solved.speculated)),
+        };
+        (region, columns)
     }
 
     /// The instructions whose rows took the Stable assumption.

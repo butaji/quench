@@ -195,7 +195,11 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The int32 kinds of the registers and the operator records they prove.
-    pub(super) fn specialize_operators(&mut self, function_id: u32) {
+    pub(super) fn specialize_operators(
+        &mut self,
+        function_id: u32,
+        publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
+    ) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
         // A vector region writes its registers from its own code, under no kind.
         self.spec.int_kinds = (!self.facts.wasm && self.spec.vector_regions.is_empty())
@@ -207,6 +211,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 live_masks(self.facts.live),
                 self.facts.resolves_names,
                 self.facts.plan.speculates,
+                publish,
             )
         })
         .flatten();

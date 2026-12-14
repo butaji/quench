@@ -428,6 +428,10 @@ pub struct Vm {
     /// The placement columns of each unit's solve, by (program, function): the allocation sites of that function
     /// that do not take `Collector` read them. Each unit's solve publishes its columns once it is promoted.
     pub(crate) placements: FxHashMap<(ProgramId, u32), crate::staged::lifetime::PlacementColumns>,
+    /// The columns a view derivation solved, by (program, function), queued until `Vm::publish_placements` runs at a
+    /// lane exit: a derivation holds only `&Vm` (or runs mid-lane), so it cannot publish and re-form records itself.
+    pub(crate) unpublished_placements:
+        std::cell::RefCell<Vec<(ProgramId, u32, crate::staged::lifetime::PlacementColumns)>>,
     /// The object records of the live activations' `ActivationFrame` allocations, in allocation order; an
     /// activation frees those above its mark on return or unwind (`leave_region`).
     pub(crate) region_records: Vec<u32>,
