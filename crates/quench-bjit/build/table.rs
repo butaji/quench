@@ -4,13 +4,16 @@ use super::*;
 
 /// The rows of one shard's object as (name, table entry), each checked, laid out hot part first where the
 /// target's layout pass handles the row (`layout`), with what `checks` counted.
-pub(super) fn stencil_rows(arch: Arch, rows: impl Iterator<Item = ObjectRow>) -> (Rows, Counts) {
+pub(super) fn stencil_rows<'data>(
+    arch: Arch,
+    rows: impl Iterator<Item = ObjectRow<'data>>,
+) -> (Rows, Counts) {
     let mut counts = Counts::default();
     let rows = rows
-        .filter_map(|mut row| {
+        .filter_map(|row| {
             // A row that fails a check is recorded (`FAILED_ROWS`) and the shard goes on with the next.
             let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                checked_row(arch, &mut row, &mut counts)
+                checked_row(arch, &row, &mut counts)
             }));
             checked
                 .map_err(|failure| {
@@ -35,23 +38,19 @@ pub(super) fn stencil_rows(arch: Arch, rows: impl Iterator<Item = ObjectRow>) ->
 /// The rows that failed a check, across every shard (`stencil_rows`).
 pub(super) static FAILED_ROWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// Transfer the original code buffer unless layout produces a replacement.
-fn checked_row(arch: Arch, row: &mut ObjectRow, counts: &mut Counts) -> TableRow {
-    let decoded = transfer::Instructions::read(arch, &row.code);
+/// Copy the original bytes only if layout did not produce a replacement.
+fn checked_row(arch: Arch, row: &ObjectRow, counts: &mut Counts) -> TableRow {
+    let decoded = transfer::Instructions::read(arch, row.code);
     let relocs = relocations(&decoded, row);
     let is_row = arch == Arch::X86_64 && checks::is_row(&row.name);
     let laid = match decoded {
         transfer::Instructions::X86(instructions) if is_row => {
-            layout::reorder(&row.code, instructions, &relocs)
+            layout::reorder(row.code, instructions, &relocs)
         }
         _ => None,
     };
     let (code, relocs, hot_len) = laid.map_or_else(
-        || {
-            let code = std::mem::take(&mut row.code);
-            let hot_len = code.len();
-            (code, relocs, hot_len)
-        },
+        || (row.code.to_vec(), relocs, row.code.len()),
         |l| (l.code, l.relocs, l.hot_len),
     );
     counts.framed += usize::from(is_row && checks::has_stack_frame(&code));

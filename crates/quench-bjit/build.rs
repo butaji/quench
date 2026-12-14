@@ -155,7 +155,9 @@ fn parse_flags(text: &str) -> Vec<String> {
         .collect()
 }
 
-type StencilTarget = (Arch, fn(&[u8]) -> Vec<ObjectRow>);
+/// Decoded rows borrow only the object held by the current worker.
+type RowReader = for<'data> fn(&'data [u8]) -> Vec<ObjectRow<'data>>;
+type StencilTarget = (Arch, RowReader);
 
 /// The architecture and object reader of a build target, if its stencils are supported.
 fn target() -> Option<StencilTarget> {
