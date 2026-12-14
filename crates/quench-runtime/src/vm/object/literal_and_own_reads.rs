@@ -343,9 +343,7 @@ impl Vm {
         }
         // The staged row answers a direct array without extras; any other (an arguments object,
         // sparse elements, a length past int32) is `own_array_length`'s.
-        self.heap
-            .array_record_base()
-            .and_then(|records| crate::staged::elements::concrete_array_length(records, object))
+        crate::staged::elements::concrete_array_length(&self.heap, object)
             .or_else(|| self.own_array_length(object).map(Value::length))
     }
 
@@ -354,10 +352,7 @@ impl Vm {
     #[inline(always)]
     pub fn array_length_value(&self, object: Value) -> Option<Value> {
         // The row inline, the other forms out of line, so the hit is a straight line.
-        if let Some(length) = self
-            .heap
-            .array_record_base()
-            .and_then(|records| crate::staged::elements::concrete_array_length(records, object))
+        if let Some(length) = crate::staged::elements::concrete_array_length(&self.heap, object)
         {
             return Some(length);
         }

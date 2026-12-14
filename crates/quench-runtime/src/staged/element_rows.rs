@@ -415,13 +415,15 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ElementFrame<S>>(
 /// row's store arm without a frame; `false` for any other base, a backing or array that is not
 /// the array's own to write in place, a hole or an index past the elements.
 #[inline(always)]
+#[cfg(not(stencil_build))]
 pub(crate) fn concrete_record_replace(
-    records: *const crate::heap::ArrayObject,
+    heap: &mut crate::heap::Heap,
     base: crate::Value,
     index: usize,
     value: crate::Value,
 ) -> bool {
-    let mut stage = Concrete::new(core::ptr::null());
+    let Some(records) = heap.array_record_base() else { return false };
+    let mut stage = Concrete::for_elements(heap.element_arena());
     prove_view(&mut stage, records as u64, None, base.to_bits(), true, ())
         .and_then(|view| replace_present(&mut stage, view, index as u64, value.to_bits(), ()))
         .is_some()

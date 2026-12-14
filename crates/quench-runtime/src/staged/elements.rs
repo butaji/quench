@@ -3,6 +3,7 @@
 
 #[path = "elements/backing.rs"]
 mod backing;
+#[cfg(not(stencil_build))]
 #[path = "elements/concrete.rs"]
 mod concrete;
 #[path = "elements/inline_backing.rs"]
@@ -17,7 +18,6 @@ use super::Stage;
 #[allow(unused_imports)]
 pub use super::double_view::{double_view, reloaded_double_view};
 use super::region::Region;
-#[cfg(test)]
 pub(crate) use backing::array_header;
 pub use backing::{
     Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
@@ -26,10 +26,12 @@ pub use backing::{
 pub(crate) use backing::{any_backing_element, resizable_backing};
 #[cfg(test)]
 pub(crate) use concrete::concrete_replace_element;
+#[cfg(not(stencil_build))]
 pub(crate) use concrete::{
     concrete_append_in_room, concrete_array_length, concrete_other, concrete_record_element,
     concrete_recount,
 };
+#[cfg(not(stencil_build))]
 pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present};

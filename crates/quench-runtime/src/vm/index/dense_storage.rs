@@ -12,7 +12,7 @@ impl Vm {
             return None;
         }
         crate::staged::elements::concrete_record_element(
-            self.heap.array_record_base()?,
+            &self.heap,
             base,
             index,
         )
@@ -113,9 +113,7 @@ impl Vm {
         {
             return false;
         }
-        self.heap.array_record_base().is_some_and(|records| {
-            crate::staged::element_rows::concrete_record_replace(records, object, index, value)
-        })
+        crate::staged::element_rows::concrete_record_replace(&mut self.heap, object, index, value)
     }
 
     /// Overwrites a present dense array element after every guard has passed.

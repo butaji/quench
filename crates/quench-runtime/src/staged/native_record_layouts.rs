@@ -148,9 +148,8 @@ pub struct NativeArrayLayout {
     pub record_capacity: usize,
     pub record_size: usize,
     pub record_align: usize,
-    /// Where an array record keeps its backing's header pointer without extras: its
-    /// object's payload word. With extras, that word points at them (`NATIVE_OBJECT_LAYOUT`'s
-    /// extras tag), and they keep the pointer at `extras_elements_offset`.
+    /// The payload holds the run ID or an extras tag. In the latter case the
+    /// extras record holds the run ID at `extras_elements_offset`.
     pub elements_offset: usize,
     pub extras_elements_offset: usize,
     pub elements_header_offset: usize,
@@ -160,6 +159,8 @@ pub struct NativeArrayLayout {
     pub header_owners_offset: usize,
     /// The backing's capacity word: the values it has room for, under `capacity_mask`.
     pub header_capacity_offset: usize,
+    /// Number of elements before the first live slot.
+    pub header_front_offset: usize,
     pub capacity_mask: u32,
     /// The record's object part, whose meta and payload words `NATIVE_OBJECT_LAYOUT` names.
     pub object_offset: usize,
@@ -180,6 +181,7 @@ pub const NATIVE_ARRAY_LAYOUT: NativeArrayLayout = NativeArrayLayout {
     header_length_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len),
     header_values_offset: size_of::<super::record_heads::ArrayHeaderHead>(),
     header_owners_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, owners),
+    header_front_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, front),
     header_capacity_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, capacity),
     capacity_mask: HEADER_CAPACITY_MASK,
     object_offset: 0,

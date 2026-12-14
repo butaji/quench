@@ -3,7 +3,7 @@
 //! so a record can hold it as a `u32` and a startup image keeps it verbatim.
 //!
 //! The header is `RunHeader`: five `u32` fields in three words (`ELEMENT_RUN_HEADER_WORDS`), the
-//! four fields of `ArrayHeaderHead` and the front room. Its owner count lives in the run's own header words, so `retain` and
+//! same layout as `ArrayHeaderHead`. Its owner count lives in the run's own header words, so `retain` and
 //! `release` change the count where the stencils will read it. The two empty backings are fixed
 //! runs (`EMPTY_RUN`, `EMPTY_ONE_BASED_RUN`): they count no owner and are never freed, as the
 //! static empty headers are not.
@@ -19,23 +19,7 @@ use super::side_arena::{ArenaId, SideArena};
 use crate::staged::encodings::{DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 use crate::staged::object_encoding::{BIASED, HEADER_CAPACITY_MASK, KEEP_WIDE};
 
-/// A run's header, at its first word. Its fields are read and written by offset, so the consts
-/// below name each field's place for generated code. `align(8)` rounds the five `u32` fields
-/// to three words, so the header is whole words with no hidden padding in its fields.
-#[repr(C, align(8))]
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct RunHeader {
-    /// Owners of this run; zero where no owner counts it.
-    pub(crate) owners: u32,
-    /// The values the run holds, with the `NARROW_LEN`, `DOUBLE_LEN` and origin flags.
-    pub(crate) len: u32,
-    /// The values the run has room for after its front room, with the allocator's flags.
-    pub(crate) capacity: u32,
-    /// How many values below `len` are not int32s (`OTHERS_UNKNOWN` when uncounted).
-    pub(crate) others: u32,
-    /// The values of front room before the run's first value (a front removal's gain).
-    pub(crate) front: u32,
-}
+pub(crate) use crate::staged::record_heads::ArrayHeaderHead as RunHeader;
 
 /// Words a run's header takes, ahead of its elements.
 pub(crate) const ELEMENT_RUN_HEADER_WORDS: usize = std::mem::size_of::<RunHeader>() / 8;
@@ -177,6 +161,13 @@ pub struct ElementArena {
 unsafe impl Sync for ElementArena {}
 
 impl ElementArena {
+    /// Stable word zero for staged element addressing. Run IDs are word indices.
+    #[inline(always)]
+    pub fn base_ptr(&self) -> *const u64 {
+        self.words.base_ptr()
+    }
+
+
     /// A new arena holding the two empty runs, or `None` where the system refuses its range.
     pub(crate) fn new() -> Option<Self> {
         let words = SideArena::new()?;

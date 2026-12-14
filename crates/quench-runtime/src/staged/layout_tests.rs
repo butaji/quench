@@ -18,9 +18,9 @@ enum Observed {
     DisplacedArena,
 }
 
-fn observed(object: &Object) -> Observed {
+fn observed(heap: &Heap, object: &Object) -> Observed {
     match (
-        object.inline_properties().is_some(),
+        object.inline_properties(heap.extras_arena()).is_some(),
         object.plain_property_storage().is_some(),
     ) {
         (true, true) => Observed::Packed,
@@ -52,7 +52,7 @@ fn objects_of_every_form(heap: &mut Heap) -> Vec<(Value, Vec<Value>)> {
                 heap.property_add(object, *value, slot as u32 + 1);
             }
             if prototype {
-                heap.object_record_mut(object).unwrap().mark_as_prototype();
+                heap.mark_prototype(object);
             }
             objects.push((object, values.clone()));
         }
@@ -67,14 +67,14 @@ fn the_interpreter_reading_of_own_layout_matches_the_object_model_in_every_form(
     let mut forms = std::collections::HashSet::new();
     for (object, values) in objects {
         let data = heap.object(object).unwrap();
-        forms.insert(observed(data));
+        forms.insert(observed(&heap, data));
         for (slot, expected) in values.iter().enumerate() {
             // SAFETY: the object's exact shape holds every slot it was given.
             let reference = unsafe { heap.property_get_unchecked(data, slot) };
-            assert_eq!(reference, *expected, "{:?} slot {slot}", observed(data));
+            assert_eq!(reference, *expected, "{:?} slot {slot}", observed(&heap, data));
             // SAFETY: as above; the heap's arena holds the object's run.
             let staged = unsafe { concrete_own_read(data, heap.property_values_base(), slot) };
-            assert_eq!(staged, *expected, "{:?} slot {slot}", observed(data));
+            assert_eq!(staged, *expected, "{:?} slot {slot}", observed(&heap, data));
         }
     }
     for form in [

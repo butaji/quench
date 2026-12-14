@@ -78,9 +78,7 @@ fn prototype_and_receiver(heap: &mut Heap, count: usize) -> (Value, Value) {
     for shape in 1..=count as u32 {
         heap.property_add(prototype, Value::integer(70 + shape as i32), shape);
     }
-    heap.object_record_mut(prototype)
-        .unwrap()
-        .mark_as_prototype();
+    heap.mark_prototype(prototype);
     (prototype, heap.alloc_object(Object::new(prototype)))
 }
 

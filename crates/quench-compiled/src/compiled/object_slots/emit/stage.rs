@@ -399,9 +399,9 @@ impl Stage for Emit<'_, '_> {
                 }
                 (None, None) => panic!("an operation addressing the arena has its base"),
             },
-            Table::ExtrasRecords => match self.payload {
-                Some(payload) => super::super::super::emit_js_extras_record_base(self.builder, payload),
-                None => panic!("an operation addressing the extras records has its payload"),
+            Table::ExtrasRecords | Table::ElementWords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing a heap arena has its payload"),
             },
             // The table is a static that never moves; in-process code embeds its address.
             Table::Layouts => {

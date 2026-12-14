@@ -36,8 +36,7 @@ impl Heap {
     /// `alloc_array` of `ArrayObject::new(object, elements)`, where `elements` are copied into a
     /// run of the element arena, with the object's extras taken from the arena.
     #[inline(always)]
-    #[quench_macros::test_visible]
-    pub(crate) fn alloc_new_array(&mut self, object: Object, values: impl AsRef<[Value]>) -> Value {
+    pub fn alloc_new_array(&mut self, object: Object, values: impl AsRef<[Value]>) -> Value {
         let array = self.new_array(object, values);
         self.alloc_array(array)
     }
