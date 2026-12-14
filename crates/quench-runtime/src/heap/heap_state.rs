@@ -19,6 +19,9 @@ pub struct Heap {
     pub(super) collection_arenas: CollectionArenas,
     /// Strings: immutable leaves, never prototypes, with no legacy-slot form.
     pub(super) string_records: StringRecordSpace,
+    /// The out-of-line units of flat strings (`string_arena`): Latin-1 and wide runs.
+    #[allow(dead_code)]
+    pub(super) string_arenas: StringArenas,
     /// Small strings (`small_strings`): ids of the string records' hole, and the texts read.
     pub(super) small_strings: small_strings::SmallStringSpace,
     pub(super) small_views: small_strings::SmallViews,

@@ -213,6 +213,10 @@ mod slots;
 mod snapshot;
 mod stopped_records;
 mod string_alloc;
+// Step 1 of the string move: the arenas and their text API, before any caller uses them.
+#[allow(dead_code)]
+mod string_arena;
+use string_arena::StringArenas;
 mod string_atoms;
 #[allow(unused_imports)]
 pub use record_layouts::{
@@ -348,6 +352,7 @@ impl Heap {
             bump_bits: 0,
             bump_base: 0,
             layout_id: Self::next_layout_id(),
+            string_arenas: StringArenas::new().expect("the system reserves the string arenas"),
             collect_at: std::cell::Cell::new(MemoryPolicy::default().pacing().minimum_young),
             max_threshold: MemoryPolicy::default().pacing().minimum_young,
             external_collection_budget: MemoryPolicy::default().pacing().minimum_external_budget,

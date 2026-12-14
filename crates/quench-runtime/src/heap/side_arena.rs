@@ -172,8 +172,10 @@ pub(crate) enum ArenaKind {
     Extras,
     /// Array element backings.
     Elements,
-    /// String code units.
+    /// String code units: the Latin-1 (one byte per unit) run of a flat string.
     Strings,
+    /// String code units past U+00FF: the wide run of a flat string.
+    WideStrings,
     /// Collection tables.
     Collections,
 }
@@ -197,11 +199,14 @@ impl<T: Relocatable> ArenaImage for SideArena<T> {
 }
 
 impl Heap {
-    /// Every side arena of the heap, with its kind, for the snapshot writer. No arena is in the
-    /// heap yet: each one that joins (`extras_arena`, `element_arena`, `string_arenas`,
-    /// `collection_arenas`) adds its entry to this list and to `side_arenas_mut`.
+    /// Every side arena of the heap, with its kind, for the snapshot writer. Each arena that
+    /// joins (`extras_arena`, `element_arena`, `collection_arenas`) adds its entry to this list
+    /// and to `side_arenas_mut`.
     pub(crate) fn side_arenas(&self) -> impl Iterator<Item = (ArenaKind, &dyn ArenaImage)> {
-        let arenas: [(ArenaKind, &dyn ArenaImage); 0] = [];
+        let arenas: [(ArenaKind, &dyn ArenaImage); 2] = [
+            (ArenaKind::Strings, &self.string_arenas.latin1),
+            (ArenaKind::WideStrings, &self.string_arenas.wide),
+        ];
         arenas.into_iter()
     }
 
@@ -209,7 +214,10 @@ impl Heap {
     pub(crate) fn side_arenas_mut(
         &mut self,
     ) -> impl Iterator<Item = (ArenaKind, &mut dyn ArenaImage)> {
-        let arenas: [(ArenaKind, &mut dyn ArenaImage); 0] = [];
+        let arenas: [(ArenaKind, &mut dyn ArenaImage); 2] = [
+            (ArenaKind::Strings, &mut self.string_arenas.latin1),
+            (ArenaKind::WideStrings, &mut self.string_arenas.wide),
+        ];
         arenas.into_iter()
     }
 }

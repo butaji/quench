@@ -20,7 +20,7 @@ pub(crate) struct ArenaSection {
     pub(crate) free: Vec<Vec<u32>>,
 }
 
-snapshot_enum!(arena_kind: ArenaKind { Extras, Elements, Strings, Collections });
+snapshot_enum!(arena_kind: ArenaKind { Extras, Elements, Strings, WideStrings, Collections });
 
 /// A table entry as read, before its section is placed.
 struct TableEntry {
