@@ -239,10 +239,7 @@ fn element(
     let base = instruction.operand_b().register_index()?;
     let key = instruction.operand_c().register_index()?;
     let site = single(stage, *row.slots.get(usize::from(base))?)?;
-    let range = row.slots.get(usize::from(key))?.ty.int_range()?;
-    if range.min != range.max {
-        return None;
-    }
-    let number = stage.initial_read(program, site, usize::try_from(range.min).ok()?)?;
+    let range = row.slots.get(usize::from(key))?.integer_range()?;
+    let number = stage.initial_read(program, site, range)?;
     Some((stage.backing(site)?, Effect::Constant(number)))
 }

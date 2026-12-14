@@ -240,7 +240,7 @@ impl Abstract {
     /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
     /// (`dense_at`).
     pub(super) fn within_elements(&self, base: Slot, key: Slot) -> bool {
-        let range = key.ty.is_subtype(Type::NUMBER).then(|| key.ty.int_range().or_else(|| key.value.reals().int32())).flatten();
+        let range = key.integer_range();
         let sites = match records(self, base) && !self.escaped() {
             true => self.sites(base.value),
             false => &[],

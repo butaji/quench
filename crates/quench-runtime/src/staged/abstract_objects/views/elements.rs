@@ -1,6 +1,7 @@
 //! A view's element type survives writes. Only the final use check can
 //! prove that a read still observes the initial bytes of its backing.
 use super::*;
+use crate::typed_ir::IntRange;
 use crate::staged::typed_elements::{
     NATIVE_LITTLE_ENDIAN, NativeKind, element_number, element_word,
 };
@@ -10,6 +11,12 @@ pub(super) enum Initial {
     Zero,
     Constants(u32),
     Unknown,
+}
+
+impl View {
+    fn covers(self, range: IntRange) -> bool {
+        range.min >= 0 && self.length.is_some_and(|n| range.max < n as i64)
+    }
 }
 
 impl Abstract {
@@ -38,11 +45,11 @@ impl Abstract {
             return None;
         };
         let kind = self.element_kind(site)?;
-        let range = key.ty.int_range()?;
+        let range = key.integer_range()?;
         self.watch(Location::Structure(site));
         let view = *self.objects.views.get(&site)?;
         self.backing_bytes(view.backing)?;
-        if range.min < 0 || usize::try_from(range.max).ok()? >= view.length? {
+        if !view.covers(range) {
             return None;
         }
         let ty = NativeKind::new(kind)
@@ -58,27 +65,31 @@ impl Abstract {
         TypedArrayKind::of_constructor(native).filter(|kind| !kind.is_bigint())
     }
 
-    /// Read just the bytes demanded by one fixed index, even across views
+    /// Uniform zero storage answers any proved interval. Other reads need
+    /// just the bytes demanded by one fixed index, even across views
     /// with different element widths. Never materialize the entire array.
     pub(in crate::staged) fn initial_read(
         &self,
         program: &ResidualProgram,
         site: Site,
-        index: usize,
+        range: IntRange,
     ) -> Option<Value> {
         let kind = self.element_kind(site)?;
         let view = self.objects.views.get(&site)?;
-        if index >= view.length? {
+        if !view.covers(range) {
             return None;
         }
         let Position::Backing(root) = self.sites[view.backing as usize].0 else {
             return None;
         };
-        let start = view.offset + index * kind.width();
         let number = match self.objects.views.get(&root)?.initial {
             Initial::Unknown => return None,
             Initial::Zero => 0.0,
             Initial::Constants(first) => {
+                if range.min != range.max {
+                    return None;
+                }
+                let start = view.offset + range.min as usize * kind.width();
                 let source = self.element_kind(root)?;
                 let mut word = [0; size_of::<f64>()];
                 let bytes = &mut word[..kind.width()];
