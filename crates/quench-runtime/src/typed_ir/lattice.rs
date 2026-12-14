@@ -240,6 +240,15 @@ impl Type {
         }
     }
 
+    /// Retire the proofs a program's own indices name (a closure's body or identity, an object's shape), keeping the
+    /// language alternatives: a type another program's solve hands over (`abstract_modules::transfer`).
+    pub fn without_program_proof(self) -> Self {
+        match self.0 {
+            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_) => Self::language(ValueType::Function),
+            _ => self.without_object_shape(),
+        }
+    }
+
     /// Retire a region-local shape proof while retaining its language alternatives.
     pub fn without_object_shape(self) -> Self {
         match self.0 {

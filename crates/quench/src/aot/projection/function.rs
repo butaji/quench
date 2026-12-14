@@ -379,6 +379,26 @@ impl<'f> Definer<'_, '_, 'f> {
         }).map_err(Missing::Storage)
     }
 
+    /// The exporter's cell an import read at `pc` loads (`ClosedPlans::import`): the place of the exported slot in the
+    /// cells of an exporter lowered before this file. An exporter not lowered yet, or one that keeps no word for the
+    /// cell, refuses the read.
+    fn import_plan(&mut self, pc: usize) -> Result<Option<closed::SlotAt>, Missing> {
+        let module = self.module;
+        let Some(local) = module.stage().import_read(self.index, pc as u32) else {
+            return Ok(None);
+        };
+        let (exporter, exported) = module.links.cell(module.file, local);
+        let refuse = |why: &str| Missing::Import { slot: local, why: why.to_owned() };
+        let lowered = module.image.lowered.borrow();
+        let not_lowered = || refuse("its exporter is not lowered before it");
+        let cells = lowered.get(exporter as usize).ok_or_else(not_lowered)?;
+        let no_word = || refuse("its exporter keeps no word for the cell");
+        let place = cells.storage.cell_place(exported).ok_or_else(no_word)?;
+        let data = cells.cells.ok_or_else(|| refuse("its exporter has no cell data"))?;
+        let record = super::module::data_address(self.builder, data.index());
+        Ok(Some(closed::SlotAt::Sealed { record, links: 0, place, widen: false }))
+    }
+
     fn plans(
         &mut self,
         pc: usize,
@@ -401,6 +421,7 @@ impl<'f> Definer<'_, '_, 'f> {
             allocated,
             named,
             slot: self.environment_plan(before.effect)?,
+            import: self.import_plan(pc)?,
             environment: true,
             generic: true,
             call: true,

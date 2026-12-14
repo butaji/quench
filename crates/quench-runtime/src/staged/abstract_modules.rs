@@ -155,14 +155,15 @@ pub fn seeds_from(
 }
 
 /// The value of another solve's store, as this solve holds it: its type. The word and the records it names index
-/// the other solve's own sites and string pool, so only the type carries over.
+/// the other solve's own sites and string pool, and a function body or shape index is the other program's, so only
+/// the language types carry over.
 fn transfer(value: Slot) -> Slot {
     if value.ty == Type::NEVER {
         return Slot::UNSET;
     }
     Slot {
         value: AbstractValue::TOP,
-        ty: value.ty,
+        ty: value.ty.without_program_proof(),
     }
 }
 

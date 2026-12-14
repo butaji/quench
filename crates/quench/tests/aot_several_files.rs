@@ -1,7 +1,8 @@
 //! Several files of one module graph compile as one AOT image. `b.mjs` imports `a.mjs` and reads none of its bindings,
-//! so the image initializes `a` and then `b`, and prints in that order.
+//! so the image initializes `a` and then `b`, and prints in that order. In a second image `b.mjs` reads the binding `a.mjs`
+//! exports, which the image loads from `a`'s module cell.
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
 
 /// Writes the two modules into a fresh scratch directory and returns the importer's path.
 fn write_modules() -> PathBuf {
@@ -13,13 +14,22 @@ fn write_modules() -> PathBuf {
     dir.join("b.mjs")
 }
 
-#[test]
-fn an_importer_prints_after_its_import() {
-    let entry = write_modules();
+/// Writes an exporter whose binding the importer reads into a fresh scratch directory and returns the importer's path.
+fn write_export_and_read() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("aot_several_files_read");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create scratch directory");
+    std::fs::write(dir.join("a.mjs"), "export let n = 41;\n").expect("write a.mjs");
+    std::fs::write(dir.join("b.mjs"), "import { n } from './a.mjs';\nconsole.log(n + 1);\n").expect("write b.mjs");
+    dir.join("b.mjs")
+}
+
+/// Compiles `entry` as an image and runs it, asserting that the compile succeeds.
+fn build_and_run(entry: &PathBuf) -> Output {
     let binary = entry.with_extension("bin");
     let built = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&entry)
+        .arg(entry)
         .arg("-o")
         .arg(&binary)
         .args(["--profile", "experiment"])
@@ -31,7 +41,19 @@ fn an_importer_prints_after_its_import() {
         "compile refused: {}",
         String::from_utf8_lossy(&built.stderr)
     );
-    let run = Command::new(binary).env_remove("NODE_OPTIONS").output().expect("run the image");
+    Command::new(binary).env_remove("NODE_OPTIONS").output().expect("run the image")
+}
+
+#[test]
+fn an_importer_prints_after_its_import() {
+    let run = build_and_run(&write_modules());
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "a\nb\n");
+}
+
+#[test]
+fn an_importer_reads_its_exporters_binding() {
+    let run = build_and_run(&write_export_and_read());
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
 }

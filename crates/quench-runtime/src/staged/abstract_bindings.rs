@@ -74,6 +74,8 @@ pub struct Bindings {
     imports: Vec<Binding>,
     /// The strongest access the solve made of an import binding (`ImportAccess`).
     import_access: Option<ImportAccess>,
+    /// The import slot each instruction (function, pc) reads, where it reads one (`Abstract::import_read`).
+    import_reads: HashMap<(u32, u32), u16>,
 }
 
 impl Bindings {
@@ -231,7 +233,7 @@ impl AbstractFrame {
     /// Only a binding with one instance has a program-wide address. Record the
     /// value the row actually transferred, before any successor joins.
     fn environment_access(&mut self, stage: &mut Abstract, binding: Binding, value: Slot, write: bool) {
-        if stage.import_used(binding, write) {
+        if stage.import_used(binding, self.at, write) {
             return;
         }
         if let Binding::Slot { slot, .. } = binding
@@ -265,7 +267,7 @@ impl AbstractFrame {
     pub(super) fn local_read(&mut self, stage: &mut Abstract, slot: u16) -> Slot {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
         let value = self.read(stage, binding);
-        stage.import_used(binding, false);
+        stage.import_used(binding, self.at, false);
         value
     }
 
@@ -281,7 +283,7 @@ impl AbstractFrame {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
         let stored = self.tagged_slot(value);
         self.time_copy(stage, stored);
-        stage.import_used(binding, true);
+        stage.import_used(binding, self.at, true);
         self.store(stage, binding, stored);
     }
 

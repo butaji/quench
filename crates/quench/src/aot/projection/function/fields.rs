@@ -111,6 +111,10 @@ impl Definer<'_, '_, '_> {
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
+        // An import is read from its exporter's cell at run time, never a value the build holds whole.
+        if self.module.stage().import_read(self.index, pc as u32).is_some() {
+            return Ok(false);
+        }
         if let Some(Effect::Open(slot)) = before.effect {
             let program = self.module.program;
             return Ok(program.function(solved(self.module, self.index)?.source as usize).plain_local(program, usize::from(slot)));

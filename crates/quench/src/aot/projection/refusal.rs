@@ -71,6 +71,8 @@ pub enum Missing {
     Parameters(String),
     /// The closed layer's storage cell, as it reports it.
     Storage(String),
+    /// An import read of slot `slot` whose exporter's cell the image cannot load, and why.
+    Import { slot: u16, why: String },
 }
 
 impl fmt::Display for Missing {
@@ -107,6 +109,7 @@ impl fmt::Display for Missing {
             Self::Return(why) => write!(f, "its return: {why}"),
             Self::Instruction { op, why } => write!(f, "{op:?}: {why}"),
             Self::Representation(text) | Self::Parameters(text) | Self::Storage(text) => f.write_str(text),
+            Self::Import { slot, why } => write!(f, "an import in slot {slot}: {why}"),
         }
     }
 }

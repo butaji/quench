@@ -94,8 +94,16 @@ pub(super) struct FileInput<'a> {
     pub(super) linked: LinkedFile,
 }
 
+/// The module cells of a lowered file, kept for the files that import them: the data object holding the cells, and the
+/// storage that places each slot in it (`Storage::cell_place`).
+pub(super) struct LoweredCells {
+    pub(super) cells: Option<RootedData>,
+    pub(super) storage: Storage,
+}
+
 /// What the whole image shares: its calling convention and frontend, its data objects, the functions declared so far
-/// across its files, and whether it holds several files.
+/// across its files, the module cells of the files lowered so far (in initialization order), and whether it holds
+/// several files.
 pub(super) struct Image {
     call_conv: ir::CallConv,
     pub(super) frontend: ir::TargetFrontendConfig,
@@ -103,6 +111,8 @@ pub(super) struct Image {
     data: std::cell::RefCell<Data>,
     /// The functions declared so far over the image's files: the next file's `base`.
     functions: std::cell::Cell<u32>,
+    /// The module cells of each file lowered so far, by file index: an importer reads its exporter's cell here.
+    pub(super) lowered: std::cell::RefCell<Vec<LoweredCells>>,
     /// Several files: each file's entry is its `quench_body`, and `main` calls them in initialization order.
     several: bool,
 }
@@ -113,6 +123,8 @@ pub(super) struct FileUnit<'a> {
     pub(super) image: &'a Image,
     /// The file's index in the image; the first file's symbols are the single-file image's own.
     pub(super) file: u32,
+    /// The exporter cell of each import slot of the image's files (`ModuleLinks::cell`).
+    pub(super) links: &'a ModuleLinks,
     /// The global index of the file's first reached function, its entry in the image's function offsets.
     base: u32,
     pub(super) program: &'a ResidualProgram,
@@ -268,10 +280,12 @@ pub(super) fn object(
         frontend: isa.frontend_config(),
         data: std::cell::RefCell::new(Data::new(entry_path)),
         functions: std::cell::Cell::new(0),
+        lowered: std::cell::RefCell::new(Vec::new()),
         several,
     };
     let mut functions = edge_imports(&image);
-    // A link gap leaves every import unseeded from an exporter: a read of one refuses (`import_refusal`).
+    // A link gap leaves every import linked to its own file, which is not lowered yet: a read of one
+    // refuses (`function::import_plan`).
     let linked: Vec<LinkedFile> = files.iter().map(|input| input.linked.clone()).collect();
     let links = ModuleLinks::of(&linked).unwrap_or_default();
     let mut entries = Vec::with_capacity(files.len());
@@ -309,17 +323,15 @@ fn file_functions(
     let seeds = seeds_from(&linked, file, links, exporters);
     let exports: Vec<u16> = linked.exports.iter().map(|(_, slot)| *slot).collect();
     let (entry, solved, cells) = solve(&mut stage, program, context, &seeds, &exports);
-    if let Some(access) = stage.import_access() {
-        return Err(Rule::Link(import_refusal(access)).into());
-    }
+    import_stores(&stage)?;
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
     let plans = lifetime::plans(program, &stage, &solved, &placed);
-    let base = image.functions.get();
     let mut unit = FileUnit {
         image,
         file,
-        base,
+        links,
+        base: image.functions.get(),
         program,
         declared: vec![None; solved.len()],
         solved,
@@ -331,11 +343,20 @@ fn file_functions(
         plans,
         statics: std::cell::RefCell::new(HashMap::new()),
     };
+    let (functions, number) = lower_unit(image, unit)?;
+    Ok((functions, number, cells))
+}
+
+/// Declares and defines a file's unit, numbers its functions after the image's, and keeps its module cells for the
+/// files that import them. Returns its functions and its entry's number.
+fn lower_unit(image: &Image, mut unit: FileUnit<'_>) -> Result<(Vec<NativeFunction>, u32), ProgramRefusal> {
     let reached = declare(&mut unit)?;
     let functions = define(&unit, &reached)?;
-    image.functions.set(base + reached.len() as u32);
-    let number = unit.declared[entry as usize].as_ref().expect("the entry is reached").0;
-    Ok((functions, number, cells))
+    image.functions.set(unit.base + reached.len() as u32);
+    let number = unit.declared[unit.entry as usize].as_ref().expect("the entry is reached").0;
+    let FileUnit { cells, storage, .. } = unit;
+    image.lowered.borrow_mut().push(LoweredCells { cells, storage });
+    Ok((functions, number))
 }
 
 /// Fix storage layouts and the ABI of every reached function before emitting any body. A function whose signature
@@ -399,12 +420,12 @@ fn define(unit: &FileUnit<'_>, reached: &[u32]) -> Result<Vec<NativeFunction>, P
     }
 }
 
-/// Why a file whose solve reads or stores one of its import bindings refuses. A read needs the exporter's cell, which
-/// the image does not lower yet; a store is a TypeError at run time (an import is never stored).
-fn import_refusal(access: ImportAccess) -> String {
-    match access {
-        ImportAccess::Read => "a read of an import binding: its exporter's cell is not lowered yet".to_owned(),
-        ImportAccess::Stored => "a store to an import binding: a TypeError at run time".to_owned(),
+/// A file whose solve stores one of its import bindings refuses: an import is never stored, a TypeError at run time.
+/// A read of one is lowered as a load of its exporter's cell (`function::import_plan`).
+fn import_stores(stage: &Abstract) -> Result<(), ProgramRefusal> {
+    match stage.import_access() == Some(ImportAccess::Stored) {
+        true => Err(Rule::Link("a store to an import binding: a TypeError at run time".to_owned()).into()),
+        false => Ok(()),
     }
 }
 
