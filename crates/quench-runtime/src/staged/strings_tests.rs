@@ -23,8 +23,13 @@ fn read(heap: &Heap, value: Value, index: Value) -> Option<(Option<u64>, Option<
 fn rows_read_every_flat_form_through_the_record() {
     let mut heap = Heap::new();
     let long = "k".repeat(SHORT_ASCII_CAPACITY + 5);
+    let wide = [0x61, 0x20ac];
+    let parent = JsString::from_text(&format!("x{}y", "s".repeat(SHORT_ASCII_CAPACITY * 3)));
     let forms = [
-        (heap.alloc_string(JsString::from_text("")), Vec::<u16>::new()),
+        (
+            heap.alloc_string(JsString::from_text("")),
+            Vec::<u16>::new(),
+        ),
         (
             heap.alloc_string(JsString::from_text("hello")),
             "hello".encode_utf16().collect(),
@@ -32,6 +37,14 @@ fn rows_read_every_flat_form_through_the_record() {
         (
             heap.alloc_string(JsString::from_text(&long)),
             long.encode_utf16().collect(),
+        ),
+        (
+            heap.alloc_string(JsString::from_units(&wide)),
+            wide.to_vec(),
+        ),
+        (
+            heap.alloc_string(parent.substring(1..40)),
+            vec![u16::from(b's'); 39],
         ),
     ];
     for (value, units) in forms {
@@ -48,22 +61,11 @@ fn rows_read_every_flat_form_through_the_record() {
             "a double index leaves"
         );
     }
-    let wide = heap.alloc_string(JsString::from_units(&[0x61, 0x20ac]));
-    assert!(
-        read(&heap, wide, Value::integer(0)).is_none(),
-        "wide units are behind `Repr::Shared`: the row leaves"
-    );
 }
 
 #[test]
-fn a_slice_and_a_non_string_leave() {
-    let mut heap = Heap::new();
-    let long = JsString::from_text(&"s".repeat(SHORT_ASCII_CAPACITY * 3));
-    let slice = heap.alloc_string(long.substring(1..40));
-    assert!(
-        read(&heap, slice, Value::integer(0)).is_none(),
-        "a slice is no form a row reads"
-    );
+fn a_non_string_leaves() {
+    let heap = Heap::new();
     assert!(read(&heap, Value::integer(3), Value::integer(0)).is_none());
 }
 
