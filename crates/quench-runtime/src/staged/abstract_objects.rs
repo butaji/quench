@@ -51,6 +51,11 @@ pub struct Objects {
     /// The sites whose records code the solve does not see may hold (`Abstract::release`): their
     /// cells read any value.
     pub(super) released: Vec<Site>,
+    /// The fewest elements every record of an array site holds from its making on, for a site no code has left a
+    /// hole in or shrunk (`Abstract::dense_at`); its elements below that are all present.
+    pub(super) lengths: HashMap<Site, u32>,
+    /// The array sites a store past their elements, a removal or a length store may have left holes in or shrunk.
+    pub(super) holey: Vec<Site>,
     /// The functions of released closures, which code the solve does not see may call with any
     /// arguments, not yet entered (`Abstract::take_released`).
     entries: Vec<u32>,
@@ -211,6 +216,52 @@ impl Abstract {
         read.join(self, undefined())
     }
 
+    /// `base`'s element at `key`: one of its elements alone where `key` lies below its fewest elements
+    /// (`within_elements`), else `element_of`.
+    pub fn element_at(&mut self, base: Slot, key: Slot) -> Slot {
+        match self.within_elements(base, key) {
+            true => self.named_load(base, ELEMENTS),
+            false => self.element_of(base),
+        }
+    }
+
+    /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
+    /// (`dense_at`).
+    pub(super) fn within_elements(&self, base: Slot, key: Slot) -> bool {
+        let range = key.ty.is_subtype(Type::NUMBER).then(|| key.ty.int_range().or_else(|| key.value.reals().int32())).flatten();
+        let sites = match records(self, base) && !self.escaped() {
+            true => self.sites(base.value),
+            false => &[],
+        };
+        let fewest = sites.iter().map(|&site| self.dense_at(site)).min().flatten();
+        matches!((range, fewest), (Some(range), Some(fewest)) if range.min >= 0 && range.max < i64::from(fewest))
+    }
+
+    /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
+    /// shrunk its records, or code the solve does not see holds them.
+    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
+        let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(&site);
+        kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
+    }
+
+    /// Records that the records of `site` hold at least `length` elements from their making on, none a hole.
+    pub(super) fn made_dense(&mut self, record: Slot, length: u32) {
+        for site in self.sites(record.value).to_vec() {
+            let least = self.objects.lengths.get(&site).map_or(length, |&known| known.min(length));
+            self.objects.lengths.insert(site, least);
+        }
+    }
+
+    /// Records that code may have left holes in, or shrunk, the records `base` may be.
+    pub(super) fn holed(&mut self, base: Slot) {
+        for site in self.sites(base.value).to_vec() {
+            if self.objects.lengths.contains_key(&site) && !self.objects.holey.contains(&site) {
+                self.objects.holey.push(site);
+                self.mark_grown();
+            }
+        }
+    }
+
     /// The VM's named store or definition of `value` as `atom` of `base`: joined into each site's
     /// cell (a weak update: one cell for every record of the site). A store to a record of no
     /// known site, or of a released one, releases the value.
@@ -223,6 +274,9 @@ impl Abstract {
         if !records(self, base) {
             self.release([value]);
             return;
+        }
+        if atom == self.objects.length {
+            self.holed(base);
         }
         let sites = self.sites(base.value).to_vec();
         for site in sites {
@@ -385,7 +439,9 @@ impl AbstractFrame {
                 for register in elements.registers() {
                     stage.named_store(record, ELEMENTS, self.slot(*register));
                 }
+                stage.made_dense(record, elements.registers().len() as u32);
             }
+            Allocation::Array { length: 0, .. } => stage.made_dense(record, 0),
             Allocation::ConstArray { .. } | Allocation::Template { .. } => {
                 stage.named_store(record, ELEMENTS, Slot::ANY);
             }
