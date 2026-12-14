@@ -139,10 +139,15 @@ impl Storage {
         Ok(first)
     }
 
+    /// The fields of `site`'s record, in property order: the run `seal` assigned it.
+    fn fields_of(&self, site: Site) -> Option<&[(u32, Option<Place>)]> {
+        let record = self.records.get(site as usize)?;
+        Some(&self.fields[record.first..][..record.count])
+    }
+
     fn place_in(&self, site: Site, atom: u32) -> Result<Option<Place>, String> {
         let missing = "a read of a field no store reaches";
-        let record = self.records.get(site as usize).ok_or(missing)?;
-        let fields = &self.fields[record.first..][..record.count];
+        let fields = self.fields_of(site).ok_or(missing)?;
         let at = fields
             .binary_search_by_key(&atom, |field| field.0)
             .map_err(|_| missing)?;
@@ -152,11 +157,11 @@ impl Storage {
     /// Heap records and captured cells have the same initial value, `undefined` (`initial`).
     /// Zero-filled memory would encode an explicit null in a pointer slot, and 0 in a binary64 one.
     pub fn initialize(&self, builder: &mut super::Builder<'_>, site: Site, address: ir::Value) {
-        let Some(record) = self.records.get(site as usize) else {
+        let Some(fields) = self.fields_of(site) else {
             return;
         };
         let (mut word, mut number) = (None, None);
-        for place in self.fields[record.first..][..record.count].iter().filter_map(|(_, place)| *place) {
+        for place in fields.iter().filter_map(|(_, place)| *place) {
             let value = match place.held {
                 Held::Word => *word.get_or_insert_with(|| closed_code::absent(builder, Absent::Undefined)),
                 Held::Float64 => {
