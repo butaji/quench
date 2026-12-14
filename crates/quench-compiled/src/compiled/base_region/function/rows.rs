@@ -293,12 +293,14 @@ pub fn widened_rows(
 pub fn row_kinds(
     region: &LoopRegion,
     origins: &[Origin],
-    kinds: &[OperandKinds],
+    specializations: &[quench_rows::specialization::Specialization],
 ) -> Vec<Option<OperandKinds>> {
     origins
         .iter()
         .map(|origin| match origin {
-            Origin::Caller(pc) => kinds.get((*pc - region.header) as usize).copied(),
+            Origin::Caller(pc) => specializations
+                .get((*pc - region.header) as usize)
+                .map(OperandKinds::of_specialization),
             Origin::Inlined { .. } => None,
         })
         .collect()

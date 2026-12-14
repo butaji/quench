@@ -203,7 +203,6 @@ fn unforced<T>(emit: impl FnOnce() -> T) -> T {
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
 pub mod closed_code;
-pub mod closed_math;
 /// The forced-deopt switch (R26): a test, or `QUENCH_DEV=force-guard=N` in a `tier-stress`
 /// process, arms the Nth guard `emit_js_guard` emits on a thread, which then always leaves.
 #[path = "compiled/forced_miss.rs"]

@@ -11,8 +11,9 @@ use super::wasm_instance::{Storage, WasmInstance};
 #[cfg(not(stencil_build))]
 use super::wasm_memory::WasmMemoryPair;
 use super::wasm_memory::{Access, WasmMemory, WasmMemoryWrite};
+use super::wasm_table_bulk::WasmTableBulk;
 use crate::Value;
-use crate::heap::TableTarget;
+use crate::heap::{TableTarget, WasmTableElements};
 use crate::wasm::V128_BYTES;
 #[cfg(not(stencil_build))]
 use crate::wasm::memory::MemoryStorage;
@@ -53,9 +54,29 @@ pub(crate) struct ConcreteTable<'a> {
     pub(crate) related: &'a mut dyn FnMut(Value) -> bool,
 }
 
+/// Where a bulk table operation reads its elements from: the table it writes (a copy within one
+/// table), another table, or an element segment with the row of each of its values.
+pub(crate) enum TableSource<'a> {
+    Own,
+    Table(&'a WasmTableElements),
+    Segment {
+        values: &'a [Value],
+        rows: &'a [TableTarget],
+    },
+}
+
+/// A stage over the table a bulk operation writes and the source it reads (`TableSource`).
+/// `index_limit` is the table's index limit, which bounds its growth where it has no `maximum`.
+pub(crate) struct ConcreteTableBulk<'a> {
+    pub(crate) table: &'a mut WasmTableElements,
+    pub(crate) source: TableSource<'a>,
+    pub(crate) index_limit: u64,
+}
+
 scalar_stage!(Concrete =>
     ConcreteInstance<'_>,
     ConcreteTable<'_>,
+    ConcreteTableBulk<'_>,
     ConcreteBytes<'_>,
     ConcreteMemory<'_>
 );
@@ -101,6 +122,69 @@ impl WasmTable for ConcreteTable<'_> {
         } else {
             otherwise(self)
         }
+    }
+}
+
+impl WasmTableBulk for ConcreteTableBulk<'_> {
+    type Row = TableTarget;
+
+    #[inline(always)]
+    fn table_range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
+        range_past(self.table.values.len(), index, extent)
+    }
+
+    #[inline(always)]
+    fn source_range_exceeds(&mut self, index: u64, extent: u64) -> u64 {
+        let length = match &self.source {
+            TableSource::Own => self.table.values.len(),
+            TableSource::Table(source) => source.values.len(),
+            TableSource::Segment { values, .. } => values.len(),
+        };
+        range_past(length, index, extent)
+    }
+
+    #[inline(always)]
+    fn table_length(&mut self) -> u64 {
+        self.table.values.len() as u64
+    }
+
+    #[inline(always)]
+    fn table_limit(&mut self) -> u64 {
+        self.table.maximum.unwrap_or(self.index_limit)
+    }
+
+    #[inline(always)]
+    fn table_fill(&mut self, output: u64, value: u64, row: TableTarget, length: u64) {
+        let range = output as usize..(output + length) as usize;
+        self.table.fill(range, Value::from_bits(value), row);
+    }
+
+    #[inline(always)]
+    fn table_transfer(&mut self, output: u64, input: u64, length: u64) {
+        let output = output as usize;
+        let input = input as usize..(input + length) as usize;
+        match &self.source {
+            TableSource::Own => self.table.copy_within(input, output),
+            TableSource::Table(source) => {
+                self.table
+                    .copy_from(output..output + input.len(), source, input)
+            }
+            TableSource::Segment { values, rows } => {
+                self.table
+                    .copy_in(output, &values[input.clone()], &rows[input])
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn table_resize(&mut self, allowed: u64, length: u64, value: u64, row: TableTarget) -> u64 {
+        if allowed == 0 {
+            return 0;
+        }
+        u64::from(
+            self.table
+                .try_grow(length as usize, Value::from_bits(value), row),
+        )
     }
 }
 
@@ -156,7 +240,7 @@ fn store_vector_word(memory: &mut [u8], index: u64, offset: u32, value: u128) {
 /// The flag that `extent` units from `index` pass the end of `length` units: the shared range
 /// check of memories, tables and bulk operations.
 #[inline(always)]
-fn range_past(length: usize, index: u64, extent: u64) -> u64 {
+pub(crate) fn range_past(length: usize, index: u64, extent: u64) -> u64 {
     let inside =
         usize::try_from(extent).is_ok_and(|extent| checked_range(index, extent, length).is_ok());
     u64::from(!inside)

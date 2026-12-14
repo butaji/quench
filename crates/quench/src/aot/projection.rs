@@ -33,9 +33,9 @@ pub(super) const BARE: bool = cfg!(all(
 ));
 
 /// The projection's object of a program, or why it refuses it.
-pub(super) type Built = Result<Pending, String>;
+pub(super) type Built = Result<Plan, String>;
 
-pub(super) use tier::Pending;
+pub(super) use tier::Plan;
 
 /// The object of the script `entry` lowered for `target`.
 pub(super) fn program_object(
@@ -46,13 +46,15 @@ pub(super) fn program_object(
     if !BARE {
         return Err("no bare support object on this target".into());
     }
-    use quench_rows::Projection;
     let program = specialized(entry)?;
-    let contract = tier::ImageContract::of(&program)?;
+    let contract = tier::contract(&program)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
     let regions = tier::regions(&program);
     let mut aot = tier::Aot { program: &program, target, path: path.display().to_string() };
-    aot.project_program(&regions, &contract)
+    quench_rows::lifecycle::specialize(&regions, &contract, &mut aot).map_err(|decline| match decline {
+        quench_rows::lifecycle::Decline::Refused(reason) => reason,
+        quench_rows::lifecycle::Decline::NothingToSpecialize => "no fact to specialize on".to_owned(),
+    })
 }
 
 /// Links the projection's object `built` to an image at `output`: whether it did; `report` names why not.
@@ -143,7 +145,7 @@ impl Cached {
     }
 
     /// Links `object` to the cached image.
-    fn link(&self, object: &Pending) -> Result<(), String> {
+    fn link(&self, object: &Plan) -> Result<(), String> {
         let work = self.directory.join(format!("work-{}", std::process::id()));
         std::fs::create_dir_all(&work).map_err(|error| error.to_string())?;
         let staged = work.join("image");

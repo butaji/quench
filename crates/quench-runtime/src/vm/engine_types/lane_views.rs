@@ -8,8 +8,6 @@ use super::*;
 /// write this one, take the general path, so the memory view tracks the
 /// register exactly.
 pub struct LaneView {
-    /// The function of its program the view is of: a record's site is this function and its pc.
-    pub function: u32,
     /// A record's handler may change while the lane runs (`requicken`); its other fields do not.
     pub records: SpecializedRegion,
     /// Per instruction, whether the general loop enters the lane there: the

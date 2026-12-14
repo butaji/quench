@@ -63,6 +63,7 @@ mod vm_reports;
 mod vm_setup;
 pub mod wasm_indirect;
 pub mod wasm_table;
+pub mod wasm_table_op;
 use crate::Value;
 use crate::bytecode::{
     Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,

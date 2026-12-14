@@ -360,12 +360,11 @@ impl<'a, 'live> Lane<'a, 'live> {
     pub(super) fn into_view(
         mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-        (sites, function): (&[quench_runtime::bytecode::FieldSite], u32),
+        sites: &[quench_runtime::bytecode::FieldSite],
         tiers: &'static Tiers,
     ) -> LaneView {
         let (records, string_case_filters) = self.finish_records(heap);
         LaneView {
-            function,
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
             field_records: hinted_records(&self.facts.decoded, &self.spec.loops, false),

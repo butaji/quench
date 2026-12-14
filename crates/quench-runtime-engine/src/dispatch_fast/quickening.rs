@@ -16,6 +16,8 @@ pub(super) const PROGRAM_TEXT: Dep = Dep::new(0);
 pub(super) const OPERAND_KINDS: Dep = Dep::new(1);
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
 pub(super) const LAYOUT_FORMS: Dep = Dep::new(2);
+/// What a site's operand feedback (the kinds its int32 row declined) rests on: the feedback byte, which only gains bits.
+pub(crate) const OPERAND_FEEDBACK: Dep = Dep::new(3);
 
 /// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened`).
 const ACC_SHIFT: u32 = u8::BITS;
@@ -33,18 +35,18 @@ pub(super) struct NoForm;
 
 /// The edge where a function's sites are observed: the heap's registry stamps what they prove.
 #[derive(Clone, Copy)]
-pub(super) struct SiteEdge<'heap> {
+pub(crate) struct SiteEdge<'heap> {
     reads: HeapReads<'heap>,
     function: FunctionId,
 }
 
 impl<'heap> SiteEdge<'heap> {
-    pub(super) fn new(reads: HeapReads<'heap>, function: u32) -> Self {
+    pub(crate) fn new(reads: HeapReads<'heap>, function: u32) -> Self {
         Self { reads, function: FunctionId(function) }
     }
 
     /// The specialization of the site at `pc` to `fact`, where what it saw (`seen`) has it, resting on `dependency`.
-    pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
+    pub(crate) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
         let site = Instr { function: self.function, pc: u32::try_from(pc).ok()? };
         Edge::scope(|edge| observe(edge, self.reads.specializations(), site, dependency, fact, &seen))
     }
@@ -105,17 +107,6 @@ pub(super) fn quicken(
     Quickening { forms }.project(&request, &Proved(specialization)).ok()
 }
 
-/// The edge of the record at `ip` of `view`, a running lane's: the site a row's miss observes, and its pc.
-pub(super) fn record_edge<'heap>(
-    reads: HeapReads<'heap>,
-    view: &quench_runtime::vm::engine_types::LaneView,
-    ip: Ip,
-) -> (SiteEdge<'heap>, usize) {
-    // SAFETY: `ip` is a record of `view` (the running lane's).
-    let pc = unsafe { ip.offset_from(view.records.base()) } as usize;
-    (SiteEdge::new(reads, view.function), pc)
-}
-
 /// A field site's picker edge: the edge its record's function is observed at, and the record's pc.
 #[derive(Clone, Copy)]
 pub(super) struct FieldSite<'heap> {
@@ -123,14 +114,12 @@ pub(super) struct FieldSite<'heap> {
     pc: usize,
 }
 
-/// The field site of the record at `ip` of the running lane's function (`cx`), whose view the program keeps.
+/// The field site of the record at `ip` of the running lane's function (`cx`): its pc from the view's first record.
 pub(super) fn field_site_at<'heap>(cx: *mut LaneContext, ip: Ip) -> FieldSite<'heap> {
-    // SAFETY: the context's views and VM outlive the lane run, and the running function's records run from its view.
-    let view = unsafe { &*(*cx).views }
-        .get(super::running_function_in_lane(cx) as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        .expect("the running function's lane view");
-    let (edge, pc) = record_edge(unsafe { &*(*cx).vm }.heap_reads(), view, ip);
+    // SAFETY: the context's VM outlives the lane run, and `ip` is a record of the view `base` begins
+    // (the running lane's: a row reads `base` before any native run moves it).
+    let (reads, pc) = unsafe { ((*(*cx).vm).heap_reads(), ip.offset_from_unsigned((*cx).base)) };
+    let edge = SiteEdge::new(reads, super::running_function_in_lane(cx));
     FieldSite { edge, pc }
 }
 

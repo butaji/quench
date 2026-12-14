@@ -10,10 +10,12 @@
 //! `% 0` itself (`note_unless_int32`, whose int32 path is one tag test). It only ever gains bits,
 //! and a site that stayed int32 holds `OperandKinds::NONE`: all int32, or never run. The interpreter
 //! records it in every mode, JIT tiers or not. Readers combine it with what they sampled
-//! (`Vm::site_operand_kinds`).
+//! (`Vm::region_operand_specializations`).
 
 use super::*;
+use super::quickening::{OPERAND_FEEDBACK, SiteEdge};
 use oxc_ast::ast::BinaryOperator;
+use quench_rows::specialization::{Observed, SiteFact, Specialization};
 
 #[path = "operand_feedback/kinds.rs"]
 mod kinds;
@@ -186,20 +188,6 @@ impl Vm {
         }
     }
 
-    /// The kinds the instruction at `pc` of `function` met where its int32 handler declined,
-    /// for the specializers that choose int32, double, string or generic variants: `NONE` for
-    /// a function with no lane view (the kinds are recorded by it only), an instruction with
-    /// no feedback byte, and a site that never declined, whose readers fall back to what they
-    /// sampled.
-    pub(crate) fn site_operand_kinds(
-        &self,
-        program: ProgramId,
-        function: u32,
-        pc: usize,
-    ) -> OperandKinds {
-        region_kinds(self.specialized_region(program, function), pc)
-    }
-
     fn specialized_region(&self, program: ProgramId, function: u32) -> Option<&SpecializedRegion> {
         self.programs
             .views_in_lane(program)
@@ -208,16 +196,37 @@ impl Vm {
             .map(|view| &view.records)
     }
 
-    /// Resolve the function once for the whole region.
-    pub(crate) fn region_operand_kinds(
+    /// The specializations of the instructions of `pcs` in `function`, resolved once for the whole region: what
+    /// each instruction's specializers choose their int32, double, string or generic variants from, the kinds its
+    /// int32 handler declined (`OperandKinds::of_specialization`). A function with no lane view, an instruction with no feedback
+    /// byte, and a site that never declined all name `NONE`, whose readers fall back to what they sampled.
+    pub(crate) fn region_operand_specializations(
         &self,
         program: ProgramId,
         function: u32,
         pcs: std::ops::RangeInclusive<usize>,
-    ) -> Vec<OperandKinds> {
+    ) -> Vec<Specialization> {
         let region = self.specialized_region(program, function);
-        pcs.map(|pc| region_kinds(region, pc)).collect()
+        let edge = SiteEdge::new(self.heap_reads(), function);
+        pcs.map(|pc| operand_specialization(edge, region, pc)).collect()
     }
+}
+
+/// The specialization of the site at `pc` to the kinds its feedback byte holds, resting on the feedback
+/// (`OPERAND_FEEDBACK`): the fact names what the byte holds, and the byte's own bits are what the edge saw.
+fn operand_specialization(
+    edge: SiteEdge<'_>,
+    region: Option<&SpecializedRegion>,
+    pc: usize,
+) -> Specialization {
+    let kinds = u16::from(region_kinds(region, pc).0);
+    edge.observe(
+        pc,
+        OPERAND_FEEDBACK,
+        SiteFact::Operands(kinds),
+        Observed::Operands(kinds),
+    )
+    .expect("a region's pc and operand kinds fit a site fact")
 }
 
 fn region_kinds(region: Option<&SpecializedRegion>, pc: usize) -> OperandKinds {

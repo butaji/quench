@@ -4,8 +4,10 @@
 
 use core::convert::Infallible;
 
+use crate::binding::{Dep, Dyn, Edge, Fact, Generation, Stable, Stamp};
 use crate::projection::{Facts, Projection};
 use crate::region::{FunctionId, Program, Region};
+use crate::snapshot::{Proof, Snapshot};
 use crate::{Combinator, Cost, Effects, RowRef, RowTable, Tier};
 
 /// Opcode 3 writes the heap, 4 reads it, the rest are pure; a call costs 10, a guard 2.
@@ -100,7 +102,12 @@ pub fn project(rows: &Combinator) -> Combinator {
 
 /// A plan the cost model admits: hot enough to pay for its compile and crossings.
 pub fn admitted() -> crate::admission::Admitted {
-    let plan = crate::admission::Admission {
+    crate::admission::admit(&profitable(), &mut crate::admission::CodeBudget(1 << 16)).expect("profitable")
+}
+
+/// The cost of a hot plan: admitted under any budget of `1 << 16` code bytes.
+pub fn profitable() -> crate::admission::Admission {
+    crate::admission::Admission {
         remaining: 1_000,
         saving: Cost::ir(100),
         compile: Cost::ir(1_000),
@@ -109,6 +116,25 @@ pub fn admitted() -> crate::admission::Admitted {
         exit: Cost::ir(1),
         invalidation: Cost::ir(100),
         code: 64,
-    };
-    crate::admission::admit(&plan, &mut crate::admission::CodeBudget(1 << 16)).expect("profitable")
+    }
+}
+
+/// A fact that holds of even numbers: the one edge fact the tests prove.
+#[derive(Clone, Copy)]
+pub struct Even;
+
+impl Fact for Even {
+    type Subject = u64;
+    fn holds(self, subject: &u64) -> bool {
+        subject.is_multiple_of(2)
+    }
+}
+
+/// A snapshot with one stable value (4, under `dep` at `generation`) and the proof that 4 is even, which is fact 1.
+/// Its stamps are `(dep, generation)` once each.
+pub fn observed(edge: &Edge<'_>, dep: Dep, generation: Generation) -> Snapshot {
+    let proven = edge.check(Even, &4).expect("4 is even");
+    let stable = Stable::promote(Dyn::new(4), proven, dep, generation);
+    let stamp = Stamp { dependency: dep, generation };
+    Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, proven, stamp)])
 }

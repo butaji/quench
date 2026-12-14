@@ -358,7 +358,7 @@ mod loop_site_installation;
 #[allow(unused_imports)]
 pub use loop_site_installation::*;
 mod operator_specialization;
-mod quickening;
+pub(crate) mod quickening;
 #[allow(unused_imports)]
 pub use operator_specialization::*;
 mod window_and_frame_specialization;

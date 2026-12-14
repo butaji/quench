@@ -191,10 +191,7 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
         (word, Rep::Byte) => Some(word),
         (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
         // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
-        (word, Rep::Optional) => {
-            let int32 = staged::closed_access::narrow_int32(stage.machine(), word);
-            Some(stage.ne_imm(int32, 0u64))
-        }
+        (word, Rep::Optional) => Some(staged::closed_numbers::optional_truthy(stage.machine(), word)),
         (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
             stage, number,
         )),
@@ -230,8 +227,8 @@ fn optional_int_of(
     match operand {
         (word, Rep::Int32) => Some((word, None)),
         (word, Rep::Optional) => {
-            let present = closed_code::optional_present(stage.builder, word);
-            Some((staged::closed_access::narrow_int32(stage.machine(), word), Some(present)))
+            let (int32, present) = staged::closed_numbers::optional_int(stage.machine(), word);
+            Some((int32, Some(present)))
         }
         _ => None,
     }
@@ -241,7 +238,7 @@ fn optional_int_of(
 /// (an int32-or-absent's, `Rep::Optional`) its int32 sign-extended.
 fn widened(stage: &mut Emit<'_, '_>, value: ir::Value, held: staged::sealed::Held) -> ir::Value {
     match held {
-        staged::sealed::Held::Word => closed_code::sign_extended(stage.builder, value),
+        staged::sealed::Held::Word => staged::closed_numbers::sign_extended(stage.builder, value),
         _ => stage.i32_to_f64(value),
     }
 }
