@@ -20,7 +20,8 @@ use crate::bytecode::ResidualProgram;
 use std::collections::HashMap;
 
 pub use module_cells::project_exporting;
-use module_cells::{exported_cells, release_exports};
+pub use super::abstract_calls::external_function;
+use module_cells::{exported_cells, release_exports, seed_entry};
 
 use crate::typed_ir::Type;
 
@@ -410,7 +411,8 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
     solved.iter().flatten().flat_map(|body| body.before.iter().flatten())
         .filter_map(|row| row.effect)
         .all(|effect| match effect {
-            Effect::Abrupt | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
+            Effect::Abrupt | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None)
+            | Effect::External { .. } => false,
             Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
             Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
             | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
@@ -464,18 +466,8 @@ fn propagate(
         stage.schedule(&mut calls.dirty, &solved);
     }
     stage.readers = Readers::default();
-    let cells = exported_cells(stage, module, exports, calls.exit_stores(module));
+    let cells = exported_cells(stage, &calls, module, exports);
     (solved, cells)
-}
-
-/// Binds each seed of the entry body's module environment, and marks the slots it initialized in `frame`.
-fn seed_entry(stage: &mut Abstract, frame: &mut AbstractFrame, entry: u32, seeds: &[ModuleSeed]) {
-    for seed in seeds {
-        let binding = stage.seed_slot(entry, seed.slot, seed.value);
-        if seed.stored {
-            frame.remember(Stored::Binding(binding));
-        }
-    }
 }
 
 /// A function whose closure was released may be called by anything with anything.

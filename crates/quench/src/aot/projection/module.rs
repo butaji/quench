@@ -3,6 +3,7 @@
 //! Each reached function of a file is declared with the signature its facts name, then defined by its rows
 //! (`function`).
 use super::function::{self, Signature};
+use super::lowered::{LoweredCells, declarations};
 use super::refusal::{FunctionRefusal, ProgramRefusal, Refused, Rule};
 use super::temperature;
 use quench_emit::jit_backend::CompileLevel;
@@ -92,13 +93,6 @@ pub(super) struct FileInput<'a> {
     pub(super) program: &'a ResidualProgram,
     pub(super) stage: Abstract,
     pub(super) linked: LinkedFile,
-}
-
-/// The module cells of a lowered file, kept for the files that import them: the data object holding the cells, and the
-/// storage that places each slot in it (`Storage::cell_place`).
-pub(super) struct LoweredCells {
-    pub(super) cells: Option<RootedData>,
-    pub(super) storage: Storage,
 }
 
 /// What the whole image shares: its calling convention and frontend, its data objects, the functions declared so far
@@ -347,15 +341,16 @@ fn file_functions(
     Ok((functions, number, cells))
 }
 
-/// Declares and defines a file's unit, numbers its functions after the image's, and keeps its module cells for the
-/// files that import them. Returns its functions and its entry's number.
+/// Declares and defines a file's unit, numbers its functions after the image's, and keeps its module cells and its
+/// declared functions for the files that import them. Returns its functions and its entry's number.
 fn lower_unit(image: &Image, mut unit: FileUnit<'_>) -> Result<(Vec<NativeFunction>, u32), ProgramRefusal> {
     let reached = declare(&mut unit)?;
     let functions = define(&unit, &reached)?;
     image.functions.set(unit.base + reached.len() as u32);
     let number = unit.declared[unit.entry as usize].as_ref().expect("the entry is reached").0;
+    let declared = declarations(&unit);
     let FileUnit { cells, storage, .. } = unit;
-    image.lowered.borrow_mut().push(LoweredCells { cells, storage });
+    image.lowered.borrow_mut().push(LoweredCells { cells, storage, declared });
     Ok((functions, number))
 }
 

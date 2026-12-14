@@ -55,6 +55,9 @@ pub enum Allocation {
     Template { template: u32 },
     /// ToString of each register of `window`, concatenated in order.
     Concat { window: RegisterWindow },
+    /// Function `function` of file `file` of an image, an exporter lowered before the importing file: the importer
+    /// calls it by name. Its record has no fields and no word the solve knows (`abstract_calls::external`).
+    External { file: u32, function: u32 },
 }
 
 #[cfg(not(stencil_build))]

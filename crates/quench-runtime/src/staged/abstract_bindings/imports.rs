@@ -4,6 +4,7 @@
 //! (`import_access`): an import is never stored.
 
 use super::Binding;
+use crate::staged::abstract_calls::external_function;
 use crate::staged::abstract_stage::Abstract;
 
 /// An access the solve made of an import binding. An import is never stored (ES modules make it a TypeError at run
@@ -49,5 +50,18 @@ impl Abstract {
     /// environment slot, whose exporter's cell the projection loads.
     pub fn import_read(&self, function: u32, pc: u32) -> Option<u16> {
         self.bindings().import_reads.get(&(function, pc)).copied()
+    }
+
+    /// Whether the instruction at `pc` of function `function` reads an import the solve binds to an external function
+    /// (`seed_external`): the value is only ever called, so the read loads nothing.
+    pub fn imports_external(&self, function: u32, pc: u32) -> bool {
+        let Some(slot) = self.import_read(function, pc) else {
+            return false;
+        };
+        let binding = self.bindings().scopes.slot(function, slot);
+        self.bindings()
+            .cells
+            .get(&binding)
+            .is_some_and(|value| external_function(self, *value).is_some())
     }
 }

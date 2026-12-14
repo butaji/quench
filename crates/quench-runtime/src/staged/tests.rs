@@ -20,6 +20,7 @@ fn window_values(allocation: Allocation) -> i32 {
         | Allocation::RegExp { .. }
         | Allocation::ConstArray { .. }
         | Allocation::Closure { .. }
+        | Allocation::External { .. }
         | Allocation::Template { .. } => 0,
     }
 }

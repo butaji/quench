@@ -189,16 +189,16 @@ fn an_import_is_seeded_with_its_exporter_cell() {
     let links = ModuleLinks::of(&files).expect("links");
     let exported = ExportedCells {
         cells: vec![
-            ExportedCell { slot: 5, value: Slot::ANY, stored: true },
-            ExportedCell { slot: 6, value: Slot::UNSET, stored: false },
+            ExportedCell { slot: 5, value: Slot::ANY, stored: true, function: None },
+            ExportedCell { slot: 6, value: Slot::UNSET, stored: false, function: None },
         ],
     };
     let exporters = [ExportedCells::default(), exported];
     assert_eq!(
         seeds_from(&files[0], 0, &links, &exporters),
         vec![
-            ModuleSeed { slot: 2, value: Slot::ANY, stored: true },
-            ModuleSeed { slot: 3, value: Slot::UNSET, stored: false },
+            ModuleSeed { slot: 2, value: Slot::ANY, stored: true, function: None },
+            ModuleSeed { slot: 3, value: Slot::UNSET, stored: false, function: None },
         ]
     );
 }
@@ -212,6 +212,6 @@ fn an_import_of_an_unsolved_exporter_is_seeded_unknown() {
     let links = ModuleLinks::of(&files).expect("links");
     assert_eq!(
         seeds_from(&files[0], 0, &links, &[]),
-        vec![ModuleSeed { slot: 2, value: Slot::ANY, stored: false }]
+        vec![ModuleSeed { slot: 2, value: Slot::ANY, stored: false, function: None }]
     );
 }

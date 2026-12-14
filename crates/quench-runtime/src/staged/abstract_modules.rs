@@ -92,21 +92,34 @@ pub enum LinkGap {
 }
 
 /// A module-environment slot the entry body starts with. The solve binds `value` to the slot before
-/// the body's first row; `stored` marks it initialized on every path, so no read sees its start.
+/// the body's first row; `stored` marks it initialized on every path, so no read sees its start. `function`, where
+/// the slot imports a closure of one exporter function, names that function (`ExportedFunction`) and its file: the
+/// solve binds the slot to a function of its own instead of `value`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModuleSeed {
     pub slot: u16,
     pub value: Slot,
     pub stored: bool,
+    pub function: Option<(u32, ExportedFunction)>,
+}
+
+/// The function a module cell holds, when the cell holds exactly one closure site: the function, and what a call of it
+/// returns (`returned`, with the exporter's sites and program proofs stripped, as `transfer` strips them).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExportedFunction {
+    pub function: u32,
+    pub returned: Slot,
 }
 
 /// One module cell of a solved file that another file imports: its final value (every store to it, the stores of the
-/// closures released at the body's end included), and whether every normal exit of the body stores it.
+/// closures released at the body's end included), whether every normal exit of the body stores it, and the function
+/// it holds, if any.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ExportedCell {
     pub slot: u16,
     pub value: Slot,
     pub stored: bool,
+    pub function: Option<ExportedFunction>,
 }
 
 /// The exported cells of one solved file. A file that exports no cell has none.
@@ -143,11 +156,13 @@ pub fn seeds_from(
                     slot: import.slot,
                     value: transfer(cell.value),
                     stored: cell.stored,
+                    function: cell.function.map(|function| (exporter, function)),
                 },
                 None => ModuleSeed {
                     slot: import.slot,
                     value: Slot::ANY,
                     stored: false,
+                    function: None,
                 },
             }
         })
@@ -157,7 +172,7 @@ pub fn seeds_from(
 /// The value of another solve's store, as this solve holds it: its type. The word and the records it names index
 /// the other solve's own sites and string pool, and a function body or shape index is the other program's, so only
 /// the language types carry over.
-fn transfer(value: Slot) -> Slot {
+pub fn transfer(value: Slot) -> Slot {
     if value.ty == Type::NEVER {
         return Slot::UNSET;
     }

@@ -73,6 +73,8 @@ pub enum Missing {
     Storage(String),
     /// An import read of slot `slot` whose exporter's cell the image cannot load, and why.
     Import { slot: u16, why: String },
+    /// A call of function `function` of file `file`, which the image declares no function for, or whose exits refuse.
+    External { file: u32, function: u32 },
 }
 
 impl fmt::Display for Missing {
@@ -110,6 +112,9 @@ impl fmt::Display for Missing {
             Self::Instruction { op, why } => write!(f, "{op:?}: {why}"),
             Self::Representation(text) | Self::Parameters(text) | Self::Storage(text) => f.write_str(text),
             Self::Import { slot, why } => write!(f, "an import in slot {slot}: {why}"),
+            Self::External { file, function } => {
+                write!(f, "a call of function {function} of file {file}, which the image does not declare")
+            }
         }
     }
 }

@@ -49,6 +49,9 @@ pub enum Effect {
     Callee(Slot),
     /// The residual body selected by the staged call, including its division.
     Direct(u32),
+    /// The function `function` of file `file`, an exporter lowered before this file, that the call names
+    /// (`Allocation::External`): its declaration is the exporter's.
+    External { file: u32, function: u32 },
     /// The host row proved that this call only writes a line.
     Line,
     /// A local dead-zone marker, elidable only under the plain-local proof.

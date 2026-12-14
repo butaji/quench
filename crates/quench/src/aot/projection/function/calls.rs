@@ -1,4 +1,5 @@
 //! The calls a function's rows decode, realized as direct calls of closed functions and as constructions.
+use super::super::lowered::Declared;
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::{Definer, Signature, solved};
@@ -27,6 +28,9 @@ impl Definer<'_, '_, '_> {
         match before.effect {
             Some(Effect::Line) => self.line(arguments, before),
             Some(Effect::Direct(body)) => self.direct(pc, site, body, arguments, before),
+            Some(Effect::External { file, function }) => {
+                self.external(pc, site, (file, function), arguments, before)
+            }
             Some(Effect::Clock) => {
                 let value = self.edge(Edge::TimeValue, &[])[0];
                 self.complete_call(site, None, Some((value, Rep::Float64)), before)
@@ -51,16 +55,54 @@ impl Definer<'_, '_, '_> {
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         let exits = self.lowerable_exits(callee)?;
-        let (declared, signature) = self.module.declared[callee as usize]
-            .as_ref()
+        let (number, signature) = self.module.declared[callee as usize]
+            .clone()
             .ok_or(Missing::CalleeNotReached)?;
+        let declared = Declared { number, signature, exits };
+        self.invoke(pc, site, declared, arguments, before)
+    }
+
+    /// A direct call of function `function` of file `file`, lowered before this file: its declaration, passed by the
+    /// exporter's signature. A function the exporter declares no lowerable one of refuses.
+    fn external(
+        &mut self,
+        pc: usize,
+        site: Invocation,
+        (file, function): (u32, u32),
+        arguments: impl Iterator<Item = Register> + Clone,
+        before: &Snapshot,
+    ) -> Result<bool, Missing> {
+        let declared = self
+            .module
+            .image
+            .lowered
+            .borrow()
+            .get(file as usize)
+            .and_then(|exporter| exporter.declared.get(function as usize).cloned().flatten())
+            .ok_or(Missing::External { file, function })?;
+        if declared.exits.abrupt.is_some() {
+            return Err(Missing::Throw);
+        }
+        self.invoke(pc, site, declared, arguments, before)
+    }
+
+    /// The call of a declared function, passed by its signature, whose result the call's site takes.
+    fn invoke(
+        &mut self,
+        pc: usize,
+        site: Invocation,
+        declared: Declared,
+        arguments: impl Iterator<Item = Register> + Clone,
+        before: &Snapshot,
+    ) -> Result<bool, Missing> {
+        let Declared { number, signature, exits } = declared;
         let constructed = match site.receiver {
             Receiver::Allocated => Some(self.allocate(pc, site.result)?),
             _ => None,
         };
-        let passed = self.pass(signature, (site.receiver, constructed), arguments, before)?;
-        let abi = self.module.image.abi(signature);
-        let reference = super::super::module::import(self.builder, *declared, abi);
+        let passed = self.pass(&signature, (site.receiver, constructed), arguments, before)?;
+        let abi = self.module.image.abi(&signature);
+        let reference = super::super::module::import(self.builder, number, abi);
         let results = code::call(self.builder, reference, &passed);
         if exits.normal.is_none() {
             // The callee never returns normally, so nothing after the call runs.

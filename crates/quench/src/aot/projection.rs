@@ -13,6 +13,8 @@ mod files;
 mod function;
 #[path = "projection/homes.rs"]
 mod homes;
+#[path = "projection/lowered.rs"]
+mod lowered;
 #[path = "projection/module.rs"]
 mod module;
 #[path = "projection/refusal.rs"]

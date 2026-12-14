@@ -387,6 +387,10 @@ impl<'f> Definer<'_, '_, 'f> {
         let Some(local) = module.stage().import_read(self.index, pc as u32) else {
             return Ok(None);
         };
+        // A function of another file is only called (`Effect::External`), so reading it loads no cell.
+        if module.stage().imports_external(self.index, pc as u32) {
+            return Ok(Some(closed::SlotAt::Known));
+        }
         let (exporter, exported) = module.links.cell(module.file, local);
         let refuse = |why: &str| Missing::Import { slot: local, why: why.to_owned() };
         let lowered = module.image.lowered.borrow();

@@ -41,6 +41,8 @@ pub enum Position {
     Rest(u32),
     /// An object of the host the closed program runs in (`abstract_host`).
     Host(super::abstract_host::HostObject),
+    /// The function of another file that the import in slot `u16` of the entry body binds (`seed_external`).
+    Import(u16),
 }
 
 /// The cell key of every element of an array site's records: no atom names it, since the atom
