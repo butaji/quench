@@ -115,7 +115,7 @@ impl FrameRecord {
     pub fn open_environment_window(
         &mut self,
         captured: u64,
-        own_slots: Option<*const u64>,
+        own_slots: Option<*const usize>,
     ) {
         let count = self.registers.len();
         self.registers.reserve(
@@ -141,7 +141,7 @@ impl FrameRecord {
         &self,
         entries: *mut Value,
         captured: u64,
-        own_slots: Option<*const u64>,
+        own_slots: Option<*const usize>,
     ) {
         match own_slots {
             None => crate::staged::call_environment::lay_out_entries(

@@ -47,6 +47,16 @@ impl EnvironmentRuns {
         self.base().wrapping_add(run.raw() as usize).cast::<usize>()
     }
 
+    /// The slot count of the storage at `header`, sparse or not (its header's `len`).
+    ///
+    /// # Safety
+    /// `header` is a live storage's header, as `read_storage`.
+    #[inline(always)]
+    pub unsafe fn storage_len(header: *const usize) -> usize {
+        // SAFETY: as the caller guarantees.
+        unsafe { header_ref(header) }.len as usize
+    }
+
     /// The value of `slot` of the dense storage at `header`: `None` past the slots, at an internal
     /// marker, or for a sparse run (`staged::environment::concrete_dense_capture`).
     ///

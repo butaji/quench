@@ -143,9 +143,9 @@ impl Vm {
         else {
             return Err(JsError("invalid handler binding".into()));
         };
-        let storage = slots.storage_word();
+        let storage = self.heap.environment_runs.header_address(*slots) as u64;
         // SAFETY: `entries` is the window's entries (`bind_window_local`); the storage word names the
-        // copy's run, which lives while the environment does.
+        // copy's header, which lives while the environment does.
         unsafe {
             entries
                 .add(usize::from(WINDOW_ENVIRONMENT))

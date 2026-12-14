@@ -61,7 +61,7 @@ impl CaptureStores {
             // SAFETY: the running function's dense capture slots, which admit this write
             // (`CAPTURE_STORES`); no collection runs in the lane.
             .and_then(|slots| unsafe {
-                quench_runtime::tier_surface::EnvironmentSlots::write_storage(
+                quench_runtime::tier_surface::EnvironmentRuns::write_storage(
                     slots,
                     usize::from(slot),
                     value,

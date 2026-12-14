@@ -122,6 +122,12 @@ heap_reads! {
     fn scope_view(scope: EnvironmentScopeRef) -> ScopeView<'a>;
     /// An environment slot's value (`Heap::environment_slot`).
     fn environment_slot(environment: Value, slot: usize) -> Option<Value>;
+    /// The header address of the storage `environment` names (`Heap::environment_storage`).
+    fn environment_storage(environment: Value) -> Option<*const usize>;
+    /// The number of slots `environment` holds, sparse or not (`EnvironmentRuns::len`).
+    fn environment_slot_count(environment: Value) -> Option<usize>;
+    /// The header address of run `run`, where it is dense (`Heap::dense_environment_storage`).
+    fn dense_environment_storage(run: crate::heap::EnvironmentRun) -> Option<*const usize>;
     /// An array's record (`Heap::array`).
     fn array(value: Value) -> Option<&'a ArrayObject>;
     /// A record array (`Heap::record_array`).

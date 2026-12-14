@@ -57,6 +57,16 @@ impl Concrete {
         unsafe { ((base as *mut u8).offset(offset as isize) as *mut T).write_unaligned(value) }
     }
 
+    /// A stage over the environment arena at `runs` (`Table::EnvironmentRuns`), for the interpreter's
+    /// reads and stores of environment storage. No store barrier: a caller takes its own.
+    #[inline(always)]
+    pub(crate) fn environment(runs: *const u64) -> Self {
+        Self {
+            tables: [0, 0, 0, runs as u64],
+            heap: std::ptr::null(),
+        }
+    }
+
     /// `storing` over the running VM's heap.
     #[cfg(not(stencil_build))]
     #[inline(always)]

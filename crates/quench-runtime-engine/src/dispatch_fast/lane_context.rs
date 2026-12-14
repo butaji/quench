@@ -84,7 +84,7 @@ pub(super) unsafe fn frame_binds_slot(
 pub(super) fn frame_storage_in_lane(
     cx: *mut LaneContext,
     slot: Option<u16>,
-) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
+) -> Option<*mut usize> {
     let vm = unsafe { vm(cx) };
     let index = unsafe { (*cx).frame() };
     let frame = &vm.frames[index];
@@ -107,14 +107,12 @@ pub(super) fn find_frame_storage_in_lane(
     cx: *mut LaneContext,
     frame: usize,
     env: Value,
-) -> *mut quench_runtime::tier_surface::EnvironmentSlots {
+) -> *mut usize {
     let vm = unsafe { vm(cx) };
-    let slots = match vm.environment_mut(env) {
-        Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) => {
-            std::ptr::from_mut(slots)
-        }
-        _ => std::ptr::null_mut(),
-    };
+    let slots = vm
+        .heap_reads()
+        .environment_storage(env)
+        .map_or(std::ptr::null_mut(), |storage| storage.cast_mut());
     unsafe { (*cx).walks.frame_storage = FrameStorage { frame, env, slots } };
     slots
 }

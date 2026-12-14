@@ -197,10 +197,10 @@ fn private_names_resolve_per_class_across_collections() {
 /// Allocates an environment with no program and no bindings, returning its value.
 fn alloc_empty_environment(vm: &mut Vm) -> Value {
     vm.heap
-        .alloc_environment(
+        .alloc_environment_values(
             quench_runtime::Value::NULL,
             u32::MAX,
-            Vec::<Value>::new().into_boxed_slice().into(),
+            Vec::<Value>::new().into_iter(),
             quench_runtime::heap::EnvironmentScopeRef::shared(None),
         )
         .0

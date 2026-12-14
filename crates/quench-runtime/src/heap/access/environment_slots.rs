@@ -1,6 +1,7 @@
 //! Heap access: environment slots.
 
 use super::*;
+use crate::heap::{EnvironmentRead, EnvironmentRun, EnvironmentRuns};
 
 
 impl Heap {
@@ -173,6 +174,50 @@ impl Heap {
 
     /// `environment`, mutably, past the write barrier.
     #[inline(always)]
+    /// The header address of the storage the environment `value` names (`EnvironmentRuns::header_address`):
+    /// the address a native read or the engine's window reads it at, stable for the run's life.
+    pub fn environment_storage(&self, value: Value) -> Option<*const usize> {
+        let run = self.environment(value)?.slots;
+        Some(self.environment_runs.header_address(run))
+    }
+
+    /// Links the run of `child` to the run of `parent` in the current collection, for a capture walk to
+    /// hop from one to the other (`EnvironmentRuns::link`). Both must be live environments.
+    pub fn link_environment_runs(&mut self, child: Value, parent: Value) {
+        let (Some(child_run), Some(parent_run), Some(parent_record)) = (
+            self.environment(child).map(|record| record.slots),
+            self.environment(parent).map(|record| record.slots),
+            parent.direct_environment_index(),
+        ) else {
+            return;
+        };
+        let epoch = self.collection_epoch();
+        // SAFETY: both runs belong to live environments of this heap, and no slice of the arena is borrowed.
+        unsafe {
+            EnvironmentRuns::link(
+                self.environment_runs.base(),
+                child_run,
+                parent_record,
+                parent_run,
+                epoch,
+            )
+        };
+    }
+
+    /// The number of slots the environment `value` names holds (`EnvironmentRuns::len`).
+    pub fn environment_slot_count(&self, value: Value) -> Option<usize> {
+        let run = self.environment(value)?.slots;
+        Some(self.environment_runs.len(run))
+    }
+
+    /// The header address of run `run` where it is dense: a sparse run has no dense storage to read
+    /// (`EnvironmentRuns::read_storage` misses at it).
+    pub fn dense_environment_storage(&self, run: EnvironmentRun) -> Option<*const usize> {
+        self.environment_runs
+            .is_dense(run)
+            .then(|| self.environment_runs.header_address(run))
+    }
+
     pub fn environment_mut(&mut self, value: Value) -> Option<&mut EnvironmentRecord> {
         let record_id = value.direct_environment_index()?;
         if !self.environment_records.is_live(record_id) {

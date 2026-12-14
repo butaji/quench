@@ -229,12 +229,9 @@ unsafe fn iteration_copy(
 /// # Safety
 /// `entries` is the window's first register, and the window's slots are writable.
 unsafe fn write_iteration_window(vm: &Vm, entries: *mut Value, environment: Value) {
-    let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-        vm.heap_reads().environment(environment)
-    else {
+    let Some(storage) = vm.heap_reads().environment_storage(environment) else {
         unreachable!("an iteration copy is an environment");
     };
-    let storage = std::ptr::from_ref(slots);
     // SAFETY: as above; the copy's slot storage never moves while it lives.
     unsafe {
         entries

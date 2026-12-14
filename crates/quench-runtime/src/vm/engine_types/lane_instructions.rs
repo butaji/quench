@@ -26,7 +26,7 @@ pub struct WindowPlan {
     pub capture: *const usize,
     /// The window's locals (`locals`): their captured-slot mask and own slot storage.
     pub locals_captured: u64,
-    pub own_slots: *const u64,
+    pub own_slots: *const usize,
     pub key_captured: bool,
     pub has_locals: bool,
     pub has_own_slots: bool,

@@ -122,10 +122,10 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
 /// An environment record with no slots, no scope bindings and no parent.
 fn empty_environment(vm: &mut Vm) -> Value {
     vm.heap
-        .alloc_environment(
+        .alloc_environment_values(
             Value::NULL,
             u32::MAX,
-            Vec::<Value>::new().into_boxed_slice().into(),
+            Vec::<Value>::new().into_iter(),
             quench_runtime::heap::EnvironmentScopeRef::shared(None),
         )
         .0

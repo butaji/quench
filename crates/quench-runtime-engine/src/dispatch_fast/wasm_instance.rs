@@ -59,7 +59,7 @@ pub(crate) unsafe fn wasm_instance_slot(cx: *mut LaneContext, slot: u32) -> Opti
     // since (`after_nested_collection_in_lane` drops it).
     let cached = if known == env && slot <= u32::from(u16::MAX) {
         unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot as u16)
+            quench_runtime::tier_surface::EnvironmentRuns::read_storage(storage, slot as u16)
         }
     } else {
         None
@@ -95,9 +95,10 @@ pub(crate) unsafe fn wasm_vector_alloc(cx: *mut LaneContext, bytes: [u8; 16]) ->
 #[inline(never)]
 fn instance_slot_miss_in_lane(cx: *mut LaneContext, env: Value, slot: u32) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
-        vm.heap_reads().environment(env)
-        && let Some(storage) = slots.dense_storage()
+    let heap = vm.heap_reads();
+    if let Some(storage) = heap
+        .environment(env)
+        .and_then(|record| heap.dense_environment_storage(record.slots))
     {
         unsafe { (*cx).walks.instance_slots = (env, storage) };
     }

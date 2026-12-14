@@ -99,7 +99,7 @@ impl Vm {
         self.heap.intern_scope(scope)
     }
 
-    /// A new environment and its slots' storage (`Heap::alloc_environment`).
+    /// A new environment and the header address of its slots' storage (`Heap::alloc_environment`).
     #[inline(always)]
     pub fn allocate_environment(
         &mut self,
@@ -107,8 +107,31 @@ impl Vm {
         function: u32,
         slots: crate::heap::EnvironmentRun,
         scope: crate::heap::EnvironmentScopeRef,
-    ) -> (Value, crate::heap::EnvironmentRun) {
-        self.heap.alloc_environment(parent, function, slots, scope)
+    ) -> (Value, *const usize) {
+        let (environment, run) = self.heap.alloc_environment(parent, function, slots, scope);
+        (environment, self.heap.environment_runs.header_address(run))
+    }
+
+    /// Links `child`'s run to `parent`'s for the current collection (`Heap::link_environment_runs`).
+    #[inline(always)]
+    pub fn link_environment_runs(&mut self, child: Value, parent: Value) {
+        self.heap.link_environment_runs(child, parent);
+    }
+
+    /// A new run of the `len` slots a window's `captured` locals (`values`) hold, the rest `DELETED`
+    /// (`EnvironmentRuns::from_captured`).
+    ///
+    /// # Safety
+    /// As `EnvironmentRuns::from_captured`: `values` holds a readable value at each captured index.
+    #[inline(always)]
+    pub unsafe fn captured_environment_run(
+        &mut self,
+        len: usize,
+        captured: u64,
+        values: *const Value,
+    ) -> crate::heap::EnvironmentRun {
+        // SAFETY: as the caller guarantees.
+        unsafe { self.heap.environment_runs.from_captured(len, captured, values) }
     }
     /// A new object of a construct plan's inline layout (`Heap::alloc_planned_inline`).
     #[inline(always)]

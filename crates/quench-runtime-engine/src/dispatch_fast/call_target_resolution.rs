@@ -418,7 +418,7 @@ impl Vm {
         {
             return std::ptr::null();
         }
-        let Some(capture) = slots.dense_storage() else {
+        let Some(capture) = self.heap_reads().dense_environment_storage(*slots) else {
             return std::ptr::null();
         };
         if environment_admits_every_direct_store(code, &self.programs, program, *function, scope) {
