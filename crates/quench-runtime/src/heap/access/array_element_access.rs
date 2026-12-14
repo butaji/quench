@@ -194,14 +194,6 @@ impl Heap {
         Some((elements, arena))
     }
 
-    pub(crate) fn array_elements_mut(
-        &mut self,
-        value: Value,
-    ) -> Option<&mut super::super::ArrayElements> {
-        self.array_elements_and_arena(value)
-            .map(|(elements, _)| elements)
-    }
-
     /// Takes the backing of the direct array `value`, leaving it the shared empty run; `None`
     /// where `value` is no direct array. The taken backing keeps its owner.
     pub(crate) fn take_array_elements(&mut self, value: Value) -> Option<super::super::ArrayElements> {

@@ -31,11 +31,6 @@ impl Mutation<'_> {
             .note_global_binding_write(self.extras, self.elements, index);
     }
 
-    /// Readies this object's prototype lookup state when it is used as a prototype.
-    pub(crate) fn prepare_prototype_lookup(&mut self) {
-        self.object.prepare_prototype_lookup(self.extras, self.elements);
-    }
-
     /// Deletes the present dense element at `slot`, in place when the elements allow it.
     pub(crate) fn delete_dense_element(&mut self, slot: usize) {
         let is_array = self.object.is_array();

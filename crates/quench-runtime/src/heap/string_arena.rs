@@ -37,11 +37,6 @@ impl StringArenas {
         Some(Self { latin1: SideArena::new()?, wide: SideArena::new()? })
     }
 
-    /// Read-only snapshots of both arenas for a round's workers (`StringReader`).
-    pub(crate) fn reader(&self) -> StringReader {
-        StringReader { latin1: self.latin1.reader(), wide: self.wide.reader() }
-    }
-
     /// The base addresses of the two arenas, which native code adds a run's id times the unit
     /// size to (`staged::string_layout::StringBases`).
     pub(crate) fn unit_bases(&self) -> (usize, usize) {
@@ -145,34 +140,6 @@ impl StringArenas {
         let both_ascii = left.kind == KIND_ASCII && right.kind == KIND_ASCII;
         let units = if both_ascii { Units::Ascii(&bytes) } else { Units::Latin1(&bytes) };
         self.store(units)
-    }
-}
-
-/// Read-only snapshots of the string arenas, for workers that read flat text while the mutator is
-/// stopped. A flat text reads through `narrow_run`/`wide_run` as the arenas do.
-#[derive(Clone, Copy)]
-pub(crate) struct StringReader {
-    latin1: ArenaReader<u8>,
-    wide: ArenaReader<u16>,
-}
-
-impl StringReader {
-    /// The units of a flat text, read from the snapshot. A rope names no run (as `StringArenas::text`).
-    pub(crate) fn text(&self, t: StringText) -> Units<'_> {
-        match t.kind {
-            KIND_ASCII => Units::Ascii(reader_run(&self.latin1, t)),
-            KIND_LATIN1 => Units::Latin1(reader_run(&self.latin1, t)),
-            KIND_WIDE => Units::Wide(reader_run(&self.wide, t)),
-            _ => Units::Latin1(&[]),
-        }
-    }
-}
-
-/// The run of `t` in `reader`, `t.len` elements; empty for an empty run.
-fn reader_run<T: Relocatable>(reader: &ArenaReader<T>, t: StringText) -> &[T] {
-    match ArenaId::from_raw(t.run) {
-        Some(id) => reader.run(id, t.len),
-        None => &[],
     }
 }
 

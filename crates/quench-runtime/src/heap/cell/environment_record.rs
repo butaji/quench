@@ -101,19 +101,6 @@ impl EnvironmentScopeRef {
         Self::shared(Some(program))
     }
 
-    /// The two words of the handle, as a snapshot writes them.
-    #[inline]
-    pub(crate) fn words(self) -> (u32, u32) {
-        (self.tag, self.id)
-    }
-
-    /// The handle of two words `words` wrote. A restore trusts the snapshot's scope slab to hold
-    /// the owned id it names; no check is made here.
-    #[inline]
-    pub(crate) fn from_words(tag: u32, id: u32) -> Self {
-        Self { tag, id }
-    }
-
     /// The owned scope in slot `id` of the heap's scope slab.
     #[inline]
     pub(crate) fn owned(id: u32) -> Self {

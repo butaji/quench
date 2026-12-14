@@ -76,11 +76,6 @@ impl EnvironmentRun {
         Self(raw)
     }
 
-    /// The storage word that names this run to native code: its id, tagged (`ENVIRONMENT_RUN_TAG`).
-    pub(crate) const fn storage_word(self) -> u64 {
-        (self.0 as u64) << 1 | ENVIRONMENT_RUN_TAG
-    }
-
     pub(super) fn id(self) -> ArenaId<u64> {
         ArenaId::from_raw(self.0).expect("an environment run is never NO_PART")
     }

@@ -78,7 +78,6 @@ impl CollectionArenas {
             hashes: self.hashes.reader(),
             tags: self.tags.reader(),
             slots: self.slots.reader(),
-            iterators: self.iterators.reader(),
         }
     }
 
@@ -86,20 +85,8 @@ impl CollectionArenas {
         run_of(&self.keys, entries.keys, entries.capacity)
     }
 
-    fn value_run(&self, entries: &ArenaEntries) -> &[Value] {
-        run_of(&self.values, entries.values, entries.capacity)
-    }
-
     fn hash_run(&self, entries: &ArenaEntries) -> &[u32] {
         run_of(&self.hashes, entries.hashes, entries.capacity)
-    }
-
-    fn tag_run(&self, entries: &ArenaEntries) -> &[u8] {
-        run_of(&self.tags, entries.index_tags, entries.buckets)
-    }
-
-    fn slot_run(&self, entries: &ArenaEntries) -> &[u32] {
-        run_of(&self.slots, entries.index_slots, entries.buckets)
     }
 
     fn iterator_run(&self, entries: &ArenaEntries) -> &[Value] {
@@ -120,7 +107,6 @@ pub(crate) struct CollectionReader {
     hashes: ArenaReader<u32>,
     tags: ArenaReader<u8>,
     slots: ArenaReader<u32>,
-    iterators: ArenaReader<Value>,
 }
 
 impl CollectionReader {
@@ -144,9 +130,6 @@ impl CollectionReader {
         read_run(&self.slots, entries.index_slots, entries.buckets)
     }
 
-    pub(crate) fn iterator_run(&self, entries: &ArenaEntries) -> &[Value] {
-        read_run(&self.iterators, entries.iterators, entries.iterator_capacity)
-    }
 }
 
 /// The run `raw` names in a snapshot, `len` elements; empty where no run is held.
@@ -279,61 +262,6 @@ impl ArenaEntries {
         );
     }
 
-    /// The record's words, in declaration order.
-    pub(crate) fn words(&self) -> [u32; RECORD_WORDS] {
-        [
-            self.keys,
-            self.values,
-            self.hashes,
-            self.index_tags,
-            self.index_slots,
-            self.iterators,
-            self.capacity,
-            self.len,
-            self.live,
-            self.head,
-            self.walks,
-            self.buckets,
-            self.iterator_count,
-            self.iterator_capacity,
-        ]
-    }
-
-    /// The record `words` gave.
-    pub(crate) fn from_words(words: [u32; RECORD_WORDS]) -> Self {
-        let [
-            keys,
-            values,
-            hashes,
-            index_tags,
-            index_slots,
-            iterators,
-            capacity,
-            len,
-            live,
-            head,
-            walks,
-            buckets,
-            iterator_count,
-            iterator_capacity,
-        ] = words;
-        Self {
-            keys,
-            values,
-            hashes,
-            index_tags,
-            index_slots,
-            iterators,
-            capacity,
-            len,
-            live,
-            head,
-            walks,
-            buckets,
-            iterator_count,
-            iterator_capacity,
-        }
-    }
 }
 
 /// An entry an arena holds: a Set's key alone, or a Map's key with its value in a second run.

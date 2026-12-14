@@ -315,7 +315,8 @@ impl Vm {
         cursor: usize,
     ) -> Option<(Value, Value, Value, usize)> {
         let elements = self.heap.array(state)?.elements(self.heap.extras_arena());
-        let (object, keys) = (elements.get(FOR_IN_OBJECT)?, elements.get(FOR_IN_KEYS)?);
+        let arena = self.heap.element_arena();
+        let (object, keys) = (elements.get(arena, FOR_IN_OBJECT)?, elements.get(arena, FOR_IN_KEYS)?);
         let listed = self.heap.array(keys)?.elements(self.heap.extras_arena());
         let len = listed.len(self.heap.element_arena());
         let key = listed.get(self.heap.element_arena(), cursor)?;

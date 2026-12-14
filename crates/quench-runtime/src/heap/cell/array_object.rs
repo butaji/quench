@@ -282,15 +282,6 @@ impl ArrayObject {
         }
     }
 
-    /// `ArrayElements::widen`: the same values, so no dependent retires; a proof of the
-    /// narrow backing proves no index (`ArrayStorageProofs::prove`), so none reads it.
-    #[inline]
-    pub(crate) fn widen_elements(&mut self, extras: &mut ExtrasArena, arena: &mut ElementArena) {
-        if !self.is_inline_elements() && self.elements(extras).is_encoded(arena) {
-            self.elements_raw_mut(extras, arena).widen(arena);
-        }
-    }
-
     /// `ArrayElements::narrow_in_place`: the same values, so no proof or dependent retires.
     pub(crate) fn narrow_elements(&mut self, extras: &mut ExtrasArena, arena: &mut ElementArena) -> usize {
         if self.is_inline_elements() {
@@ -317,22 +308,6 @@ impl ArrayObject {
 }
 
 impl ArrayObject {
-    /// A copy of this array: its object (`Object::duplicate`), and its backing, which the copy
-    /// takes an owner of (`ArrayElements::retain`). A copy with extras copies their record's
-    /// `elements` word, so it takes the owner there.
-    pub(crate) fn duplicate(&self, extras: &mut ExtrasArena, arena: &mut ElementArena) -> Self {
-        let mut object = self.object.duplicate(extras);
-        if self.is_inline_elements() {
-            object.payload = self.object.payload;
-        } else if let Some(id) = object.extras_id() {
-            let shared =
-                super::ArrayElements::from_record(&extras.record(id).elements).retain(arena);
-            extras.record_mut(id).elements = shared.run().raw();
-        } else {
-            object.payload = self.elements(extras).retain(arena).into_raw();
-        }
-        Self { object }
-    }
 }
 
 impl std::ops::Deref for ArrayObject {
