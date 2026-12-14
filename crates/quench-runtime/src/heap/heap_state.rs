@@ -19,6 +19,7 @@ pub struct Heap {
     pub(super) collection_records: CollectionRecordSpace,
     /// The side arenas the Map and Set entries' runs live in (`CollectionArenas`). Built by
     /// `Heap::default`, which `Heap::new` takes.
+    #[expect(dead_code, reason = "relocatable records step 1: the call sites land in step 2")]
     pub(super) collection_arenas: CollectionArenas,
     /// Strings: immutable leaves, never prototypes, with no legacy-slot form.
     pub(super) string_records: StringRecordSpace,
