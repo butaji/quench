@@ -45,9 +45,10 @@ pub(super) fn method_reads(
         .method
         .map(|method| super::plan::method_read(shape.this, method.cache_site, method.scratch))
         .transpose()?;
-    let chain = shape.method.map_or_else(Vec::new, |method| {
-        super::plan::chain_reads(layout, shape.this, method.cache_site, method.scratch)
-    });
+    let chain = shape.method.map_or_else(
+        || Ok(Vec::new()),
+        |method| super::plan::chain_reads(layout, shape.this, method.cache_site, method.scratch),
+    )?;
     layout
         .holders
         .borrow_mut()

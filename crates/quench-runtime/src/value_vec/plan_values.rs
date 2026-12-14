@@ -14,12 +14,9 @@ impl ValueArena {
         let chain = unsafe { *self.shape_chains.get_unchecked(shape as usize) } as usize;
         for (slot, value) in values.iter().copied().enumerate() {
             let owner = unsafe { *self.chain_owners.get_unchecked(chain + slot) };
-            let (held, class) = (
-                unsafe { *self.owner_types.get_unchecked(owner as usize) },
-                SlotType::of(value),
-            );
-            if held.join(class) != held {
-                self.widen_owner_type(owner, class);
+            if !self.owner_admits(owner, value) {
+                let class = SlotType::of(value);
+                self.widen_owner_type(owner, class, Referent::unread_class(class));
             }
         }
     }
@@ -57,17 +54,32 @@ impl ValueArena {
         let chain = unsafe { *self.shape_chains.get_unchecked(shape as usize) } as usize;
         for (slot, value) in values.iter().copied().enumerate() {
             let owner = unsafe { *self.chain_owners.get_unchecked(chain + slot) };
-            let held = unsafe { *self.owner_types.get_unchecked(owner as usize) };
-            if held.join(SlotType::of(value)) != held {
+            if !self.owner_admits(owner, value) {
                 return false;
             }
         }
         true
     }
 
+    /// Whether `owner` already holds `value`'s class, and a referent `value` joins without a heap
+    /// read (`Referent::unread_class`) leaves unchanged: one load of each, no join.
+    #[inline(always)]
+    fn owner_admits(&self, owner: u32, value: Value) -> bool {
+        // SAFETY: owners name `owner_types` and `owner_referents` entries (`slot_owner`), which
+        // the two vectors size alike.
+        let (held, referent) = unsafe {
+            (
+                *self.owner_types.get_unchecked(owner as usize),
+                *self.owner_referents.get_unchecked(owner as usize),
+            )
+        };
+        held.admits(value)
+            && referent.join(Referent::unread_class(SlotType::of(value))) == referent
+    }
+
     #[inline(never)]
-    fn widen_owner_type(&mut self, owner: u32, incoming: SlotType) -> bool {
-        self.join_owner_type(owner, || incoming)
+    fn widen_owner_type(&mut self, owner: u32, incoming: SlotType, referent: Referent) -> bool {
+        self.join_owner_type(owner, || incoming, referent)
     }
 
     /// `note_slot_value` of a slot of a live exact shape, whose owner is read unchecked; whether it
@@ -91,7 +103,8 @@ impl ValueArena {
                 .chain_owners
                 .get_unchecked(*self.shape_chains.get_unchecked(shape as usize) as usize + slot)
         };
-        self.join_owner_type(owner, || SlotType::of(value))
+        let class = SlotType::of(value);
+        self.join_owner_type(owner, || class, Referent::unread_class(class))
     }
 
     /// Whether a store of `value` at `slot` of the live exact `shape` (`note_exact_slot_word`)
@@ -111,15 +124,13 @@ impl ValueArena {
                 .chain_owners
                 .get_unchecked(*self.shape_chains.get_unchecked(shape as usize) as usize + slot)
         };
-        // SAFETY: owners name `owner_types` entries (`slot_owner`).
-        let held = unsafe { *self.owner_types.get_unchecked(owner as usize) };
-        held.admits(value)
+        self.owner_admits(owner, value)
     }
 
-    /// Joins `value`'s class into the representation `owner` names (`slot_owner`, valid while
-    /// the shapes are); whether it widened.
+    /// Joins `value`'s class and `referent` into the representation `owner` names (`slot_owner`,
+    /// valid while the shapes are); whether it widened.
     #[inline(always)]
-    pub(crate) fn join_slot_owner(&mut self, owner: u32, value: Value) -> bool {
-        self.tracking && self.join_owner_type(owner, || SlotType::of(value))
+    pub(crate) fn join_slot_owner(&mut self, owner: u32, value: Value, referent: Referent) -> bool {
+        self.tracking && self.join_owner_type(owner, || SlotType::of(value), referent)
     }
 }

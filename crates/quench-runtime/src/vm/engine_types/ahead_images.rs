@@ -66,6 +66,9 @@ pub struct AotImage {
     pub wasm: Option<WasmRows>,
     /// The native searches of the program's RegExp literals (`aot_image::regexps`).
     pub regexps: Vec<AotRegexp>,
+    /// Functions that run interpreted in this image because their lowering refused: `(function id, refusal)`,
+    /// ascending by id. Build-time only: the file form does not carry it, so an image read from a file has none.
+    pub declined: Vec<(u32, Box<str>)>,
 }
 
 /// A RegExp literal's native search in an image: its pattern's key (`quench_regexp::backtrack::native::AheadKey`)

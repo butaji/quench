@@ -1,46 +1,19 @@
 //! Abstract calls resolve the target once, including native forwarding and constructors.
 
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
+use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
 use super::abstract_program::Calls;
 use super::abstract_stage::Abstract;
 use super::{Allocation, Frame, Invocation};
 
+mod passed;
 mod site;
+pub(super) use passed::Passed;
 use crate::bytecode::{Register, ResidualProgram};
 use crate::heap::Native;
 use crate::typed_ir::Type;
 use crate::vm::native_rows::Made;
-
-/// The values a call passes: `listed` in order, then `rest` at every position past them (the
-/// elements of an `apply`'s list, `undefined` past a window).
-pub(super) struct Passed {
-    pub(super) listed: Vec<Slot>,
-    pub(super) rest: Slot,
-}
-
-impl Passed {
-    /// The value at `position`.
-    fn at(&self, position: usize) -> Slot {
-        self.listed.get(position).copied().unwrap_or(self.rest)
-    }
-
-    /// The first value, and the values past it: what a forwarding native binds as `this`, and
-    /// the arguments it passes on.
-    #[cold]
-    fn shifted(&self) -> (Slot, Self) {
-        let rest = Self {
-            listed: self.listed.iter().skip(1).copied().collect(),
-            rest: self.rest,
-        };
-        (self.at(0), rest)
-    }
-
-    /// Every value passed.
-    fn values(&self) -> impl Iterator<Item = Slot> + '_ {
-        self.listed.iter().copied().chain([self.rest])
-    }
-}
 
 /// A call as the solve resolves it: the caller and its position, the callee's value or the
 /// function the record names, and the receiver it binds (`None` for a construction's).
@@ -259,6 +232,13 @@ fn native_call(
             ..call
         };
         return invoke((stage, calls), program, call, passed);
+    }
+    if let Some(callback) = callbacks::of(natives) {
+        let (callee, this, arguments) = callbacks::arguments(stage, callback, receiver, &passed);
+        let at = call.at;
+        let call = Call { callee, known: None, this: Some(this), ..call };
+        let returned = script_call((stage, calls), program, call, arguments);
+        return callbacks::answer(stage, callback, (receiver, at), returned);
     }
     native_effect(stage, natives, receiver, &passed)
         .unwrap_or_else(|| released(stage, &call, &passed))

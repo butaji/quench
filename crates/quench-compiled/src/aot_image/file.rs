@@ -82,6 +82,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<AotImage, String> {
         calls,
         wasm,
         regexps,
+        declined: Vec::new(),
     })
 }
 

@@ -1,6 +1,7 @@
 //! Property writes: narrow runs, value slots, and the logged, hinted and arena stores.
 
 use super::*;
+use crate::typed_ir::Referent;
 
 impl Heap {
     /// Observes the value before writing the named object's slot.
@@ -9,11 +10,29 @@ impl Heap {
         if !self.properties.tracks() {
             return;
         }
+        let referent = self.stored_referent(value);
         if let Some(data) = self.object(object) {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < self.properties.shape_length(shape) {
-                self.properties.note_slot_value(shape, slot, value);
+                self.properties.note_slot_value(shape, slot, value, referent);
             }
+        }
+    }
+
+    /// The referent a store of `value` joins: the exact shape of a direct object, which the heap
+    /// reads here. A dictionary object's shape is no layout to name, so it mixes.
+    pub(super) fn stored_referent(&self, value: Value) -> Referent {
+        if value.direct_object_index().is_none() {
+            return Referent::Unseen;
+        }
+        let Some(object) = self.object(value) else {
+            return Referent::Mixed;
+        };
+        let shape = object.exact_shape();
+        if shape == object.shape() {
+            Referent::Shape(shape)
+        } else {
+            Referent::Mixed
         }
     }
 
@@ -45,7 +64,7 @@ impl Heap {
         if properties.tracks() {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < properties.shape_length(shape) {
-                properties.note_slot_value(shape, slot, value);
+                properties.note_slot_value(shape, slot, value, Referent::Unseen);
             }
         }
         data.note_value_write(slot);

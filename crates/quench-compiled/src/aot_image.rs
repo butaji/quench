@@ -61,25 +61,15 @@ pub use quench_runtime::vm::engine_types::LaneImage;
 /// (`jit_backend::NativeTarget`, never the build host's CPU unless asked for by name).
 pub use quench_runtime::vm::native_code::NativeTarget as ImageTarget;
 
-/// Lowers every function of `program` under `facts` for `target`; see `lower_reporting`.
+/// Lowers every function of `program` under `facts` for `target`. A function whose lowering refuses runs in its
+/// interpreted form (`interpreted_function`) while the others keep their compiled bodies; each such function is
+/// listed in `AotImage::declined` as `(function id, refusal)`, ascending by id, and reported under `QUENCH_TRACE=js-jit`.
 #[cfg(feature = "jit")]
 pub fn lower(
     program: &ResidualProgram,
     facts: &AotFacts,
     target: &ImageTarget,
 ) -> Result<AotImage, String> {
-    lower_reporting(program, facts, target).map(|(image, _)| image)
-}
-
-/// Lowers every function of `program` under `facts` for `target`, and the functions that declined: a function
-/// whose lowering refuses runs in its interpreted form (`interpreted_function`) while the others keep their
-/// compiled bodies. Each declined function is `(function id, refusal)`, ascending by id.
-#[cfg(feature = "jit")]
-pub fn lower_reporting(
-    program: &ResidualProgram,
-    facts: &AotFacts,
-    target: &ImageTarget,
-) -> Result<(AotImage, Vec<(u32, String)>), String> {
     // Every function lowers as a VM that loads the image runs it (`lowered_function`), so the image's PCs are its.
     for index in 0..program.function_count() {
         program.lowered_function(index);
@@ -91,7 +81,7 @@ pub fn lower_reporting(
         .map(|id| {
             lower_function(program, facts, target, id, (&mut symbols, &mut sites)).unwrap_or_else(
                 |refusal| {
-                    declined.push((id, refusal));
+                    declined.push((id, refusal.into()));
                     interpreted_function(program, id)
                 },
             )
@@ -99,7 +89,20 @@ pub fn lower_reporting(
         .collect();
     let mut image = assemble(program, functions, symbols.finish(), &sites)?;
     image.regexps = regexps(program);
-    Ok((image, declined))
+    report_declined(&declined);
+    image.declined = declined;
+    Ok(image)
+}
+
+/// Prints each declined function as one line when the `js-jit` channel is on.
+#[cfg(feature = "jit")]
+fn report_declined(declined: &[(u32, Box<str>)]) {
+    if !quench_runtime::trace::Channel::JsJit.on() {
+        return;
+    }
+    for (function, refusal) in declined {
+        eprintln!("QUENCH_DECLINED function={function} refusal={refusal}");
+    }
 }
 
 /// The image of `program`: its `functions`, with what their bodies name (`symbols`), each named call
@@ -138,6 +141,7 @@ fn assemble(
         calls,
         wasm: None,
         regexps: Vec::new(),
+        declined: Vec::new(),
     })
 }
 

@@ -108,9 +108,7 @@ pub(super) fn join_object_slot_values(object: &Object, properties: &mut ValueAre
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
         let value = unsafe { read_exact_slot(object, properties, slot) };
-        if !value.is_deleted() {
-            properties.note_slot_value(shape, slot, value);
-        }
+        properties.note_shape_value(shape, slot, value);
     }
 }
 
