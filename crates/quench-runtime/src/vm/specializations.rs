@@ -8,7 +8,8 @@ use quench_rows::admission::{Admission, CodeBudget};
 use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::snapshot::Snapshot;
-use quench_rows::{Combinator, Cost, Dependencies, Specialization};
+use quench_rows::specialization::{Observed, SiteFact, observe};
+use quench_rows::{Combinator, Cost, Dep, Dependencies, Edge, FunctionId, Instr, Specialization};
 
 /// A quickened form adds no code (its row is one of the staged rows) and costs one record write to install; it
 /// saves its generic row's dispatch on the fact at least once.
@@ -33,9 +34,16 @@ pub struct Specializations {
 }
 
 impl Specializations {
-    /// The registry a site's edge stamps its `Specialization` from (`quench_rows::specialization::observe`).
-    pub fn registry(&self) -> &Dependencies {
-        &self.registry
+    /// The specialization of the site at `pc` of `function` to `fact`, where what it saw (`seen`) has it, resting on
+    /// `dependency`: the one place a site's fact is checked and stamped (`quench_rows::specialization::observe`).
+    pub fn observe(
+        &self,
+        (function, pc): (u32, usize),
+        dependency: Dep,
+        (fact, seen): (SiteFact, Observed),
+    ) -> Option<Specialization> {
+        let site = Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? };
+        Edge::scope(|edge| observe(edge, &self.registry, site, dependency, fact, &seen))
     }
 
     /// The row `specialization` quickens `combinator` to: the memo's live entry, or the one `build` specializes from
