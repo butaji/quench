@@ -71,7 +71,7 @@ fn hold(config: &Config, file: &str, what: &str, count: u64) -> Result<String, S
 }
 
 fn test262(config: &Config) -> Result<String, String> {
-    let runner = config.aot_binary(TEST262_SUITE)?;
+    let runner = config.binary(TEST262_SUITE)?;
     let report = report_path(config, "test262.aot.json");
     let cases = report_path(config, "test262.aot.cases");
     fresh(&cases)?;
@@ -92,7 +92,7 @@ fn test262(config: &Config) -> Result<String, String> {
 }
 
 fn wasm(config: &Config) -> Result<String, String> {
-    let runner = config.aot_binary(WASM_SUITE)?;
+    let runner = config.binary(WASM_SUITE)?;
     let report = report_path(config, "wasm.aot.json");
     process::run(
         config

@@ -1,6 +1,5 @@
 //! What a gate run was asked, and where the repository and its build output are.
 
-use crate::build::AOT_TARGET;
 use std::{
     env,
     ffi::OsStr,
@@ -137,11 +136,6 @@ impl Config {
     /// The binary `name` the profile builds, or what to do when it is not built.
     pub fn binary(&self, name: &str) -> Result<PathBuf, String> {
         self.built(&self.target, name)
-    }
-
-    /// The binary `name` the AOT-enabled build produces, or what to do when it is not built.
-    pub fn aot_binary(&self, name: &str) -> Result<PathBuf, String> {
-        self.built(&self.target.join(AOT_TARGET), name)
     }
 
     /// The binary `name` a build into the target subdirectory `directory` produces.

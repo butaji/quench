@@ -110,7 +110,7 @@ pub fn run(config: &Config) -> Verdict {
         return Err(format!("no C analogues in {}", analogue::DIRECTORY));
     }
     let host = config.binary(NODE)?;
-    let compiler = config.aot_binary(NODE)?;
+    let compiler = config.binary(NODE)?;
     let path = config.root.join(RATIOS);
     let before =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;

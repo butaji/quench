@@ -1,8 +1,5 @@
-//! Step 1: the workspace binaries the later steps run, built in the experiment profile, and
-//! the AOT-enabled builds (the compiler and the conformance runners) in their own target
-//! directory, so the interpreter's binaries are not replaced.
-
-use std::process::Command;
+//! Build the gate binaries together. The same host and runners select AOT at
+//! execution time, so the modes share one Cargo feature graph and target.
 
 use crate::{config::Config, lint::LINT, process, step::Verdict};
 
@@ -14,56 +11,31 @@ pub const TEST262_SUITE: &str = "run-all";
 pub const TEST262_CASE: &str = "run-test";
 /// The WebAssembly spec-suite runner.
 pub const WASM_SUITE: &str = "run";
-/// The packages holding the conformance runners.
-pub const TEST262_PACKAGE: &str = "quench-test262";
-pub const WASM_PACKAGE: &str = "quench-wasm-test";
-
 /// The benchmark and cross-tier differential runner (`differential`).
 pub const BENCH: &str = "quench-bench";
 
-/// The binaries the gate runs: the linter, the JavaScript host, the conformance runners and the
-/// differential runner.
-pub const BINARIES: [&str; 6] = [LINT, NODE, TEST262_SUITE, TEST262_CASE, WASM_SUITE, BENCH];
-/// The directory, under the target directory, the AOT-enabled binaries are built into.
-pub const AOT_TARGET: &str = "aot";
-
-/// `cargo build` of `packages` into the AOT target directory.
-fn aot_build(config: &Config, packages: &[&str], bins: &[&str]) -> Command {
-    let mut command = config.cargo("build");
-    for package in packages {
-        command.args(["-p", *package]);
-    }
-    command
-        .arg("--target-dir")
-        .arg(config.target.join(AOT_TARGET));
-    for bin in bins {
-        command.args(["--bin", *bin]);
-    }
-    command
-}
-
-/// Runs `command` to success, or reports the end of its output.
-fn build(mut command: Command) -> Result<(), String> {
-    let built = process::run(&mut command)?;
-    if built.success {
-        Ok(())
-    } else {
-        Err(built.excerpt())
-    }
-}
+/// Select only the owning packages. Selecting the whole workspace also
+/// enables unrelated crates' default features on the runtime graph.
+const PACKAGES: &[(&str, &[&str])] = &[
+    (LINT, &[LINT]),
+    (NODE, &[NODE]),
+    ("quench-test262", &[TEST262_SUITE, TEST262_CASE]),
+    ("quench-wasm-test", &[WASM_SUITE]),
+    (BENCH, &[BENCH]),
+];
 
 pub fn run(config: &Config) -> Verdict {
-    let mut plain = config.cargo("build");
-    BINARIES.iter().for_each(|name| {
-        plain.args(["--bin", name]);
-    });
-    build(plain)?;
-    // One AOT build for all three packages: built apart, each resolved its own feature set for
-    // quench-runtime, so the runtime compiled twice more (about 25 min each at --jobs 1).
-    build(aot_build(
-        config,
-        &[NODE, TEST262_PACKAGE, WASM_PACKAGE],
-        &[NODE, TEST262_SUITE, WASM_SUITE],
-    ))?;
-    Ok(format!("{} binaries, and the AOT builds", BINARIES.len()))
+    let mut command = config.cargo("build");
+    for &(package, bins) in PACKAGES {
+        command.args(["-p", package]);
+        for &bin in bins {
+            command.args(["--bin", bin]);
+        }
+    }
+    let built = process::run(&mut command)?;
+    if !built.success {
+        return Err(built.excerpt());
+    }
+    let count: usize = PACKAGES.iter().map(|(_, bins)| bins.len()).sum();
+    Ok(format!("{count} binaries including AOT support"))
 }
