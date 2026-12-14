@@ -14,10 +14,11 @@ use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
 use crate::bytecode::{
-    ControlEdge, ResidualProgram, Successors, WideInstruction,
+    ControlEdge, Successors, WideInstruction,
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
+use crate::staged::program_set::ProgramSet;
 use crate::dataflow;
 
 mod propagation;
@@ -80,7 +81,7 @@ impl<'code> Body<'code> {
         stage: &mut Abstract,
         context: DecodeContext<'_>,
         (index, entry): (u32, AbstractFrame),
-        program: Option<(&ResidualProgram, u32, &mut Calls)>,
+        program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
     ) -> Solved {
         stage.allocation_prefix(index, &self.blocks);
         let entry = AbstractFrame {
@@ -159,7 +160,7 @@ struct Flow<'a> {
     int32: Int32Facts,
     before: Vec<Option<Snapshot>>,
     /// The program, this function's index in it, and the calls the solve realizes.
-    program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
+    program: Option<(&'a ProgramSet<'a>, u32, &'a mut Calls)>,
     /// The instructions whose rows took a Stable fact (`Solved::speculated`).
     speculated: Vec<u32>,
 }

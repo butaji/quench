@@ -2,8 +2,9 @@
 //! construction's fresh record is reached by no other code until the constructor reads, passes or returns `this`, or
 //! runs anything that may reach it, so at that point every atom stored on all paths to it is its own. A path that
 //! raises makes no record and counts for nothing.
+use super::program_set::ProgramSet;
 use super::{DecodeContext, Operation};
-use crate::bytecode::{ResidualProgram, WideInstruction, for_each_instruction_successor};
+use crate::bytecode::{WideInstruction, for_each_instruction_successor};
 
 /// What an instruction does to the prefix.
 enum Effect {
@@ -42,8 +43,8 @@ fn effect(instruction: WideInstruction, context: DecodeContext<'_>) -> Effect {
 
 /// The atoms function `index` stores on `this` on every path before `this` can be observed.
 #[cold]
-pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<u32> {
-    let code: Vec<WideInstruction> = program.function(index).instructions().collect();
+pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32, context: DecodeContext<'_>) -> Vec<u32> {
+    let code: Vec<WideInstruction> = set.record(index).instructions().collect();
     let effects: Vec<Effect> = code.iter().map(|&instruction| effect(instruction, context)).collect();
     // Forward, a must-analysis: the atoms stored on every path into each pc (`None` before any path reaches it).
     let mut stored: Vec<Option<Vec<u32>>> = vec![None; code.len()];

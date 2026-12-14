@@ -15,8 +15,9 @@ use elements::array_elements;
 pub use external::external_function;
 use external::{external_effect, external_or_released};
 pub(super) use passed::Passed;
-use crate::bytecode::{Register, ResidualProgram};
+use crate::bytecode::Register;
 use crate::heap::Native;
+use crate::staged::program_set::ProgramSet;
 use crate::typed_ir::Type;
 use crate::vm::native_rows::Made;
 
@@ -34,18 +35,20 @@ struct Call<'a> {
     stored: Vec<super::abstract_bindings::Stored>,
 }
 
-/// Writes the join of the call's returns and retains its resolved target for specialization.
+/// Writes the join of the call's returns and retains its resolved target for specialization. The
+/// caller's own file decodes its host rows and argument windows.
 #[cold]
 pub(super) fn realize(
     (stage, calls): (&mut Abstract, &mut Calls),
-    (program, context): (&ResidualProgram, super::DecodeContext<'_>),
+    (set, context): (&ProgramSet<'_>, super::DecodeContext<'_>),
     (caller, frame): (u32, &mut AbstractFrame),
     (site, array): (Invocation, Option<Register>),
 ) -> Effect {
+    let (program, _) = set.function(calls.source(caller));
     let mut call = Call::at(stage, context, (caller, frame), &site);
     let passed = match array {
         Some(register) => stage.listed(frame.slot(register)),
-        None => passed(stage, calls, program, (caller, frame), &site),
+        None => passed(stage, calls, set, (caller, frame), &site),
     };
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
@@ -59,7 +62,7 @@ pub(super) fn realize(
         let effect = calls.resolve(stage, &mut call.known, call.callee, args)
             .or_else(|| external_effect(stage, call.callee))
             .unwrap_or_else(|| stage.call_effect(call.callee, &passed.listed, program, direct));
-        (effect, invoke((stage, calls), program, call, passed))
+        (effect, invoke((stage, calls), set, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);
     constructed_effect(stage, &site, array, effect, result)
@@ -93,7 +96,7 @@ fn constructed_effect(
 #[cold]
 fn invoke(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     call: Call<'_>,
     passed: Passed,
 ) -> Slot {
@@ -107,8 +110,8 @@ fn invoke(
         return realm_construction(stage, &call, (made, &passed));
     }
     match stage.natives(call.callee) {
-        Some(natives) => native_call((stage, calls), program, call, (&natives, passed)),
-        None => script_call((stage, calls), program, call, passed),
+        Some(natives) => native_call((stage, calls), set, call, (&natives, passed)),
+        None => script_call((stage, calls), set, call, passed),
     }
 }
 
@@ -117,7 +120,7 @@ fn invoke(
 #[cold]
 fn enter(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     (call, this, passed): (&Call<'_>, Slot, &Passed),
     callees: Vec<u32>,
 ) -> Slot {
@@ -125,10 +128,10 @@ fn enter(
     for callee in callees {
         let source = calls.source(callee);
         stage.observe_call(source, call.entry_edge);
-        let mut entry = entered(stage, program, (this, passed), source);
+        let mut entry = entered(stage, set, (this, passed), source);
         entry.stored.extend_from_slice(&call.stored);
-        calls.enter(stage, program, callee, entry);
-        calls.pass_extras(stage, program, callee, passed);
+        calls.enter(stage, set, callee, entry);
+        calls.pass_extras(stage, set, callee, passed);
         let callers = &mut calls.callers[callee as usize];
         if !callers.contains(&call.caller) {
             callers.push(call.caller);
@@ -179,7 +182,7 @@ fn realm_construction(stage: &mut Abstract, call: &Call<'_>, (made, passed): (Ma
 #[cold]
 fn script_call(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     call: Call<'_>,
     passed: Passed,
 ) -> Slot {
@@ -200,13 +203,13 @@ fn script_call(
     };
     let this = call.this.unwrap_or_else(|| {
         let record = stage.constructed(call.at, call.callee);
-        let atoms = calls.common_fields(program, call.context, &callees);
+        let atoms = calls.common_fields(set, call.context, &callees);
         stage.definite_fields(record, &atoms);
         record
     });
     let returned = enter(
         (stage, calls),
-        program,
+        set,
         (&call, this, &passed),
         callees,
     );
@@ -225,7 +228,7 @@ fn script_call(
 #[cold]
 fn native_call(
     (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     call: Call<'_>,
     (natives, passed): (&[Native], Passed),
 ) -> Slot {
@@ -245,13 +248,13 @@ fn native_call(
             this: Some(this),
             ..call
         };
-        return invoke((stage, calls), program, call, passed);
+        return invoke((stage, calls), set, call, passed);
     }
     if let Some(callback) = callbacks::of(natives) {
         let (callee, this, arguments) = callbacks::arguments(stage, callback, receiver, &passed);
         let at = call.at;
         let call = call.callback(callee, this);
-        let returned = script_call((stage, calls), program, call, arguments);
+        let returned = script_call((stage, calls), set, call, arguments);
         return callbacks::answer(stage, callback, (receiver, at), returned);
     }
     native_effect(stage, natives, receiver, &passed)
@@ -346,14 +349,15 @@ fn callees(stage: &Abstract, value: Slot, known: Option<u32>) -> Option<Vec<u32>
 fn passed(
     stage: &mut Abstract,
     calls: &Calls,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     (caller, frame): (u32, &AbstractFrame),
     site: &Invocation,
 ) -> Passed {
+    let (program, _) = set.function(calls.source(caller));
     let mut registers = site.arguments.registers(&program.method_arguments);
     let mut rest = super::abstract_objects::undefined();
     if site.forwards && registers.next_back().is_some() {
-        rest = forwarded(stage, calls, program, (caller, frame));
+        rest = forwarded(stage, calls, set, (caller, frame));
     }
     let listed = registers.map(|register| frame.slot(register)).collect();
     Passed { listed, rest }
@@ -366,14 +370,14 @@ fn passed(
 fn forwarded(
     stage: &mut Abstract,
     calls: &Calls,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     (caller, frame): (u32, &AbstractFrame),
 ) -> Slot {
     let mut rest = super::abstract_objects::undefined().join(stage, calls.extras[caller as usize]);
     let Some(entry) = calls.entries[caller as usize].as_ref() else {
         return rest;
     };
-    let function = program.function(calls.source(caller) as usize);
+    let function = set.record(calls.source(caller));
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in (0..function.params).take(function.fixed_parameters()) {
         let value = match parameter_home(&homes, parameter) {
@@ -399,11 +403,11 @@ fn parameter_home(homes: &[(u16, Register)], parameter: u16) -> Option<Register>
 #[cold]
 pub(super) fn entered(
     stage: &mut Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     (this, passed): (Slot, &Passed),
     callee: u32,
 ) -> AbstractFrame {
-    let function = program.function(callee as usize);
+    let function = set.record(callee);
     let mut entry = AbstractFrame::new(usize::from(function.registers), this);
     entry.slots.fill(Slot::ANY);
     let homes = crate::bytecode::unfold::parameter_homes(function);
@@ -435,12 +439,12 @@ impl Calls {
     pub(super) fn pass_extras(
         &mut self,
         stage: &mut Abstract,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
         callee: u32,
         passed: &Passed,
     ) {
         let source = self.source(callee);
-        let function = program.function(source as usize);
+        let function = set.record(source);
         let mut extras = passed.rest;
         for slot in passed.listed.iter().skip(function.fixed_parameters()) {
             extras = extras.join(stage, *slot);

@@ -15,11 +15,12 @@ use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_modules::{ExportedCell, ModuleSeed};
 use super::abstract_stage::Abstract;
+use super::program_set::ProgramSet;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
 use std::collections::HashMap;
 
-pub use module_cells::project_exporting;
+pub use module_cells::{project_exporting, project_exporting_set};
 pub use super::abstract_calls::external_function;
 use module_cells::{exported_cells, release_exports, seed_entry};
 
@@ -238,14 +239,14 @@ impl Calls {
     #[cold]
     pub(super) fn common_fields(
         &mut self,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
         context: DecodeContext<'_>,
         callees: &[u32],
     ) -> Vec<u32> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
             let fields = self.prefix[callee as usize]
-                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(program, callee as usize, context));
+                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(set, callee, context));
             if index == 0 {
                 common.clone_from(fields);
             } else {
@@ -264,13 +265,13 @@ impl Calls {
     pub(super) fn enter(
         &mut self,
         stage: &mut Abstract,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
         callee: u32,
         mut frame: AbstractFrame,
     ) {
         // Frame entry initializes the reserved plain-call receiver even in a
         // reused register file. Other scratch registers can still be stale.
-        let function = program.function(self.source(callee) as usize);
+        let function = set.record(self.source(callee));
         if function.initial_register == crate::bytecode::InitialRegister::Undefined
             && let Some(register) = function.undefined_register
             && let Some(slot) = frame.slots.get_mut(usize::from(register))
@@ -374,8 +375,19 @@ pub fn solve(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
-    let calls = Calls::new(program.functions.len(), false);
-    propagate(stage, program, context, entry, calls, &[], &[]).0
+    solve_set(stage, &ProgramSet::single(program), context, entry)
+}
+
+/// `solve` over the programs of `set`, solved as one closed world. `context` decodes the entry file.
+#[cold]
+pub fn solve_set(
+    stage: &mut Abstract,
+    set: &ProgramSet<'_>,
+    context: DecodeContext<'_>,
+    entry: (u32, AbstractFrame),
+) -> Vec<Option<Solved>> {
+    let calls = Calls::new(set.function_count(), false);
+    propagate(stage, set, context, entry, calls, &[], &[]).0
 }
 
 /// One summary per residual body. A Direct effect names its summary, and
@@ -424,22 +436,22 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
 #[cold]
 fn propagate(
     stage: &mut Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     context: DecodeContext<'_>,
     (entry, mut frame): (u32, AbstractFrame),
     mut calls: Calls,
     seeds: &[ModuleSeed],
     exports: &[u16],
 ) -> (Vec<Option<Solved>>, Vec<ExportedCell>) {
-    let functions = program.functions.len();
+    let functions = set.function_count();
     let module = entry;
-    stage.bind_program(program);
+    stage.bind_program(set);
     stage.enter_once(entry);
     seed_entry(stage, &mut frame, entry, seeds);
     stage.readers.pending = BitSet::new(functions);
     let mut bodies: Vec<_> = (0..functions).map(|_| None).collect();
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
-    calls.enter(stage, program, entry, frame);
+    calls.enter(stage, set, entry, frame);
     while let Some(index) = calls.next() {
         let Some(entry) = calls.entries[index].clone() else {
             continue;
@@ -447,22 +459,22 @@ fn propagate(
         stage.readers.current = Some(index);
         let source = calls.source(index as u32);
         let body = bodies[source as usize].get_or_insert_with(|| {
-            stage.prepare_scope(program, source as usize);
-            let function = program.function(source as usize);
+            stage.prepare_scope(set, source as usize);
+            let function = set.record(source);
             Box::new(Body::new(function, context, function.instructions().collect()))
         });
         let function = body.solve(
             stage,
             context,
             (source, entry),
-            Some((program, index as u32, &mut calls)),
+            Some((set, index as u32, &mut calls)),
         );
         calls.returns(stage, index, &function);
         calls.throws(stage, index, function.exits.abrupt);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
         release_exports(stage, module, exports);
-        enter_released(stage, program, &mut calls);
+        enter_released(stage, set, &mut calls);
         stage.schedule(&mut calls.dirty, &solved);
     }
     stage.readers = Readers::default();
@@ -472,16 +484,16 @@ fn propagate(
 
 /// A function whose closure was released may be called by anything with anything.
 #[cold]
-fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut Calls) {
+fn enter_released(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls) {
     let anything = Passed {
         listed: Vec::new(),
         rest: Slot::ANY,
     };
     for released in stage.take_released() {
         stage.observe_call(released, None);
-        let mut any = entered(stage, program, (Slot::ANY, &anything), released);
+        let mut any = entered(stage, set, (Slot::ANY, &anything), released);
         stage.callback_entry(released, &mut any);
-        calls.enter(stage, program, released, any);
-        calls.pass_extras(stage, program, released, &anything);
+        calls.enter(stage, set, released, any);
+        calls.pass_extras(stage, set, released, &anything);
     }
 }

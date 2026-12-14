@@ -141,13 +141,13 @@ impl Abstract {
         &mut self.bindings
     }
 
-    /// Starts the solve of `program`: its bindings, none stored yet.
+    /// Starts the solve of the programs of `set`: its bindings, none stored yet.
     #[cold]
-    pub fn bind_program(&mut self, program: &crate::ResidualProgram) {
+    pub fn bind_program(&mut self, set: &super::program_set::ProgramSet<'_>) {
         self.scalar_calls = false;
-        self.bind_globals(program);
-        self.bindings = super::abstract_bindings::Bindings::of(program);
-        self.objects = super::abstract_objects::Objects::of(program);
+        self.bind_globals(set);
+        self.bindings = super::abstract_bindings::Bindings::of(set);
+        self.objects = super::abstract_objects::Objects::of(set);
     }
 
     /// Whether a step the stage does not run may have written any heap record.
