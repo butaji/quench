@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use super::quickening::field_site_at;
+use super::operand_feedback::{note_element, OperandKinds};
 
 /// `plain_keyed_get` at lane site `ip`, recording the own slot a symbol or index key's proof
 /// gives for the site's next read (`Vm::site_keyed_own_read`). Out of line: the site's hits
@@ -144,9 +145,13 @@ script_handler! {
         let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
-        let Some(value) = read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key) else {
+        let machine = unsafe { vm(cx) };
+        let Some(value) = read_indexed_element(cx, machine, ip, i, base, key) else {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         };
+        let element = if machine.typed_array_kind_of(base).is_some() { OperandKinds::TYPED } else { OperandKinds::DENSE };
+        // SAFETY: the record is this element record of the running view.
+        unsafe { note_element(cx, ip, element, value) };
         r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
@@ -221,6 +226,8 @@ script_handler! {
         if !index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a)) {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
+        // SAFETY: the record is this element record of the running view.
+        unsafe { note_element(cx, ip, OperandKinds::DENSE, r.get(i.a)) };
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }

@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 pub(crate) use crate::compiled::lane_words::region_payload_in_lane;
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::transfer;
 
 /// Whether a body's run that ended at `exit` counts toward its feedback: a leave into a callee that only lacked a body while warming toward one
 /// (`LaneContext::callee_warming`) does not, as the next run may find the callee's body. Only
@@ -238,9 +239,10 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
     exit(record)
 }
 
-/// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: in
-/// the loop's published BaseJIT code where it has a resume stub for `pc` (`loop_resume`),
-/// else at the record, with the accumulator that record reads.
+/// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: the
+/// target of the leave (`loop_resume::target`), its published BaseJIT code where that code
+/// re-enters at `pc` and reads no accumulator, else the interpreter at the record, with the
+/// accumulator that record reads.
 pub(super) fn body_resume_at_in_lane(
     cx: *mut LaneContext,
     r: Registers,
@@ -252,17 +254,24 @@ pub(super) fn body_resume_at_in_lane(
         .get(pc)
         .copied()
         .filter(|&register| register != NO_ACCUMULATOR);
-    if accumulator.is_none()
-        && let Some(left) = loop_resume::resume_loop(cx, r, own, pc)
-    {
-        return left;
-    }
-    let mut carried = Carried::script(cx);
-    if let Some(register) = accumulator {
-        carried.acc = Slot::of(r.get(register));
-    }
-    // SAFETY: the body leaves at a PC of the function, whose records are contiguous.
-    LaneBodyLeft::Resume(r, unsafe { (*cx).base.add(pc) }, carried)
+    let memo = unsafe { vm(cx) }.specializations();
+    let target = loop_resume::target(own, &memo.borrow(), pc as u32);
+    transfer(
+        target,
+        pc,
+        |(site, region), at| match accumulator {
+            Some(_) => None,
+            None => loop_resume::resume_residual(cx, r, site, region, at as u32),
+        },
+        |pc| {
+            let mut carried = Carried::script(cx);
+            if let Some(register) = accumulator {
+                carried.acc = Slot::of(r.get(register));
+            }
+            // SAFETY: the body leaves at a PC of the function, whose records are contiguous.
+            LaneBodyLeft::Resume(r, unsafe { (*cx).base.add(pc) }, carried)
+        },
+    )
 }
 
 /// Whether activating `target` leaves the running program. A target from

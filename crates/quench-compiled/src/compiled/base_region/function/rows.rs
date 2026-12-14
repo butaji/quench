@@ -267,8 +267,9 @@ pub fn cover(
     })
 }
 
-/// The rows whose int32 speculation failed: those of the caller's instructions at the `widened` PCs,
-/// and of the inlined callees' at the `widened` keys (`inlined_exit_key`).
+/// The rows whose int32 speculation failed, by row index `k` (the origin's position, which `repr::row_widened`
+/// tests): those of the caller's instructions at the `widened` PCs, and of the inlined callees' at the `widened`
+/// keys (`inlined_exit_key`).
 pub fn widened_rows(
     origins: &[Origin],
     frames: &[InlinedCall],

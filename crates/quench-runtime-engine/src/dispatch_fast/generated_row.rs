@@ -390,6 +390,14 @@ view_handler! {
             // SAFETY: the record is this arithmetic record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, Value::from_bits(value)) };
         }
+        // An element record notes the kind of the value it read or stored, as a typed record's access or a dense one's
+        // (`note_element`); a store's value is its `a` register, which its step leaves in place.
+        if const { element_row(LaneFields::<OP, FLAG>::OPCODE) } && let Step::Value(value) = step {
+            let element = if const { crate::dispatch_fast::typed_site_kind(FLAG).is_some() } { OperandKinds::TYPED } else { OperandKinds::DENSE };
+            let moved = if const { quench_runtime::staged::element_read_family(LaneFields::<OP, FLAG>::OPCODE) } { Value::from_bits(value) } else { r.get(i.a) };
+            // SAFETY: the record is this element record of the running view.
+            unsafe { crate::dispatch_fast::operand_feedback::note_element(cx, ip, element, moved) };
+        }
         match step {
             Step::Value(_) if store => {
                 let script: *mut LaneContext = view.memory.bytes.cast();

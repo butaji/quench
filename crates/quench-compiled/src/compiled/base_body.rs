@@ -282,15 +282,6 @@ pub(super) unsafe extern "C" fn value_step(
     status
 }
 
-fn widened(generic: &[LaneExit]) -> Vec<usize> {
-    generic
-        .iter()
-        .filter_map(|exit| match exit {
-            LaneExit::At(pc) => Some(*pc),
-            _ => None,
-        })
-        .collect()
-}
 pub mod lane_methods;
 pub use lane_methods::{CompiledBaseBodyVm, LaneMethodOps2, LaneMethodOps3};
 

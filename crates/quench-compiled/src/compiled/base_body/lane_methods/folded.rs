@@ -61,7 +61,6 @@ impl Vm {
         program: &ResidualProgram,
         inputs: &FoldedInputs,
         (function, registers): (u32, u16),
-        generic: &[LaneExit],
     ) -> Result<Body, crate::compiled::Refusal> {
         let folds = inputs.folds;
         let reads = |site: u16| self.native_field_read_descriptors(site);
@@ -91,7 +90,7 @@ impl Vm {
             },
             shapes: &[],
         };
-        self.build_known_body((function, registers), known, inputs, generic)
+        self.build_known_body((function, registers), known, inputs)
     }
 
     /// The constructor the `instanceof` at `pc` names, with the fact the VM holds of it (`held_instanceof_fact`), where it has one.
@@ -148,16 +147,14 @@ impl Vm {
             .unwrap_or_default()
     }
 
-    /// The base body of `function` built over its `known` facts, with the entry's observations and the places a
-    /// predecessor left at (`generic`) for its widened rows.
+    /// The base body of `function` built over its `known` facts, with the entry's observations. Its widened rows
+    /// are the site feedback that declines (`kinds`), as a loop's are: no leave list is read.
     fn build_known_body(
         &self,
         (function, registers): (u32, u16),
         known: Known<'_>,
         inputs: &FoldedInputs,
-        generic: &[LaneExit],
     ) -> Result<Body, crate::compiled::Refusal> {
-        let speculated = widened(generic);
         let typed = self.typed_element_kinds(function, &inputs.region);
         // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
         // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
@@ -172,7 +169,7 @@ impl Vm {
             registers,
             known,
             realm: Some(self.realm_proof()),
-            widened: &speculated,
+            widened: &[],
             seen: &inputs.seen,
             kinds: &specializations,
             typed: &typed,

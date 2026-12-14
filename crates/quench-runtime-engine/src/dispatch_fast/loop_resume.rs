@@ -3,6 +3,7 @@
 //! interpreter: the leave's frame slots are canonical, so the region's resume stub loads the
 //! pinned registers live there, and its guards decline to the interpreter at the same PC.
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::Target;
 
 /// The innermost loop site of `own` holding `pc` whose published code can re-enter at it, with
 /// its region.
@@ -32,37 +33,40 @@ fn resumable_site<'a>(
     innermost.map(|(_, site, region)| (site, region))
 }
 
-/// Runs the loop's published code from `pc` on the activation's registers `r`, and where the
-/// lane continues after it; `None` where no code re-enters there or its entry record cannot be
-/// built, and the caller resumes the interpreter at `pc`.
-pub(crate) fn resume_loop(
+/// The target of a leave at `pc` of `own`'s function: the published code of the innermost loop
+/// whose region re-enters at `pc` (`resumable_site`, the memo lookup a fresh loop entry uses), else
+/// the interpreter (`Target::Unspecialized`, `spec(p, ∅)`).
+pub(crate) fn target<'a>(
+    own: &'a LaneView,
+    memo: &quench_runtime::vm::specializations::Specializations,
+    pc: u32,
+) -> Target<(&'a LoopSite, std::rc::Rc<crate::compiled::LoopRegion>)> {
+    resumable_site(own, memo, pc).map_or(Target::Unspecialized, Target::Residual)
+}
+
+/// Runs the loop's published code `owned` from `pc` on the activation's registers `r`, and where
+/// the lane continues after it; `None` where its entry record cannot be built, and `transfer`
+/// resumes the interpreter at `pc`.
+pub(crate) fn resume_residual(
     cx: *mut LaneContext,
     r: Registers,
-    own: &LaneView,
-    pc: usize,
+    site: &LoopSite,
+    owned: std::rc::Rc<crate::compiled::LoopRegion>,
+    pc: u32,
 ) -> Option<LaneBodyLeft> {
-    let memo = unsafe { vm(cx) }.specializations();
-    let found = resumable_site(own, &memo.borrow(), pc as u32);
-    let (site, owned) = found?;
     let region = &*owned;
     let mut entry = crate::compiled::LoopEntry::new();
     let views = loop_entry_checked_in_lane(cx, r, region, &mut entry).ok()?;
-    let continuation = loop_run_in_lane(cx, r, site, region, &mut entry, views, pc as u32);
+    let continuation = loop_run_in_lane(cx, r, site, region, &mut entry, views, pc);
     count_continuation(cx, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
     }
-    Some(continuation_left(
-        cx,
-        r,
-        region,
-        pc as u32,
-        continuation,
-    ))
+    Some(continuation_left(cx, r, region, pc, continuation))
 }
 
 /// The body's leave for the continuation `continuation` of the loop `region`, whose
-/// backward jump at `pc` (`resume_loop`).
+/// backward jump at `pc` (`resume_residual`).
 fn continuation_left(
     cx: *mut LaneContext,
     r: Registers,

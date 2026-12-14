@@ -248,28 +248,26 @@ fn declines(kinds: Option<&OperandKinds>) -> bool {
     kinds.is_some_and(|kinds| !selected(kinds.class()).speculates())
 }
 
-/// Whether the row at `pc` is widened: named by a leave, recorded as declining its int32 step
-/// (`kinds`, its site's, where it is a caller instruction), or a loaded value among widened ones.
+/// Whether row `k` is widened: its index is among `widened` (the rows whose int32 speculation failed, by
+/// `widened_rows`), recorded as declining its int32 step (`kinds`, its site's), or a loaded value among widened ones.
 fn row_widened(
     widened: &[usize],
-    pc: usize,
+    k: usize,
     with_loads: bool,
     kinds: Option<&OperandKinds>,
 ) -> bool {
-    with_loads || widened.contains(&pc) || declines(kinds)
+    with_loads || widened.contains(&k) || declines(kinds)
 }
 
-/// Whether a loaded value (a heap row) is widened: named by a leave, or its site's feedback declines.
+/// Whether a loaded value (a heap row) is widened: its index is among `widened` rows, or its site's feedback declines.
 fn loads_widened(
     decoded: &[Decoded],
-    header: u32,
     widened: &[usize],
     kinds: &[Option<OperandKinds>],
 ) -> bool {
     decoded.iter().enumerate().any(|(k, row)| {
         row.heap.is_some()
-            && (widened.contains(&(header as usize + k))
-                || declines(kinds.get(k).and_then(Option::as_ref)))
+            && (widened.contains(&k) || declines(kinds.get(k).and_then(Option::as_ref)))
     })
 }
 
@@ -301,10 +299,9 @@ pub fn representations(
     seen: &[Type],
     webs: &Webs,
 ) -> Reprs {
-    let header = span.header;
     // One loaded value that left for its int32 speculation widens every loaded value at once: the
     // next compile need not discover them one leave at a time.
-    let loads_widened = loads_widened(decoded, header, widened, kinds);
+    let loads_widened = loads_widened(decoded, widened, kinds);
     let entered = webs.entry_live(span);
     let mut reprs: Reprs = webs
         .orig
@@ -319,7 +316,7 @@ pub fn representations(
             let moved = settle_row(
                 span,
                 webs,
-                (widened, kinds, header, loads_widened),
+                (widened, kinds, loads_widened),
                 k,
                 row,
                 &mut reprs,
@@ -335,7 +332,7 @@ pub fn representations(
 fn settle_row(
     span: &Span,
     webs: &Webs,
-    (widened, kinds, header, loads_widened): (&[usize], &[Option<OperandKinds>], u32, bool),
+    (widened, kinds, loads_widened): (&[usize], &[Option<OperandKinds>], bool),
     k: usize,
     row: &Decoded,
     reprs: &mut Reprs,
@@ -357,7 +354,7 @@ fn settle_row(
             reprs,
             row_widened(
                 widened,
-                header as usize + k,
+                k,
                 loads_widened && row.heap.is_some(),
                 site,
             ),

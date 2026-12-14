@@ -96,6 +96,25 @@ pub(crate) const fn notes_number_operands(op: Op) -> bool {
     quench_runtime::staged::meaning::records_number_operands(op)
 }
 
+/// Notes the kind of `value`, an element an element record read or stored, with `element` (`DENSE`, or `TYPED`
+/// for a typed array's record): written only where the byte lacks those kinds, so a steady site writes nothing.
+///
+/// # Safety
+/// `ip` is an element record of the running view (`has_operand_feedback`).
+#[inline(always)]
+pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
+    // SAFETY: the lane owns the VM and the feedback byte is in the region.
+    let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).union(element);
+    // SAFETY: as the function's own.
+    let cell = unsafe { feedback_cell(cx, ip) };
+    if cell.get().contains(kinds) {
+        return;
+    }
+    // SAFETY: as the function's own.
+    let site = unsafe { feedback_site(cx, ip) };
+    observe(cell, site, || kinds);
+}
+
 /// The operand pair of an arithmetic or comparison record as `note_unless_int32` reads it, before
 /// the step writes its register: a register, a constant or a plain local; an int32 for any other
 /// operand, which notes nothing of it.
@@ -197,22 +216,6 @@ unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value
 
 #[quench_macros::ext(OperandFeedbackVm)]
 impl Vm {
-    /// Notes that the element access at `pc` of frame `f` met `kind`, in the frame function's lane view.
-    pub(crate) fn note_element_kind(&self, f: usize, pc: usize, kind: OperandKinds) {
-        let function = self.frames[f].function as usize;
-        let view = self
-            .programs
-            .made_lane_views(self.active.program)
-            .and_then(|views| views.get(function))
-            .and_then(quench_runtime::vm::program_store::derived_lane_view);
-        let Some(view) = view else { return };
-        if let Some(cell) = view.records.operands(pc) {
-            // SAFETY: the view's first record is its region's, and `operands` found `pc` one of its records.
-            let site = unsafe { SpecializedRegion::site_owner(view.records.base(), pc) };
-            observe(cell, site, || kind);
-        }
-    }
-
     fn specialized_region(&self, program: ProgramId, function: u32) -> Option<&SpecializedRegion> {
         self.programs
             .views_in_lane(program)
