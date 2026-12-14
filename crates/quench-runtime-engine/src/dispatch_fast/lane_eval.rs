@@ -271,7 +271,7 @@ script_handler! {
     /// own frames and raises its errors.
     #[inline(never)]
     fn direct_eval_miss<>(cx, r, ip, i, view) {
-        exit(ip)
+        exit(cx, LaneExit::At((ip) as usize))
     }
 }
 

@@ -185,7 +185,7 @@ fn request_settled(
         Ok(()) => resume_after_call_in_lane(activation, memory, promise),
         Err(error) => {
             vm.lane.completion.raise(error);
-            Resumed::Exit(exit(activation.call()))
+            Resumed::Exit(exit(context_in_lane(), LaneExit::At((activation.call()) as usize)))
         }
     }
 }

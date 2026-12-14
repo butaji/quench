@@ -180,7 +180,7 @@ impl WasmNativeEntry for LaneCall<'_> {
 
     #[inline(always)]
     fn left(&mut self) -> Resumed {
-        Resumed::Exit(exit(self.ip))
+        Resumed::Exit(exit(self.cx, LaneExit::At((self.ip) as usize)))
     }
 
     #[inline(always)]
@@ -461,7 +461,7 @@ lane_handler! {
         let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
         match quench_runtime::staged::wasm_invoke::step_call_known_of(&mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a) {
             Some(resumed) => resume!(cx, resumed),
-            None => return exit(ip),
+            None => return exit(cx, LaneExit::At((ip) as usize)),
         }
     }
 }
@@ -474,7 +474,7 @@ lane_handler! {
         let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
         match quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a) {
             Some(resumed) => resume!(cx, resumed),
-            None => return exit(ip),
+            None => return exit(cx, LaneExit::At((ip) as usize)),
         }
     }
 }

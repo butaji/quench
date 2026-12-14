@@ -24,7 +24,7 @@ script_handler! {
             resume!(cx, suspension_row_in_lane(cx, r, ip, i, (LANE_YIELD, Suspender::Window)))
         }
         let Some(suspender) = Suspender::of_yield(cx) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         resume!(cx, suspension_row_in_lane(cx, r, ip, i, (LANE_YIELD, suspender)))
     }
@@ -54,7 +54,7 @@ fn suspension_row_in_lane(
         }
         Step::Control(LaneControl::Resumed(resumed)) => resumed,
         Step::Control(LaneControl::Edge(_)) => unreachable!("a suspension row takes no edge"),
-        Step::Unresolved => Resumed::Exit(exit(ip)),
+        Step::Unresolved => Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))),
     }
 }
 
@@ -131,7 +131,7 @@ fn suspend_job_root_at(
         value,
         suspending.effect == SuspendEffect::Yield,
     );
-    Resumed::Exit(exit(ip))
+    Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
 }
 
 /// The value an `await` of `suspending` by the activation of `job` continues with in place, as
@@ -181,7 +181,7 @@ script_handler! {
     #[inline(never)]
     fn yield_star_row<>(cx, r, ip, i, view) {
         if !super::generator_windows::running_generator(unsafe { vm(cx) }) {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         resume!(cx, suspension_row_in_lane(cx, r, ip, i, (yield_star_kind(i), Suspender::Window)))
     }
@@ -223,7 +223,7 @@ script_handler! {
             resume!(cx, suspension_row_in_lane(cx, r, ip, i, (Suspension::Await, Suspender::Request)))
         }
         let Some(suspender) = Suspender::of_await(cx) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         resume!(cx, suspension_row_in_lane(cx, r, ip, i, (Suspension::Await, suspender)))
     }
@@ -301,7 +301,7 @@ fn enqueue_settling_resume(
         Ok(()) => resume_after_call_in_lane(&activation, memory, promise),
         Err(error) => {
             vm.lane.completion.raise(error);
-            Resumed::Exit(exit(activation.call()))
+            Resumed::Exit(exit(cx, LaneExit::At((activation.call()) as usize)))
         }
     }
 }

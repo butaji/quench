@@ -66,14 +66,14 @@ pub(super) fn construct_keeping_binding_in_lane<'a>(
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     if !script_construct_admitted_in_lane(cx, vm) {
-        return Err(Some(exit(ip)));
+        return Err(Some(exit(cx, LaneExit::At((ip) as usize))));
     }
     let finishes = finishes_construction_in_lane(cx, i);
     if let Some(this) = plan_finished_in_lane(vm, r, i, callee, finishes) {
         return Ok(KeepingConstruction::Finished(this));
     }
     let target = constructing_forwarder_in_lane(cx, callee, slot).ok_or(None)?;
-    let (plan, this) = planned_construction_in_lane(vm, callee).ok_or_else(|| Some(exit(ip)))?;
+    let (plan, this) = planned_construction_in_lane(vm, callee).ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
     constructed_entry_in_lane(
         cx,
         (r, ip),
@@ -361,25 +361,25 @@ pub(super) fn forward_binding_in_lane<'a>(
         || ImmediateLayout::argument_count(i.imm()) != FORWARDED_APPLY_ARGUMENTS
         || r.get(window + 1) != Value::UNMATERIALIZED_ARGUMENTS
     {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let vm = unsafe { vm(cx) };
     if !matches!(
         vm.function_record(r.get(i.b)),
         Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionApply))
     ) {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let Some(kept) = (unsafe { kept_arguments_in_lane(cx) }) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     let Some(target) = script_target_in_lane(cx, r.get(i.c)) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     let target = slot.insert(target);
     let receiver = r.get(window);
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     Ok((target, kept, this))
 }

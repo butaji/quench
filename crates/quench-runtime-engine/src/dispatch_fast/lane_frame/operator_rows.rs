@@ -85,7 +85,7 @@ script_handler! {
         let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
         let right = Operand::constant(0).expect("constant index 0 fits an operand");
         let Some(number) = quench_runtime::staged::numeric::binary_operation(OPERATOR, destination, left, right) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = operator_frame::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE>(cx, r, ip, view, false);
@@ -100,7 +100,7 @@ script_handler! {
                 };
                 resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
             }
-            Step::Control(_) | Step::Unresolved => exit(ip),
+            Step::Control(_) | Step::Unresolved => exit(cx, LaneExit::At((ip) as usize)),
         }
     }
 }

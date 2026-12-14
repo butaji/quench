@@ -42,11 +42,11 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn script_call_prove_miss<ARGC: u16, PLAIN: bool>(cx, r, ip, i, view) {
         if !unsafe { (*cx).script_calls } {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let vm = unsafe { vm(cx) };
         let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
-            let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(ip) };
+            let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
@@ -58,7 +58,7 @@ script_handler! {
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if returns && !returning_call_admitted(cx) {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         if argc > FIXED_ARGUMENT_COPIES || !quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
@@ -123,7 +123,7 @@ script_handler! {
     #[inline(never)]
     pub(super) fn script_call_full_miss<>(cx, r, ip, i, view) {
         if !unsafe { (*cx).script_calls } {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
@@ -131,13 +131,13 @@ script_handler! {
             sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
-            let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(ip) };
+            let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let target = &unsafe { *target };
         if target.entry == CallEntry::Frame {
-            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
+            let Some(row) = frame_call_form(cx, ip, i) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if target.entry == CallEntry::Environment {
@@ -220,7 +220,7 @@ script_handler! {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         let arguments = ImmediateLayout::call_window_base(i.imm());
         match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()) {
@@ -257,7 +257,7 @@ script_handler! {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
@@ -301,13 +301,13 @@ script_handler! {
             || vm.scope.with_entered
             || vm.host.observes_promise_lifecycle()
         {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         if !activation_room_in_lane(vm, &target) {
             return script_call_frame_in_lane(ip, usize::from(target.room));
         }
         let Some(this) = call_this_in_lane(vm, &target, r.get(i.c)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         // Without lifecycle hooks the promise's allocation runs no guest code and collects
         // nothing (`note_allocation` makes a collection due at the next frame boundary).
@@ -315,7 +315,7 @@ script_handler! {
             None
         } else {
             let Ok(promise) = vm.promise_object() else {
-                return exit(ip);
+                return exit(cx, LaneExit::At((ip) as usize));
             };
             note_allocation(vm);
             Some(vm.hold_root(promise))

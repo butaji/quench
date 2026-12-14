@@ -317,19 +317,27 @@ pub(super) fn context_in_lane() -> *mut LaneContext {
     tls_lane_context().cast()
 }
 
-/// The general path executes the instruction at `ip`.
+/// The handler's result that leaves the lane by `at` (`LaneExit::At`): the exit is stored in the running
+/// lane's context, which `exited` reads, and the result is the marker `EXIT_TAG` tags. The general path
+/// executes the record `at` names. A marker is consumed before another exit is made.
 #[inline(always)]
-pub(super) fn exit(ip: Ip) -> Ip {
-    ip.map_addr(|address| address | EXIT_TAG)
+pub(super) fn exit(cx: *mut LaneContext, at: crate::compiled::LaneExit) -> Ip {
+    // SAFETY: the running lane's context.
+    unsafe { (*cx).exit = at };
+    std::ptr::without_provenance(EXIT_TAG)
 }
 
 /// The record a handler's result names, and whether the result leaves the lane there (`exit`).
 #[inline(always)]
-pub(super) fn exited(ip: Ip) -> (Ip, bool) {
-    (
-        ip.map_addr(|address| address & !EXIT_TAG),
-        ip.addr() & EXIT_TAG != 0,
-    )
+pub(super) fn exited(cx: *mut LaneContext, next: Ip) -> (Ip, bool) {
+    if next.addr() & EXIT_TAG == 0 {
+        return (next, false);
+    }
+    // SAFETY: the running lane's context; the marker's exit is the one stored last.
+    let crate::compiled::LaneExit::At(at) = (unsafe { (*cx).exit }) else {
+        unreachable!("a lane exit names its record")
+    };
+    (std::ptr::with_exposed_provenance(at), true)
 }
 
 

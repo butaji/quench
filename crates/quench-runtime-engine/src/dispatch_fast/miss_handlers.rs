@@ -5,7 +5,7 @@ use super::*;
 view_handler! {
     /// Not a lane instruction: the general path executes it.
     pub(super) fn exit_lane<>(cx, r, ip, i, view) {
-        exit(ip)
+        exit(cx, LaneExit::At((ip) as usize))
     }
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
         .traits()
         .has(quench_runtime::bytecode::Traits::RETURN_FAMILY)
     {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let returns = instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0;
     let mut next = pc + 1;
@@ -85,7 +85,7 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
         Ok(_) => unreachable!("an in-place step only continues: {:?}", instruction.op()),
         Err(error) => {
             vm.lane.completion.raise(error);
-            return Resumed::Exit(exit(ip));
+            return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
         }
     }
     stepped_on(cx, r, view, instruction, pc, next)
@@ -133,7 +133,7 @@ fn stepped_on(
             },
         )
     } else {
-        Resumed::Exit(exit(target))
+        Resumed::Exit(exit(cx, LaneExit::At((target) as usize)))
     }
 }
 

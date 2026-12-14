@@ -158,9 +158,9 @@ fn pending_callee_in_lane(cx: *mut LaneContext) -> LoopAttempt {
             (*cx).callee.callee_acc,
         )
     };
-    let (record, _) = exited(resume);
+    let (record, _) = exited(cx, resume);
     if record != base {
-        return LoopAttempt::Leave(exit(resume));
+        return LoopAttempt::Leave(exit(cx, LaneExit::At((resume) as usize)));
     }
     let mut carried = Carried::script(cx);
     carried.acc = Slot::of(acc);
@@ -181,7 +181,7 @@ fn inlined_attempt(
     pc: u32,
 ) -> LoopAttempt {
     let frame = region.inlining.as_ref().expect("an inlining region").frames[frame];
-    LoopAttempt::Leave(exit(inlined_activation_in_lane(
+    LoopAttempt::Leave(exit(cx, LaneExit::At((inlined_activation_in_lane(
         cx,
         r,
         region,
@@ -189,7 +189,7 @@ fn inlined_attempt(
         frame,
         loop_record_at(header, site, frame.call),
         pc,
-    )))
+    )) as usize)))
 }
 
 /// The attempt for a run that exits the region at `pc`: a loop left for a tier-up resumes at its header, and any
@@ -206,7 +206,7 @@ fn exit_attempt(
         return LoopAttempt::At(loop_record_at(header, site, site.header));
     }
     count_arithmetic_leave(cx, site, pc, region.header..=region.backedge);
-    LoopAttempt::Leave(exit(loop_record_at(header, site, pc)))
+    LoopAttempt::Leave(exit(cx, LaneExit::At((loop_record_at(header, site, pc)) as usize)))
 }
 
 /// Counts a leave at `pc` (`LoopTier::left_at`) where it is a Number operator, whose int32

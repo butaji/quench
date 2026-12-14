@@ -137,7 +137,7 @@ script_handler! {
         // (`LaneStack::set_refused`), so the resolve-and-retry below would
         // never find one: it leaves the lane, as a refused call does.
         if !quench_runtime::staged::call_construct::concrete_admits_construct(unsafe { (*cx).script_calls }, unsafe { (*cx).script_constructs }, vm.lane_stack.refuses()) {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         // A construction inside a leaf is the activation its call would have pushed
         // (`materialize_running_leaf_in_lane`), which completes the caller as any construction
@@ -204,7 +204,7 @@ script_handler! {
             vm.inline_construct_receiver(callee).map(|this| (this, false))
         };
         let Some((this, initialized)) = built else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         // Allocating the receiver can make a collection due.
         note_allocation(vm);
@@ -248,7 +248,7 @@ script_handler! {
         match step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()) {
             Ok(()) => next!(cx, r, following(ip), Carried::script_in(cx, view)),
             Err(Some(())) => sibling!(planned_construct_full_in_lane, r, ip, Carried::script_in(cx, view)),
-            Err(None) => exit(ip),
+            Err(None) => exit(cx, LaneExit::At((ip) as usize)),
         }
     }
 }
@@ -280,7 +280,7 @@ script_handler! {
                 requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen);
                 sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
             }
-            Err(None) => exit(ip),
+            Err(None) => exit(cx, LaneExit::At((ip) as usize)),
         }
     }
 }

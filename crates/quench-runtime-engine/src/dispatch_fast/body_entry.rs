@@ -206,7 +206,7 @@ pub(super) fn body_concluded_in_lane(
 #[inline(always)]
 pub(super) fn body_resumed_in_lane(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> Resumed {
     match resumed {
-        LaneBodyLeft::Terminated => Resumed::Exit(exit(ip)),
+        LaneBodyLeft::Terminated => Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))),
         LaneBodyLeft::Resume(_, resume, _) if body_calls::left_lane(resume) => {
             Resumed::Exit(resume)
         }

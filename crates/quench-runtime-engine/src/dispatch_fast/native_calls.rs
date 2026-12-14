@@ -362,7 +362,7 @@ script_handler! {
         // SAFETY: the window is registers of the running function, read before anything runs.
         let window = unsafe { call_window_in_lane(r, i) };
         if concrete_returns_callee_completion(i.a) && !returning_call_admitted(cx) {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let read = match window {
             [target, key, ..] => vm.reflect_chain_read(*target, *key).map(|read| (read, window.get(2).copied().unwrap_or(*target))),

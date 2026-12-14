@@ -202,7 +202,7 @@ script_handler! {
     pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) {
         let _ = (cx, r, view);
         requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
-        exit(ip)
+        exit(cx, LaneExit::At((ip) as usize))
     }
 }
 

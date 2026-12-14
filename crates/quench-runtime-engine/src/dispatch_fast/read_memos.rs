@@ -388,7 +388,7 @@ pub(super) fn operation_in_place(
         operand_value_in_lane(cx, r, i.b),
         operand_value_in_lane(cx, r, i.c),
     ) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     unwound_in_place(cx, ip, |vm, code| vm.binary(code, operator, left, right))
 }

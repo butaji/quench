@@ -486,7 +486,7 @@ view_handler! {
                 next!(cx, r, following(ip), view)
             }
             // A row that left the lane run ends the run.
-            Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(ip),
+            Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(cx, LaneExit::At((ip) as usize)),
             Step::Unresolved if const { element_row(LaneFields::<OP, FLAG>::OPCODE) } => {
                 let read = const { quench_runtime::staged::element_read_family(LaneFields::<OP, FLAG>::OPCODE) };
                 let carried = Carried::script_in(cx, view);

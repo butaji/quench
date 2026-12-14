@@ -15,7 +15,7 @@ lane_handler! {
         let quench_runtime::staged::Step::Value(value) =
             quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
         else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         let memory = resolve_memory(cx, Value::from_bits(value));
         unsafe { (*cx).memory = memory };

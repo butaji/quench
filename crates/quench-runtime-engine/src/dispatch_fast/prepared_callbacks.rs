@@ -129,7 +129,7 @@ script_handler! {
         // What the callback's loops and scopes owned completed with it.
         stack.drop_owned_from(stack.activation_count());
         vm.lane.completion.set(LaneCompletion::NativeReturned(value));
-        exit(call)
+        exit(cx, LaneExit::At((call) as usize))
     }
 }
 

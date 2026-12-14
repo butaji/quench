@@ -30,7 +30,7 @@ script_handler! {
         note_allocation(vm);
         if let Some(error) = body.raised {
             vm.lane.completion.raise(error);
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         next!(cx, r, following(following(ip)), Carried::script_in(cx, view))
     }

@@ -119,12 +119,12 @@ script_handler! {
         let (Some(left), Some(right)) =
             (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c))
         else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         // SAFETY: the record is a comparison record of the running view.
         unsafe { note_operands(cx, ip, left, right) };
         let Some(holds) = unsafe { vm(cx) }.relation_without_guest(u32::from(i.a), left, right) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         jump_on_edge!(cx, r, ip, BACKWARD, holds_edge(holds), Carried::script_in(cx, view))
     }

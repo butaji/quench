@@ -29,6 +29,7 @@ mod row_macros;
 mod handler_macros;
 use crate::compiled::tier_policy::Tiers;
 use crate::compiled::{CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
+use crate::compiled::LaneExit;
 use crate::engine_prelude::*;
 use quench_runtime::bytecode::{
     FieldLayout, FieldStore, Function, ImmediateLayout, ImmediateRole, InstructionField,

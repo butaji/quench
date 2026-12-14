@@ -384,7 +384,7 @@ fn run_body_method(
 /// was reached at.
 pub(crate) fn loop_attempt(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> LoopAttempt {
     match resumed {
-        LaneBodyLeft::Terminated => LoopAttempt::Leave(super::exit(ip)),
+        LaneBodyLeft::Terminated => LoopAttempt::Leave(super::exit(cx, LaneExit::At((ip) as usize))),
         // A callee's run that left the lane for the general path leaves it at its record.
         LaneBodyLeft::Resume(_, next, _) if body_calls::left_lane(next) => LoopAttempt::Leave(next),
         LaneBodyLeft::Resume(registers, next, carried) => {

@@ -54,13 +54,13 @@ script_handler! {
             _ => {}
         }
         if returns && !vm.lane_stack.has_frames() {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
         // SAFETY: the construction's window is registers of the running function.
         let args = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(i.c)), argc) };
         let Some(array) = vm.intrinsic_array_construction(callee, args) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         note_allocation(vm);
         resume!(cx, native_complete_in_lane(cx, ip, i, Some(array)))
@@ -187,7 +187,7 @@ fn walked_callee_in_lane<'w>(
     }
     if let Some(FunctionKind::Native(native)) = kind {
         if i.returns_from_frame() && !returning_call_admitted(cx) {
-            return Err(Resumed::Exit(exit(ip)));
+            return Err(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
         }
         let value = native_value_in_lane(cx, ip, i, native, callee, receiver, args);
         return Err(native_complete_in_lane(cx, ip, i, value));
@@ -223,7 +223,7 @@ script_handler! {
             // A script callee runs by the frame call row.
             _ => match frame_call_row(cx, i) {
                 Some(row) => sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view)),
-                None => return exit(ip),
+                None => return exit(cx, LaneExit::At((ip) as usize)),
             },
         };
         if matches!(native, Native::FunctionCall | Native::FunctionBoundCall) {
@@ -284,10 +284,10 @@ script_handler! {
     pub(crate) fn call_array_miss<>(cx, r, ip, i, view) {
         let list = r.get(ImmediateLayout::call_window_base(i.imm()));
         let Some(length) = (unsafe { vm(cx) }).dense_list_length(list) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
@@ -308,7 +308,7 @@ script_handler! {
             if let Some(resumed) = list_calls::spread_set_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list) {
                 resume!(cx, resumed)
             }
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         let (mut decoded, mut slot) = ([Value::UNDEFINED; INLINE_ARGUMENTS], None);
         if let Some(call) = spread_linked_binding_in_lane(cx, (r, ip), i, (list, length), &mut decoded, &mut slot)
@@ -320,7 +320,7 @@ script_handler! {
             resume!(cx, resumed)
         }
         let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),

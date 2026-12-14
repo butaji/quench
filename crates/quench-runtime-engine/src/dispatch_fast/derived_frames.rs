@@ -28,18 +28,18 @@ script_handler! {
 fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Ip {
     let vm = unsafe { vm(cx) };
     if !super_construct_admitted(cx, vm, i) {
-        return exit(ip);
+        return exit(cx, LaneExit::At((ip) as usize));
     }
     let parent = r.get(i.b);
     // SAFETY: the context's program outlives the lane run.
     let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
     let Some(construction) = vm.inline_super_construct_target(code, frame, parent) else {
-        return exit(ip);
+        return exit(cx, LaneExit::At((ip) as usize));
     };
     let listed;
     let arguments: *const [Value] = if ImmediateLayout::construct_array_arguments(i.imm()) {
         let Some(values) = vm.dense_super_arguments(r.get(i.c)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         listed = values;
         std::ptr::from_ref(listed.as_slice())
@@ -110,7 +110,7 @@ pub(crate) fn push_construction_frame(
         ),
         Err(error) => {
             fail_construction(cx, vm, caller_program, error);
-            exit(ip)
+            exit(cx, LaneExit::At((ip) as usize))
         }
     }
 }
@@ -255,7 +255,7 @@ script_handler! {
     pub(crate) fn bind_this_in_frame<>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
         if vm.lane_stack.has_frames() {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let stepped = general_step(cx, r, ip, view);
         if let Resumed::At(r, ..) = stepped {

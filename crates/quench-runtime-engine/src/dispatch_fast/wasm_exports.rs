@@ -348,5 +348,5 @@ fn trap_export_frame(
     // SAFETY: the context's program, the caller's again, outlives the lane run.
     let error = vm.trap_raised_in_javascript(unsafe { &*(*cx).code }, error);
     vm.lane.completion.raise(error);
-    Resumed::Exit(exit(ip))
+    Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
 }

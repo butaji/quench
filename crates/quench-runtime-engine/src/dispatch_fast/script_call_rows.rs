@@ -117,7 +117,7 @@ pub(super) fn enter_resolved<FORM: CallForm>(
         return None;
     }
     if i.returns_from_frame() && !returning_call_admitted(cx) {
-        return Some(Resumed::Exit(exit(ip)));
+        return Some(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
     }
     if let Some(resumed) = enter_body_of_target(cx, r, ip, i, target, (passed, argc, this)) {
         return Some(resumed);

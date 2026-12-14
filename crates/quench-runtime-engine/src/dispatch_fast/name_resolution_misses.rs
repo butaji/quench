@@ -93,7 +93,7 @@ script_handler! {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
         requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
-        return exit(ip);
+        return exit(cx, LaneExit::At((ip) as usize));
     }
 }
 

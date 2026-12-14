@@ -41,7 +41,7 @@ pub(crate) fn ends_run(
     vm.lane
         .completion
         .set(LaneCompletion::NativeReturned(value));
-    Some(Resumed::Exit(exit(frame.call())))
+    Some(Resumed::Exit(exit(cx, LaneExit::At((frame.call()) as usize))))
 }
 
 /// Whether `resume`, the record a body's callee left at, is where the lane left for the
@@ -66,7 +66,7 @@ pub(super) fn left_at(cx: *mut LaneContext, resume: Ip, acc: Value) -> u64 {
 /// The status of a body's call whose nested run ended as `run_nested` says.
 fn ended(cx: *mut LaneContext, left: Option<Ip>) -> u64 {
     left.map_or(LANE_CALL_COMPLETED, |left| {
-        left_at(cx, exit(left), Value::UNDEFINED)
+        left_at(cx, exit(cx, LaneExit::At((left) as usize)), Value::UNDEFINED)
     })
 }
 

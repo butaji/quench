@@ -38,7 +38,7 @@ pub(crate) fn settle_raised_window(cx: *mut LaneContext, record: Ip) -> Option<I
     Some(match (owner, script.completion) {
         (LaneRoot::Job(job), Completion::ResumesJob) => {
             vm.finish_job_window(job);
-            exit(record)
+            exit(cx, LaneExit::At((record) as usize))
         }
         _ => {
             vm.finish_generator_window(script.callee);

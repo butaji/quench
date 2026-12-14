@@ -13,7 +13,7 @@ script_handler! {
     #[inline(never)]
     pub(super) fn script_call_cross_miss<>(cx, r, ip, i, view) {
         if !unsafe { (*cx).script_calls } {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         }
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
@@ -28,7 +28,7 @@ script_handler! {
         let target = unsafe { &*target };
         // A callee that needs a frame takes it by the frame call row.
         if target.entry.takes_frame_across() {
-            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
+            let Some(row) = frame_call_form(cx, ip, i) else { return exit(cx, LaneExit::At((ip) as usize)) };
             sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         // A leaf runs on a window without an activation, as its own program's calls run it.
@@ -36,7 +36,7 @@ script_handler! {
             next!(cx, registers, base, Carried::script(cx))
         }
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-            return exit(ip);
+            return exit(cx, LaneExit::At((ip) as usize));
         };
         let arguments = ImmediateLayout::call_window_base(i.imm());
         // A plain activation of a window the fixed copies take, not completing its caller,

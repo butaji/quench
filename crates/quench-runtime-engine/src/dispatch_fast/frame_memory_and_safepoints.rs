@@ -58,7 +58,7 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     {
         // SAFETY: as above.
         unsafe { (*cx).fuel = 0 };
-        return exit(ip);
+        return exit(context_in_lane(), LaneExit::At((ip) as usize));
     }
     // A crediting run counts every backward jump here; any other run takes a batch of
     // jumps before its next visit, and credits the work clock with the batch it spent.

@@ -304,14 +304,14 @@ fn array_complete_in_lane(
         return native_complete_in_lane(cx, ip, i, value);
     }
     let Some(value) = value else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     unsafe { (*cx).registers }.set(i.a, value);
     unsafe { vm(cx) }
         .lane
         .completion
         .set(LaneCompletion::NativeReturned(value));
-    Resumed::Exit(exit(ip))
+    Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
 }
 
 /// `resume_array_iteration_in_lane` of an iteration with elements left: the native's loop.
@@ -333,10 +333,10 @@ fn run_array_iteration_from_frame_in_lane(
     // The loop made the body's activations frames, which the general path continues after
     // the call.
     let Some(value) = value else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     unsafe { (*cx).registers }.set(i.a, value);
-    Resumed::Exit(exit(following(ip)))
+    Resumed::Exit(exit(cx, LaneExit::At((following(ip)) as usize)))
 }
 
 /// `begin_array_iteration_in_lane` for a lane body's call of the array callback method `native` at

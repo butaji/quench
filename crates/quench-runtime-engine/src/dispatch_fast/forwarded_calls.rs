@@ -80,7 +80,7 @@ pub(super) fn bound_arguments_call_in_lane(
     let Some((callee, receiver, args)) = remembered_bound_call_in_lane(vm, r, i, window)
         .or_else(|| walked_bound_call_in_lane(vm, r, i, window))
     else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     let Some(target) = passed_target_in_lane(cx, callee, args.len()) else {
         return passed_frame_call_in_lane(
@@ -94,7 +94,7 @@ pub(super) fn bound_arguments_call_in_lane(
         );
     };
     let Some(this) = call_this_in_lane(vm, &target, receiver) else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     match activate_passed_in_lane(cx, r, ip, &target, &args, this) {
         Ok((registers, base)) => Resumed::At(registers, base, Carried::script(cx)),
@@ -176,7 +176,7 @@ pub(super) fn forwarded_binding_in_lane<'a>(
     };
     // `call_this_value` without its boxing of primitives, which allocates.
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
-        return Err(Resumed::Exit(exit(ip)));
+        return Err(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
     };
     let form = ForwardedForm { args, this };
     if let Some(resumed) = enter_resolved::<ForwardedForm<'_>>(cx, r, ip, i, target, form) {
@@ -358,10 +358,10 @@ pub(super) fn passed_frame_call_in_lane(
     let code = unsafe { &*(*cx).code };
     let returns = i.returns_from_frame();
     if !unsafe { (*cx).script_calls } || returns && !returning_call_admitted(cx) {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let Some(target) = vm.in_loop_call_target(code, callee) else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
@@ -384,7 +384,7 @@ fn returning_native_in_place(
     {
         return Some(Ok(Some(value)));
     }
-    (!returning_call_admitted(cx)).then(|| Err(Resumed::Exit(exit(ip))))
+    (!returning_call_admitted(cx)).then(|| Err(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))))
 }
 
 /// The value of the native call `native_call_miss` makes in place (`native_value_in_lane`), which

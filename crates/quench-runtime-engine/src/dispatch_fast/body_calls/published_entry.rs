@@ -33,7 +33,7 @@ pub(crate) fn enter_published_body(
     let reaches = frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach());
     if !reaches || !body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS) {
         if reaches && body_prepare_recovery_in_lane(cx, method) {
-            return Resumed::Exit(exit(base));
+            return Resumed::Exit(exit(cx, LaneExit::At((base) as usize)));
         }
         drop(leased);
         body_refused_in_lane(vm, own);

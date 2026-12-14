@@ -281,7 +281,7 @@ pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, ip: Ip) -> R
         .top_frame()
         .map(|activation| activation.function())
     else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
     // innermost activation's view.
@@ -314,7 +314,7 @@ fn beside_call_out(
 ) -> Result<Registers, Ip> {
     // A record that returns its result completes its activation (`general_step_in_lane`).
     if !instruction.op().steps_with_result() || instruction.result_flags() & RETURN_REGISTER != 0 {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let step = quench_runtime::staged::Operation::<(), ()>::decode(
         instruction,
@@ -326,7 +326,7 @@ fn beside_call_out(
     // (`Vm::running_owner`'s window); beside any other frameless activation, such as a resumed
     // job's, the general path makes the activations frames first.
     if step.names_activation && unsafe { vm(cx) }.lane.deferred.is_none() {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     unwound_in_place(cx, ip, |vm, code| {
         vm.call_out_row(code, (function, pc + 1), instruction, LaneRegisters(cx))
@@ -409,7 +409,7 @@ pub(super) fn raised_in_place(
     if unwinds {
         handler_edges::unwind_raised(cx, ip)
     } else {
-        exit(ip)
+        exit(cx, LaneExit::At((ip) as usize))
     }
 }
 

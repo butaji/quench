@@ -289,14 +289,14 @@ pub(super) fn keeping_binding_in_lane<'a>(
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Result<ForwardingCall<'a>, Option<Ip>> {
     if !unsafe { (*cx).script_calls } {
-        return Err(Some(exit(ip)));
+        return Err(Some(exit(cx, LaneExit::At((ip) as usize))));
     }
     let target = forwarding_target_in_lane(cx, r.get(i.b), i, slot).ok_or(None)?;
     if !target.forwards() {
         return Err(None);
     }
     let this =
-        call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(ip)))?;
+        call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
     Ok(forwarding_call(cx, (r, ip), i, target, this))
 }
 

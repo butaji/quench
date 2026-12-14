@@ -17,7 +17,7 @@ script_handler! {
             function: running_function_in_lane(cx),
             pc: unsafe { record_pc(cx, ip) } as u32,
         });
-        exit(ip)
+        exit(cx, LaneExit::At((ip) as usize))
     }
 }
 

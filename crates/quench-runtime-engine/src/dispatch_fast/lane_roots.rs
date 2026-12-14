@@ -212,6 +212,7 @@ impl Vm {
             views: std::ptr::from_ref(views),
             constants: std::ptr::from_ref(constants),
             inline_calls: start.inline_calls && start.code.kind == ProgramKind::Wasm,
+            exit: crate::compiled::LaneExit::Terminated,
             script_calls: start.script_calls,
             script_constructs: start.script_constructs,
             ahead_rebinds: self.rebinds_ahead(&start),
@@ -312,7 +313,7 @@ impl Vm {
         self.lane_stack.set_script_calls(context.script_calls);
         let (outer, outer_fuel, tls_guard) = enter_lane_tls(cx);
         let _proofs = quench_runtime::tier_surface::LaneProofScope::enter();
-        let (first, left) = exited(start(cx));
+        let (first, left) = exited(cx, start(cx));
         let ip = if left || !cfg!(feature = "lane") {
             first
         } else {
