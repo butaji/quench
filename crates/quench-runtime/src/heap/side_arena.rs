@@ -32,6 +32,9 @@ unsafe impl Relocatable for u16 {}
 unsafe impl Relocatable for u32 {}
 // SAFETY: plain integers hold no address.
 unsafe impl Relocatable for u64 {}
+// SAFETY: a byte array holds no address, and every byte pattern is a valid `[u8; N]`. This is the
+// record type of the Wasm vector space (`V128RecordSpace`).
+unsafe impl<const N: usize> Relocatable for [u8; N] {}
 // SAFETY: `Value` is one `u64` NaN-box word. Numbers are their own bits, and every heap reference
 // is a `TAG_HEAP` word whose payload is a `u32` index into a heap table (`Value::heap`,
 // `Value::direct_object`, ...), never a pointer. Every bit pattern is a valid `Value`.
