@@ -146,10 +146,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         if root {
             return None;
         }
-        match self.plans.import {
-            Some(_) => self.import_read(stage),
-            None => self.slot_read(stage),
-        }
+        self.slot_read(stage)
     }
     fn store_capture(
         &mut self,
@@ -167,9 +164,6 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         slot: u16,
         _miss: Option<ir::Block>,
     ) -> Option<(ir::Value, Rep)> {
-        if self.plans.import.is_some() {
-            return self.import_read(stage);
-        }
         if !self.plans.environment {
             return None;
         }
@@ -212,7 +206,6 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
         _operand: Option<Register>,
     ) -> Option<(ir::Value, Rep)> {
         match step {
-            staged::LocalStep::Load { .. } if self.plans.import.is_some() => self.import_read(stage),
             staged::LocalStep::Load { .. } if self.plans.slot.is_some() => self.slot_read(stage),
             staged::LocalStep::Load { slot } if self.plans.environment => {
                 self.homes.local_load(stage.builder, slot)

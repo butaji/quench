@@ -95,11 +95,6 @@ impl<H: Homes> ClosedFrame<'_, H> {
         let at = self.plans.slot?;
         self.read_at(stage, at)
     }
-    /// The value of the import the row reads: the exporter's cell it is planned at (`ClosedPlans::import`).
-    pub(super) fn import_read(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
-        let at = self.plans.import?;
-        self.read_at(stage, at)
-    }
     /// The value at `at`: its word at its place, or nothing for one the build holds whole.
     fn read_at(&mut self, stage: &mut Emit<'_, '_>, at: SlotAt) -> Option<(ir::Value, Rep)> {
         if let SlotAt::Known = at {

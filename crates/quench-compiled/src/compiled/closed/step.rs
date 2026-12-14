@@ -154,14 +154,13 @@ fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
 fn value_admitted(plans: ClosedPlans) -> bool {
     plans.this
         || plans.slot.is_some()
-        || plans.import.is_some()
         || plans.host.is_some()
         || plans.generic
 }
 
 /// Whether the plans admit the environment and frame-local rows: the caller's frame slots, a store, a slot or a cleanup.
 fn environment_admitted(plans: ClosedPlans) -> bool {
-    plans.environment || plans.store.is_some() || plans.slot.is_some() || plans.import.is_some() || plans.cleanup
+    plans.environment || plans.store.is_some() || plans.slot.is_some() || plans.cleanup
 }
 
 /// Whether the plans admit the access rows: properties, calls, generic operators, proved names and branch tables.

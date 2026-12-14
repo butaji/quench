@@ -179,9 +179,6 @@ pub struct ClosedPlans {
     /// The environment slot an environment-local or capture row reads or writes (`SlotAt`): a function whose
     /// closures share its locals keeps them in a record, as each closure's captures read them.
     pub slot: Option<SlotAt>,
-    /// The exporter's cell an import read loads (`SlotAt` of the exporter's cells): the import binding the row reads,
-    /// read as its slot is (`ClosedFrame::import_read`).
-    pub import: Option<SlotAt>,
     /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
     pub this: bool,
     /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
