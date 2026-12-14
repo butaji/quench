@@ -10,6 +10,7 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::ModuleRequest;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -64,6 +65,9 @@ pub struct DependencyGraph {
     pub requires_intl: bool,
     /// The program holds an `import()`, whose module evaluates as the program runs.
     pub imports_at_run_time: bool,
+    /// Each ES module file's static requests in source order, the order the engine evaluates
+    /// them in (`closed_world::initialization_order`).
+    pub module_requests: BTreeMap<PathBuf, Vec<ModuleRequest>>,
 }
 
 impl DependencyGraph {
