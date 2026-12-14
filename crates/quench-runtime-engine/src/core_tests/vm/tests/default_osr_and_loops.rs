@@ -73,7 +73,7 @@ fn assert_pipe_region_runs(vm: &mut Vm, program: &quench_runtime::ResidualProgra
         .unwrap();
     let osr = view.osr_diagnostics(&vm.specializations().borrow());
     assert!(
-        osr.currently_compiled_sites > 0 && osr.native_region_runs > 0,
+        osr.currently_compiled_sites > 0 && osr.runs > 0,
         "loop region must run: {osr:?}"
     );
     assert!(
@@ -123,7 +123,7 @@ fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
                 .and_then(super::super::program_store::derived_lane_view)
                 .unwrap();
             assert!(
-                view.osr_diagnostics(&vm.specializations().borrow()).native_region_runs > 0,
+                view.osr_diagnostics(&vm.specializations().borrow()).runs > 0,
                 "the signed boundary cases need native execution"
             );
         }
@@ -228,10 +228,7 @@ fn lane_bodies_join_unboxed_parameters_that_a_field_read_proves_objects() {
 
 /// An owner array holding one accessor descriptor whose setter is a native closure over the owner.
 fn accessor_descriptor_owner(vm: &mut Vm) -> (Value, Value, PropertyKey) {
-    let owner = vm.heap.alloc_array(quench_runtime::heap::ArrayObject::new(
-        Vm::empty_object(Value::NULL),
-        Vec::new(),
-    ));
+    let owner = vm.new_array(Vec::new());
     let setter = vm.native_with_env(Native::Object, owner);
     let key = PropertyKey::string(vm.intern_atom("0"));
     vm.set_property_attributes(

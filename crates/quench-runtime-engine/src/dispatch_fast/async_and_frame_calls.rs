@@ -28,7 +28,7 @@ pub(super) fn start_async_call_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if !unsafe { (*cx).script_calls } || i.returns_from_frame() {
+    if !unsafe { hosts_script_calls_in_lane(cx) } || i.returns_from_frame() {
         return None;
     }
     let (program, function, env) = vm.in_loop_settling_target(code, callee)?;
@@ -93,7 +93,7 @@ pub(super) fn async_call_resumed_in_lane(
         }
         Err(error) => {
             vm.raise_deferred_error(cx, call_pc, unobserved, error);
-            Resumed::Exit(exit(ip))
+            Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         }
     }
 }
@@ -108,8 +108,7 @@ pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_
     } else {
         // SAFETY: the context outlives the lane run.
         let frame = unsafe { (*cx).frame() };
-        vm.frames[frame].pc = call_pc + 1;
-        vm.frames[frame].pc_is_resume = true;
+        resume_at_call_site(&mut vm.frames[frame], call_pc);
     }
     beside
 }
@@ -120,7 +119,7 @@ pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_
 /// call's frame is (`wasm_calls`'s `push_frame`), so the call nests no native frame and no
 /// run of the general loop. Lane activations become frames first, as for any frame call.
 /// `None` leaves the call to the native: a run that is not a frame's own JavaScript run
-/// (`LaneContext::script_calls`), a callee native code may run, a call completing a caller
+/// (the lane's script-host condition), a callee native code may run, a call completing a caller
 /// the lane does not complete (`returning_call_admitted`), or another program the lane
 /// does not admit.
 #[inline(never)]
@@ -155,7 +154,7 @@ pub(super) fn enter_script_frame_in_lane(cx: *mut LaneContext, frame: usize) -> 
                 function.dispatch == quench_runtime::bytecode::DispatchClass::General
             });
     }
-    enter_frame_in_lane(cx, frame, vm.frames[frame].pc)
+    super::body_calls::resume_frame_in_lane(cx, frame)
 }
 
 /// The return of the running JavaScript frame with `value` to the caller frame the general
@@ -194,7 +193,7 @@ pub(super) fn return_script_frame_in_lane(
     // A record that has not run yet runs again on the general path; one that ran (a
     // call made, `retired`) completes the loop's own frame with the value there.
     if !retired {
-        return exit(exit_ip);
+        return exit(cx, LaneExit::At((exit_ip) as usize));
     }
     frame_return(vm, exit_ip, value)
 }

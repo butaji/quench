@@ -4,17 +4,11 @@ use super::*;
 
 #[cfg(any(test, feature = "test-support"))]
 pub const TEST_PRIORS: Priors = Priors {
-    interpreter_ns: 10,
-    body_share: 300,
-    compile_ns_per_ir: 3000,
-    compile_wall_permille: 1000,
-    region_entry_ns: 140,
-    body_entry_ns: 330,
-    base_body_share: 500,
-    quick_body_share: 400,
-    quick_compile_permille: 670,
+    // The calibrated table, but a compile of 3000 ns (12,000 Ir at 4 Ir per ns) that waits on the program whole.
+    costs: quench_rows::cost::CALIBRATED
+        .with(quench_rows::cost::CostKind::CompilePerIr, 12_000)
+        .with(quench_rows::cost::CostKind::CompileWallShare, PER_MILLE),
     remaining_divisor: 4,
-    plan_ns_per_ir: 1500,
 };
 
 #[cfg(any(test, feature = "test-support"))]

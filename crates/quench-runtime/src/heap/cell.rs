@@ -1,7 +1,7 @@
+use super::element_arena::{ElementArena, ElementRead};
 use super::root::WeakHandle;
 use super::{
     ArrayElements, BufferBytes, PromiseCell, array_elements, array_proofs, dependencies, layouts,
-    thin_slice,
 };
 use super::{WeakMapEntries, WeakSetEntries};
 use crate::bytecode::Atom;
@@ -26,10 +26,13 @@ mod modes;
 mod prototype_values;
 mod shape_id;
 mod snapshot;
+pub(super) use snapshot::{
+    read_environment_scope, read_promise_rare, read_rare_table, write_environment_scope,
+    write_promise_rare, write_rare_table,
+};
 mod typed_array_kind;
 mod wasm_fields;
 pub use cell_variants::*;
-mod environment_slots;
 mod native_dispatch;
 mod native_kinds;
 mod object_layout;
@@ -37,6 +40,7 @@ mod object_layout;
 mod object_payload_tests;
 mod object_state;
 mod object_storage;
+pub(crate) use object_storage::release_extras_record;
 pub use await_state::{AwaitKind, AwaitRole, AwaitState};
 #[cfg(feature = "test-support")]
 pub use global_values::new_table;
@@ -69,18 +73,13 @@ mod record_cells;
 mod stack_records;
 mod value_key_map;
 mod wasm_cells;
-pub(crate) use environment_record::ENVIRONMENT_PREFIX_WORDS;
+use crate::heap::extras_arena::{ExtrasArena, ExtrasRead, ExtrasRecord};
+use crate::heap::side_arena::ArenaId;
 pub use environment_record::EnvironmentBindings;
 pub use environment_record::EnvironmentRecord;
 pub use environment_record::EnvironmentScope;
-pub use environment_record::EnvironmentScopeRef;
-pub use environment_record::EnvironmentSlots;
-pub use environment_record::IN_PLACE_SLOTS_WORDS;
-use environment_record::INLINE_SCOPE_TAG;
-#[quench_macros::test_visible]
-pub(crate) use environment_record::SPARSE_CLONE_MIN_SLOTS;
-use environment_record::SPARSE_ENTRIES_START;
-use environment_record::SPARSE_ENTRY_WORDS;
+pub use environment_record::{DecodedScope, EnvironmentScopeRef, ScopeView};
+pub(crate) use crate::heap::EnvironmentRun;
 pub(crate) use environment_slot::EnvironmentSlot;
 pub(crate) use environment_slot::EnvironmentSlotState;
 pub(crate) use environment_slot::SlotUse;
@@ -99,7 +98,6 @@ pub use iterator_cells::IteratorHelper;
 pub use iterator_cells::IteratorKind;
 pub(crate) use iterator_cells::IteratorZipMode;
 pub(crate) use object_extras::DescriptorHooks;
-use object_extras::ObjectExtras;
 use object_extras::PrototypeLookupState;
 pub(crate) use object_extras::RareExtras;
 pub(crate) use object_extras::StructuredSerialization;
@@ -121,7 +119,6 @@ pub use object_proto::ProtoLink;
 use object_proto::overflow_link;
 use object_proto::windowed;
 pub use object_record::ArrayObject;
-use object_record::DisplacedInline;
 use object_record::EMPTY_POSITION;
 pub(crate) use object_record::ExactStorage;
 pub use object_record::InlineObjectHeader;
@@ -164,8 +161,7 @@ pub use payload_cells::SymbolData;
 pub(crate) use payload_cells::SymbolKind;
 pub use payload_cells::ZonedInstant;
 pub(crate) use record_cells::BufferViewObject;
-pub(crate) use record_cells::CollectionRecord;
-pub use record_cells::CollectionStorage;
+pub(crate) use record_cells::{CollectionRecord, MAP_TAG, SET_TAG};
 pub use record_cells::FunctionRecord;
 pub use record_cells::IteratorRecord;
 pub(super) use record_cells::NATIVE_VIEW_OFFSET;
@@ -228,13 +224,13 @@ const _: () =
     assert!(NATIVE_OBJECT_PAYLOAD_OFFSET + std::mem::size_of::<u64>() <= NATIVE_OBJECT_RECORD_SIZE);
 const _: () = assert!(
     NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET + std::mem::size_of::<u32>()
-        <= std::mem::size_of::<ObjectExtras>()
+        <= std::mem::size_of::<ExtrasRecord>()
 );
 
 const _: () = assert!(
     NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET
         + INLINE_PROPERTY_COUNT * std::mem::size_of::<Value>()
-        <= std::mem::size_of::<ObjectExtras>()
+        <= std::mem::size_of::<ExtrasRecord>()
 );
 
 const _: () = assert!(
@@ -248,25 +244,19 @@ const _: () = assert!(
 );
 const _: () = assert!(
     NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET + std::mem::size_of::<super::ArrayElements>()
-        <= std::mem::size_of::<ObjectExtras>()
+        <= std::mem::size_of::<ExtrasRecord>()
 );
-
-use crate::staged::object_extras::ObjectExtrasHead;
 
 /// An object is its header word and one payload word.
 const _: () = assert!(std::mem::size_of::<Object>() == 12);
 /// The payload word holds every inline slot as a narrow value.
 const _: () = assert!(INLINE_PROPERTY_COUNT * u32::BITS as usize == u64::BITS as usize);
 
-// Size pins. The record is 32 bytes: parent, slots and scope are one word each, and the u32
-// `function` leaves 4 bytes of padding to the 8-byte alignment. Dropping `function` from the
-// record would make it 24 bytes. A dense slot storage of `n` slots is `24 + 8n` bytes: a
-// 16-byte prefix, the 8-byte header, then the slots. A change to any of these is a deliberate
-// memory-layout change.
-const _: () = assert!(std::mem::size_of::<EnvironmentRecord>() == 32);
-const _: () = assert!(std::mem::size_of::<EnvironmentSlots>() == std::mem::size_of::<usize>());
-const _: () = assert!(std::mem::size_of::<EnvironmentScopeRef>() == std::mem::size_of::<usize>());
-
-const _: () = assert!(align_of::<EnvironmentScope>() > INLINE_SCOPE_TAG);
+// Size pins. The record is 24 bytes: `parent` one word, `function` and `slots` (an
+// `EnvironmentRun` id) one u32 each, and the two-word `scope` handle. A change to any of these
+// is a deliberate memory-layout change.
+const _: () = assert!(std::mem::size_of::<EnvironmentRecord>() == 24);
+const _: () = assert!(std::mem::size_of::<EnvironmentRun>() == std::mem::size_of::<u32>());
+const _: () = assert!(std::mem::size_of::<EnvironmentScopeRef>() == 8);
 
 const _: () = assert!(size_of::<FunctionRecord>() == 32);

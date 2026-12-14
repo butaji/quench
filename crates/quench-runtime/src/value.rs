@@ -176,6 +176,8 @@ impl Value {
     pub const DELETED: Self = Self(TAG_DELETED);
     /// The canonical NaN `number` stores every NaN as.
     pub(crate) const NAN: Self = Self(CANONICAL_NAN);
+    /// The Number infinity: a double, which `number` stores as its own bits.
+    pub(crate) const INFINITY: Self = Self(f64::INFINITY.to_bits());
     /// An activation's `arguments` binding whose object does not exist yet
     /// (`CallPlan::forwards_arguments`). Not a heap reference, and distinct from every value a
     /// guest operation produces.
@@ -190,7 +192,7 @@ impl Value {
     }
 
     /// A slot index or length inside a sparse environment's slot storage
-    /// (`EnvironmentSlots`): a `TAG_DELETED` payload of `ENVIRONMENT_INDEX_BIT` and the number,
+    /// (`EnvironmentRuns`): a `TAG_DELETED` payload of `ENVIRONMENT_INDEX_BIT` and the number,
     /// which no guest operation produces.
     pub(crate) fn environment_index(index: u32) -> Self {
         Self(TAG_DELETED | ENVIRONMENT_INDEX_BIT | u64::from(index))
@@ -252,12 +254,6 @@ impl Value {
         (Self(edge), edge & TAG_MASK == TAG_HEAP)
     }
 
-    /// Whether this word is a shared environment slot (`shared_environment_slot`).
-    #[inline(always)]
-    pub(crate) fn is_shared_environment_slot(self) -> bool {
-        self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)
-            == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT
-    }
     #[inline(always)]
     pub(crate) fn shared_environment_owner(self) -> Option<Self> {
         (self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)

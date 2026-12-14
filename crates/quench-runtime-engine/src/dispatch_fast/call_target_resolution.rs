@@ -408,6 +408,7 @@ impl Vm {
         else {
             return std::ptr::null();
         };
+        let scope = self.heap_reads().scope_view(*scope);
         // A root environment's slot may project a global var, a global lexical binding or an
         // import, which reads go through; a strict eval's bindings are read as any other.
         if *function == u32::MAX
@@ -417,7 +418,7 @@ impl Vm {
         {
             return std::ptr::null();
         }
-        let Some(capture) = slots.dense_storage() else {
+        let Some(capture) = self.heap_reads().dense_environment_storage(*slots) else {
             return std::ptr::null();
         };
         if environment_admits_every_direct_store(code, &self.programs, program, *function, scope) {

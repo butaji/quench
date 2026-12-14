@@ -124,21 +124,19 @@ impl Vm {
         let index = self.regexp_to_length_value(p, value)?;
         self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
         let flags = flags.host_string();
-        Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.regexp_string_iterator),
-            source: matcher,
-            kind: IteratorKind::RegExpStringMatchAll,
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt {
-                helper: Some(Box::new(IteratorHelper::RegExpStringMatchAll {
-                    input,
-                    global: flags.contains('g'),
-                    unicode: flags.contains('u') || flags.contains('v'),
-                })),
-                ..Default::default()
-            },
-        }))
+        let helper = self
+            .heap
+            .alloc_iterator_helper(IteratorHelper::RegExpStringMatchAll {
+                input,
+                global: flags.contains('g'),
+                unicode: flags.contains('u') || flags.contains('v'),
+            });
+        Ok(self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.regexp_string_iterator),
+            matcher,
+            IteratorKind::RegExpStringMatchAll.code(),
+            crate::heap::IteratorExt::with_helper(helper),
+        )))
     }
 
     pub(in crate::vm) fn regexp_to_length_value(
@@ -242,7 +240,7 @@ impl Vm {
                     let Some(elements) = vm.heap.array_elements(array) else {
                         unreachable!("match owns its fresh result array");
                     };
-                    return Ok(if elements.is_empty() {
+                    return Ok(if elements.is_empty(vm.heap.element_arena()) {
                         Value::NULL
                     } else {
                         array

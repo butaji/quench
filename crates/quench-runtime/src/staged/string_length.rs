@@ -1,49 +1,28 @@
-//! A flat string's record and its `length` as a staged read of it. The record's form is read in
-//! place (`vm::wtf16::native_string`): the two ASCII forms and the UTF-16 one; a rope, a slice,
-//! an append-buffer prefix and a parts string are other tags, and a small string has no record:
-//! each leaves at the row's `miss`. The interpreter reads the same word through
-//! `concrete_string_length`, and the string rows the units (`strings::flat_string`).
+//! A string's record supplies the length of flat text and ropes. A reader of the
+//! units also needs a flat run (`flat_record`). Parts have no count until they are
+//! written out, and small strings live outside the record table.
 
 use super::Stage;
 use super::region::Region;
+use super::string_layout::{
+    KIND_PARTS, KIND_ROPE, KIND_WIDE, STRING_KIND_OFFSET, STRING_LEN_OFFSET, STRING_RECORD_SIZE,
+    STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES, StringBases,
+};
 use super::value::{is_direct_string, length_value};
-use crate::Value;
-use crate::vm::wtf16::native_string as form;
+#[cfg(not(stencil_build))]
+mod concrete;
+#[cfg(not(stencil_build))]
+pub(crate) use concrete::{concrete_length_of, concrete_string_length};
 
-/// The truth `flat_truth` reports where no flat record reads: the caller decides.
+/// The truth `flat_truth` reports where no count is available: the caller decides.
 const FLAT_TRUTH_UNDECIDED: u64 = 2;
 
-
-/// The record of the flat string `value` names among the string records at `record_base`, with
-/// whether its form is the short one and whether it is the wide one: `None` (leaving at `miss`)
-/// for any other value, for a small string, which has no record (`Heap::small_string_text`), or
-/// for a record in a form a row does not read. The record's address is its index, `value`'s low
-/// half, times the record size past `record_base`. No zero test on `record_base`: a direct string
-/// names a record only after its space is reserved (`records.rs`, `ensure_reserved` on every
-/// allocation), so a zero base comes only with a small string, which the small-id test leaves.
-#[inline(always)]
-pub fn flat_record<S: Stage>(
-    stage: &mut S,
-    record_base: S::Word,
-    value: S::Word,
-    miss: S::Miss,
-) -> Option<(S::Word, S::Cond, S::Cond)> {
-    let (record, tag) = string_record(stage, record_base, value, miss)?;
-    let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
-    let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
-    let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
-    let shared = stage.any(ascii, wide);
-    let flat = stage.any(short, shared);
-    stage.guard(flat, miss)?;
-    Some((record, short, wide))
-}
-
-/// The record of the direct string `value` and its form tag, where `value` is a direct string that
-/// names a record (not a small string); `None` (leaving at `miss`) otherwise.
+/// The record of the direct string `value` and its kind word, where `value` is a direct string
+/// that names a record (not a small string); `None` (leaving at `miss`) otherwise.
 #[inline(always)]
 fn string_record<S: Stage>(
     stage: &mut S,
-    record_base: S::Word,
+    records: S::Word,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
@@ -54,149 +33,87 @@ fn string_record<S: Stage>(
     let has_record = stage.ne_imm(small_bits, u64::from(crate::heap::SMALL_STRING_ID_BASE));
     stage.guard(has_record, miss)?;
     let index = stage.and_imm(value, u64::from(u32::MAX));
-    let offset = stage.mul_imm(index, form::RECORD_SIZE as u64);
-    let record = stage.add(record_base, offset);
-    let tag = stage.load_u8(Region::HeapMeta.mutable(), record, form::TAG_OFFSET);
-    Some((record, tag))
+    let offset = stage.mul_imm(index, STRING_RECORD_SIZE as u64);
+    let record = stage.add(records, offset);
+    let kind = stage.load_u8(Region::HeapMeta.mutable(), record, STRING_KIND_OFFSET);
+    Some((record, kind))
 }
 
-/// `flat_record`, or the record of an ASCII append-buffer prefix (`FlatUnits::AsciiPrefix`), whose
-/// units a row reads through its buffer: the record, whether its form is the short one, whether it
-/// is the wide one, and whether it is a prefix. A row that addresses the units itself, not through
-/// `unit_words`, takes `flat_record`.
+/// The record of the flat string `value` names among the string records in `bases`, and whether
+/// its text is wide: `None` (leaving at `miss`) for any other value, for a small string, or for a
+/// record that is not flat (a rope or a string of parts, which a row does not read).
 #[inline(always)]
-pub(crate) fn unit_record<S: Stage>(
+pub(crate) fn flat_record<S: Stage>(
     stage: &mut S,
-    record_base: S::Word,
+    bases: StringBases<S::Word>,
     value: S::Word,
     miss: S::Miss,
-) -> Option<(S::Word, S::Cond, S::Cond, S::Cond)> {
-    let (record, tag) = string_record(stage, record_base, value, miss)?;
-    let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
-    let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
-    let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
-    let prefix = stage.eq_imm(tag, u64::from(form::TAG_ASCII_PREFIX));
-    let shared = stage.any(ascii, wide);
-    let flat = stage.any(short, shared);
-    let read = stage.any(flat, prefix);
-    stage.guard(read, miss)?;
-    Some((record, short, wide, prefix))
+) -> Option<(S::Word, S::Cond)> {
+    let (record, kind) = string_record(stage, bases.records, value, miss)?;
+    let rope = stage.eq_imm(kind, u64::from(KIND_ROPE));
+    let parts = stage.eq_imm(kind, u64::from(KIND_PARTS));
+    let unflat = stage.any(rope, parts);
+    let flat = stage.not(unflat);
+    stage.guard(flat, miss)?;
+    let wide = stage.eq_imm(kind, u64::from(KIND_WIDE));
+    Some((record, wide))
 }
 
-/// The address of the first unit and the unit count of the string whose record `unit_record`
-/// read, in the form `short` or `prefix` names, else the shared form. Every form keeps the words
-/// of the shared layout inside the record, so each is read and the form selects; a prefix's units
-/// are its buffer's (`APPEND_UNITS_OFFSET` into its `Rc`'s value), which any other form reads from
-/// its own record instead, so no load leaves memory a form owns.
+/// The first unit and the unit count of the flat text whose record is `record`, the text being
+/// wide where `wide` says: the run's address in its arena (`bases`), and the record's length.
 #[inline(always)]
 pub(crate) fn unit_words<S: Stage>(
     stage: &mut S,
+    bases: StringBases<S::Word>,
     record: S::Word,
-    short: S::Cond,
-    prefix: S::Cond,
+    wide: S::Cond,
 ) -> (S::Word, S::Word) {
-    let pointer = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_POINTER_OFFSET,
-    );
-    let shared_units = stage.add_imm(pointer, form::shared_units_offset());
-    let buffer = stage.select(prefix, shared_units, record);
-    let prefix_units = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        buffer,
-        form::APPEND_UNITS_OFFSET,
-    );
-    let short_units = stage.add_imm(record, form::SHORT_UNITS_OFFSET);
-    let long_units = stage.select(prefix, prefix_units, shared_units);
-    let units = stage.select(short, short_units, long_units);
-    (units, unit_count(stage, record, short, prefix))
+    let run = stage.load_u32(Region::HeapMeta.mutable(), record, STRING_RUN_OFFSET);
+    let narrow_at = stage.add(bases.latin1, run);
+    let wide_bytes = stage.mul_imm(run, STRING_WIDE_UNIT_BYTES);
+    let wide_at = stage.add(bases.wide, wide_bytes);
+    let units = stage.select(wide, wide_at, narrow_at);
+    (units, unit_count(stage, record))
 }
 
-/// The unit count of the string whose record `unit_record` read, in the form `short` or `prefix`
-/// names, else the shared form: each length is read from the record's shared layout (see
-/// `unit_words`), so the form only selects.
+/// The count carried by a flat or rope record.
 #[inline(always)]
-fn unit_count<S: Stage>(
-    stage: &mut S,
-    record: S::Word,
-    short: S::Cond,
-    prefix: S::Cond,
-) -> S::Word {
-    let short_length = stage.load_u8(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHORT_LENGTH_OFFSET,
-    );
-    let shared_length = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_LENGTH_OFFSET,
-    );
-    let prefix_length = stage.load_u32(
-        Region::HeapMeta.mutable(),
-        record,
-        form::PREFIX_LENGTH_OFFSET,
-    );
-    let long_length = stage.select(prefix, prefix_length, shared_length);
-    stage.select(short, short_length, long_length)
+pub(crate) fn unit_count<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+    stage.load_u32(Region::HeapMeta.mutable(), record, STRING_LEN_OFFSET)
 }
 
-/// A flat string's units as the words a row reads: the address of the first, how many there
-/// are, and whether each is two bytes (one) or one (zero).
-#[derive(Clone, Copy)]
-#[cfg(stencil_build)]
-pub(crate) struct FlatString<W> {
-    pub(crate) units: W,
-    pub length: W,
-    pub(crate) wide: W,
-}
-
-/// The flat string `value` names among the string records at `record_base`: its units, length
-/// and width, read from its record (`flat_record`), or `None` (leaving at `miss`) where that leaves.
+/// Parts have a placeholder length. A rope already holds the sum of its halves.
 #[inline(always)]
-#[cfg(stencil_build)]
-pub(crate) fn flat_string<S: Stage>(
+fn record_length<S: Stage>(
     stage: &mut S,
-    record_base: S::Word,
-    value: S::Word,
-    miss: S::Miss,
-) -> Option<FlatString<S::Word>> {
-    let (record, short, wide, prefix) = unit_record(stage, record_base, value, miss)?;
-    let (units, length) = unit_words(stage, record, short, prefix);
-    let (one, zero) = (stage.constant(1), stage.constant(0));
-    let wide = stage.select(wide, one, zero);
-    Some(FlatString {
-        units,
-        length,
-        wide,
-    })
-}
-
-/// The unit count of the flat string `value` names among the string records at `record_base`
-/// (`flat_record`), as an int32 word: `None` (leaving at `miss`) where `flat_record` leaves or
-/// for a length past int32.
-#[inline(always)]
-pub(crate) fn string_length<S: Stage>(
-    stage: &mut S,
-    record_base: S::Word,
+    records: S::Word,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (record, short, _, prefix) = unit_record(stage, record_base, value, miss)?;
-    let length = unit_count(stage, record, short, prefix);
+    let (record, kind) = string_record(stage, records, value, miss)?;
+    let known = stage.ne_imm(kind, u64::from(KIND_PARTS));
+    stage.guard(known, miss)?;
+    Some(unit_count(stage, record))
+}
+
+/// The record's unit count as a tagged integer, leaving for counts past int32.
+#[inline(always)]
+pub(crate) fn string_length<S: Stage>(
+    stage: &mut S,
+    bases: StringBases<S::Word>,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let length = record_length(stage, bases.records, value, miss)?;
     length_value(stage, length, miss)
 }
 
-/// ToBoolean of the string `value` among the string records at `record_base`, read from its
-/// record without leaving: 1 where the flat string's length is nonzero, 0 where it is empty, and
-/// 2 where no flat record reads (a value that is no string, a small string, a rope or a parts
-/// string, or no record base yet), which the caller decides. The record is read only on the path
-/// where `flat_record` would continue, so nothing is loaded from an address it would not read.
+/// ToBoolean of a string from its count, or 2 if the record cannot decide.
+/// Read only after proving the record exists.
 #[inline(always)]
-pub fn flat_truth<S: Stage>(stage: &mut S, record_base: S::Word, value: S::Word) -> S::Word {
+pub fn flat_truth<S: Stage>(stage: &mut S, bases: StringBases<S::Word>, value: S::Word) -> S::Word {
     let is_string = is_direct_string(stage, value);
-    let present = stage.ne_imm(record_base, 0u32);
+    let present = stage.ne_imm(bases.records, 0u32);
     let index = stage.and_imm(value, u64::from(u32::MAX));
     let small_bits = stage.and_imm(index, u64::from(crate::heap::SMALL_STRING_ID_MASK));
     let has_record = stage.ne_imm(small_bits, u64::from(crate::heap::SMALL_STRING_ID_BASE));
@@ -206,20 +123,16 @@ pub fn flat_truth<S: Stage>(stage: &mut S, record_base: S::Word, value: S::Word)
         candidate,
         #[inline(always)]
         |stage| {
-            let offset = stage.mul_imm(index, form::RECORD_SIZE as u64);
-            let record = stage.add(record_base, offset);
-            let tag = stage.load_u8(Region::HeapMeta.mutable(), record, form::TAG_OFFSET);
-            let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
-            let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
-            let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
-            let shared = stage.any(ascii, wide);
-            let flat = stage.any(short, shared);
+            let offset = stage.mul_imm(index, STRING_RECORD_SIZE as u64);
+            let record = stage.add(bases.records, offset);
+            let kind = stage.load_u8(Region::HeapMeta.mutable(), record, STRING_KIND_OFFSET);
+            let parts = stage.eq_imm(kind, u64::from(KIND_PARTS));
             stage.choose(
-                flat,
-                #[inline(always)]
-                |stage| nonempty_length(stage, record, short),
+                parts,
                 #[inline(always)]
                 |stage| stage.constant(FLAT_TRUTH_UNDECIDED),
+                #[inline(always)]
+                |stage| nonempty_length(stage, record),
             )
         },
         #[inline(always)]
@@ -227,33 +140,22 @@ pub fn flat_truth<S: Stage>(stage: &mut S, record_base: S::Word, value: S::Word)
     )
 }
 
-/// The truth word of the flat record at `record` whose form `short` names: 1 where its length is
-/// nonzero, else 0.
+/// The truth word of a counted record is 1 when its length is nonzero.
 #[inline(always)]
-fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word, short: S::Cond) -> S::Word {
-    let short_length = stage.load_u8(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHORT_LENGTH_OFFSET,
-    );
-    let shared_length = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_LENGTH_OFFSET,
-    );
-    let length = stage.select(short, short_length, shared_length);
+fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+    let length = unit_count(stage, record);
     let nonempty = stage.ne_imm(length, 0u32);
     let (one, zero) = (stage.constant(1), stage.constant(0));
     stage.select(nonempty, one, zero)
 }
 
 /// The `length` of `value`, a direct array (among the array records at `arrays`) or a direct
-/// string (among the string records at `strings`): `None` (leaving at `miss`) for any other value
+/// string (among the string records in `strings`): `None` (leaving at `miss`) for any other value
 /// or a form neither row reads.
 #[inline(always)]
 pub(crate) fn length_of<S: Stage>(
     stage: &mut S,
-    (arrays, strings): (S::Word, S::Word),
+    (arrays, strings): (S::Word, StringBases<S::Word>),
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -267,35 +169,5 @@ pub(crate) fn length_of<S: Stage>(
     )
 }
 
-/// The interpreter's `string_length` of the string `value` among the records at `record_base`:
-/// `None` for a form the row does not read, which the caller reads through the string's units.
-#[inline(always)]
-pub(crate) fn concrete_string_length(
-    record_base: *const crate::vm::wtf16::JsString,
-    value: Value,
-) -> Option<Value> {
-    let mut stage = super::Concrete::new(std::ptr::null());
-    string_length(&mut stage, record_base as u64, value.to_bits(), ()).map(Value::from_bits)
-}
-
-/// The interpreter's `length_of` of `value`, among the array records at `arrays` and the string
-/// records at `strings`.
-#[inline(always)]
-pub(crate) fn concrete_length_of(
-    arrays: *const crate::heap::ArrayObject,
-    strings: *const crate::vm::wtf16::JsString,
-    value: Value,
-) -> Option<Value> {
-    let mut stage = super::Concrete::new(std::ptr::null());
-    length_of(
-        &mut stage,
-        (arrays as u64, strings as u64),
-        value.to_bits(),
-        (),
-    )
-    .map(Value::from_bits)
-}
-
 #[cfg(test)]
 mod tests;
-

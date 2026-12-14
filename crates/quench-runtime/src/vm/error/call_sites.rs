@@ -20,10 +20,7 @@ impl Vm {
             roots.push(root);
             sites.push(self.heap.root_value(root).unwrap());
         }
-        let array = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            sites,
-        ));
+        let array = self.heap.alloc_array_of(self.proto.array, &sites);
         for root in roots {
             self.heap.release_root(root);
         }
@@ -45,9 +42,8 @@ impl Vm {
         }
         let site = self.heap.alloc_object(object);
         self.heap
-            .object_mutation(site)
-            .expect("CallSite is an ordinary object")
-            .set_stack_data(StackData::CallSite(record.clone()));
+            .set_object_stack_data(site, StackData::CallSite(record.clone()))
+            .expect("CallSite is an ordinary object");
         site
     }
 
@@ -159,7 +155,7 @@ impl Vm {
         native: Native,
         receiver: Value,
     ) -> Result<Value, JsError> {
-        let record = match self.object_data(receiver).and_then(Object::stack_data) {
+        let record = match self.object_data(receiver).and_then(|object| object.stack_data(self.heap.extras_arena())) {
             Some(StackData::CallSite(record)) => record.clone(),
             _ => return Err(self.incompatible_call_site_receiver(program, native, receiver)),
         };

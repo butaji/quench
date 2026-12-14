@@ -1,10 +1,11 @@
 //! Lua 5.4 base library (`print`, `type`, `tostring`, `tonumber`, `pairs`, `ipairs`, `next`, `pcall`, etc.).
 
 use super::helpers::{
-    ARG_2, ARG_3, LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, format_lua_float,
+    ARG_2, ARG_3, LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes,
     lookup_meta_field, lua_type_name, opt_float_arg, raise_msg,
 };
 use crate::lexer::parse_lua_number_str;
+use quench_runtime::string_patterns::helpers::tostring_bytes;
 use crate::compiler::INTERNAL_HELPER_PREFIX;
 use quench_runtime::staged::host_rows::{HostRow, NumberParser};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
@@ -45,40 +46,6 @@ pub(crate) fn host_print(cx: &mut NativeContext<'_>, _this: RootId, args: &[Root
     Ok(cx.undefined())
 }
 
-pub(crate) fn tostring_bytes(cx: &mut NativeContext<'_>, val: RootId) -> Result<Vec<u8>, RootedError> {
-    if let Some(hook) = lookup_meta_field(cx, val, "__tostring") {
-        let undef = cx.undefined();
-        let res = cx.call_rooted(hook, undef, &[val])?;
-        if let Some(bytes) = extract_lua_bytes(cx, res)? {
-            return Ok(bytes);
-        }
-        return Err(raise_msg(cx, "'__tostring' must return a string"));
-    }
-    if let Some(bytes) = extract_lua_bytes(cx, val)? {
-        return Ok(bytes);
-    }
-    if let Some(i) = cx.from_exact_int64(val) {
-        return Ok(i.to_string().into_bytes());
-    }
-    match cx.value_type_rooted(val) {
-        Some(ValueType::Undefined | ValueType::Null) | None => Ok(b"nil".to_vec()),
-        Some(ValueType::Boolean) => Ok(if cx.truthy_rooted(val)? { b"true".to_vec() } else { b"false".to_vec() }),
-        Some(ValueType::Number) => Ok(format_lua_float(cx.to_number(val)?).into_bytes()),
-        Some(_) => {
-            let kind = lua_type_name(cx, val);
-            let name_prefix = meta_name_prefix(cx, val)?.unwrap_or_else(|| kind.to_owned());
-            let ptr = cx.heap_identity_rooted(val).unwrap_or(0);
-            Ok(format!("{name_prefix}: 0x{ptr:x}").into_bytes())
-        }
-    }
-}
-
-fn meta_name_prefix(cx: &mut NativeContext<'_>, val: RootId) -> Result<Option<String>, RootedError> {
-    let Some(name_val) = lookup_meta_field(cx, val, "__name") else {
-        return Ok(None);
-    };
-    Ok(extract_lua_bytes(cx, name_val)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
-}
 
 pub(crate) fn host_tostring(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tostring", 1)?;

@@ -102,16 +102,13 @@ fn memcpy_fixture() -> (Vm, Value, Value) {
 
 /// The environment and slot of the lexical view that the exact memcpy `helper` copies through.
 fn memcpy_view_slot(vm: &Vm, helper: Value, signature: &WasmSignature) -> (Value, usize) {
-    let FunctionRecord {
-        kind: FunctionKind::User(program_id, function_id),
-        env,
-        ..
-    } = vm.heap.function(helper).unwrap()
-    else {
+    let record = vm.heap.function(helper).unwrap();
+    let FunctionKind::User(program_id, function_id) = record.kind() else {
         panic!("helper should be a user function")
     };
-    let helper_program = vm.programs.get(*program_id).unwrap();
-    let helper_metadata = &helper_program.function(*function_id as usize);
+    let env = record.env;
+    let helper_program = vm.programs.get(program_id).unwrap();
+    let helper_metadata = &helper_program.function(function_id as usize);
     let helper_source = helper_metadata.source_span.map(|span| {
         &helper_program.source.as_ref().unwrap().text[span.start as usize..span.end as usize]
     });

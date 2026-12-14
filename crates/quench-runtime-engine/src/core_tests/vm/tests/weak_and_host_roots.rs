@@ -85,11 +85,11 @@ fn closure_identity_cache_rejects_reused_function_slots() {
     let mut reused = false;
     for _ in 0..allocation_bound {
         let replacement = vm.heap.alloc_function(
-            quench_runtime::heap::FunctionRecord {
-                object: Vm::empty_object(Value::NULL),
-                kind: quench_runtime::heap::FunctionKind::User(key.0, key.1),
-                env: Value::NULL,
-            }
+            quench_runtime::heap::FunctionRecord::new(
+                Vm::empty_object(Value::NULL),
+                quench_runtime::heap::FunctionKind::User(key.0, key.1),
+                Value::NULL,
+            )
             .with_realm(Value::NULL),
         );
         if replacement == old {

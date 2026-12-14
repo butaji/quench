@@ -136,7 +136,7 @@ impl JsonBuilder for JsonRevivalBuilder<'_> {
     }
     /// A primitive, with the range of its source. A string's value is rooted for the walk.
     fn primitive(&mut self, value: Value, source: Range<usize>) -> Value {
-        if self.heap.vm.heap.string(value).is_some() {
+        if self.heap.vm.heap.is_string(value) {
             let root = self.heap.vm.heap.root(value);
             self.roots.push(root);
         }

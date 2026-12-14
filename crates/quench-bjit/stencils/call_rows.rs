@@ -47,13 +47,17 @@
 //! the interpreter runs.
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
-use crate::direct_frame::{DirectFrame, Ended, LEXICAL, SLOPPY, STRICT};
+use crate::direct_frame::{DirectFrame, LEXICAL, SLOPPY, STRICT};
 use crate::heap_rows::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, Leave, Outcome, helper_outcome,
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
-use crate::stage::StencilStage;
+use crate::stage::bound_stage;
+use crate::staged::call_outcome::{
+    CallOutcome, LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, NATIVE_JS_STOPPED, TERMINATED_STATUS, Word,
+    return_status,
+};
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
@@ -93,7 +97,7 @@ unsafe extern "C" {
 /// The lane left by `leave` at the call `pc` (`protocol::step_leave_of` records a raise's pc in the payload).
 #[inline(always)]
 fn leave_by(s: &S, leave: Leave, payload: usize, pc: u64) -> S {
-    let (status, word) = step_leave_of(&mut StencilStage::from_hole(0), leave, payload as u64, pc);
+    let (status, word) = step_leave_of(&mut bound_stage(&s, 0), leave, payload as u64, pc);
     leaving(s, status, word)
 }
 
@@ -184,9 +188,9 @@ helper_row!(call_helper_packed_linked, true, true);
 #[inline(always)]
 unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>(
     s: &S,
-) -> Ended {
+) -> CallOutcome<Word> {
     let record = hole64::<{ DirectHole::Record as u8 }>() as usize;
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let mut places = crate::places::Places::new::<0, 0, 0>(*s);
     let mut frame = DirectFrame::<ARGC, MODE, CHECKED, PLACED>::new(&mut places, record);
     let site = frame.site();
@@ -201,21 +205,38 @@ macro_rules! direct_row {
     ($name:ident, $argc:expr, $mode:expr, $checked:expr, $placed:expr) => {
         row_entry!($name, s, {
             match enter::<{ $argc }, { $mode }, { $checked }, { $placed }>(&s) {
-                Ended::Returned => go!(HOLE_TAKEN, dead(&s)),
-                Ended::Refused => {
+                CallOutcome::Next(_) => go!(HOLE_TAKEN, dead(&s)),
+                CallOutcome::NotEntered => {
                     core::hint::cold_path();
                     go!(HOLE_NEXT, dead(&s))
                 }
-                Ended::Raised => {
+                CallOutcome::Threw { .. } => {
                     core::hint::cold_path();
                     go!(
                         HOLE_EXIT0,
                         leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
                     )
                 }
-                Ended::Left(status, word) => {
+                CallOutcome::Frame(pc) => {
                     core::hint::cold_path();
-                    go!(HOLE_EXIT0, leaving(&s, status, word))
+                    go!(HOLE_EXIT0, leaving(&s, return_status(pc), 0))
+                }
+                CallOutcome::Exit(word) => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, NATIVE_JS_STOPPED, word))
+                }
+                CallOutcome::Returned { value, .. } => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, LANE_BODY_RETURNED, value))
+                }
+                CallOutcome::Terminated => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, TERMINATED_STATUS, 0))
+                }
+                // The other outcomes name no body status: a direct call's `ended` never yields them.
+                _ => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, LANE_BODY_NOT_ENTERED, 0))
                 }
             }
         });
@@ -230,7 +251,7 @@ macro_rules! direct_row {
 #[inline(always)]
 unsafe fn reload<const P: u8>(s: S) -> S {
     let mut s = s;
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let at = stage.site(0); // the spill's frame slot (first value hole), holding the word the spill wrote
     let word = stage.load_site(Region::Frame.mutable(), s.frame as u64, at);
     match P {

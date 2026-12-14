@@ -48,7 +48,7 @@ impl Vm {
             listeners => self
                 .heap
                 .array_elements(listeners)
-                .map(|elements| elements.to_vec())
+                .map(|elements| elements.to_vec(self.heap.element_arena()))
                 .unwrap_or_default(),
         };
         entries.extend([listener, Value::number(f64::from(index))]);

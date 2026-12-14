@@ -5,6 +5,7 @@ use super::super::object::Form;
 use super::super::steps::{step_local_of, step_of, step_value_of};
 use super::super::{Constant, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
+use super::super::string_layout::StringBases;
 
 /// Whether a step held its value: the row's proof is its `Value` outcome.
 #[inline(always)]
@@ -264,11 +265,11 @@ pub(crate) fn step_empty_allocation_of<S: super::super::Stage>(
 #[inline(always)]
 pub(crate) fn step_char_code_at_of<S: super::super::Stage<Word = u64, Cond = bool>>(
     stage: &mut S,
-    (strings, base): (u64, u64),
+    (strings, base): (StringBases<u64>, u64),
     index: u64,
     miss: S::Miss,
 ) -> Option<u64> {
-    let string = super::super::string_length::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
     let within = stage.ult(index, string.length);
     stage.guard(within, miss)?;
     let wide = string.wide != 0;
@@ -280,10 +281,10 @@ pub(crate) fn step_char_code_at_of<S: super::super::Stage<Word = u64, Cond = boo
 #[inline(always)]
 pub(crate) fn step_parse_int_of<S: super::super::Stage<Word = u64, Cond = bool>>(
     stage: &mut S,
-    (strings, base): (u64, u64),
+    (strings, base): (StringBases<u64>, u64),
     miss: S::Miss,
 ) -> Option<i32> {
-    let string = super::super::string_length::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
     let wide = string.wide != 0;
     let (parsed, value) =
         super::super::parse_int::decimal_int32_row(stage, wide, string.units, string.length);

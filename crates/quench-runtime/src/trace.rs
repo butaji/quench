@@ -86,8 +86,9 @@ setting! {
         /// Per-loop residual counts of each compiled hot loop (`quench-bench --residuals`).
         Residuals = "residuals",
         PerfMap = "perf-map",
-        /// No emitter of the Jones census exists yet. The channel gates only the b-jit's row-exit
-        /// report (`compiled/checks_certificate.rs`), which counts exits, not Static-only rows.
+        /// The Jones census: each stitched b-jit body's and region's exits (`QUENCH_BJIT_EXITS`) and
+        /// their split by row kind (`QUENCH_BJIT_EXIT_KINDS`, `compiled/checks_certificate.rs`), and the
+        /// AOT image's per-function report (`aot/projection/residual_report.rs`).
         Jones = "jones",
     }
 }

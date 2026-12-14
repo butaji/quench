@@ -44,9 +44,9 @@ pub struct EntryCell {
     pub facts: std::cell::Cell<u64>,
     /// The address of the published body's `LaneMethod::recovery_space` (`NO_RECOVERY` for the stub).
     pub recovery: std::cell::Cell<usize>,
-    /// Leaves (low half) and completions (high half) of this function's body since it
-    /// specialized (`EVIDENCE`): the one home of its run statistics, written only on paths that
-    /// already do work (a handler's run end, a leave's materialization), never by a call or a return.
+    /// Completions (high half, `EVIDENCE`) of this function's body since it specialized, and the
+    /// raised runs a native caller adds: the one home of its run statistics, written only on paths that
+    /// already do work (a handler's run end), never by a call or a return.
     pub counters: std::cell::Cell<u64>,
     /// The address of the published body's scalar entry (`LaneMethod::scalar_address`), which a native
     /// caller whose arguments are proved numbers calls instead of `entry`: it takes the numbers in

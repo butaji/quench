@@ -189,7 +189,7 @@ pub(super) fn run_yielding(
     permit: Admission,
 ) -> std::process::Output {
     let child = command
-        .envs(job.envs.iter().map(|(name, path)| (*name, path)))
+        .envs(bindings(&job.envs))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::inherit())
         .spawn()

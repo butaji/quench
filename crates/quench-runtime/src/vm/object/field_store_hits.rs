@@ -31,7 +31,7 @@ impl Vm {
         let holder = self
             .heap
             .object_record_by_id(receiver.proto_link().object_record_id()?);
-        if cache.receiver != receiver.exact_shape() || !cached_holder_matches(holder, cache.holder)
+        if cache.receiver != receiver.exact_shape() || !cached_holder_matches(holder, &self.heap.extras_arena, cache.holder)
         {
             return None;
         }

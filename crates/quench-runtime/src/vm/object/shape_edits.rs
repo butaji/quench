@@ -94,7 +94,10 @@ impl Vm {
             .object_data(object)
             .expect("object survived property deletion");
         let kept = self.shapes[parent as usize].storage_len();
-        if !crate::value_vec::ValueArena::drops_last_in_place(data.properties(), kept + 1) {
+        if !crate::value_vec::ValueArena::drops_last_in_place(
+            data.properties(&self.heap.extras_arena),
+            kept + 1,
+        ) {
             // The shorter length names a smaller arena range, so the values move to one;
             // the object owns the same edges, which its write barrier already logged.
             let values = (0..kept)

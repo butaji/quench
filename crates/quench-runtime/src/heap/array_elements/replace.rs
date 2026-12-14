@@ -3,130 +3,110 @@
 use super::*;
 
 impl ArrayElements {
-    /// The first value of the backing this array alone owns, which a replacement writes in
-    /// place (`ArrayElements::replace_through`); `None` when shared (or the shared empty
-    /// header), where a write must copy first (`make_mut`). Taking it changes no backing.
+    /// The first value of the run this array alone owns, which a replacement writes in place;
+    /// `None` when shared (or the shared empty run), where a write must copy first (`make_mut`).
+    /// Taking it changes no run.
     #[inline(always)]
-    pub(crate) fn unique_values(&mut self) -> Option<NonNull<Value>> {
-        // SAFETY: a unique backing's values follow its header.
-        self.is_unique()
-            .then(|| unsafe { NonNull::new_unchecked(self.values()) })
+    pub(crate) fn unique_values(&self, arena: &mut ElementArena) -> Option<NonNull<Value>> {
+        let unique = self.is_unique(arena);
+        // SAFETY: a unique run's values follow its header, so the pointer is not null.
+        unique.then(|| unsafe { NonNull::new_unchecked(self.wide_ptr_mut(arena)) })
     }
 
     /// Replaces the value at `index`, below the length, in place where this array alone owns
-    /// its backing (`UniqueElements::set`, which keeps the count of other values); `false`
-    /// changes nothing where the backing is shared. Changes no backing.
+    /// its run (`UniqueElements::set`, which keeps the count of other values); `false` changes
+    /// nothing where the run is shared. Changes no run.
     #[inline(always)]
-    pub(crate) fn replace_in_place(&mut self, index: usize, value: Value) -> bool {
-        if !self.is_unique() {
-            return self.replace_non_unique_in_place(index, value);
+    pub(crate) fn replace_in_place(&mut self, arena: &mut ElementArena, index: usize, value: Value) -> bool {
+        if !self.is_unique(arena) {
+            return self.replace_non_unique_in_place(arena, index, value);
         }
-        if !self.is_one_based()
-            && self.header().others == 0
+        if !self.is_one_based(arena)
+            && self.others_count(arena) == 0
             && !value.is_tagged()
-            && self.takes_double()
+            && self.takes_double(arena)
         {
-            self.enter_double();
-            return self.replace_encoded_in_place(index, value);
+            self.enter_double(arena);
+            return self.replace_encoded_in_place(arena, index, value);
         }
-        // SAFETY: `UniqueElements` is a transparent wrapper; the backing is this array's own.
-        unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }.set(index, value);
+        // SAFETY: `UniqueElements` is a transparent wrapper; the run is this array's own.
+        unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }.set(arena, index, value);
         true
     }
 
     #[cold]
     #[inline(never)]
-    fn replace_non_unique_in_place(&mut self, index: usize, value: Value) -> bool {
-        // A shared double backing copies as another double one for a Number store: the
-        // copy keeps the kind a proved view read, where a wide copy would lose it for
-        // good (`KEEP_WIDE`) and every later read would decode a `Value`.
-        if self.is_double()
-            && self.header().owners != 1
+    fn replace_non_unique_in_place(&mut self, arena: &mut ElementArena, index: usize, value: Value) -> bool {
+        // A shared double run copies as another double one for a Number store: the copy keeps
+        // the kind a proved view read, where a wide copy would lose it for good (`KEEP_WIDE`)
+        // and every later read would decode a `Value`.
+        if self.is_double(arena)
+            && self.owner_count(arena) != 1
             && value.as_number().is_some()
-            && (!self.is_one_based() || value.is_double())
+            && (!self.is_one_based(arena) || value.is_double())
         {
-            self.copy_double();
+            self.copy_double(arena);
         }
-        self.replace_encoded_in_place(index, value)
+        self.replace_encoded_in_place(arena, index, value)
     }
 
-    /// `replace_in_place` on an encoded backing this array alone owns: a double one takes a
-    /// Number and a narrow one a value with a narrow form, and stays so. `false` changes
-    /// nothing otherwise.
+    /// `replace_in_place` on an encoded run this array alone owns: a double one takes a Number
+    /// and a narrow one a value with a narrow form, and stays so. `false` changes nothing otherwise.
     #[cold]
-    pub(super) fn replace_encoded_in_place(&mut self, index: usize, value: Value) -> bool {
-        if self.header().owners != 1 {
+    pub(super) fn replace_encoded_in_place(&mut self, arena: &mut ElementArena, index: usize, value: Value) -> bool {
+        if self.owner_count(arena) != 1 {
             return false;
         }
-        if self.is_double() {
-            return self.replace_in_double(index, value);
+        if self.is_double(arena) {
+            return self.replace_in_double(arena, index, value);
         }
-        if !self.is_narrow() {
+        if !self.is_narrow(arena) {
             return false;
         }
         let Some(narrow) = value.to_narrow() else {
             return false;
         };
-        assert!(index < self.len(), "array store index out of bounds");
-        let old = self.read(index);
+        assert!(index < self.len(arena), "array store index out of bounds");
+        let old = self.read(arena, index);
         let (added, removed) = (other(value), other(old));
-        // SAFETY: a narrow backing this array alone owns holds `len` narrow values.
-        unsafe {
-            if added != removed {
-                let header = self.header.as_ptr();
-                (*header).head.others = recounted((*header).head.others, added, removed);
-            }
-            self.narrow_values().cast_mut().add(index).write(narrow);
+        if added != removed {
+            let header = arena.header_mut(self.run);
+            header.others = recounted(header.others, added, removed);
         }
+        // SAFETY: a narrow run this array alone owns holds `len` narrow values.
+        unsafe { self.narrow_ptr_mut(arena).add(index).write(narrow) };
         true
     }
 
-    /// `replace_encoded_in_place` of a double backing this array alone owns: a number over a
+    /// `replace_encoded_in_place` of a double run this array alone owns: a number over a
     /// double, or an int32-only array's holes taking an int32, which turns them to wide holes.
-    pub(super) fn replace_in_double(&mut self, index: usize, value: Value) -> bool {
-        if self.is_one_based() && !value.is_double() {
+    pub(super) fn replace_in_double(&mut self, arena: &mut ElementArena, index: usize, value: Value) -> bool {
+        if self.is_one_based(arena) && !value.is_double() {
             return false;
         }
         let Some(number) = value.as_number() else {
             return false;
         };
-        assert!(index < self.len(), "array store index out of bounds");
-        // Holes alone (`double_holes`, `new Array(n)` not yet written) taking an int32 become
-        // the wide holes they were before the double kind: a hole's word is the same in both
-        // kinds and `others` counts each hole in both, so only the flag changes. An int32-only
-        // array then reads its elements as `Value`s, as every native element read does, rather
-        // than boxing a double per read; its first other Number still turns it double once it
-        // holds no hole (`replace_in_place`). The running lane's proofs read the flag, so they
-        // retire first.
-        if other(value) == 0 && self.header().others as usize == self.len() {
+        assert!(index < self.len(arena), "array store index out of bounds");
+        // Holes alone (`double_holes`, `new Array(n)` not yet written) taking an int32 become the
+        // wide holes they were before the double kind: a hole's word is the same in both kinds
+        // and `others` counts each hole in both, so only the flag changes. The running lane's
+        // proofs read the flag, so they retire first.
+        if other(value) == 0 && arena.header(self.run).others() as usize == self.len(arena) {
             super::super::array_proofs::retire_array_storage_proofs();
-            // SAFETY: a backing this array alone owns, every one of its `len` words a hole.
-            unsafe { (*self.header.as_ptr()).head.len &= !DOUBLE_LEN };
-            // SAFETY: `UniqueElements` is a transparent wrapper; the backing is now this array's own and wide.
-            unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }.set(index, value);
+            arena.header_mut(self.run).len &= !DOUBLE_LEN;
+            // SAFETY: `UniqueElements` is a transparent wrapper; the run is now this array's own and wide.
+            unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }.set(arena, index, value);
             return true;
         }
-        // SAFETY: a double backing this array alone owns holds `len` words.
+        // SAFETY: a double run this array alone owns holds `len` words.
         unsafe {
-            let word = self.double_words().add(index);
+            let word = self.double_ptr_mut(arena).add(index);
             if word.read() == Value::DELETED.to_bits() {
-                (*self.header.as_ptr()).head.others -= 1;
+                arena.header_mut(self.run).others -= 1;
             }
             word.write(double_word(number));
         }
         true
-    }
-
-    #[cfg(test)]
-    /// `UniqueElements::set` through the first value a unique backing gave
-    /// (`unique_values`): the count of other values in its header keeps the write.
-    ///
-    /// # Safety
-    /// `values` is the first value of a backing its array still owns alone, and `index` is
-    /// below its length.
-    #[inline(always)]
-    pub(crate) unsafe fn replace_through(values: NonNull<Value>, index: usize, value: Value) {
-        // SAFETY: the caller's contract; the header precedes the values in the allocation.
-        unsafe { crate::staged::elements::concrete_replace_element(values.as_ptr(), index, value) }
     }
 }

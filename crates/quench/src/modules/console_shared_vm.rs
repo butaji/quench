@@ -285,12 +285,11 @@ fn inspect_primitive(
     Ok(match context.value_type_rooted(value) {
         Some(ValueType::Number) => {
             let number = context.to_number(value)?;
-            // `formatNumber`: `-0` as itself, every other number as `${number}`.
-            Some(if number == 0.0 && number.is_sign_negative() {
-                "-0".to_owned()
-            } else {
-                context.to_string(value)?
-            })
+            Some(quench_runtime::inspect_number(
+                number,
+                |text| Ok(text.to_owned()),
+                || context.to_string(value),
+            )?)
         }
         Some(ValueType::BigInt) => Some(context.to_string(value)? + "n"),
         Some(ValueType::Boolean | ValueType::Undefined | ValueType::Null) => {

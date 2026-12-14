@@ -46,20 +46,26 @@ pub(super) struct ParallelSweepResult {
     pub(super) property_owners: Vec<u64>,
     pub(super) free_slots: FreeSlotBitmap,
     pub(super) released_properties: Vec<ValueVec>,
+    /// The extras records of the dead objects, released in settlement (the arena is shared by
+    /// the workers while they sweep).
+    pub(super) released_extras:
+        Vec<crate::heap::side_arena::ArenaId<crate::heap::extras_arena::ExtrasRecord>>,
     pub(super) rc_cells: Vec<StoppedCellDrop>,
     pub(super) external_bytes: usize,
     pub(super) live_payload_bytes: usize,
     pub(super) abandoned_contexts: AbandonedHostContexts,
+    /// The promise rare parts of the dead promises, freed in settlement (`SweepSettlement`).
+    pub(super) released_promise_rare: Vec<u32>,
 }
 
 /// The string family's sweep in a full collection, run on a mark-pool worker while the
 /// collector sweeps the other families (`collect_with_object_roots`). It touches only the
-/// string records, the small strings and `StringAtoms`, which no other family's sweep reads. A dead string that
-/// shares an `Rc` is handed back for the collector thread to drop after the join, as
-/// `StoppedCellDrop` hands back cells: another family's dead record may drop a clone of the
-/// same `Rc` at the same time.
+/// string records, the small strings and `StringAtoms`, which no other family's sweep reads. A dead
+/// string's run, flat or small, is not freed here: the worker lists it, and the collector returns it
+/// to its arena (`StringArenas::release`) once the sweep joins, so no worker writes an arena.
 pub(super) struct StoppedStringSweep<'a> {
     pub(super) records: &'a mut StringRecordSpace,
+    pub(super) parts: &'a mut string_parts::StringParts,
     pub(super) small: &'a mut small_strings::SmallStringSpace,
     pub(super) atoms: &'a mut string_atoms::StringAtoms,
     pub(super) full: bool,
@@ -72,37 +78,31 @@ pub(super) struct StringSweepOutput {
     /// Units of the surviving strings, summed by full sweeps only.
     pub(super) live_bytes: usize,
     pub(super) dead_bytes: usize,
-    /// Dead strings sharing an `Rc`, for the collector thread to drop.
-    pub(super) rc_strings: Vec<JsString>,
-    /// Dead small strings holding a written text, for the collector thread to drop.
-    pub(super) rc_small: Vec<SmallParts>,
+    /// Dead texts, flat and small, whose runs the collector releases to their arenas after the join.
+    pub(super) dead_texts: Vec<crate::staged::string_layout::StringText>,
 }
 
-// SAFETY: the job holds exclusive borrows of the string records, small strings and atoms, which no other
-// code reads until the scope joins, with the mutator stopped. On a worker it drops only
-// strings whose drop writes no reference count (`JsString::drop_is_local`,
-// `SmallParts::drop_is_local`) and reads the
-// others' units without cloning them, so no count is written off the collector thread.
+// SAFETY: the job holds exclusive borrows of the string records, small strings and atoms, which
+// no other code reads until the scope joins, with the mutator stopped. It writes no arena: the
+// runs it kills are listed in `dead_texts` and released by the collector after the join.
 unsafe impl Send for StoppedStringSweep<'_> {}
-// SAFETY: as above; `rc_strings` is only moved across the join, never touched on the worker
-// after the push.
-unsafe impl Send for StringSweepOutput {}
 
 impl StoppedStringSweep<'_> {
-    pub(super) fn run(self, on_worker: bool) -> StringSweepOutput {
+    pub(super) fn run(self) -> StringSweepOutput {
         let mut out = StringSweepOutput::default();
         let atoms = self.atoms;
-        self.records.warm_before_drop(JsString::prefetch_allocation);
+        let parts = self.parts;
         // Survivors are visited only by a full sweep, which recounts the payload ledger.
         let (live, _) = self
             .records
             .sweep(self.full, self.age, self.full, |record| match record {
-                RecordSweep::Keep(_, string) => out.live_bytes += string.flat_unit_bytes(),
-                RecordSweep::Dead(record_id, string) => {
+                RecordSweep::Keep(_, record) => out.live_bytes += record.payload_bytes(),
+                RecordSweep::Dead(record_id, record) => {
                     atoms.forget(record_id);
-                    out.dead_bytes += string.flat_unit_bytes();
-                    if on_worker && !string.drop_is_local() {
-                        out.rc_strings.push(string);
+                    out.dead_bytes += record.payload_bytes();
+                    out.dead_texts.push(record.text());
+                    if record.is_parts() {
+                        parts.forget(record_id);
                     }
                 }
             });
@@ -113,9 +113,7 @@ impl StoppedStringSweep<'_> {
                     RecordSweep::Keep(_, parts) => out.live_bytes += parts.text_bytes(),
                     RecordSweep::Dead(_, parts) => {
                         out.dead_bytes += parts.text_bytes();
-                        if on_worker && !parts.drop_is_local() {
-                            out.rc_small.push(parts);
-                        }
+                        out.dead_texts.extend(parts.text());
                     }
                 });
         out.live = live + small_live;

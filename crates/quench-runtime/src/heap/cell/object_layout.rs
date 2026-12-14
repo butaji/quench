@@ -76,14 +76,6 @@ impl Object {
         // `with_property_storage` of empty inline storage, written out as `with_inline_values`
         // does: one header word, one intern.
         let object = Self::with_inline_values(proto, 0, &[]).expect("undefined is narrow");
-        debug_assert!({
-            let slow = std::mem::ManuallyDrop::new(Self::with_property_storage(
-                proto,
-                ValueVec::inline_property_storage(0),
-                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-            ));
-            slow.layout == object.layout && { slow.payload } == { object.payload }
-        });
         object
     }
 
@@ -179,17 +171,17 @@ impl Object {
     /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
     #[inline(always)]
-    pub(in crate::heap) fn note_prototype_layout_change(&self) {
-        if self.was_used_as_prototype() {
-            self.note_watched_layout_change();
+    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &impl ExtrasRead) {
+        if self.was_used_as_prototype(extras) {
+            self.note_watched_layout_change(extras);
         }
     }
 
     #[inline(never)]
-    fn note_watched_layout_change(&self) {
+    fn note_watched_layout_change(&self, extras: &impl ExtrasRead) {
         prototype_values::note_layout_change(self.exact_shape());
-        if self.watched_subject().is_some() {
-            self.retire_watch();
+        if self.watched_subject(extras).is_some() {
+            self.retire_watch(extras);
         } else {
             advance_prototype_layout_epoch();
         }
@@ -197,27 +189,27 @@ impl Object {
 
     /// Retires the proofs that read this prototype's elements (`Heap::note_prototype_elements`).
     #[inline(always)]
-    pub(crate) fn note_prototype_elements_change(&self) {
-        if self.was_used_as_prototype() {
-            self.retire_watch();
+    pub(crate) fn note_prototype_elements_change(&self, extras: &impl ExtrasRead) {
+        if self.was_used_as_prototype(extras) {
+            self.retire_watch(extras);
         }
     }
 
-    pub(super) fn retire_watch(&self) {
-        if let Some(extras) = self.extras() {
-            extras.watch.retire();
+    pub(super) fn retire_watch(&self, extras: &impl ExtrasRead) {
+        if let Some(rare) = self.rare(extras) {
+            rare.watch.retire();
         }
     }
 
     /// This prototype's subject in its heap's dependency table (`Heap::mark_prototype`).
-    pub(crate) fn watch_as(&mut self, watch: super::dependencies::Watch) {
-        self.extras_mut().watch = watch;
+    pub(crate) fn watch_as(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, watch: super::dependencies::Watch) {
+        self.rare_mut(extras, elements).watch = watch;
     }
 
     #[quench_macros::test_visible]
     /// This watched prototype's subject, if a heap's dependency table gave it one.
-    pub(crate) fn watched_subject(&self) -> Option<u32> {
-        self.extras().and_then(|extras| extras.watch.subject())
+    pub(crate) fn watched_subject(&self, extras: &impl ExtrasRead) -> Option<u32> {
+        self.rare(extras).and_then(|rare| rare.watch.subject())
     }
 
     /// Whether this object is an array's, which keeps named properties in the arena.
@@ -228,7 +220,19 @@ impl Object {
     /// The property storage descriptor, assembled from the header and, without inline
     /// storage, the payload.
     #[inline(always)]
-    pub(crate) fn properties(&self) -> ValueVec {
+    pub(crate) fn properties(&self, extras: &impl ExtrasRead) -> ValueVec {
+        self.properties_in(|| self.storage_position(extras))
+    }
+
+    /// `properties` of an object without extras, whose storage position is its payload word.
+    #[inline(always)]
+    pub(crate) fn properties_plain(&self) -> ValueVec {
+        debug_assert!(!self.has_extras());
+        self.properties_in(|| self.payload_position())
+    }
+
+    #[inline(always)]
+    fn properties_in(&self, position: impl FnOnce() -> u32) -> ValueVec {
         let integrity = self.meta() & VALUE_VEC_INTEGRITY_BITS;
         let (position, aux) = match self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) {
             OBJECT_INLINE_STORAGE => (
@@ -239,29 +243,41 @@ impl Object {
                 EMPTY_POSITION,
                 self.aux() & !(crate::value_vec::INLINE_FORM | Origin::One.aux_bits()),
             ),
-            _ => (self.storage_position(), self.aux()),
+            _ => (position(), self.aux()),
         };
         ValueVec::from_parts(integrity | position, aux)
     }
 
     /// Stores `properties`. A change from inline to other storage overwrites the payload
     /// word that held an inline value, so callers move inline values out first.
-    pub(crate) fn set_properties(&mut self, properties: ValueVec, arena: &mut ValueArena) {
+    pub(crate) fn set_properties(
+        &mut self,
+        properties: ValueVec,
+        arena: &mut ValueArena,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) {
         let previous = self.shape();
         let next = properties.auxiliary();
         if previous != next {
             arena.note_shape_transition(previous, next);
-        } else if self.is_array() || self.properties().into_parts() != properties.into_parts() {
+            self.note_shape_layout_change();
+        } else if self.is_array() || self.properties(extras).into_parts() != properties.into_parts() {
             // Even an identical named-property descriptor can materialize inline array elements.
             self.note_shape_layout_change();
         }
-        self.initialize_properties(properties);
+        self.initialize_properties(properties, extras, elements);
     }
 
     /// Construction before publication has no shape dependents.
     #[inline(always)]
-    pub(super) fn initialize_properties(&mut self, properties: ValueVec) {
-        self.materialize_inline_array_elements();
+    pub(super) fn initialize_properties(
+        &mut self,
+        properties: ValueVec,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) {
+        self.materialize_inline_array_elements(elements);
         let (start, auxiliary) = properties.into_parts();
         // Exotic access is a fact of the object, not of the storage that replaces its own.
         // A storage change ends the object's constancy (`note_constant_write`): its readers
@@ -275,19 +291,19 @@ impl Object {
         if properties.has_inline_property_storage() {
             let meta = flags | (start & VALUE_VEC_INTEGRITY_BITS) | OBJECT_INLINE_STORAGE;
             // Inline storage leaves the payload word alone, and its form is decided here.
-            let extras = if self.extras_pointer().is_some() {
+            let extra_form = if self.has_extras() {
                 crate::value_vec::EXTRAS_FORM
             } else {
                 0
             };
-            let form = OBJECT_INLINE_STORAGE | extras;
+            let form = OBJECT_INLINE_STORAGE | extra_form;
             self.set_header(meta, (auxiliary & !crate::value_vec::STORAGE_FORM) | form);
         } else {
             self.set_header(flags | (start & VALUE_VEC_INTEGRITY_BITS), auxiliary);
-            self.set_storage_position(position);
+            self.set_storage_position(extras, elements, position);
             if properties.is_narrow() {
                 // Only a plain object's values take a narrow run: its payload is the position.
-                debug_assert!(self.extras_pointer().is_none() && self.meta() & OBJECT_ARRAY == 0);
+                debug_assert!(!self.has_extras() && self.meta() & OBJECT_ARRAY == 0);
                 self.payload |= NARROW_RUN_TAG;
             }
             let form = self.storage_form();
@@ -333,7 +349,7 @@ impl Object {
 
     #[inline(always)]
     pub(super) fn storage_form(&self) -> u32 {
-        let extras = if self.extras_pointer().is_some() {
+        let extras = if self.has_extras() {
             crate::value_vec::EXTRAS_FORM
         } else {
             0
@@ -355,7 +371,7 @@ impl Object {
         // An array's word is its backing; one with values in the arena has extras.
         let plain = self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == 0
             && self.payload >> u32::BITS == 0;
-        debug_assert!(!plain || self.extras_pointer().is_none());
+        debug_assert!(!plain || !self.has_extras());
         plain.then_some(self.payload as usize)
     }
     /// `hinted_plain_start` of a narrow run (`value_vec::NARROW_FORM`): the run's first word
@@ -405,7 +421,7 @@ impl Object {
 
     #[quench_macros::test_visible]
     pub(crate) fn plain_property_storage(&self) -> Option<PlainPropertyStorage> {
-        if self.properties().is_dictionary() || self.extras_pointer().is_some() {
+        if self.has_extras() || self.properties_plain().is_dictionary() {
             return None;
         }
         Some(
@@ -422,13 +438,12 @@ impl Object {
     /// prototype's do (its `PrototypeLookupState` lives there): the start the extras hold
     /// (`storage_position`). `None` for inline storage or no extras.
     #[inline(always)]
-    pub(crate) fn extras_storage_start(&self) -> Option<usize> {
+    pub(crate) fn extras_storage_start(&self, records: &impl ExtrasRead) -> Option<usize> {
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
             return None;
         }
         // SAFETY: an extras pointer names the extras this object owns.
-        self.extras_pointer()
-            .map(|extras| unsafe { (*extras).head.arena_start } as usize)
+        self.extras(records).map(|record| record.arena_start as usize)
     }
 
     /// `plain_storage_start` of an object outside dictionary storage, whose start bits are
@@ -443,9 +458,9 @@ impl Object {
     }
 
     #[inline(always)]
-    pub(super) fn storage_position(&self) -> u32 {
-        match self.extras() {
-            Some(extras) => extras.arena_start,
+    pub(super) fn storage_position(&self, records: &impl ExtrasRead) -> u32 {
+        match self.extras(records) {
+            Some(record) => record.arena_start,
             None => self.payload_position(),
         }
     }
@@ -462,11 +477,16 @@ impl Object {
     }
 
     #[inline]
-    pub(super) fn set_storage_position(&mut self, position: u32) {
-        if let Some(extras) = self.extras_mut_existing() {
-            extras.arena_start = position;
+    pub(super) fn set_storage_position(
+        &mut self,
+        records: &mut ExtrasArena,
+        elements: &mut ElementArena,
+        position: u32,
+    ) {
+        if let Some(record) = self.extras_mut_existing(records) {
+            record.arena_start = position;
         } else if self.meta() & OBJECT_ARRAY != 0 && self.array_store_needs_extras(position) {
-            self.extras_mut().arena_start = position;
+            self.extras_mut(records, elements).arena_start = position;
         } else {
             self.payload = u64::from(position);
         }

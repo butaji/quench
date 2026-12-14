@@ -28,14 +28,11 @@ impl Vm {
         start: u32,
     ) -> PreshapedReceiver {
         let none = PreshapedReceiver::none(constructor, start);
-        let Some(FunctionRecord {
-            kind: FunctionKind::User(program_id, id),
-            ..
-        }) = self.heap.function(constructor)
+        let Some(FunctionKind::User(program_id, id)) =
+            self.heap.function(constructor).map(FunctionRecord::kind)
         else {
             return none;
         };
-        let (program_id, id) = (*program_id, *id);
         if self.shape_is_dictionary(start) || self.shapes[start as usize].storage_len() != 0 {
             return none;
         }

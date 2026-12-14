@@ -39,7 +39,7 @@ impl Vm {
         if self
             .heap
             .object_record(value)
-            .is_some_and(Object::has_error_data)
+            .is_some_and(|object| object.has_error_data(self.heap.extras_arena()))
         {
             return self.error_detail(value);
         }
@@ -53,7 +53,7 @@ impl Vm {
         if let Some(text) = self.heap.string(value) {
             return text.host_string().to_owned();
         }
-        if let Some(description) = self.heap.symbol_data(value) {
+        if let Some(description) = self.heap.symbol_description(value) {
             return Self::detail_symbol(description.as_deref());
         }
         self.cell_detail(value)

@@ -81,7 +81,7 @@ impl Vm {
         let frame = self.own_frame();
         let key = self.owner_register(VarOwner::Frame(frame), key);
         let key = self.to_property_key(p, key)?;
-        let key = match self.heap.get(key).cloned() {
+        let key = match self.heap.get(key) {
             _ if let Some(atom) = self.string_key_atom(key) => PropertyKey::string(atom),
             _ if self.heap.is_symbol(key) => PropertyKey::symbol(key),
             _ => return Err(JsError::validation("invalid class field key".into())),

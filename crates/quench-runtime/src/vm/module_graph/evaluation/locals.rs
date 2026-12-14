@@ -121,14 +121,14 @@ impl Vm {
             .promise_record(evaluation)
             .is_some_and(|record| record.state() == PromiseState::Pending);
         self.track_or_drain_module_evaluation(p, module, residual, evaluation, pending)?;
-        let Some(record) = self.promise_record(evaluation).cloned() else {
+        let Some((state, result)) = self.promise_settlement(evaluation) else {
             return Err(self.type_error(p, "module evaluation promise is unavailable".into()));
         };
-        match record.state() {
+        match state {
             PromiseState::Fulfilled => {}
             PromiseState::Rejected => {
                 return Err(JsError::thrown(
-                    record.result(),
+                    result,
                     "module evaluation rejected".into(),
                 ));
             }

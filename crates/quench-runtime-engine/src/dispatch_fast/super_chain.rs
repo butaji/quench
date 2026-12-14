@@ -131,17 +131,17 @@ fn running_class(
     &quench_runtime::bytecode::Function,
 )> {
     let record = chain_record(vm, class, classes)?;
-    let FunctionKind::User(program, function) = &record.kind else {
+    let FunctionKind::User(program, function) = record.kind() else {
         return None;
     };
     let code = vm
         .programs
-        .residual(*program)
-        .filter(|_| *program == vm.active.program)?;
+        .residual(program)
+        .filter(|_| program == vm.active.program)?;
     let body = code
-        .function_get(*function as usize)
+        .function_get(function as usize)
         .filter(|_| code.kind != quench_runtime::bytecode::ProgramKind::Wasm)?;
-    Some((*program, code, body))
+    Some((program, code, body))
 }
 
 /// The stores [[Construct]] of `class`, passed `passed`, makes to the receiver, appended to
@@ -284,7 +284,7 @@ pub(crate) fn super_construction(
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     if !quench_runtime::staged::call_construct::concrete_admits_construct(
-        unsafe { (*cx).script_calls },
+        unsafe { hosts_script_calls_in_lane(cx) },
         unsafe { (*cx).script_constructs },
         vm.call.construct_target.is_some(),
     ) {

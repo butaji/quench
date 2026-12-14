@@ -37,8 +37,8 @@ unsafe fn frames_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruc
     });
     let resume = match made {
         Some((_, Some(value))) => frame_return(unsafe { vm(cx) }, ip, value),
-        Some((next, None)) => exit(unsafe { base.add(next) }),
-        None => exit(ip),
+        Some((next, None)) => exit(cx, LaneExit::At((unsafe { base.add(next) }) as usize)),
+        None => exit(cx, LaneExit::At((ip) as usize)),
     };
     left_at(cx, resume, Value::UNDEFINED)
 }
@@ -91,7 +91,7 @@ unsafe fn owner_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruct
         Some(Some(returned)) => {
             let resume = match returned {
                 Some(value) => frame_return(unsafe { vm(cx) }, ip, value),
-                None => exit(unsafe { base.add(pc + 1) }),
+                None => exit(cx, LaneExit::At((unsafe { base.add(pc + 1) }) as usize)),
             };
             left_at(cx, resume, Value::UNDEFINED)
         }

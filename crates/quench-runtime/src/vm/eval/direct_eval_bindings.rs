@@ -11,7 +11,9 @@ impl Vm {
     pub fn calls_direct_eval(&self, callee: Value) -> bool {
         matches!(
             self.heap.function(callee),
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(Native::Eval), .. }) if self.record_realm(record) == self.realm.globals
+            Some(record)
+                if record.kind() == FunctionKind::Native(Native::Eval)
+                    && self.record_realm(record) == self.realm.globals
         )
     }
 
@@ -76,10 +78,11 @@ impl Vm {
         environment: Value,
         binding_site_pc: u32,
     ) -> Result<crate::heap::EnvironmentRecord, JsError> {
-        let slots = self
+        let plan = self
             .heap
             .clone_environment_slots(environment, &[], crate::bytecode::Resets::listed(&[]))
             .ok_or_else(|| JsError("invalid eval scope slots".into()))?;
+        let slots = self.heap.environment_runs.commit(plan);
         let owner = self
             .heap
             .environment_binding_owner(environment)
@@ -93,19 +96,23 @@ impl Vm {
         else {
             return Err(JsError("invalid eval scope environment".into()));
         };
-        let record = crate::heap::EnvironmentRecord {
-            parent: *parent,
-            function: *function,
-            slots,
-            scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: scope.program(),
-                root_eval_scope: scope.root_eval_scope(),
-                binding_site_pc: Some(binding_site_pc),
-                dynamic_bindings: crate::heap::EnvironmentBindings::Shared(owner),
-                with_objects: scope.with_objects().into(),
-            }),
+        let (parent, function, source_scope) = (*parent, *function, *scope);
+        // The copy's scope is its own (a handle names one record's scope), built from the source's.
+        let view = self.heap.scope_view(source_scope);
+        let copied = crate::heap::EnvironmentScope {
+            program: view.program(),
+            root_eval_scope: view.root_eval_scope(),
+            binding_site_pc: Some(binding_site_pc),
+            dynamic_bindings: crate::heap::EnvironmentBindings::Shared(owner),
+            with_objects: view.with_objects().into(),
         };
-        Ok(record)
+        let scope = self.heap.intern_scope(copied);
+        Ok(crate::heap::EnvironmentRecord {
+            parent,
+            function,
+            slots,
+            scope,
+        })
     }
 
     pub(super) fn validate_eval_arguments_context(

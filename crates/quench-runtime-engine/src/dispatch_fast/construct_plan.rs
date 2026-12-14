@@ -20,19 +20,14 @@ pub(crate) use quench_runtime::vm::engine_types::ConstructPlanKind;
 
 #[quench_macros::ext(ConstructPlanOps1)]
 impl ConstructPlan {
-    /// This plan, with its receiver header derived from its prototype and shape; it holds
-    /// under the dependency `watch_construct_plan` then gives it.
-    pub(crate) fn finish(self) -> Self {
-        self.derive_header()
-    }
-
-    /// This plan with the header its receiver starts with, of its prototype and shape: inline
-    /// storage when its fields fit the inline slots, else an arena run.
-    pub(crate) fn derive_header(self) -> Self {
+    /// Derive the receiver layout and field classes together whenever a plan acquires
+    /// its final shape, including a previously empty forwarding plan.
+    pub(crate) fn finish(self, vm: &mut Vm) -> Self {
         let header = if usize::from(self.fields) <= INLINE_PROPERTY_COUNT {
             InlineObjectHeader::of(self.prototype, self.shape)
         } else {
-            InlineObjectHeader::of_run(self.prototype, self.shape)
+            let (extras, elements) = vm.arenas_mut();
+            InlineObjectHeader::of_run(self.prototype, self.shape, extras, elements)
         };
         let mut classes = [FieldClass::Passed; CONSTRUCT_PLAN_FIELDS];
         for (field, class) in classes.iter_mut().enumerate() {
@@ -169,25 +164,24 @@ impl ConstructPlan {
     /// This plan holding the fields `fields` that a forwarded initializer's adds gave a receiver
     /// of `shape` (`record_forwarded_fields_in_lane`), forwarding as `forwarded`.
     pub(crate) fn with_recorded(
-        &self,
+        self,
+        vm: &mut Vm,
         fields: &Self,
         shape: u32,
         forwarded: ForwardedResolution,
     ) -> Self {
+        // The wrapper owns the receiver identity. The initializer owns all field recipes.
         Self {
+            callee: self.callee,
+            callee_layout: self.callee_layout,
+            prototype: self.prototype,
+            kind: self.kind,
+            super_parent: self.super_parent,
             shape,
-            fields: fields.fields,
-            parameters: fields.parameters,
-            defaulted: fields.defaulted,
-            constant: fields.constant,
-            computed: fields.computed,
-            operators: fields.operators,
-            fallbacks: fields.fallbacks,
-            nested: fields.nested,
             forwarded: Some(forwarded),
-            ..*self
+            ..*fields
         }
-        .derive_header()
+        .finish(vm)
     }
 
     /// This plan extended by the field `store` adds, `None` once it names all it can.
@@ -420,7 +414,8 @@ fn publish_construct_plan(
     if plan.nested.is_some() {
         plan.kind = ConstructPlanKind::Defaulted;
     }
-    vm.lane_stack.construct_plans.install(index, plan.finish());
+    let finished = plan.finish(vm);
+    vm.lane_stack.construct_plans.install(index, finished);
     watch_construct_plan(vm, index, &[callee, plan.prototype]);
     if let Some(nested) = plan.nested {
         watch_construct_plan(vm, index, nested.held());

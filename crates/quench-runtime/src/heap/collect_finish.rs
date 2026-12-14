@@ -37,7 +37,7 @@ impl Heap {
         for record_id in std::mem::take(&mut swept.lists.young_arrays) {
             // SAFETY: the sweep listed these from the records it kept.
             let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
-            array.survive_nursery();
+            array.survive_nursery(&mut self.extras_arena, &mut self.element_arena);
         }
         self.narrow_swept_arrays(std::mem::take(&mut swept.lists.narrowable_arrays));
     }
@@ -46,8 +46,8 @@ impl Heap {
     fn narrow_swept_arrays(&mut self, narrowable_arrays: Vec<RecordId>) {
         for record_id in narrowable_arrays {
             // SAFETY: the sweep listed these from the records it kept.
-            let saved =
-                unsafe { self.array_records.get_live_mut_unbarriered(record_id) }.narrow_elements();
+            let saved = unsafe { self.array_records.get_live_mut_unbarriered(record_id) }
+                .narrow_elements(&mut self.extras_arena, &mut self.element_arena);
             self.payload_bytes = self.payload_bytes.saturating_sub(saved);
         }
     }
@@ -142,6 +142,7 @@ impl Heap {
         self.live_after_full = live;
         self.live_weight_after_full = live_weight;
         self.resident_after_full = self.occupied_resident_bytes();
+        crate::vm::cost_facts::note_epoch(self.resident_after_full as u64);
     }
 
     /// The resident and weight figures of the plan's full collection: zero for a minor one.

@@ -6,20 +6,20 @@ use super::*;
 
 /// The frame an operator row steps over (`operator_frame`, `OperatorFrame::step`): the operator capability
 /// `step_arith` names (`ArithFrame`, `lane_arith_frame!`) and the register reads and writes beneath it.
-pub(super) struct OperatorFrame<const ACC: u8> {
+pub(crate) struct OperatorFrame<const ACC: u8> {
     registers: Registers,
     view: Carried,
     /// The register the carried accumulator stands for (`accumulated_register`).
     accumulated: u16,
     /// The constants and plain locals the record's operands name (`operand_reads`).
-    pub(super) reads: Reads,
+    pub(crate) reads: Reads,
     /// The arithmetic or comparison record for which the row observes operand kinds.
     pub(super) feedback: Option<(*mut LaneContext, super::super::Ip)>,
     /// Every register operand the record reads is an int32 its view proved (a proven comparison's form).
-    pub(super) operands_int: bool,
+    pub(crate) operands_int: bool,
     /// The lane's pure operators answer what the words refuse (`operators`); a steady form that widens to its
     /// next form on a refusal leaves them out.
-    pub(super) general: bool,
+    pub(crate) general: bool,
     /// The lane context the row's pure operators, steady decisions and `typeof` names are answered in.
     cx: *mut LaneContext,
 }
@@ -45,7 +45,7 @@ pub(crate) const fn element_row(op: Op) -> bool {
 /// The frame of opcode `OP`'s operator row at the record `ip`: its operands unproved, noting operand
 /// feedback at `ip` where `notes`.
 #[inline(always)]
-pub(super) fn operator_frame<const OP: u16, const ACC: u8>(
+pub(crate) fn operator_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
     ip: super::super::Ip,
@@ -215,9 +215,9 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for Operator
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorFrame<ACC> {
     /// The live array record table of the lane's heap.
     #[inline(always)]
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
         // SAFETY: the running lane's context and heap, live for the row.
-        Some(unsafe { vm(self.cx) }.heap_reads().live_array_records() as u64)
+        Some(super::bind_array_records(stage, unsafe { vm(self.cx) }))
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).

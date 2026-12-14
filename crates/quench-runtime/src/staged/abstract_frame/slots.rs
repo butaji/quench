@@ -7,6 +7,15 @@ use super::{Constant, Slot};
 use crate::typed_ir::{IntRange, Reals, Type};
 
 impl Slot {
+    /// Integer evidence can come from the language type or a binary64
+    /// operation whose complete result interval consists of exact integers.
+    pub(in crate::staged) fn integer_range(self) -> Option<IntRange> {
+        if self.ty == Type::NEVER || !self.ty.is_subtype(Type::NUMBER) {
+            return None;
+        }
+        self.ty.int_range().or_else(|| self.value.reals().int32())
+    }
+
     /// The common machine representation of all numeric paths. A Number-or-`undefined` is an int32-or-absent word
     /// where its Number side is proved an int32, else a Number-or-undefined binary64.
     pub fn number_held(self) -> Option<crate::staged::closed_numbers::NumberHeld> {
@@ -15,7 +24,7 @@ impl Slot {
             return None;
         }
         if self.ty.is_subtype(Type::NUMBER) {
-            if self.ty.int_range().is_some() || self.value.reals().int32().is_some() {
+            if self.integer_range().is_some() {
                 return Some(NumberHeld::Int32);
             }
             return Some(NumberHeld::Float64);

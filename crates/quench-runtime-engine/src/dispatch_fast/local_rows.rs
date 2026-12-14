@@ -78,26 +78,6 @@ pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<
     }
 }
 
-/// Whether `kind` is a numeric local target's row's kind (`local_result_row`).
-pub(super) fn is_local_result_row(kind: RowKind) -> bool {
-    [
-        quench_runtime::staged::BINARY_ROW,
-        quench_runtime::staged::NUMERIC_ADD_ROW,
-    ]
-    .into_iter()
-    .any(|op| {
-        let instruction = WideInstruction::new(
-            quench_runtime::bytecode::Op::from_index(usize::from(op)).unwrap(),
-            quench_runtime::bytecode::NUMERIC_LOCAL_TARGET,
-            0,
-            0,
-            0,
-        );
-        [ACC_NONE, ACC_B, ACC_C]
-            .into_iter()
-            .any(|acc| local_result_row(instruction, acc).is_some_and(|row| row.kind() == kind))
-    })
-}
 
 /// A nested `GetField` whose only result flag stores its value to a field of `this` too
 /// (`row_get_field_sink`).

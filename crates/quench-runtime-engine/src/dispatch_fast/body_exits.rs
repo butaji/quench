@@ -2,9 +2,9 @@
 #![allow(unused_imports)]
 pub(crate) use crate::compiled::lane_words::region_payload_in_lane;
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::transfer;
 
-/// Whether a body's run that ended at `exit` counts toward its retirement and
-/// reoptimization: a leave into a callee that only lacked a body while warming toward one
+/// Whether a body's run that ended at `exit` counts toward its feedback: a leave into a callee that only lacked a body while warming toward one
 /// (`LaneContext::callee_warming`) does not, as the next run may find the callee's body. Only
 /// a `Callee` leave reads the flag: the callee's own code may run nested bodies before the
 /// leave resolves, whose other ends must not take it.
@@ -51,7 +51,7 @@ pub(super) fn note_body_end_in_lane(
     exit: crate::compiled::LaneExit,
     left_new: impl FnOnce((Option<u32>, usize)),
 ) {
-    if own.note_lane_body_end(exit, false, left_new, unsafe { vm(cx) }.specializations()) {
+    if own.note_lane_body_end(exit, false, left_new) {
         unsafe { vm(cx) }
             .programs
             .tier_events()
@@ -236,34 +236,34 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
         vm.defer_lane_call(cx, call_pc);
         vm.materialize_deferred_lane();
     }
-    exit(record)
+    exit(cx, LaneExit::At((record) as usize))
 }
 
-/// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: in
-/// the loop's published BaseJIT code where it has a resume stub for `pc` (`loop_resume`),
-/// else at the record, with the accumulator that record reads.
+/// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: the
+/// target of the leave (`loop_resume::target`), its published BaseJIT code where that code
+/// re-enters at `pc` and reads no accumulator, else the interpreter at the record, with the
+/// accumulator that record reads.
 pub(super) fn body_resume_at_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     own: &LaneView,
     pc: usize,
 ) -> LaneBodyLeft {
-    let accumulator = own
-        .accumulator_registers
-        .get(pc)
-        .copied()
-        .filter(|&register| register != NO_ACCUMULATOR);
-    if accumulator.is_none()
-        && let Some(left) = loop_resume::resume_loop(cx, r, own, pc)
-    {
-        return left;
-    }
-    let mut carried = Carried::script(cx);
-    if let Some(register) = accumulator {
-        carried.acc = Slot::of(r.get(register));
-    }
-    // SAFETY: the body leaves at a PC of the function, whose records are contiguous.
-    LaneBodyLeft::Resume(r, unsafe { (*cx).base.add(pc) }, carried)
+    let memo = unsafe { vm(cx) }.specializations();
+    let target = loop_resume::target(cx, r, own, memo, pc as u32);
+    transfer(
+        target,
+        pc,
+        |entered, at| loop_resume::resume_residual(cx, r, entered, at as u32),
+        |pc| {
+            let mut carried = Carried::script(cx);
+            if let Some(register) = loop_resume::accumulator_at(own, pc) {
+                carried.acc = Slot::of(r.get(register));
+            }
+            // SAFETY: the body leaves at a PC of the function, whose records are contiguous.
+            LaneBodyLeft::Resume(r, unsafe { (*cx).base.add(pc) }, carried)
+        },
+    )
 }
 
 /// Whether activating `target` leaves the running program. A target from

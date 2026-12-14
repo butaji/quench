@@ -1,13 +1,16 @@
-//! Interpreter-as-oracle: every program run under a tier must observe what `--no-jit` observes (its output, in order,
-//! and its return or thrown error). A disagreement is shrunk to a minimal program per differing tier.
+//! Interpreter-as-oracle: every program of the corpus (the fixtures, the primitives, the V8 suite) run under each tier must
+//! observe what `--no-jit` observes: its output, in order, and its return or thrown error. Every disagreement is shrunk
+//! to a minimal program, and all of them are reported together.
 use quench_rows::Tier;
-use quench_rows::oracle::{Observation, Outcome, Run, RunDyn, differ, shrink};
+use quench_rows::oracle::{Observation, Outcome, Run, RunDyn, Source, differ, shrink};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
-const SUITE: &str = "v8-v7";
+const V8_SUITE: &str = "quench-bench/js-engine-benchmark/v8-v7";
+const PRIMITIVES: &str = "quench-bench/primitives";
 const FOOTER: &str = "var n=0; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 20; i++) b.run(); b.TearDown(); n++; }); }); print(\"ok \" + n);";
 
 /// The guest argument every program runs with: `process.argv`'s last entry, which the primitives read as their `n`. One
@@ -22,8 +25,8 @@ macro_rules! cli_mode {
 
             impl Run for $name {
                 const TIER: Tier = Tier::$tier;
-                fn run(&self, program: &str) -> Observation {
-                    run_cli($flag, program)
+                fn run(&self, source: Source<'_>) -> Observation {
+                    run_cli($flag, source)
                 }
             }
         )*
@@ -42,139 +45,164 @@ struct Aot;
 
 impl Run for Aot {
     const TIER: Tier = Tier::Aot;
-    fn run(&self, program: &str) -> Observation {
-        run_aot(program)
+    fn run(&self, source: Source<'_>) -> Observation {
+        run_aot(source)
     }
 }
 
-/// The tiers every case is compared under.
+/// The tiers every program is compared under.
 fn tiers() -> [&'static dyn RunDyn; 4] {
     [&Routed, &BJit, &UJit, &Aot]
 }
 
-macro_rules! oracle_suite {
-    ($($test:ident => $bench:literal),* $(,)?) => {
-        /// The V8 benchmarks: one fixture per bench file under `quench-bench/js-engine-benchmark/v8-v7`.
-        const BENCHES: &[&str] = &[$($bench),*];
-
-        $(
-            #[test]
-            fn $test() {
-                bench_matches_oracle($bench);
-            }
-        )*
-    };
+/// A program of the corpus: its file (or the V8 bench it came from), its text and its extension.
+struct Program {
+    path: PathBuf,
+    text: String,
+    extension: String,
+    /// A V8 bench, which the oracle must finish: its last line is `ok N`.
+    v8: bool,
 }
 
-oracle_suite! {
-    richards => "richards",
-    deltablue => "deltablue",
-    crypto => "crypto",
-    raytrace => "raytrace",
-    earley_boyer => "earley-boyer",
-    regexp => "regexp",
-    splay => "splay",
-    navier_stokes => "navier-stokes",
-}
-
-fn suite_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../quench-bench/js-engine-benchmark")
-        .join(SUITE)
-}
-
-fn primitives_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../quench-bench/primitives")
-}
-
-#[test]
-fn every_suite_bench_is_listed() {
-    let mut found: Vec<String> = std::fs::read_dir(suite_dir())
-        .expect("read V8 suite")
-        .map(|entry| {
-            entry
-                .expect("suite entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter_map(|name| name.strip_suffix(".js").map(str::to_owned))
-        .filter(|name| name != "base" && name != "run")
-        .collect();
-    found.sort();
-    let mut listed: Vec<String> = BENCHES.iter().map(|bench| (*bench).to_owned()).collect();
-    listed.sort();
-    assert_eq!(listed, found);
-}
-
-/// The bench's program: the V8 harness, the bench, then the footer that runs each benchmark twenty times.
-fn fixture(bench: &str) -> String {
-    let read =
-        |name: &str| std::fs::read_to_string(suite_dir().join(name)).expect("read V8 fixture");
-    format!("{}{}\n{FOOTER}\n", read("base.js"), read(&format!("{bench}.js")))
-}
-
-/// A V8 bench must finish under the oracle (its last line is `ok N`), then every tier must agree with it.
-fn bench_matches_oracle(bench: &str) {
-    let program = fixture(bench);
-    let oracle = Interpreter.run(&program);
-    let last_line = oracle.output.lines().last().unwrap_or_default();
-    assert!(
-        last_line.starts_with("ok ") && last_line[3..].parse::<u64>().is_ok(),
-        "{bench}: the oracle did not finish: {last_line:?} ({:?})",
-        oracle.outcome
-    );
-    assert_tiers_match_oracle(&program);
-}
-
-/// Every `.js` file under `quench-bench/primitives` must agree with the oracle under each tier.
-#[test]
-fn primitives_match_oracle() {
-    let mut failures = Vec::new();
-    for entry in std::fs::read_dir(primitives_dir()).expect("read primitives") {
-        let path = entry.expect("primitive entry").path();
-        if path.extension().is_some_and(|ext| ext == "js") {
-            let program = std::fs::read_to_string(&path).expect("read primitive");
-            let reports = disagreements(&program);
-            if !reports.is_empty() {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                failures.push(format!("{name}:\n{}", reports.join("\n")));
-            }
+impl Program {
+    fn source(&self) -> Source<'_> {
+        Source {
+            text: &self.text,
+            extension: &self.extension,
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    fn from_file(path: PathBuf) -> Self {
+        Self {
+            text: std::fs::read_to_string(&path).expect("read program"),
+            extension: extension_of(&path),
+            path,
+            v8: false,
+        }
+    }
 }
 
-fn assert_tiers_match_oracle(program: &str) {
-    let reports = disagreements(program);
-    assert!(reports.is_empty(), "{}", reports.join("\n"));
-}
-
-/// One report per tier whose observation differs from the oracle's, each with its minimal program.
-fn disagreements(program: &str) -> Vec<String> {
-    let tiers = tiers();
-    differ(&Interpreter, &tiers, program)
-        .iter()
-        .map(|(tier, _)| shrunk_report(program, &tiers, *tier))
+/// Every program: each `js`, `cjs` or `lua` file under the fixtures, each primitive, and each V8 bench.
+fn corpus() -> Vec<Program> {
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let fixture_files = files_with_extension(&fixtures, &["js", "cjs", "lua"]);
+    let primitive_files = files_with_extension(&repo_path(PRIMITIVES), &["js"]);
+    fixture_files
+        .into_iter()
+        .chain(primitive_files)
+        .map(Program::from_file)
+        .chain(v8_programs())
         .collect()
 }
 
-/// The minimal program under which `tier` still differs from the oracle, with what each observed of it.
-fn shrunk_report(program: &str, tiers: &[&dyn RunDyn], tier: Tier) -> String {
-    let run = tiers.iter().copied().find(|run| run.tier() == tier).expect("a listed tier");
-    let differs = |candidate: &str| !differ(&Interpreter, &[run], candidate).is_empty();
-    let minimal = shrink(program, differs);
-    format!(
-        "{tier:?} differs from --no-jit; minimal program:\n{minimal}\n--no-jit: {:?}\n{tier:?}: {:?}",
-        Interpreter.run(&minimal),
-        run.run_dyn(&minimal)
-    )
+/// The files directly in `dir` with one of `extensions`, sorted; none when the directory does not exist at run time.
+fn files_with_extension(dir: &Path, extensions: &[&str]) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = read_entries(dir)
+        .into_iter()
+        .map(|entry| entry.path())
+        .filter(|path| extensions.contains(&extension_of(path).as_str()))
+        .collect();
+    paths.sort();
+    paths
 }
 
-/// Runs `program` under `quench` with `flag` (empty for no flag), from a source file named by the mode and the program.
-fn run_cli(flag: &str, program: &str) -> Observation {
-    let path = source_path(flag.trim_start_matches('-'), program);
-    std::fs::write(&path, program).expect("write program");
+fn read_entries(dir: &Path) -> Vec<std::fs::DirEntry> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries.map(|entry| entry.expect("directory entry")).collect(),
+        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+        Err(error) => panic!("read {}: {error}", dir.display()),
+    }
+}
+
+/// Each V8 bench, with the harness before it and the footer after it, which runs each benchmark twenty times.
+fn v8_programs() -> Vec<Program> {
+    let suite = repo_path(V8_SUITE);
+    files_with_extension(&suite, &["js"])
+        .into_iter()
+        .filter(|path| !matches!(path.file_stem().and_then(|stem| stem.to_str()), Some("base" | "run")))
+        .map(|path| {
+            let harness = std::fs::read_to_string(suite.join("base.js")).expect("read V8 harness");
+            let bench = std::fs::read_to_string(&path).expect("read V8 bench");
+            Program {
+                path,
+                text: format!("{harness}{bench}\n{FOOTER}\n"),
+                extension: "js".to_owned(),
+                v8: true,
+            }
+        })
+        .collect()
+}
+
+fn repo_path(relative: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(relative)
+}
+
+fn extension_of(path: &Path) -> String {
+    path.extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_owned()
+}
+
+/// Every program agrees with the oracle under every tier. Every failing program is collected, then reported once.
+#[test]
+fn every_program_matches_oracle() {
+    let programs = corpus();
+    let failures: Vec<String> = programs.iter().filter_map(check_program).collect();
+    assert!(
+        failures.is_empty(),
+        "{} of {} programs disagree with --no-jit:\n\n{}",
+        failures.len(),
+        programs.len(),
+        failures.join("\n\n")
+    );
+}
+
+/// The failure report for one program, or none when the oracle finishes it (V8) and every tier agrees with it.
+fn check_program(program: &Program) -> Option<String> {
+    let source = program.source();
+    if program.v8 && !finished(&Interpreter.run(source)) {
+        return Some(format!("{}: the oracle did not finish its V8 bench", program.path.display()));
+    }
+    let differing = differ(&Interpreter, &tiers(), source);
+    (!differing.is_empty()).then(|| disagreement_report(program, &differing))
+}
+
+/// A V8 bench finishes when its last line is `ok N`.
+fn finished(observation: &Observation) -> bool {
+    observation
+        .output
+        .lines()
+        .last()
+        .and_then(|line| line.strip_prefix("ok "))
+        .is_some_and(|count| count.parse::<u64>().is_ok())
+}
+
+/// The path, the differing tiers, and the minimal program (by ddmin over its lines) that still differs under them,
+/// with what the oracle and each differing tier observe of that minimal program.
+fn disagreement_report(program: &Program, differing: &[(Tier, Observation)]) -> String {
+    let source = program.source();
+    let runs: Vec<&dyn RunDyn> = tiers()
+        .into_iter()
+        .filter(|run| differing.iter().any(|(tier, _)| *tier == run.tier()))
+        .collect();
+    let still_differs = |candidate: &str| {
+        let candidate = Source { text: candidate, extension: source.extension };
+        !differ(&Interpreter, &runs, candidate).is_empty()
+    };
+    let minimal = shrink(source.text, still_differs);
+    let minimal_source = Source { text: &minimal, extension: source.extension };
+    let names: Vec<Tier> = runs.iter().map(|run| run.tier()).collect();
+    let mut lines = vec![
+        format!("{}: tiers {names:?} differ from --no-jit", program.path.display()),
+        format!("--no-jit: {:?}", Interpreter.run(minimal_source)),
+    ];
+    lines.extend(runs.iter().map(|run| format!("{:?}: {:?}", run.tier(), run.run_dyn(minimal_source))));
+    lines.push(format!("shrunk source:\n{minimal}"));
+    lines.join("\n")
+}
+
+/// Runs `source` under `quench` with `flag` (empty for no flag), from a source file named by the mode and the program.
+fn run_cli(flag: &str, source: Source<'_>) -> Observation {
+    let path = source_path(flag.trim_start_matches('-'), source);
+    std::fs::write(&path, source.text).expect("write program");
     let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
     command
         .args(std::iter::once(flag).filter(|flag| !flag.is_empty()))
@@ -182,15 +210,15 @@ fn run_cli(flag: &str, program: &str) -> Observation {
     observe(&mut command)
 }
 
-/// Compiles `program` with `quench compile` (the profile the compile tests use), then runs the binary. A compile the
+/// Compiles `source` with `quench compile` (the profile the compile tests use), then runs the binary. A compile the
 /// Jones census refuses is `Refused`; any other compile failure is a `Threw`, a disagreement with the oracle.
-fn run_aot(program: &str) -> Observation {
-    let source = source_path("aot", program);
-    std::fs::write(&source, program).expect("write program");
-    let binary = source.with_extension("bin");
+fn run_aot(source: Source<'_>) -> Observation {
+    let path = source_path("aot", source);
+    std::fs::write(&path, source.text).expect("write program");
+    let binary = path.with_extension("bin");
     let built = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
-        .arg(&source)
+        .arg(&path)
         .arg("-o")
         .arg(&binary)
         .args(["--profile", "experiment"])
@@ -231,14 +259,15 @@ fn compile_failure(stderr: &str) -> Outcome {
     }
 }
 
-/// The file a program runs from: named by its mode and a hash of its text, so concurrent cases never share one.
-fn source_path(label: &str, program: &str) -> PathBuf {
+/// The file a program runs from: named by its mode, a hash of its text, and its extension, so concurrent cases never
+/// share one and the file loads as its extension says (a `.cjs` fixture is a script, a `.js` one is detected).
+fn source_path(label: &str, source: Source<'_>) -> PathBuf {
     let mut hasher = DefaultHasher::new();
-    program.hash(&mut hasher);
+    source.text.hash(&mut hasher);
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("tier_oracle");
     std::fs::create_dir_all(&dir).expect("create fixture directory");
     let label = if label.is_empty() { "default" } else { label };
-    dir.join(format!("{label}-{:016x}.js", hasher.finish()))
+    dir.join(format!("{label}-{:016x}.{}", hasher.finish(), source.extension))
 }
 
 /// A successful exit returns its status; otherwise the first unindented `Error` line of stderr is the thrown error.

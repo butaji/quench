@@ -73,6 +73,9 @@ pub enum Global {
     ObjectDescriptors = 8,
     /// An object's prototype or module links changed in place, without a shape change.
     PrototypeLinks = 9,
+    /// A function's allocation placements were (re)published: its allocation rows take the placement they name
+    /// (`Vm::retire_placements`), so every answer about a placement retires with it.
+    Placements = 10,
 }
 
 impl Dep {
@@ -129,6 +132,30 @@ impl Stamp {
         stamps.sort_unstable();
         stamps.dedup();
         stamps
+    }
+}
+
+/// Keys and live entries keep one dependency inline. Group storage preserves the
+/// producer's order, since only key construction requests canonical set order.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Evidence {
+    One(Stamp),
+    Group(Box<[Stamp]>),
+}
+
+impl Evidence {
+    pub(crate) fn new(stamps: std::borrow::Cow<'_, [Stamp]>) -> Self {
+        match stamps.as_ref() {
+            [stamp] => Self::One(*stamp),
+            _ => Self::Group(stamps.into_owned().into_boxed_slice()),
+        }
+    }
+
+    pub(crate) fn stamps(&self) -> &[Stamp] {
+        match self {
+            Self::One(stamp) => std::slice::from_ref(stamp),
+            Self::Group(stamps) => stamps,
+        }
     }
 }
 

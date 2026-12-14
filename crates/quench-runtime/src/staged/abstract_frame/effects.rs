@@ -10,12 +10,20 @@ pub enum Effect {
     Abrupt,
     /// A fresh clock sample still held in a record until all uses are known.
     TimeRecord(Slot),
+    /// A fixed fresh view until all consumers have been checked.
+    FreshView(crate::staged::abstract_stage::Site),
     /// The row only transports a time value or uses its numeric conversion.
     TimeValue,
     /// The record has no remaining observers. Preserve the clock read.
     Clock,
-    /// A pure call's entire outcome is this immediate.
+    /// A pure call or read has this immediate result.
     Constant(crate::Value),
+    /// Pure numeric operation with a known identity and residual operands.
+    Math {
+        call: crate::staged::call_native::MathCall,
+        first: Register,
+        second: Option<Register>,
+    },
     /// The input belongs to a closed set of literals with two possible results.
     Choice(LiteralChoice),
     /// A grammar decides success. Flow keeps this only if no payload is read.
@@ -28,7 +36,10 @@ pub enum Effect {
     Alias(Register),
     /// A return window with at least two positions. The remaining
     /// results can disappear only once every observer is accounted for.
-    ReturnWindow { primary: Register, second: Register },
+    ReturnWindow {
+        primary: Register,
+        second: Register,
+    },
     /// An allocation or metadata update held entirely in the abstract store.
     Virtual,
     /// A transient argument array whose only use applies this window.
@@ -114,5 +125,31 @@ impl LiteralChoice {
     ) -> S::Word {
         let same = stage.eq(input, literal);
         stage.select(same, equal, other)
+    }
+}
+
+/// Only resolved, non-throwing rows enter this set. A line writer
+/// guarantees normal completion without claiming a specific result count.
+pub(in crate::staged) enum NormalResults {
+    One,
+    Window(Register),
+    Line,
+}
+
+impl Effect {
+    pub(in crate::staged) fn normal_results(self) -> Option<NormalResults> {
+        Some(match self {
+            Effect::Line => NormalResults::Line,
+            Effect::ReturnWindow { second, .. } => NormalResults::Window(second),
+            Effect::Virtual
+            | Effect::Alias(_)
+            | Effect::Constant(_)
+            | Effect::Choice(_)
+            | Effect::Recognize { .. }
+            | Effect::Literal(_)
+            | Effect::Math { .. }
+            | Effect::FreshView(_) => NormalResults::One,
+            _ => return None,
+        })
     }
 }

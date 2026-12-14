@@ -119,12 +119,14 @@ impl ProgramEntry {
         writer.len(sites.objects);
         writer.bytes(&residual.encode_snapshot());
         writer.values(&self.constants);
+        // Each holder is a heap array, whose run the heap snapshot keeps as an arena section.
         let mut arrays: Vec<_> = self.const_arrays.iter().collect();
-        arrays.sort_unstable_by_key(|(start, _)| **start);
+        arrays.sort_unstable_by_key(|(key, _)| **key);
         writer.len(arrays.len());
-        for (start, array) in arrays {
-            writer.len(*start as usize);
-            writer.values(&array.values_cow());
+        for ((start, count), holder) in arrays {
+            writer.u32(*start);
+            writer.u32(*count);
+            writer.value(*holder);
         }
         let sources: Vec<(usize, crate::value::Value)> = self
             .function_sources
@@ -205,6 +207,8 @@ impl ProgramEntry {
     /// The entry a snapshot restores: its decoded record, with the views it derives on first use
     /// left empty.
     fn restored(entry: RestoredEntry) -> Self {
+        let heads = super::loop_heads(&entry.residual);
+        let loop_runs = super::unit_run_counts(heads.len());
         Self {
             regexp_literals: vec![None; entry.regexp_literal_sites],
             regexp_receivers: Vec::new(),
@@ -212,7 +216,10 @@ impl ProgramEntry {
             views_in_lane: super::LaneViews::default(),
             raw_masks: Default::default(),
             js_entry_facts: super::JsEntryFactsTable::default(),
-            lane_deferred: super::zeroed_counts(entry.functions),
+            unit_runs: super::unit_run_counts(entry.functions),
+            loop_heads: heads,
+            loop_runs,
+            loop_flags: super::zeroed_counts(entry.functions),
             residual: entry.residual,
             wasm_signatures: None,
             constants: entry.constants.into(),
@@ -337,7 +344,7 @@ struct RestoredEntry {
     regexp_literal_sites: usize,
     functions: usize,
     constants: Vec<Value>,
-    const_arrays: Vec<(u32, crate::heap::ArrayElements)>,
+    const_arrays: Vec<((u32, u32), Value)>,
     function_sources: Vec<Option<Value>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
@@ -391,11 +398,10 @@ fn read_residual_snapshot(
 fn read_code_tables(
     reader: &mut Reader<'_>,
     functions: usize,
-) -> SnapshotResult<(Vec<(u32, crate::heap::ArrayElements)>, Vec<Option<Value>>)> {
+) -> SnapshotResult<(Vec<((u32, u32), Value)>, Vec<Option<Value>>)> {
     let const_arrays = read_list(reader, |reader| {
-        let start = u32::try_from(reader.len()?)
-            .map_err(|_| SnapshotError("snapshot constant array start".into()))?;
-        Ok((start, crate::heap::ArrayElements::from(reader.values()?)))
+        let key = (reader.u32()?, reader.u32()?);
+        Ok((key, reader.value()?))
     })?;
     let mut function_sources = Vec::new();
     let sources = read_list(reader, |reader| {

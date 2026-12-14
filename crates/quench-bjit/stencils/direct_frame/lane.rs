@@ -1,25 +1,15 @@
 //! The lane activation a direct call admits, pushes, runs and pops (`direct_frame.rs`): the cell's
 //! room and the plain depth bound, the callee's native frame and context words, the body's entry,
-//! the pop, and how the call ended (`Ended`).
+//! the pop, and how the call ended (`CallOutcome`).
 
+use crate::stage::StencilStage;
 use super::*;
-use crate::layout::{JS_STEP_ACTIVATION_LIMIT, JS_STEP_SCRIPT_CALLS};
+use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;
-
-/// How a direct call ended.
-pub(crate) enum Ended {
-    /// Refused before any effect, or the callee's cell held the stub: the helper takes the call.
-    Refused,
-    /// The callee completed; its word is stored in the call's register.
-    Returned,
-    /// The callee ended by an exception: the caller raises it at the call.
-    Raised,
-    /// The callee left: its (status, word), which the caller leaves with.
-    Left(u32, u64),
-}
+use crate::staged::call_outcome::{CallOutcome, Word};
 
 /// Admits the call's window in the lane's room: `admit_native` over the values past the stack's top,
-/// the activations past the count (the plain depth included) and the script calls the lane runs, with
+/// the activations past the count (the plain depth included), with
 /// the callee's recovery space (`recovery`) reserved and its own frame needed. Returns the window's top, room and fill.
 #[inline(always)]
 pub(super) fn admit_window(
@@ -40,8 +30,6 @@ pub(super) fn admit_window(
         activations: limit.saturating_sub(records + depth),
         reserved: word_at(recovery, RECOVERY_VALUES_AT) + FRAME_CONTEXT_WORDS as u64,
         need_activations: word_at(recovery, RECOVERY_ACTIVATIONS_AT) + 1,
-        // SAFETY: the head word is the address of the running lane context's `script_calls` flag.
-        script_calls: unsafe { *(word_at(payload, JS_STEP_SCRIPT_CALLS) as *const bool) },
     };
     let (room, fill) = admit_native(stage, cell as u64, stack, ())?;
     Some((top, room, fill))
@@ -185,23 +173,23 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
         );
     }
 
-    /// How the call ended, after the staged call (`returned`: whether it completed): a callee that ended with
-    /// any other status is routed here. Not entered pops and refuses; an exception pops, is counted in the
-    /// callee's cell and raises in the caller; any other status keeps the frames (the lane links them).
+    /// How the call ended, after the staged call (`returned`: whether it completed; its word is the call's
+    /// value, stored by the settle). Not entered pops; an exception pops, is counted in the callee's cell and
+    /// raises in the caller; any other status keeps the frames (the lane links them).
     #[inline(always)]
-    pub(crate) fn ended(&self, returned: bool) -> Ended {
+    pub(crate) fn ended(&self, returned: bool) -> CallOutcome<Word> {
         if returned {
-            return Ended::Returned;
+            return CallOutcome::Next(self.returned.map_or(0, |body| body.value));
         }
         let (Some(a), Some(body)) = (self.admitted, self.returned) else {
-            return Ended::Refused;
+            return CallOutcome::NotEntered;
         };
-        match BodyStatus::decode(body.status, body.value, || 0) {
-            BodyStatus::NotEntered => {
+        match CallOutcome::<Word>::decode(body.status, body.value, || 0) {
+            CallOutcome::NotEntered => {
                 Self::pop(&a);
-                Ended::Refused
+                CallOutcome::NotEntered
             }
-            BodyStatus::Threw { .. } => {
+            CallOutcome::Threw { pc } => {
                 Self::pop(&a);
                 let counters = word_at(a.cell, CELL_COUNTERS_AT);
                 StencilStage::from_hole(0).store_u64(
@@ -210,9 +198,9 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
                     CELL_COUNTERS_AT as i32,
                     counters.wrapping_add(RAISED_RUN),
                 );
-                Ended::Raised
+                CallOutcome::Threw { pc }
             }
-            _ => Ended::Left(body.status, body.value),
+            outcome => outcome,
         }
     }
 }

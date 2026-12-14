@@ -20,9 +20,7 @@ pub(super) const HELPER_PACK_TAIL: &str = "\0host:qlua_pack_tail";
 pub(super) const HELPER_PACK_SPREAD: &str = "\0host:qlua_pack_spread";
 pub(super) const HELPER_APPEND_TAIL: &str = "\0host:qlua_append_tail";
 pub(super) const HELPER_APPEND_SPREAD: &str = "\0host:qlua_append_spread";
-pub(super) const HELPER_FOR_PREP_CHECK: &str = "\0host:qlua_for_prep";
-pub(super) const HELPER_CLOSE_VAR: &str = "\0host:qlua_close_var";
-pub(super) const HELPER_NAMES: [&str; 11] = [
+pub(super) const HELPER_NAMES: [&str; 9] = [
     HELPER_RET,
     HELPER_RET_TAIL,
     HELPER_RET_SPREAD,
@@ -32,8 +30,6 @@ pub(super) const HELPER_NAMES: [&str; 11] = [
     HELPER_PACK_SPREAD,
     HELPER_APPEND_TAIL,
     HELPER_APPEND_SPREAD,
-    HELPER_FOR_PREP_CHECK,
-    HELPER_CLOSE_VAR,
 ];
 
 #[derive(Clone, Copy, Debug)]

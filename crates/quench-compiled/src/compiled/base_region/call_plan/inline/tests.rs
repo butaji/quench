@@ -18,6 +18,7 @@ use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::value::Value;
 use crate::compiled::base_region::call_plan::inline::emit::Emitter;
+use crate::compiled::base_region::callees::Feedback;
 
 use crate::compiled::base_region::call_plan::inline::*;
 use oxc_ast::ast::BinaryOperator;
@@ -114,8 +115,12 @@ fn callee<'f>(
         live,
         stable: None,
         captures: (0, 0),
+        feedback: &NO_FEEDBACK,
     }
 }
+
+/// The feedback of a callee no site has observed.
+static NO_FEEDBACK: std::sync::LazyLock<Feedback> = std::sync::LazyLock::new(Feedback::default);
 
 const HOMES: [(u16, Register); 2] = [(0, 0), (1, 1)];
 

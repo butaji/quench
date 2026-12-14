@@ -113,7 +113,7 @@ impl Vm {
     fn captured_error_position(&self, value: Value) -> Option<crate::ErrorSourcePosition> {
         if let Some(crate::heap::StackData::Captured { records, source }) = self
             .object_data(value)
-            .and_then(crate::heap::Object::stack_data)
+            .and_then(|object| object.stack_data(self.heap.extras_arena()))
             && let Some(record) = records
                 .iter()
                 .find(|record| matches!(record.location, CallSiteLocation::Source { .. }))

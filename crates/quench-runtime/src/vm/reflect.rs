@@ -93,7 +93,7 @@ impl Vm {
         if self.heap.is_symbol(key) {
             return self.get_symbol_property_with_receiver(p, target, key, receiver);
         }
-        let Some(key) = self.heap.string(key).cloned() else {
+        let Some(key) = self.heap.string(key) else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };
         let atom = self.intern_js_atom(&key);
@@ -120,7 +120,7 @@ impl Vm {
         let succeeded = if self.heap.is_symbol(key) {
             self.set_symbol_property_with_receiver(p, target, key, value, receiver)?
         } else {
-            let Some(key) = self.heap.string(key).cloned() else {
+            let Some(key) = self.heap.string(key) else {
                 unreachable!("ToPropertyKey returns a string or symbol")
             };
             let atom = self.intern_js_atom(&key);

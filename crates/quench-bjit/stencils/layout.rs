@@ -22,17 +22,24 @@ pub(crate) mod value_encoding;
 #[path = "../../quench-runtime/src/staged/object_encoding.rs"]
 pub(crate) mod object_encoding;
 
-/// The head of an object's extras record, instantiated with words (`ObjectExtrasWords`).
+/// The object extras record's layout, as the stencils read it (`ExtrasRecordWords`).
 #[path = "../../quench-runtime/src/staged/object_extras.rs"]
 pub(crate) mod object_extras;
+
+/// The element run header's layout, as the stencils read it (`RunHeaderWords`).
+#[path = "../../quench-runtime/src/staged/element_run_layout.rs"]
+pub(crate) mod element_run_layout;
+/// The environment run's header layout, as the stencils read it (`EnvironmentRunHeaderWords`).
+#[path = "../../quench-runtime/src/staged/environment_run_layout.rs"]
+pub(crate) mod environment_run_layout;
 
 /// The head of a property buffer, instantiated with a word base (`PropertyBufferHead`).
 #[path = "../../quench-runtime/src/staged/property_buffer.rs"]
 pub(crate) mod property_buffer;
 
-/// The flat string forms' heads and offsets (`string_form`), the runtime's `native_string` reads the same.
-#[path = "../../quench-runtime/src/staged/string_form.rs"]
-pub(crate) mod string_form;
+/// The string record and its text's layout (`string_layout`), the runtime's heap reads the same.
+#[path = "../../quench-runtime/src/staged/string_layout.rs"]
+pub(crate) mod string_layout;
 
 /// The field cache entry's stored words and their empty values.
 #[path = "../../quench-runtime/src/staged/field_cache_layout.rs"]

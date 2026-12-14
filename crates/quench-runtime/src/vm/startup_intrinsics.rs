@@ -372,7 +372,7 @@ impl Vm {
             attributes.configurable = true;
             self.set_property_attributes(holder, key, attributes);
         }
-        let extensible = self.object_data(holder).is_some_and(Object::is_extensible);
+        let extensible = self.object_data(holder).is_some_and(|object| object.is_extensible(self.heap.extras_arena()));
         if !extensible {
             self.heap.object_mutation(holder)
                 .expect("sealed intrinsic holder")

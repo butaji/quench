@@ -31,9 +31,9 @@ impl Vm {
     #[inline(always)]
     fn enum_cache_shape_of(&self, data: &Object) -> Option<u32> {
         if data.has_exotic_access()
-            || data.has_side_descriptors()
-            || data.boxed_primitive().is_some()
-            || data.holds_index_keys()
+            || data.has_side_descriptors(&self.heap.extras_arena)
+            || data.boxed_primitive(&self.heap.extras_arena).is_some()
+            || data.holds_index_keys(&self.heap.extras_arena, &self.heap.element_arena)
         {
             return None;
         }
@@ -108,9 +108,9 @@ impl Vm {
     /// shape or prototype role: an empty object whose first copy may take its shape at once.
     /// `plain_object_assign` has already excluded exotic access.
     fn is_fresh_empty(&self, data: &Object) -> bool {
-        data.is_extensible()
-            && !data.has_side_descriptors()
-            && !data.was_used_as_prototype()
+        data.is_extensible(&self.heap.extras_arena)
+            && !data.has_side_descriptors(&self.heap.extras_arena)
+            && !data.was_used_as_prototype(&self.heap.extras_arena)
             && !self.shape_is_dictionary(data.shape())
             && self.shapes[data.shape() as usize].storage_len() == 0
     }

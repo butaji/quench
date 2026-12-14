@@ -1,5 +1,6 @@
 //! Vm environment: binding slots.
 
+use crate::heap::EnvironmentRead;
 use super::*;
 
 impl Vm {
@@ -177,10 +178,10 @@ impl Vm {
     #[inline(always)]
     pub(super) fn slot_binding(
         &self,
-        slots: &crate::heap::EnvironmentSlots,
+        slots: crate::heap::EnvironmentRun,
         slot: u16,
     ) -> Option<Value> {
-        let value = match slots.state(usize::from(slot))? {
+        let value = match self.heap.environment_runs.state(slots, usize::from(slot))? {
             crate::heap::EnvironmentSlotState::Owned(value) => value,
             // A shared slot names its owner, which holds the slot itself.
             crate::heap::EnvironmentSlotState::Shared(owner) => {

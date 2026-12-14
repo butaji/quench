@@ -26,7 +26,7 @@ pub(crate) use insts::{Assertion, Inst, UnitTest};
 /// The units of an ASCII subject (the matcher's `super::ASCII_UNITS`).
 pub(crate) const ASCII_UNITS: u32 = 128;
 use machine::{self as m, Cursor, Machine, Resumed, Step};
-use matcher::{Admission, AssertionTest, MatchStage, admits};
+use matcher::{Admission, AssertionTest, LookStage, MatchStage, NativeLook, admits};
 
 /// A row's way on: the next pc's row, the taken pc's row, the backtrack row, or a row by its
 /// address (a pc or resume the stitcher does not patch in, or a leave routine).
@@ -179,35 +179,6 @@ impl Stencil {
         self.store(register as u32, value);
     }
 
-    /// Pops and undoes every frame above `mark`, the mark's own frame then dropped.
-    #[inline(always)]
-    pub(crate) fn undo_to(&mut self, mark: usize) {
-        while self.s.p[1] != mark + FRAME_BYTES {
-            self.s.p[1] -= FRAME_BYTES;
-            let frame = Self::frame(self.s.p[1]);
-            if frame[0] == RESTORE {
-                self.write_back(frame);
-            }
-        }
-        self.s.p[1] = mark;
-    }
-
-    /// Moves the restore frames above `mark` down over it, in order, and drops the rest.
-    #[inline(always)]
-    pub(crate) fn keep_restores(&mut self, mark: usize) {
-        let (mut from, mut to) = (mark + FRAME_BYTES, mark);
-        while from != self.s.p[1] {
-            let frame = Self::frame(from);
-            if frame[0] == RESTORE {
-                // SAFETY: `to` is below `from`, a frame of the stack.
-                unsafe { *(to as *mut [usize; FRAME_WORDS]) = frame };
-                to += FRAME_BYTES;
-            }
-            from += FRAME_BYTES;
-        }
-        self.s.p[1] = to;
-    }
-
     /// Where `step` goes: the next or taken pc's row (patched), any other pc's row by its
     /// address, the backtrack row, or a leave routine.
     #[inline(always)]
@@ -241,6 +212,71 @@ impl Stencil {
         }) >> (unit & MASK_BIT_INDEX_MASK)
             & 1
             != 0 // a select: an indexed pair spills
+    }
+}
+
+/// The stencil's lookaround stack: a mark is the frame's address, and the body's outcome keeps or
+/// undoes the frames above it (`matcher::body_matched`).
+impl LookStage for Stencil {
+    type Mark = usize;
+
+    #[inline(always)]
+    fn mark(&mut self) -> usize {
+        self.s.p[1]
+    }
+
+    /// Pops and undoes every frame above `mark`, the mark's own frame then dropped.
+    #[inline(always)]
+    fn undo_to(&mut self, mark: usize) {
+        while self.s.p[1] != mark + FRAME_BYTES {
+            self.s.p[1] -= FRAME_BYTES;
+            let frame = Self::frame(self.s.p[1]);
+            if frame[0] == RESTORE {
+                self.write_back(frame);
+            }
+        }
+        self.s.p[1] = mark;
+    }
+
+    /// Moves the restore frames above `mark` down over it, in order, and drops the rest.
+    #[inline(always)]
+    fn keep_restores(&mut self, mark: usize) {
+        let (mut from, mut to) = (mark + FRAME_BYTES, mark);
+        while from != self.s.p[1] {
+            let frame = Self::frame(from);
+            if frame[0] == RESTORE {
+                // SAFETY: `to` is below `from`, a frame of the stack.
+                unsafe { *(to as *mut [usize; FRAME_WORDS]) = frame };
+                to += FRAME_BYTES;
+            }
+            from += FRAME_BYTES;
+        }
+        self.s.p[1] = to;
+    }
+}
+
+/// The lookaround frames of the stencil: a mark is kept in its context slot, and the frame at the
+/// mark holds the position its lookaround began at.
+impl NativeLook for Stencil {
+    #[inline(always)]
+    fn set_look_mark(&mut self, key: u32, mark: usize) {
+        self.set_context(CONTEXT_MARKS + key as usize, mark);
+    }
+
+    #[inline(always)]
+    fn look_mark(&mut self, key: u32) -> usize {
+        self.context(CONTEXT_MARKS + key as usize)
+    }
+
+    #[inline(always)]
+    fn push_look_fail(&mut self, pc: u32, position: usize) {
+        let id = self.resume_id(RESUME_LOOK_FAIL, pc);
+        self.push_frame(id, position, 0);
+    }
+
+    #[inline(always)]
+    fn look_position(&mut self, mark: usize) -> usize {
+        Self::frame(mark)[1]
     }
 }
 

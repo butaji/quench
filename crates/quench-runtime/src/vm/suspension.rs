@@ -48,11 +48,7 @@ impl Vm {
         iterator: Value,
     ) -> Result<Value, JsError> {
         let receiver = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::AsyncFromSync,
-                ..
-            }) => *source,
+            Some(record) if record.kind() == IteratorKind::AsyncFromSync => record.source,
             _ => iterator,
         };
         let atom = self.atom.runtime.next;
@@ -145,6 +141,8 @@ impl<R: HostRegisters> HostFrame<'_, R> {
 }
 
 impl<R: HostRegisters> CallFrame<Concrete> for HostFrame<'_, R> {
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Helper;
+
     /// The suspension as the frame's control, which `Vm::staged_suspend` makes the step result.
     fn suspend(
         &mut self,

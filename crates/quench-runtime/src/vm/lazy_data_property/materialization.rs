@@ -91,7 +91,7 @@ impl Vm {
                     .heap
                     .function(initializer)
                     .filter(|function| {
-                        matches!(function.kind, FunctionKind::Native(Native::HostFunction))
+                        function.kind() == FunctionKind::Native(Native::HostFunction)
                     })
                     .and_then(|function| self.host_operation_index(function.env))
                     .is_none_or(|index| self.host.settles_at_rest(index as usize));
@@ -214,7 +214,7 @@ impl Vm {
             let entries = self
                 .heap
                 .array_elements(listeners)
-                .map(|elements| elements.to_vec())
+                .map(|elements| elements.to_vec(self.heap.element_arena()))
                 .unwrap_or_default();
             for &[listener, argument] in entries.as_chunks::<LISTENER_PAIR_LEN>().0 {
                 self.with_call_roots([value], |vm| {

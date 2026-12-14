@@ -176,7 +176,7 @@ macro_rules! opcodes {
     ($d:tt; $($name:ident => $effect:expr; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? $(; class $class:ident)? $(; staged $decoder:ident)? $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         #[repr(u16)]
-        #[quench_macros::native_operation_exports(19, "quench_js_op_")]
+        #[quench_macros::native_operation_exports(20, "quench_js_op_")]
         pub enum Op { $($name),+ }
 
         quench_macros::opcode_emitters! { $($name ($a, $b, $c) [$($immediate_role)?]),+ }

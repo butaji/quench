@@ -3,6 +3,7 @@
 //! The global lexical state is written only in this module. Its fields are private here, so every write is a `Vm` method
 //! below that notifies the code holding the realm's global cells, or a realm move that keeps each state with its realm.
 
+use super::realm_switch::RealmPrototypes;
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,11 +36,11 @@ crate::snapshot::snap_struct!(GlobalLexicalState {
 });
 
 /// An inactive realm with its global lexical state and the prototypes the realm-following
-/// VM fields held while it was active (`REALM_FOLLOWING_PROTOTYPES`).
+/// VM fields held while it was active (`RealmPrototypes`).
 pub(in crate::vm) struct ParkedRealm {
     global: Value,
     state: GlobalLexicalState,
-    pub(in crate::vm) prototypes: [Value; REALM_FOLLOWING_PROTOTYPES.len()],
+    pub(in crate::vm) prototypes: RealmPrototypes,
     /// The realm's `%Promise%`, which `Vm::promise_constructor` held while it was active.
     pub(in crate::vm) promise_constructor: Value,
 }
@@ -55,7 +56,7 @@ impl ParkedRealm {
     pub(in crate::vm) fn new(
         global: Value,
         state: GlobalLexicalState,
-        prototypes: [Value; REALM_FOLLOWING_PROTOTYPES.len()],
+        prototypes: RealmPrototypes,
         promise_constructor: Value,
     ) -> Self {
         Self {
@@ -320,7 +321,7 @@ impl Vm {
             .realm
             .held_globals()
             .into_iter()
-            .filter_map(|global| self.heap.object(global)?.global_values())
+            .filter_map(|global| self.heap.object(global)?.global_values(self.heap.extras_arena()))
             .collect();
         for table in tables {
             crate::heap::note_global_reset(table);
@@ -329,23 +330,8 @@ impl Vm {
     }
 }
 
-/// The natives whose prototypes VM fields follow from the active realm
-/// (`Vm::realm_prototype_field`).
 /// One `typeof` name per `bytecode::TYPEOF_NAMES` entry, indexed as `kind_typeof_index` classifies values.
 pub(in crate::vm) const TYPEOF_NAMES: usize = crate::bytecode::TYPEOF_NAMES.len();
-
-/// Map, Set and RegExp follow too: their in-place paths and fuses test a receiver's prototype
-/// against these fields, so a benchmark run in a fresh context realm missed every one.
-pub(in crate::vm) const REALM_FOLLOWING_PROTOTYPES: [Native; 8] = [
-    Native::Object,
-    Native::Function,
-    Native::Array,
-    Native::String,
-    Native::Promise,
-    Native::Map,
-    Native::Set,
-    Native::RegExp,
-];
 
 #[quench_macros::test_visible]
 #[derive(Default)]

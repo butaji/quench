@@ -32,7 +32,9 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    match frame.plans().store_plan(site) {
+    let plans = frame.plans();
+    let plan = plans.store_plan(site);
+    match plan {
         Some(StorePlan::Sealed(place)) => {
             return sealed_store(stage, frame, (value, base), place, miss);
         }
@@ -41,15 +43,8 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
     }
     let fact = frame.value_fact(value);
     let tagged = frame.tagged(stage, value);
-    store_value(
-        stage,
-        frame,
-        base,
-        (tagged, fact),
-        tagged,
-        (atom, site),
-        miss,
-    )
+    // Preserve the frame's reads even when the host must perform the store.
+    store_planned(stage, frame, (base, (atom, site), miss), (tagged, fact), plan?)
 }
 
 /// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
@@ -62,7 +57,9 @@ pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    store_value(stage, frame, base, (value, fact), value, (atom, site), miss)
+    let plans = frame.plans();
+    let plan = plans.store_plan(site)?;
+    store_planned(stage, frame, (base, (atom, site), miss), (value, fact), plan)
 }
 
 /// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
@@ -93,38 +90,20 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
     Some(word)
 }
 
-/// The store of `stored` through `site`'s plan: in place by its arms, else by the VM's completion,
-/// which reads the tagged word from `source`.
-#[inline(always)]
-fn store_value<S: Stage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    base: Option<Register>,
-    stored: Stored<S::Word>,
-    source: S::Word,
-    (atom, site): (u32, u16),
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let plans = frame.plans();
-    let plan = plans.store_plan(site)?;
-    store_planned(
-        stage,
-        frame,
-        (base, (atom, site), source, miss),
-        stored,
-        plan,
-    )
-}
-
-/// The store of `stored` through one plan: each plan's route, one arm per variant.
+/// Each plan's route. The host completion reads the same word that an
+/// in-place arm stores, irrespective of whether a register names it.
 #[inline(always)]
 fn store_planned<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    ctx: Operands<S::Word, S::Miss>,
+    (base, site, miss): (Option<Register>, (u32, u16), S::Miss),
     stored: Stored<S::Word>,
     plan: StorePlan<'_>,
 ) -> Option<S::Word> {
+    if const { F::Plans::ALWAYS_EMPTY } {
+        return None;
+    }
+    let ctx = (base, site, stored.0, miss);
     match plan {
         StorePlan::Entry => entry_store(stage, frame, ctx),
         StorePlan::Own { arms, join } => arms_store(stage, frame, ctx, (arms, join), stored),

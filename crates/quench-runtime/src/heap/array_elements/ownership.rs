@@ -1,283 +1,144 @@
-//! A backing's owners: allocation, young runs, release, copy-on-write, and the raw word an array record holds.
+//! A backing's owners: allocation, young runs, retain and release, and copy-on-write.
 
 use super::*;
 
 impl ArrayElements {
     /// Whether this backing is a young run (`ArrayElements::young`).
     #[inline(always)]
-    pub(crate) fn is_young(&self) -> bool {
-        self.header().owners == 0 && self.capacity() != 0
+    pub(crate) fn is_young(&self, arena: &impl ElementRead) -> bool {
+        self.owner_count(arena) == 0 && self.capacity(arena) != 0
     }
 
     /// Detaches the young backing of an array a collection keeps: a narrow copy where it
     /// has one (`narrowed`), as unwritten young literals mostly stay unwritten.
     #[inline]
-    pub(crate) fn survive_nursery(&mut self) {
-        if self.is_young() {
-            match self.narrowed(Self::layout(self.len()).size()) {
-                Some(narrow) => *self = narrow,
-                None => self.detach(),
-            }
+    pub(crate) fn survive_nursery(&mut self, arena: &mut ElementArena) {
+        if !self.is_young(arena) {
+            return;
+        }
+        let wide_bytes = self.allocated_bytes(arena);
+        match self.narrowed(arena, wide_bytes) {
+            Some(narrow) => self.replace_run(arena, narrow),
+            None => self.detach(arena),
         }
     }
 
-    pub(super) fn layout(capacity: usize) -> Layout {
-        Layout::from_size_align(
-            VALUES_OFFSET
-                + capacity
-                    .checked_mul(size_of::<Value>())
-                    .expect("array backing overflow"),
-            align_of::<Header>(),
-        )
-        .expect("array backing overflow")
-    }
-
-    /// A fresh allocation of `layout` for a backing's header, which the caller writes.
+    /// The bytes the run's allocation takes (zero for the shared empty runs).
     #[inline]
-    pub(super) fn allocate_header(layout: Layout) -> NonNull<Header> {
-        // SAFETY: the layout has a non-zero size (the header).
-        let pointer = unsafe { alloc(layout) }.cast::<Header>();
-        let Some(header) = NonNull::new(pointer) else {
-            handle_alloc_error(layout);
-        };
-        header
+    pub(crate) fn allocated_bytes(&self, arena: &impl ElementRead) -> usize {
+        arena.run_bytes(self.run)
     }
 
-    /// A backing of one owner with room for `capacity` values, the first `len` uninitialized.
-    pub(super) fn allocate(capacity: usize, len: usize) -> Self {
-        debug_assert!(capacity > 0 && len <= capacity);
-        let capacity_word = u32::try_from(capacity)
-            .ok()
-            .filter(|word| word & (BIASED | KEEP_WIDE) == 0)
-            .expect("array backing capacity overflow");
-        let header = Self::allocate_header(Self::layout(capacity));
-        // SAFETY: the allocation is fresh and sized for a header.
-        unsafe {
-            header.as_ptr().write(Header {
-                head: ArrayHeaderHead {
-                    owners: 1,
-                    len: len as u32,
-                    capacity: capacity_word,
-                    others: 0,
-                },
-            });
-        }
-        Self { header }
-    }
-
+    /// This array's values for writing: its own run, copied first when shared or young
+    /// (or when it is the shared empty run, which only growth replaces).
     #[inline(always)]
-    pub fn capacity(&self) -> usize {
-        (self.header().capacity & !(BIASED | KEEP_WIDE)) as usize
-    }
-
-    /// The values a front removal dropped ahead of the header (`BIASED`).
-    #[inline(always)]
-    pub(super) fn bias(&self) -> usize {
-        if self.header().capacity & BIASED == 0 {
-            return 0;
+    pub(crate) fn make_mut(&mut self, arena: &mut ElementArena) -> &mut UniqueElements {
+        if !self.is_unique(arena) && self.capacity(arena) != 0 {
+            self.detach(arena);
         }
-        // SAFETY: a biased header follows at least one dropped value, whose word holds the bias.
-        unsafe { self.header.as_ptr().cast::<usize>().sub(1).read() }
-    }
-
-    /// The start and layout of the allocation the header lives in.
-    pub(super) fn allocation(&self) -> (*mut u8, Layout) {
-        if self.is_narrow() {
-            return (
-                self.header.as_ptr().cast(),
-                Self::narrow_layout(self.capacity()),
-            );
-        }
-        let bias = self.bias();
-        // SAFETY: a biased header lies `bias` values into its allocation.
-        let start = unsafe { self.header.as_ptr().cast::<Value>().sub(bias) };
-        (start.cast(), Self::layout(self.capacity() + bias))
-    }
-
-    /// The bytes the values take (capacity times the value width: 4 narrow, 8 wide).
-    #[inline]
-    pub(crate) fn value_bytes(&self) -> usize {
-        self.capacity()
-            * if self.is_narrow() {
-                size_of::<u32>()
-            } else {
-                size_of::<Value>()
-            }
-    }
-
-    /// Requested allocation extent; the shared static empty header owns no allocation.
-    #[inline]
-    pub(crate) fn allocated_bytes(&self) -> usize {
-        match self.capacity() {
-            0 => 0,
-            _ => self.allocation().1.size(),
-        }
-    }
-
-    /// Whether this array alone owns its backing, so writes reach no other array.
-    #[inline(always)]
-    pub(super) fn is_unique(&self) -> bool {
-        self.header().owners == 1 && !self.is_encoded()
-    }
-
-    /// The backing's identity, which arrays that share it have in common.
-    #[inline]
-    pub(crate) fn as_ptr(&self) -> *const () {
-        self.header.as_ptr().cast()
-    }
-
-    /// The owners of this backing; zero for the shared empty one and young runs.
-    #[inline]
-    pub fn owner_count(&self) -> usize {
-        self.header().owners as usize
-    }
-
-    /// This array's values for writing: its own backing, copied first when shared or young
-    /// (or when it is the shared empty header).
-    #[inline(always)]
-    pub(crate) fn make_mut(&mut self) -> &mut UniqueElements {
-        if !self.is_unique() && self.capacity() != 0 {
-            self.detach();
-        }
-        // SAFETY: `UniqueElements` is a transparent wrapper; the backing is now this array's
-        // own, or the empty header, which only growth replaces.
+        // SAFETY: `UniqueElements` is a transparent wrapper; the run is now this array's own,
+        // or the empty run, which only growth replaces.
         unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }
     }
 
-    /// `make_mut` of a backing already this array's own and wide, which copies nothing;
-    /// `None`, which changes nothing, where `make_mut` would copy it.
+    /// `make_mut` of a run already this array's own and wide, which copies nothing; `None`,
+    /// which changes nothing, where `make_mut` would copy it.
     #[inline(always)]
-    pub(crate) fn unique_mut(&mut self) -> Option<&mut UniqueElements> {
-        // SAFETY: `UniqueElements` is a transparent wrapper; the backing is this array's own.
-        self.is_unique()
+    pub(crate) fn unique_mut(&mut self, arena: &impl ElementRead) -> Option<&mut UniqueElements> {
+        // SAFETY: `UniqueElements` is a transparent wrapper; the run is this array's own.
+        self.is_unique(arena)
             .then(|| unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() })
     }
 
     #[cold]
     #[inline(never)]
-    pub(super) fn detach(&mut self) {
-        *self = self.widened();
+    pub(super) fn detach(&mut self, arena: &mut ElementArena) {
+        let fresh = self.widened(arena);
+        self.replace_run(arena, fresh);
     }
 
-    /// A wide copy of this backing, of one owner.
-    pub(super) fn widened(&self) -> Self {
-        let origin = Origin::of_header(self.header().len);
-        if self.is_encoded() {
-            // An empty double backing (`double_with_room`) widens to no allocation.
-            if self.is_empty() {
-                return if origin == Origin::One {
-                    Self::new_one_based()
-                } else {
-                    Self::new()
-                };
-            }
-            let mut copy = Self::from_fn(self.len(), |index| self.read(index));
-            if self.is_narrow() {
-                copy.make_mut().set_others(self.header().others);
-            }
-            // SAFETY: the copy is a fresh allocation of one owner (the length is not zero).
-            unsafe {
-                let header = copy.header.as_ptr();
-                (*header).head.capacity |= KEEP_WIDE;
-                (*header).head.len |= origin.header_bits();
-            }
-            return copy;
+    /// Takes `fresh` as this array's run and gives up the old one's owner.
+    #[inline]
+    pub(super) fn replace_run(&mut self, arena: &mut ElementArena, fresh: Self) {
+        let old = std::mem::replace(self, fresh);
+        old.release(arena);
+    }
+
+    /// A wide copy of this backing, of one owner. A copy of no values is the empty run of the
+    /// same origin.
+    pub(super) fn widened(&self, arena: &mut ElementArena) -> Self {
+        let view = self.view(arena);
+        if view.len() == 0 {
+            return match view.origin() {
+                Origin::One => Self::new_one_based(),
+                Origin::Zero => Self::new(),
+            };
         }
-        // SAFETY: the first `len` values of a wide backing are initialized.
-        let copy = Self::copied(
-            unsafe { std::slice::from_raw_parts(self.values(), self.len()) },
-            self.header().others,
-        );
-        if origin == Origin::One && copy.capacity() != 0 {
-            // SAFETY: fresh allocation owned alone.
-            unsafe { (*copy.header.as_ptr()).head.len |= origin.header_bits() };
+        if view.encoding() == Encoding::Wide {
+            return self.wide_copy(arena);
         }
+        self.encoded_copy(arena)
+    }
+
+    /// A copy of a wide backing's values, of one owner: a word copy, the count kept.
+    fn wide_copy(&self, arena: &mut ElementArena) -> Self {
+        let view = self.view(arena);
+        let len = view.len();
+        let copy = Self::allocate(arena, len, len);
+        arena.copy_values(self.run, copy.run, len);
+        let header = arena.header_mut(copy.run);
+        header.others = view.others();
+        header.len |= view.origin().header_bits();
         copy
     }
 
-    /// The header pointer as a raw word, which takes over this owner (`from_raw`). Its upper
-    /// 16 bits are clear, so it is never an object's extras word (`EXTRAS_TAG`).
-    #[inline(always)]
-    pub(in crate::heap) fn into_raw(self) -> u64 {
-        let raw = self.header.as_ptr() as usize as u64;
-        std::mem::forget(self);
-        assert!(raw >> 48 == 0, "array elements outside 48-bit space");
-        raw
-    }
-
-    /// The owner `into_raw` gave up.
-    ///
-    /// # Safety
-    /// `raw` came from `into_raw` and no other `ArrayElements` holds that ownership.
-    #[inline(always)]
-    pub(in crate::heap) unsafe fn from_raw(raw: u64) -> Self {
-        // SAFETY: `into_raw` words are header pointers, never null.
-        Self {
-            header: unsafe { NonNull::new_unchecked(raw as usize as *mut Header) },
+    /// A wide copy of an encoded backing's values, of one owner, marked `KEEP_WIDE`: a narrow
+    /// one keeps its count of other values, a double one counts the values it copies.
+    fn encoded_copy(&self, arena: &mut ElementArena) -> Self {
+        let view = self.view(arena);
+        let len = view.len();
+        let mut copy = Self::allocate(arena, len, len);
+        let target = copy.wide_ptr_mut(arena);
+        let mut counted = 0;
+        for index in 0..len {
+            let value = self.read(arena, index);
+            counted += other(value);
+            // SAFETY: the copy holds `len` slots from its first value.
+            unsafe { target.add(index).write(value) };
         }
+        let others = match view.encoding() {
+            Encoding::Narrow => view.others(),
+            _ => counted,
+        };
+        copy.set_others(arena, others);
+        let header = arena.header_mut(copy.run);
+        header.capacity |= KEEP_WIDE;
+        header.len |= view.origin().header_bits();
+        copy
     }
 
-    /// The elements a raw word (`into_raw`) owns, borrowed in place.
-    ///
-    /// # Safety
-    /// `raw` holds an `into_raw` word for the borrow's whole lifetime.
-    #[inline(always)]
-    pub(in crate::heap) unsafe fn from_raw_ref<'a>(raw: *const u64) -> &'a Self {
-        // SAFETY: `ArrayElements` is a pointer packed to the alignment of a record's payload word.
-        unsafe { &*raw.cast::<Self>() }
-    }
-
-    /// `from_raw_ref`, mutably: a replacement written through it is a raw word again.
-    ///
-    /// # Safety
-    /// As `from_raw_ref`.
-    #[inline(always)]
-    pub(in crate::heap) unsafe fn from_raw_mut<'a>(raw: *mut u64) -> &'a mut Self {
-        // SAFETY: as in `from_raw_ref`; the caller holds the word uniquely.
-        unsafe { &mut *raw.cast::<Self>() }
-    }
-}
-
-impl Clone for ArrayElements {
-    fn clone(&self) -> Self {
-        match (self.header().owners, self.capacity()) {
-            (0, 0) => {}
-            // A young run has one owner, its array record: a copy owns an allocation.
-            (0, _) => return self.widened(),
-            (owners, _) => {
-                // Only losing unique ownership can falsify a writable proof. A shared
-                // backing already admits reads only; another owner changes neither its
-                // address nor its bounds.
-                if self.is_unique() {
+    /// Adds an owner to this backing and returns the new owner's handle. A young run has one
+    /// owner, its array record: a copy owns a run of its own (`widened`). Only losing unique
+    /// ownership can falsify a writable proof, so only that retires them.
+    pub(crate) fn retain(&self, arena: &mut ElementArena) -> Self {
+        let view = self.view(arena);
+        match (view.owners(), view.capacity()) {
+            (0, 0) => Self { run: self.run },
+            (0, _) => self.widened(arena),
+            _ => {
+                if self.is_unique(arena) {
                     super::super::array_proofs::retire_array_storage_proofs();
                 }
-                let owners = owners
-                    .checked_add(1)
-                    .expect("array backing owners overflow");
-                // SAFETY: arrays are single-threaded; the header is live and only owners write it.
-                unsafe { (*self.header.as_ptr()).head.owners = owners };
+                arena.retain(self.run);
+                Self { run: self.run }
             }
         }
-        Self {
-            header: self.header,
-        }
     }
-}
 
-impl Drop for ArrayElements {
-    fn drop(&mut self) {
-        // The empty header and young runs count no owner, and no drop frees them.
-        let Some(owners) = self.header().owners.checked_sub(1) else {
-            return;
-        };
-        if owners == 0 {
-            // SAFETY: the last owner frees the allocation `allocate` made for this capacity;
-            // values need no drop.
-            let (start, layout) = self.allocation();
-            unsafe { release(start, layout) };
-        } else {
-            // SAFETY: as in `clone`.
-            unsafe { (*self.header.as_ptr()).head.owners = owners };
-        }
+    /// Gives up this owner of the backing; the last one frees its run. A young run's one holder
+    /// frees it, and the shared empty runs are never freed (`ElementArena::release`).
+    #[inline]
+    pub(crate) fn release(self, arena: &mut ElementArena) {
+        arena.release(self.run);
     }
 }

@@ -1,20 +1,34 @@
 //! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
-use super::*;
 use super::collection_entries::CollectionArenas;
+use super::box_slab::BoxSlab;
 use super::element_arena::ElementArena;
+use super::environment_arena::EnvironmentRuns;
+use super::*;
 
 #[derive(Default)]
 pub struct Heap {
     pub(super) slots: SlotArena,
     pub(super) object_records: ObjectRecordSpace,
+    /// The object records pinned as static roots (`pin_static`): the marker starts from each, and no sweep frees one.
+    pub(super) static_records: crate::bitset::BitSet,
     /// Object extras records and their rare extras.
-    pub(super) extras_arena: ExtrasArena,
+    pub(crate) extras_arena: ExtrasArena,
     pub(super) array_records: ArrayRecordSpace,
     pub(super) function_records: FunctionRecordSpace,
     pub(super) promise_records: PromiseRecordSpace,
+    /// The rare parts of promises (`PromiseRare`), named by the records' ids.
+    pub(crate) promise_rare: Slab<PromiseRare>,
+    /// The owned scopes of environment records (`OWNED_SCOPE_TAG`), by slot: a record names its
+    /// slot, and a sweep of the record frees it (`release_scope`).
+    pub(crate) environment_scopes: Slab<EnvironmentScope>,
     pub(super) await_records: AwaitRecordSpace,
     pub(super) iterator_records: IteratorRecordSpace,
+    /// The helper states of iterators, by id (`IteratorExt::helper`), each boxed so its address
+    /// holds while the slab grows. A collection releases the dead iterator's.
+    pub(crate) iterator_helpers: BoxSlab<crate::heap::IteratorHelper>,
+    /// The generator records, by id (`IteratorExt::generator`); freed as `iterator_helpers` is.
+    pub(crate) generators: BoxSlab<crate::vm::activation::GeneratorRecord>,
     /// Maps and Sets: an object and its entries, with no legacy-slot form (`alloc_map`).
     pub(super) collection_records: CollectionRecordSpace,
     /// The side arenas the Map and Set entries' runs live in (`CollectionArenas`). Built by
@@ -23,8 +37,10 @@ pub struct Heap {
     /// Strings: immutable leaves, never prototypes, with no legacy-slot form.
     pub(super) string_records: StringRecordSpace,
     /// The out-of-line units of flat strings (`string_arena`): Latin-1 and wide runs.
-    #[allow(dead_code)]
     pub(super) string_arenas: StringArenas,
+    /// The parts of the strings of parts, by record id (`string_parts`). A cell: a read of a string
+    /// writes its parts out through a shared borrow of the heap.
+    pub(super) string_parts: std::cell::RefCell<string_parts::StringParts>,
     /// Small strings (`small_strings`): ids of the string records' hole, and the texts read.
     pub(super) small_strings: small_strings::SmallStringSpace,
     pub(super) small_views: small_strings::SmallViews,
@@ -153,7 +169,9 @@ pub struct Heap {
     pub(super) collection_state: CollectionState,
     pub(super) properties: ValueArena,
     /// Array element backings, one run each (`element_arena`), named by `ElementRun`.
-    pub(super) element_arena: ElementArena,
+    pub(crate) element_arena: ElementArena,
+    /// Environment slots, one run per environment record (`environment_arena`), named by `EnvironmentRun`.
+    pub(crate) environment_runs: EnvironmentRuns,
     pub(super) roots: RootTable,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,

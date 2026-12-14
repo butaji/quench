@@ -166,8 +166,7 @@ impl Vm {
         // A frameless activation's function has no environment of its own
         // (`load_capture_walk_miss`).
         let (slots, root) = self.walked_capture_slots(env, false, 0)?;
-        // SAFETY: as `Vm::walked_capture_slots`; nothing collects before the read.
-        self.owned_capture(unsafe { &*slots }, root, slot)
+        self.owned_capture(slots, root, slot)
     }
 
     /// Runs the body a native caller's call pushed (`push_in_loop_call`) to its completion on

@@ -14,9 +14,7 @@ use crate::staged::{
 };
 
 impl<S: Stage, F: CallFrame<S>> CallFrame<Guided<S>> for GuidedFrame<'_, F> {
-    const NATIVE_CALLEES: bool = <F as CallFrame<S>>::NATIVE_CALLEES;
-    const THIS_PATHS: bool = <F as CallFrame<S>>::THIS_PATHS;
-    const METHOD_CALLEES: bool = <F as CallFrame<S>>::METHOD_CALLEES;
+    const CALL_FORMS: crate::staged::plan::CallForms = F::CALL_FORMS;
 
     fn call_entry(&self, site: &Invocation) -> CallEntry {
         self.inner.call_entry(site)

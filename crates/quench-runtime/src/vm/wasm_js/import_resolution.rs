@@ -289,10 +289,7 @@ impl Vm {
             .into_iter()
             .map(|value| self.encode_wasm_value(value))
             .collect::<Vec<_>>();
-        Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(Value::NULL),
-            encoded,
-        )))
+        Ok(self.heap.alloc_array_of(Value::NULL, &encoded))
     }
 
     /// What a JavaScript-backed import's call yields to its Wasm caller for the callee's

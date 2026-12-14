@@ -92,10 +92,7 @@ impl Vm {
             && self.symbol_property(holder, symbol).is_some_and(|method| {
                 matches!(
                     self.heap.function(method),
-                    Some(FunctionRecord {
-                        kind: FunctionKind::Native(Native::FunctionPrototypeHasInstance),
-                        ..
-                    })
+                    Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
                 )
             });
         if native && !attributes.writable && !attributes.configurable {
@@ -121,11 +118,11 @@ impl Vm {
                 return Ok(false);
             }
             let bound_env = match vm.heap.function(constructor) {
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                    ..
-                }) => Some(*env),
+                Some(record)
+                    if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) =>
+                {
+                    Some(record.env)
+                }
                 _ => None,
             };
             if let Some(env) = bound_env {
@@ -224,8 +221,9 @@ impl Vm {
     /// `prototype` that is an object record.
     #[inline(always)]
     fn steady_instanceof_target(&self, constructor: Value) -> Option<ProtoLink> {
-        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
-        if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
+        let record = self.heap.function(constructor)?;
+        let object = &record.object;
+        if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
             return None;
         }
         let (shape, slot) =
@@ -344,8 +342,9 @@ impl Vm {
     /// `ordinary_instanceof` in full: whatever its steady case leaves.
     #[inline(never)]
     fn ordinary_instanceof_walk(&mut self, value: Value, constructor: Value) -> Option<bool> {
-        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
-        if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
+        let record = self.heap.function(constructor)?;
+        let object = &record.object;
+        if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) {
             return None;
         }
         let (shape, holder) = (object.shape(), object.proto());

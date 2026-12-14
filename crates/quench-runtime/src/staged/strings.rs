@@ -1,15 +1,15 @@
 //! A flat string's units as a staged read of its record, and the string rows of `builtins`
 //! over them where the width is the string's own: `charCodeAt`, `charAt` and `length` of a
-//! string in a specializer's code. The record's form is read in place
-//! (`vm::wtf16::native_string`): the two ASCII forms and the UTF-16 one; a rope, a slice, an
-//! append-buffer prefix and a parts string are other tags, and leave at the row's `miss`.
+//! string in a specializer's code. The record is read in place (`staged::string_layout`): its
+//! flat text's units are a run of an arena (`StringBases`); a rope and a parts string are other
+//! kinds, and leave at the row's `miss`.
 //! The interpreter reads the same units through `FlatUnits::view`: `concrete_char_code_at` and
 //! `concrete_char_at` take the string in either form (`ConcreteString`).
 
 use super::Stage;
 use super::builtins::UnitWidth;
 use super::region::Region;
-use crate::vm::wtf16::native_string as form;
+use super::string_layout::StringBases;
 
 #[path = "strings_trim.rs"]
 mod trim;
@@ -64,19 +64,18 @@ pub struct FlatString<W> {
     pub wide: W,
 }
 
-/// The flat string `value` names among the string records at `record_base`: its units, length
-/// and width, read from its record (`string_length::unit_record`: a flat form or an ASCII prefix),
-/// or `None` (leaving at `miss`) where that leaves.
+/// The flat string `value` names among the string records in `bases`: its units, length and
+/// width, read from its record (`string_length::flat_record`), or `None` (leaving at `miss`)
+/// where that leaves.
 #[inline(always)]
 pub fn flat_string<S: Stage>(
     stage: &mut S,
-    record_base: S::Word,
+    bases: StringBases<S::Word>,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<FlatString<S::Word>> {
-    let (record, short, wide, prefix) =
-        super::string_length::unit_record(stage, record_base, value, miss)?;
-    let (units, length) = super::string_length::unit_words(stage, record, short, prefix);
+    let (record, wide) = super::string_length::flat_record(stage, bases, value, miss)?;
+    let (units, length) = super::string_length::unit_words(stage, bases, record, wide);
     let (one, zero) = (stage.constant(1), stage.constant(0));
     let wide = stage.select(wide, one, zero);
     Some(FlatString {
@@ -84,23 +83,6 @@ pub fn flat_string<S: Stage>(
         length,
         wide,
     })
-}
-
-/// The length of the flat string whose record is `record`, in the form `short` names. A string's
-/// length never changes, so a loop may hold it (`loop_strings`).
-#[inline(always)]
-pub fn record_length<S: Stage>(stage: &mut S, record: S::Word, short: S::Cond) -> S::Word {
-    let shared_length = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_LENGTH_OFFSET,
-    );
-    let short_length = stage.load_u8(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHORT_LENGTH_OFFSET,
-    );
-    stage.select(short, short_length, shared_length)
 }
 
 /// `row` of `string` at its own width.

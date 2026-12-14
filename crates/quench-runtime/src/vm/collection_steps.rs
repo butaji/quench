@@ -160,8 +160,9 @@ impl Vm {
         }
         for (index, element) in [key, value].into_iter().enumerate() {
             // The store passes the write barrier for each value it writes.
-            let array = self.heap.array_store_mut(pair, element)?;
-            array.elements_mut().make_mut().set(index, element);
+            self.heap.array_store_mut(pair, element)?;
+            let (elements, arena) = self.heap.array_elements_and_arena(pair)?;
+            elements.make_mut(arena).set(arena, index, element);
         }
         Some(pair)
     }
@@ -182,13 +183,16 @@ impl Vm {
     ) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
         if array.is_inline_elements()
-            || array.has_indexed_descriptors()
-            || array.is_arguments_object()
+            || array.has_indexed_descriptors(&self.heap.extras_arena)
+            || array.is_arguments_object(&self.heap.extras_arena)
             || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
-        let Some(element) = array.elements().get(position) else {
+        let Some(element) = array
+            .elements(&self.heap.extras_arena)
+            .get(&self.heap.element_arena, position)
+        else {
             self.finish_array_iterator(iterator);
             return Some(None);
         };
@@ -203,9 +207,9 @@ impl Vm {
     /// Marks the array iterator `iterator` done, past its array's end.
     #[inline(always)]
     pub(in crate::vm) fn finish_array_iterator(&mut self, iterator: Value) {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
+            record.source = Value::UNDEFINED;
         }
     }
 
@@ -250,8 +254,8 @@ impl Vm {
             return Some(Some(self.iterator_item_value(item)));
         }
         // Nothing is left: the iterator is done, as the native's step leaves it.
-        if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
         }
         Some(None)
     }
@@ -260,16 +264,10 @@ impl Vm {
     /// iterator or any other value.
     #[inline(always)]
     fn live_iterator_position(&self, iterator: Value) -> Option<(IteratorKind, Value, usize)> {
-        match self.heap.iterator(iterator)? {
-            IteratorRecord {
-                source,
-                kind,
-                index,
-                done: false,
-                ext,
-                ..
-            } => Some((*kind, *source, ext.position(*index))),
-            _ => None,
+        let record = self.heap.iterator(iterator)?;
+        if record.is_done() {
+            return None;
         }
+        Some((record.kind(), record.source, record.ext.position(record.index)))
     }
 }

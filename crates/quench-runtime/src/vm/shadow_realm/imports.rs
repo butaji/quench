@@ -123,7 +123,7 @@ impl Vm {
         if descriptor.is_undefined() {
             return self.with_realm_type_error(p, caller, "ShadowRealm export not found");
         }
-        let Some(export_name) = self.heap.string(export_name).cloned() else {
+        let Some(export_name) = self.heap.string(export_name) else {
             return self.with_realm_type_error(p, caller, "ShadowRealm export not found");
         };
         let export_atom = self.intern_js_atom(&export_name);

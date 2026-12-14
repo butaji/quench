@@ -16,9 +16,8 @@ impl Vm {
     }
 
     /// `fuse_intact` of `holder`, an object that may keep `fuse`'s method as the realm's own
-    /// holder does: another realm's prototype, such as the `Set.prototype` of a realm whose
-    /// prototypes the VM's fields do not follow (`REALM_FOLLOWING_PROTOTYPES`). It holds only
-    /// while `holder` keeps the intrinsic as an own data property (`fuse_slot`).
+    /// holder does. A foreign holder can still prove the fuse while it keeps the
+    /// intrinsic as an own data property (`fuse_slot`).
     pub(super) fn fuse_intact_at(&mut self, fuse: IntactFuse, holder: Value) -> bool {
         match self.heap.dependencies().fuses().intact(fuse, holder) {
             Some(intact) => intact,
@@ -86,7 +85,7 @@ impl Vm {
         if let Some(subject) = self
             .heap
             .object(holder)
-            .and_then(|data| data.watched_subject())
+            .and_then(|data| data.watched_subject(&self.heap.extras_arena))
         {
             let slot = slot.and_then(|slot| u32::try_from(slot).ok());
             self.heap
@@ -129,8 +128,8 @@ impl Vm {
         let Some(array) = self.heap.array(source) else {
             return false;
         };
-        if array.is_arguments_object()
-            || array.has_side_descriptors()
+        if array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return false;
@@ -144,8 +143,7 @@ impl Vm {
     /// iterator and its `next` are intact.
     fn shape_iteration_intact(&mut self, shape: u32) -> bool {
         (self.shape.array_iteration == Some(shape) || self.array_shape_lacks_iterator(shape))
-            && self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext)
+            && self.fresh_array_iteration_intact()
     }
 
     /// Whether spreading an array the VM just made (a rest array: its own present elements on
@@ -177,9 +175,9 @@ impl Vm {
     fn intact_elements_length(&mut self, list: Value, scanned: usize) -> Option<usize> {
         let array = self.heap.array(list)?;
         if array.is_inline_elements()
-            || array.is_arguments_object()
-            || array.has_side_descriptors()
-            || array.has_indexed_descriptors()
+            || array.is_arguments_object(&self.heap.extras_arena)
+            || array.has_side_descriptors(&self.heap.extras_arena)
+            || array.has_indexed_descriptors(&self.heap.extras_arena)
             || array.proto() != self.proto.array
         {
             return None;
@@ -187,12 +185,12 @@ impl Vm {
         let shape = array.shape();
         // Only an array that ever held sparse elements may have them (`mark_sparse_elements`,
         // which each sparse write makes and nothing clears): any other skips the table's probe.
-        let ever_sparse = array.has_sparse_elements();
-        let elements = array.elements();
-        let length = elements.len();
+        let ever_sparse = array.has_sparse_elements(&self.heap.extras_arena);
+        let elements = array.elements(&self.heap.extras_arena);
+        let length = elements.len(&self.heap.element_arena);
         // A narrow backing holds no hole; a wide one is scanned in place (`as_slice` would copy
         // a narrow one out).
-        if elements.wide_values().is_some_and(|values| {
+        if elements.wide_values(&self.heap.element_arena).is_some_and(|values| {
             values[..scanned.min(length)]
                 .iter()
                 .any(|value| value.is_deleted())

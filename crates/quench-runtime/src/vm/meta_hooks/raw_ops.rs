@@ -54,18 +54,18 @@ impl Vm {
             return Value::UNDEFINED;
         };
         self.object_data(target)
-            .and_then(|data| data.value_key_get(norm))
+            .and_then(|_| self.heap.object_value_key_get(target, norm))
             .unwrap_or(Value::UNDEFINED)
     }
 
     fn raw_get_dense_element(&self, target: Value, key: Value) -> Option<Value> {
         let array = self.heap.array(target)?;
-        let slot = if array.is_one_based() {
+        let slot = if array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena) {
             self.value_to_one_based_slot(key)?
         } else {
             key.as_int().and_then(|n| usize::try_from(n).ok())?
         };
-        array.element_at(slot).filter(|v| !v.is_deleted())
+        array.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).filter(|v| !v.is_deleted())
     }
 
     pub(in crate::vm) fn raw_get_string(&self, target: Value, key: Value) -> Option<Value> {
@@ -163,14 +163,15 @@ impl Vm {
         key: Value,
     ) -> Option<(bool, usize, usize, bool)> {
         let array = self.heap.array(target)?;
-        let one_based = array.is_one_based();
+        let one_based = array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena);
         let slot = if one_based {
             self.value_to_one_based_slot(key)?
         } else {
             key.as_int().and_then(|n| usize::try_from(n).ok())?
         };
-        let in_map = array.has_value_keys() && array.value_key_get(norm).is_some();
-        Some((one_based, slot, array.element_len(), in_map))
+        let in_map = self.heap.object_has_value_keys(target)
+            && self.heap.object_value_key_get(target, norm).is_some();
+        Some((one_based, slot, array.element_len(&self.heap.extras_arena, &self.heap.element_arena), in_map))
     }
 
     fn try_raw_set_dense(
@@ -214,7 +215,7 @@ impl Vm {
         let needs_map = !value.is_undefined()
             || self
                 .object_data(target)
-                .is_some_and(Object::has_value_keys);
+                .is_some_and(|object| object.has_value_keys(self.heap.extras_arena()));
         if needs_map && let Some(mut edge) = self.heap.object_mutation(target) {
             edge.set_value_key(norm, key, value);
         }
@@ -246,9 +247,10 @@ impl Vm {
         let slot = self.value_to_one_based_slot(key)?;
         let norm = self.normalize_table_key(key)?;
         let array = self.heap.array(target)?;
-        (array.is_one_based()
-            && slot < array.element_len()
-            && (!array.has_value_keys() || array.value_key_get(norm).is_none()))
+        (array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
+            && slot < array.element_len(&self.heap.extras_arena, &self.heap.element_arena)
+            && (!self.heap.object_has_value_keys(target)
+                || self.heap.object_value_key_get(target, norm).is_none()))
         .then_some(slot)
     }
 
@@ -261,11 +263,11 @@ impl Vm {
 
     fn next_from_dense(&mut self, target: Value, start_slot: usize) -> Option<(Value, Value)> {
         if let Some(array) = self.heap.array(target)
-            && array.is_one_based()
+            && array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
         {
-            let dense_len = array.element_len();
+            let dense_len = array.element_len(&self.heap.extras_arena, &self.heap.element_arena);
             for slot in start_slot..dense_len {
-                if let Some(val) = array.element_at(slot).filter(|v| !v.is_deleted()) {
+                if let Some(val) = array.element_at(slot, &self.heap.extras_arena, &self.heap.element_arena).filter(|v| !v.is_deleted()) {
                     let key_val = self.exact_int64((slot + 1) as i64);
                     return Some((key_val, val));
                 }
@@ -296,7 +298,7 @@ impl Vm {
         if let Some((atom, val)) = self.next_live_shape_entry(target, shape, start) {
             return Some((self.atom_string(atom), val));
         }
-        self.object_data(target).and_then(Object::value_key_first)
+        self.object_data(target).and_then(|object| object.value_key_first(self.heap.extras_arena()))
     }
 
     fn next_live_shape_entry(
@@ -357,7 +359,7 @@ impl Vm {
             return Some(rest);
         }
         (self.atom.meta_hooks.last_deleted_named == Some((target, atom)))
-            .then(|| self.object_data(target).and_then(Object::value_key_first))
+            .then(|| self.object_data(target).and_then(|object| object.value_key_first(self.heap.extras_arena())))
     }
 
     fn next_after_deleted_shape_atom(
@@ -382,7 +384,7 @@ impl Vm {
                             return Some(Some((self.atom_string(next_atom), val)));
                         }
                     }
-                    return Some(self.object_data(target).and_then(Object::value_key_first));
+                    return Some(self.object_data(target).and_then(|object| object.value_key_first(self.heap.extras_arena())));
                 }
                 ShapeTransition::Add {
                     key: PropertyKey::String(next_atom),
@@ -407,10 +409,10 @@ impl Vm {
         let Some(norm) = self.normalize_table_key(key) else {
             return Err(self.next_error(p, "invalid key to 'next'"));
         };
-        let Some(data) = self.object_data(target) else {
+        if self.object_data(target).is_none() {
             return Err(self.next_error(p, "invalid key to 'next'"));
-        };
-        data.value_key_next(norm)
+        }
+        self.heap.object_value_key_next(target, norm).unwrap_or(Err(()))
             .map_err(|()| self.next_error(p, "invalid key to 'next'"))
     }
 }

@@ -44,6 +44,8 @@ impl Heap {
             value,
             object,
             &self.properties,
+            &self.extras_arena,
+            &self.element_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
@@ -69,6 +71,8 @@ impl Heap {
             value,
             array,
             &self.properties,
+            &self.extras_arena,
+            &self.element_arena,
             |string| string_parts::mark_flat(string_records, string),
             ctx.work,
             ctx.object_roots,
@@ -98,13 +102,15 @@ impl Heap {
             value,
             function,
             &self.properties,
+            &self.extras_arena,
+            &self.element_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
         ctx.environments
-            .closure(function.env, &function.kind, ctx.work);
+            .closure(function.env, &function.kind(), ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
@@ -117,7 +123,7 @@ impl Heap {
             return;
         }
         if self.string_records.mark(record_id) {
-            string_parts::trace_parts(&mut self.string_records, record_id, work);
+            string_parts::trace_parts(&mut self.string_records, self.string_parts.get_mut(), record_id, work);
         }
     }
 
@@ -168,12 +174,14 @@ impl Heap {
             value,
             &iterator.object,
             &self.properties,
+            &self.extras_arena,
+            &self.element_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        Self::iterator_edges(iterator, ctx.work);
+        Self::iterator_edges(iterator, &self.iterator_helpers, &self.generators, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
@@ -195,12 +203,14 @@ impl Heap {
             value,
             &collection.object,
             &self.properties,
+            &self.extras_arena,
+            &self.element_arena,
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        Self::collection_edges(&self.collection_arenas, &collection.entries, ctx.work);
+        Self::collection_edges(self.collection_arenas.reader(), collection, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 

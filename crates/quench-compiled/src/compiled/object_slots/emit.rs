@@ -7,7 +7,7 @@ use quench_runtime::staged::flow::FlowStage;
 use quench_runtime::staged::machine::{Binary, Extend, Lane, Relation, Unary};
 use quench_runtime::staged::math::FloatUnary;
 use quench_runtime::staged::number_machine as numbers;
-use quench_runtime::staged::{Access, Domain, NumericStage, Stage, Table};
+use quench_runtime::staged::{Access, Domain, NumericStage, Resolve, Stage, Table};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// The specializer's stage (`quench_runtime::staged`): each operation emits its residual as Cranelift

@@ -75,7 +75,7 @@ fn record_chain(heap: &mut Heap, keys: [Value; 2]) -> (Value, Vec<Value>) {
             .set_inline_property(1, property);
         strings.push(property);
         elements.push(object);
-        link = heap.alloc_array(ArrayObject::new(plain_object(), elements));
+        link = new_array(heap, &elements);
     }
     (link, strings)
 }
@@ -96,7 +96,7 @@ struct Ephemerons {
 
 fn ephemerons(heap: &mut Heap) -> Ephemerons {
     let object_key = heap.alloc_object(plain_object());
-    let array_key = heap.alloc_array(ArrayObject::new(plain_object(), Vec::new()));
+    let array_key = new_array(heap, &[]);
     let lost_key = heap.alloc_object(plain_object());
     let [object_value, array_value, lost_value] =
         [(); 3].map(|()| heap.alloc_object(plain_object()));
@@ -222,11 +222,14 @@ fn parallel_full_mark_follows_records_and_ephemerons_like_the_serial_mark() {
 #[test]
 fn parallel_sweep_releases_shared_array_payloads() {
     let mut heap = Heap::new();
-    let elements = ArrayElements::from(vec![Value::UNDEFINED]);
+    let elements = ArrayElements::from_slice(&mut heap.element_arena, &[Value::UNDEFINED]);
     let arrays = (0..PARALLEL_MARK_MINIMUM_CELLS)
-        .map(|_| heap.alloc_array(ArrayObject::new(plain_object(), elements.clone())))
+        .map(|_| {
+            let handle = elements.retain(&mut heap.element_arena);
+            heap.alloc_new_array(plain_object(), handle)
+        })
         .collect::<Vec<_>>();
-    drop(elements);
+    elements.release(&mut heap.element_arena);
 
     heap.collect([]);
 

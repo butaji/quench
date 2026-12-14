@@ -1,6 +1,7 @@
 //! Bookkeeping a lane body runs with: field reads and leaves, nested lane runs, window adoption, direct-call rearming and region base refresh.
 
 use super::*;
+use super::lane_body_run::{EntryCall, EntryKind, EntrySite};
 
 /// The caller's lane frame, saved by a nested entry (`enter_nested_entry`) and handed back by `leave_nested_entry`.
 struct NestedEntry {
@@ -143,33 +144,17 @@ impl Vm {
             .speculates()
     }
 
-    /// Run a lane body on an activation's `registers`; the PC the lane continues at. A
-    /// native `Return` leaves at its own record, whose register already holds the result.
-    #[allow(clippy::too_many_arguments)]
-    pub fn run_lane_method(
-        &mut self,
-        method: &LaneMethod,
-        direct_calls: bool,
-        program: ProgramId,
-        residual: &ResidualProgram,
-        registers: *mut Value,
-        receiver: Value,
-        captures: *const usize,
-        lane_context: *mut (),
-    ) -> LaneExit {
-        self.run_lane_body(&BodyRun {
-            method,
-            direct_calls,
-            program,
-            residual,
-            registers,
-            receiver,
-            captures,
-            lane_context,
-            pending: NO_PENDING_ACTIVATIONS,
-            bases_stand: false,
-            locals: None,
-        })
+    /// Runs a lane body entered as `kind` at `site` by `call`; the PC the lane continues at, or that it returned.
+    /// A nested entry (`EntryKind::Nested`) keeps the entry words of the body running around it, which it hands back.
+    /// A native `Return` leaves at its own record, whose register already holds the result.
+    pub fn run_lane_method(&mut self, kind: EntryKind, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
+        let nested = kind.rules().nests.then(|| self.enter_nested_entry());
+        let exit = self.run_lane_body(&BodyRun::enter(kind, site, call));
+        if let Some(nested) = nested {
+            // SAFETY: as `enter_nested_entry`.
+            unsafe { self.leave_nested_entry(nested) };
+        }
+        exit
     }
 
     /// Points the lane frame's field cache entries at the table's current mapping, where the
@@ -187,41 +172,6 @@ impl Vm {
                 .program_field_entries(frame.dispatch.program_id)
                 .unwrap_or(0);
         }
-    }
-
-    /// `run_lane_method` from inside a running body (`dispatch_fast::body_call_helper`): the
-    /// caller's body continues with the per-entry words it entered with. Its callee runs in
-    /// the same program (`crosses_in_lane`) and allocates nothing, so the program's bases stand.
-    #[allow(clippy::too_many_arguments)]
-    pub fn run_nested_lane_method(
-        &mut self,
-        method: &LaneMethod,
-        program: ProgramId,
-        residual: &ResidualProgram,
-        registers: *mut Value,
-        receiver: Value,
-        captures: *const usize,
-        lane_context: *mut (),
-    ) -> LaneExit {
-        let nested = self.enter_nested_entry();
-        // The callee runs in the caller's program, whose bases its helper left standing (`bases_stand`).
-        let exit = self.run_lane_body(&BodyRun {
-            method,
-            direct_calls: true,
-            program,
-            residual,
-            registers,
-            receiver,
-            captures,
-            lane_context,
-            // An entry from outside any body (`saved.residual == 0`) checks them as any entry does.
-            pending: NO_PENDING_ACTIVATIONS,
-            bases_stand: nested.saved.residual != 0,
-            locals: None,
-        });
-        // SAFETY: as `enter_nested_entry`.
-        unsafe { self.leave_nested_entry(nested) };
-        exit
     }
 
     /// Saves the caller's lane frame for a nested entry: the entry words it entered with, its frame admission,
@@ -372,7 +322,7 @@ type ContextBinding = (
     *const quench_runtime::ExecutionInterrupt,
 );
 
-/// The context words of `context` a nested entry lends its caller's frame (`run_nested_lane_method`).
+/// The context words of `context` a nested entry lends its caller's frame (`run_lane_method`).
 fn context_binding(context: &CallContext) -> ContextBinding {
     (
         context.stack_limit,

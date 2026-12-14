@@ -89,9 +89,3 @@ pub(super) fn has_operand_feedback_in(decoded: &[WideInstruction]) -> bool {
         .any(|instruction| has_operand_feedback(instruction.op()))
 }
 
-/// The regions the loop tier rejected, as the view keeps them: none when it rejected none.
-pub(super) fn osr_table(
-    rejections: Vec<(crate::compiled::RegionRejection, usize)>,
-) -> Option<Box<[(crate::compiled::RegionRejection, usize)]>> {
-    (!rejections.is_empty()).then(|| rejections.into_boxed_slice())
-}

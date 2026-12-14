@@ -29,16 +29,17 @@ impl Vm {
         {
             return self.temporal_zoned_date_time_property_bag(p, value, options);
         }
-        match self.heap_reads().get(value).cloned() {
+        match self.heap_reads().get(value) {
             Some(Cell::TemporalZonedDateTime {
                 instant, calendar, ..
             }) => {
-                self.temporal_zoned_date_time_options(p, options)?;
-                Ok(ZonedDateTimeRecord {
+                let record = ZonedDateTimeRecord {
                     epoch_nanoseconds: instant.epoch_nanoseconds,
-                    time_zone: instant.time_zone,
-                    calendar: *calendar,
-                })
+                    time_zone: instant.time_zone.clone(),
+                    calendar: calendar.to_string(),
+                };
+                self.temporal_zoned_date_time_options(p, options)?;
+                Ok(record)
             }
             _ if self.heap_reads().is_string(value) => {
                 let text = self.to_string(p, value)?;

@@ -404,10 +404,7 @@ impl Vm {
     pub(super) fn is_html_dda(&self, value: Value) -> bool {
         matches!(
             self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::IsHTMLDDA))
         )
     }
 }
@@ -475,24 +472,15 @@ pub fn immediate_typeof_index(value: Value) -> Option<usize> {
 /// zero, the IsHTMLDDA object, and every other cell truthy.
 #[inline(never)]
 pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
-    if let Some(length) = heap
-        .string_record_base()
-        .and_then(|records| crate::staged::string_length::concrete_string_length(records, v))
-    {
-        return length != Value::integer(0);
-    }
-    if let Some(text) = heap.string(v) {
-        return !text.is_empty();
+    if let Some(length) = crate::staged::string_length::concrete_string_length(heap, v) {
+        return length != 0;
     }
     match heap.get(v) {
         Some(Cell::ExactInt64(value)) => *value != 0,
         Some(Cell::BigInt(value)) => !value.is_zero(),
         _ => !matches!(
             heap.function(v),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::IsHTMLDDA))
         ),
     }
 }

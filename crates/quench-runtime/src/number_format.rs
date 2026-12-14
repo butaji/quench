@@ -5,6 +5,14 @@
 
 use super::float_layout::BINARY64;
 
+/// Console inspection preserves negative zero. String conversion uses ordinary decimal text.
+pub fn inspect_number<T>(n: f64, text: impl FnOnce(&str) -> T, decimal: impl FnOnce() -> T) -> T {
+    if n.to_bits() == (-0.0_f64).to_bits() {
+        return text("-0");
+    }
+    decimal()
+}
+
 /// The magnitude from which `toFixed` writes `Number::toString` instead (step 8).
 pub const FIXED_EXPONENTIAL_FROM: f64 = 1e21;
 /// The most bytes a `fixed` or `precision` text takes.

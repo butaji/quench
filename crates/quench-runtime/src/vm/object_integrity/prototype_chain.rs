@@ -93,13 +93,13 @@ impl Vm {
         // its restricted keys, which no cache records (`shape_property_lookup_function`).
         // One-based arrays expose `"length"` as an ordinary property as well.
         self.object_data(target)
-            .is_some_and(|data| !data.was_used_as_prototype())
+            .is_some_and(|_| !self.heap.object_was_used_as_prototype(target))
             && (self.heap.ordinary_object(target).is_some()
                 || self.heap.function(target).is_some()
                 || self
                     .heap
                     .array(target)
-                    .is_some_and(crate::heap::ArrayObject::is_one_based)
+                    .is_some_and(|array| array.is_one_based(self.heap.extras_arena(), self.heap.element_arena()))
                 || matches!(self.heap.get(target), Some(Cell::TypedArray { .. })))
     }
 
@@ -130,12 +130,15 @@ impl Vm {
         proto: Value,
     ) -> Result<bool, JsError> {
         let _stack = self.enter_stack()?;
-        if let Some(Cell::Proxy {
-            target: underlying,
-            handler,
-            ..
-        }) = self.heap.get(target).cloned()
-        {
+        let proxy = match self.heap.get(target) {
+            Some(Cell::Proxy {
+                target: underlying,
+                handler,
+                ..
+            }) => Some((*underlying, *handler)),
+            _ => None,
+        };
+        if let Some((underlying, handler)) = proxy {
             return self.proxy_set_prototype_of(p, target, underlying, handler, proto);
         }
         if self.is_wasm_gc_object(target) {
@@ -147,7 +150,7 @@ impl Vm {
         if self.same_value(data.proto(), proto) {
             return Ok(true);
         }
-        if target == self.proto.object || !data.is_extensible() {
+        if target == self.proto.object || !data.is_extensible(&self.heap.extras_arena) {
             return Ok(false);
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
@@ -180,7 +183,7 @@ impl Vm {
         if (!keeps_shape
             || self
                 .object_data(target)
-                .is_some_and(|data| data.was_used_as_prototype()))
+                .is_some_and(|_| self.heap.object_was_used_as_prototype(target)))
             && self.atom.meta_hooks.nil_retained_proto_epoch.is_some()
             && !self.atom.meta_hooks.proto_mutated_after_nil
         {

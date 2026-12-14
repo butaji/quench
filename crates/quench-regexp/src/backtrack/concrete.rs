@@ -3,6 +3,7 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 use crate::backtrack::exhaustion::reserve_frames;
+use crate::backtrack::matcher::{LookStage, body_matched};
 use crate::canonical::canonical;
 
 /// The interpreter's machine: the program, the subject and the run's registers and stack.
@@ -51,6 +52,17 @@ impl<T: Text + ?Sized> MatchStage for Concrete<'_, T> {
     #[inline(always)]
     fn fold_unit(&mut self, unit: u32, unicode: bool) -> u32 {
         canonical(unit, unicode)
+    }
+
+    /// The interpreter's `scan_units` is `run_end` forward and `run_start_back` backward: they
+    /// test `passes`' own table, and read a byte subject as one slice.
+    #[inline(always)]
+    fn scan_units(&mut self, test: UnitTest, from: usize, delta: isize, bound: usize) -> usize {
+        if delta > 0 {
+            self.program.run_end(test, self.text, from, bound)
+        } else {
+            self.program.run_start_back(test, self.text, from, bound)
+        }
     }
 }
 
@@ -336,7 +348,7 @@ impl<T: Text + ?Sized> Concrete<'_, T> {
     /// `Program::run`'s loop keeps its step in registers.
     #[inline(never)]
     fn nested_look(&mut self, body: Cursor, negative: bool) -> bool {
-        let base = self.stack.len();
+        let mark = self.mark();
         self.push(Frame::Barrier);
         let found = self
             .program
@@ -348,24 +360,43 @@ impl<T: Text + ?Sized> Concrete<'_, T> {
                 self.stack,
             )
             .is_some();
-        if found && !negative {
-            // A lookahead is atomic: its choices go, the restores of its captures stay for
-            // backtracking past it.
-            let mut kept = base;
-            for index in base + 1..self.stack.len() {
-                if let Frame::Restore { .. } | Frame::RestoreCapture { .. } = self.stack[index] {
-                    self.stack[kept] = self.stack[index];
-                    kept += 1;
-                }
-            }
-            self.stack.truncate(kept);
-        } else if found {
-            while self.stack.len() > base {
-                if let Some(frame) = self.stack.pop() {
-                    undo(self, frame);
-                }
+        if !found {
+            return negative;
+        }
+        body_matched(self, negative, mark, body.position).is_some()
+    }
+}
+
+/// The interpreter's lookaround stack: a mark is the stack's length, and the body's outcome
+/// keeps or undoes the frames above it (`body_matched`).
+impl<T: Text + ?Sized> LookStage for Concrete<'_, T> {
+    type Mark = usize;
+
+    #[inline(always)]
+    fn mark(&mut self) -> usize {
+        self.stack.len()
+    }
+
+    #[inline(always)]
+    fn undo_to(&mut self, mark: usize) {
+        while self.stack.len() > mark {
+            if let Some(frame) = self.stack.pop() {
+                undo(self, frame);
             }
         }
-        found != negative
+    }
+
+    /// A lookahead is atomic: its choices go, the restores of its captures stay for backtracking
+    /// past it.
+    #[inline(always)]
+    fn keep_restores(&mut self, mark: usize) {
+        let mut kept = mark;
+        for index in mark + 1..self.stack.len() {
+            if let Frame::Restore { .. } | Frame::RestoreCapture { .. } = self.stack[index] {
+                self.stack[kept] = self.stack[index];
+                kept += 1;
+            }
+        }
+        self.stack.truncate(kept);
     }
 }

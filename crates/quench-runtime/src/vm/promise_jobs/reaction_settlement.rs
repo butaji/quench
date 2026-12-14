@@ -120,10 +120,8 @@ impl Vm {
     pub(in crate::vm) fn is_intrinsic_promise_then(&self, then: Value) -> bool {
         matches!(
             self.heap.function(then),
-            Some(record @ FunctionRecord {
-                kind: FunctionKind::Native(Native::PromiseThen),
-                ..
-            }) if self.record_realm(record) == self.realm.globals
+            Some(record) if record.kind() == FunctionKind::Native(Native::PromiseThen)
+                && self.record_realm(record) == self.realm.globals
         )
     }
 }

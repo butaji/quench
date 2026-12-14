@@ -172,6 +172,7 @@ impl Vm {
             self.realm.globals
         };
         let result = self.call_root(program, root, this);
+        crate::vm::cost_facts::note_startup();
         self.finish_main_module(program, &result)?;
         if drain_jobs {
             let jobs = self.drain_jobs(program);
@@ -201,22 +202,19 @@ impl Vm {
         crate::host::host_ref_as::<T>(&*self.host)
     }
 
-    /// `Runtime::end_for_process_exit`: drops the host, and the program store when its drop
-    /// reports, and leaves every other field to the operating system.
+    /// Process exit skips `Vm::drop`. Finish tracing before releasing the program store
+    /// and host, leaving memory-only cleanup to the operating system.
     /// # Safety
     /// The VM is never used or dropped again, so each field read here is dropped exactly once
     /// and the rest are never dropped.
     pub(crate) unsafe fn end_for_process_exit(&mut self) {
-        let vm = self;
-        // SAFETY: per the contract above.
-        unsafe {
-            if vm.programs.js_jit_diagnostics_enabled() {
-                eprintln!("{}", vm.field_site_report());
-            }
-            if vm.programs.reports_on_drop() {
-                drop(std::ptr::read(&vm.programs));
-            }
-            drop(std::ptr::read(&vm.host));
+        if self.programs.js_jit_diagnostics_enabled() {
+            eprintln!("{}", self.field_site_report());
+            self.report_js_jit();
+            // SAFETY: the caller never accesses the ended VM again.
+            unsafe { std::ptr::drop_in_place(&mut self.programs) };
         }
+        // SAFETY: the host is disjoint from the programs and is dropped only here.
+        unsafe { std::ptr::drop_in_place(&mut self.host) };
     }
 }

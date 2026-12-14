@@ -286,6 +286,7 @@ fn select_variant(options: &Options, graph: &DependencyGraph) -> variant::Varian
 }
 
 fn compile(options: Options) -> Result<(), String> {
+    quench_runtime::jit_mode::set_process(quench_runtime::DepthCap::COMPILE);
     // A compile is a throughput run: its analysis clones and frees small values by the million.
     quench_alloc::QuenchAlloc::enable();
     let (entry, output) = destinations(&options)?;

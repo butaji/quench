@@ -28,11 +28,12 @@ impl Vm {
             smallvec::SmallVec::<[u32; crate::heap::INHERITED_FIELD_CACHE_MAX_DEPTH]>::new();
         let mut link = prototype;
         for _ in 0..depth {
-            let object = self.heap.object(link)?;
-            if !object.was_used_as_prototype() {
+            self.heap.object(link)?;
+            if !self.heap.object_was_used_as_prototype(link) {
                 return None;
             }
-            subjects.push(object.watched_subject()?);
+            let object = self.heap.object(link)?;
+            subjects.push(object.watched_subject(&self.heap.extras_arena)?);
             link = object.proto();
         }
         Some(self.heap.dependencies().chain_cell(&subjects))

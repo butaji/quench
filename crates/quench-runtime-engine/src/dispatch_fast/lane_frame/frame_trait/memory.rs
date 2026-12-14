@@ -90,7 +90,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
             && let Some(slots) = self.capture_slots
             // SAFETY: the running function's dense storage, found this run
             // (`LaneContext::capture`); the scoped read retains the bounds and marker checks.
-            && let Some(value) = unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot) }
+            && let Some(value) = unsafe { quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot) }
         {
             return Some((value.to_bits(), Boxing::Value));
         }
@@ -125,16 +125,18 @@ impl<const ACC: u8> LaneFrame<ACC> {
         let storage = unsafe { environment_write_storage(context, slot, window) }?;
         // An initializing store defines over the binding's dead zone; any other stores to a live binding.
         let value = Value::from_bits(value);
+        let runs = unsafe { environment_run_base(context) };
+        let storage = storage as u64;
         let stored = if initialize {
             unsafe {
                 quench_runtime::staged::environment::concrete_environment_slot_define(
-                    storage, slot, value,
+                    runs, storage, slot, value,
                 )
             }
         } else {
             unsafe {
                 quench_runtime::staged::environment::concrete_environment_slot_store(
-                    storage, slot, value,
+                    runs, storage, slot, value,
                 )
             }
         };

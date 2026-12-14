@@ -43,7 +43,7 @@ impl Vm {
         data.layout_id() == proof.layout
             && proof.watches.iter().all(|watch| watch.is_published())
             && proof.cells.iter().all(|cell| cell.holds())
-            && !data.has_side_descriptors()
+            && !data.has_side_descriptors(self.heap.extras_arena())
             && proof.realm == self.realm.globals
     }
 

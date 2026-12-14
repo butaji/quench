@@ -16,7 +16,9 @@ impl Vm {
     /// The creation realm of a function record: its override, else the main realm.
     #[inline(always)]
     pub fn record_realm(&self, record: &FunctionRecord) -> Value {
-        record.realm_override().unwrap_or(self.proto.main_realm)
+        record
+            .realm_override(&self.heap.extras_arena)
+            .unwrap_or(self.proto.main_realm)
     }
 
     /// `record` as a function created in `realm`: only a realm other than the main one (and an
@@ -49,14 +51,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // Only the fields that decide the realm are copied out; the cell itself stays put.
         let origin = match (self.heap.function(function), self.heap.get(function)) {
-            (
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                    ..
-                }),
-                _,
-            ) => Origin::Bound(*env),
+            (Some(record), _)
+                if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) =>
+            {
+                Origin::Bound(record.env)
+            }
             (Some(record), _) => Origin::Own(self.record_realm(record)),
             (None, Some(Cell::Proxy { handler, .. })) if handler.is_null() => Origin::Revoked,
             (None, Some(Cell::Proxy { target, .. })) => Origin::Proxied(*target),
@@ -91,7 +90,7 @@ impl Vm {
     }
 
     /// `realm`'s `Object.prototype`: the VM field for the active realm, which follows it
-    /// (`REALM_FOLLOWING_PROTOTYPES`), and the intrinsics table for any other.
+    /// (`RealmPrototypes`), and the intrinsics table for any other.
     #[inline]
     pub fn realm_object_prototype(&self, realm: Value) -> Value {
         if realm == self.realm.globals {
@@ -119,7 +118,7 @@ impl Vm {
     }
 
     /// `realm`'s `Array.prototype`. The active realm's is the field that follows it
-    /// (`Vm::realm_prototype_field`), read without the table.
+    /// (`RealmPrototypes`), read without the table.
     #[inline(always)]
     pub fn array_prototype_for_realm(&self, realm: Value) -> Value {
         if realm == self.realm.globals {

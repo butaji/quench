@@ -9,7 +9,7 @@ impl<W, P> Operation<W, P> {
     /// (`Op::staged`). `None` where the opcode has no staged operation, or where its constant or
     /// method site is not available to this tier: the caller then takes its own exact path. The
     /// heap operations are the frame's (`Frame::field_read`); a tier decodes those itself.
-    #[inline(always)]
+    #[cfg_attr(not(quench_unoptimized), inline(always))]
     pub fn decode(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Self> {
         let decoder = instruction.op().staged()?;
         match decoder {
@@ -21,6 +21,7 @@ impl<W, P> Operation<W, P> {
             Decoder::Element => Self::decode_element(instruction),
             Decoder::Call => Self::decode_call(instruction, context),
             Decoder::Names => names::decode(instruction),
+            Decoder::CountedLoop => Self::decode_counted_loop(instruction),
             // Under the tier's proof of the allocation (`decode_literal`), so none here. A lane row is the
             // lane's own (`decode_lane`): the plan keeps its generic or exit route for it.
             Decoder::Proved | Decoder::Literal | Decoder::Lane => None,

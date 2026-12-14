@@ -62,14 +62,16 @@ fn enter_cross_leaf_in_lane(
             cx,
             AdmittedWindow::of(target, passed, argc),
             window,
-            ip,
-            r,
-            target,
-            form,
-            argc,
-            this,
-            Some(caller_program),
-            false,
+            LeafEntryArgs {
+                call: ip,
+                caller: r,
+                target,
+                form,
+                argc,
+                this,
+                caller_program: Some(caller_program),
+                checked: false,
+            },
         );
         enter_program_in_lane(cx, target.program());
         entered

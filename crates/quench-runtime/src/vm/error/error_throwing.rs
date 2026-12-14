@@ -8,7 +8,7 @@ impl Vm {
     pub(in crate::vm) fn error_is_error(&self, value: Value) -> bool {
         self.heap
             .object_record(value)
-            .is_some_and(Object::has_error_data)
+            .is_some_and(|object| object.has_error_data(self.heap.extras_arena()))
     }
 
     pub(in crate::vm) fn error_to_string(
@@ -191,7 +191,7 @@ impl Vm {
             .get(&(self.realm.globals, Native::RangeError))
             .copied()
             .unwrap_or(Value::NULL);
-        let object = self.heap.alloc_object(Object::error(prototype));
+        let object = self.heap.alloc_error_object(prototype);
         let message = self
             .heap
             .alloc_string(crate::stack::STACK_EXHAUSTED_MESSAGE.into());

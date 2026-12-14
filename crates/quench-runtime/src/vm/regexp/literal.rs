@@ -116,12 +116,12 @@ impl Vm {
         let source = self
             .programs
             .constant(program, site.pattern_constant as usize)
-            .and_then(|value| self.heap.string(value).cloned())
+            .and_then(|value| self.heap.string(value))
             .ok_or_else(|| JsError::validation("RegExp literal pattern is not a string".into()))?;
         let flags_text = self
             .programs
             .constant(program, site.flags_constant as usize)
-            .filter(|value| self.heap.string(*value).is_some())
+            .filter(|value| self.heap.is_string(*value))
             .ok_or_else(|| JsError::validation("RegExp literal flags are not a string".into()))?;
         Ok((source, flags_text))
     }
@@ -135,11 +135,8 @@ impl Vm {
         (source, flags_text): (JsString, Value),
         owner: crate::heap::RegExpLegacyOwner,
     ) -> Result<Rc<crate::heap::RegExpMeta>, JsError> {
-        let flags = self
-            .heap
-            .string(flags_text)
-            .expect("checked above")
-            .host_string();
+        let flags_string = self.heap.string(flags_text).expect("checked above");
+        let flags = flags_string.host_string();
         // The compiler checked the literal's pattern and flags (early errors), so its
         // matcher compiles on the first match (`Vm::regexp_matcher`), as a snapshot's
         // patterns do: a module evaluates every literal it holds, and most never run
@@ -267,9 +264,9 @@ impl Vm {
     fn regexp_argument_callee(&self, callee: Value) -> bool {
         matches!(
             self.heap.function(callee),
-            Some(record @ FunctionRecord { kind: FunctionKind::Native(native), .. })
-                if self.record_realm(record) == self.realm.globals
-                    && matches!(native, Native::StringReplace | Native::StringMatch | Native::StringSearch | Native::StringSplit)
+            Some(record)
+                if matches!(record.kind(), FunctionKind::Native(native) if matches!(native, Native::StringReplace | Native::StringMatch | Native::StringSearch | Native::StringSplit))
+                    && self.record_realm(record) == self.realm.globals
         )
     }
 

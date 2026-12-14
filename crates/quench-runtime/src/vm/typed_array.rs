@@ -5,7 +5,7 @@ const END_ARGUMENT_INDEX: usize = 2;
 /// The width of a swapped pair in `reverse`.
 const REVERSE_SWAP_WIDTH: usize = 2;
 
-mod accessors;
+pub(crate) mod accessors;
 mod bulk_operations;
 mod copy_slice;
 mod geometry;

@@ -12,7 +12,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn boxed_primitive_value(&self, value: Value) -> Option<Value> {
-        self.object_data(value)?.boxed_primitive()
+        self.heap.object_boxed_primitive(value)
     }
 
     pub(in crate::vm) fn boxed_primitive_data(
@@ -117,7 +117,7 @@ impl Vm {
             B::External => self
                 .heap
                 .object(value)
-                .and_then(Object::external_address)
+                .and_then(|object| object.external_address(self.heap.extras_arena()))
                 .is_some(),
             B::Date => matches!(cell, Some(Cell::Date { .. })),
             B::RegExp => matches!(cell, Some(Cell::RegExp { .. })),
@@ -135,13 +135,13 @@ impl Vm {
         match brand {
             B::ArgumentsObject => self
                 .object_data(value)
-                .is_some_and(Object::is_arguments_object),
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena())),
             B::ModuleNamespaceObject => {
                 value.direct_object_index().is_some()
                     && self
                         .heap
                         .object(value)
-                        .is_some_and(Object::is_module_namespace)
+                        .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
             }
             _ => self
                 .boxed_primitive_data(value)
@@ -152,15 +152,12 @@ impl Vm {
     /// Whether `value` is an async or generator function, by its header.
     fn function_brand_matches(&self, value: Value, brand: crate::BuiltinBrand) -> bool {
         use crate::BuiltinBrand as B;
-        match self.heap.function(value) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program, function),
-                ..
-            }) => self
+        match self.heap.function(value).map(FunctionRecord::kind) {
+            Some(FunctionKind::User(program, function)) => self
                 .programs
-                .get(*program)
+                .get(program)
                 .and_then(|program| {
-                    program.functions.get(*function as usize).map(|function| {
+                    program.functions.get(function as usize).map(|function| {
                         let header = function.header();
                         if brand == B::AsyncFunction {
                             header.is_async
@@ -180,26 +177,24 @@ impl Vm {
         match brand {
             B::GeneratorObject => matches!(
                 self.heap.iterator(value),
-                Some(IteratorRecord {
-                    kind: IteratorKind::Generator | IteratorKind::AsyncGenerator,
-                    ..
-                })
+                Some(record) if matches!(
+                    record.kind(),
+                    IteratorKind::Generator | IteratorKind::AsyncGenerator
+                )
             ),
             B::MapIterator => matches!(
                 self.heap.iterator(value),
-                Some(IteratorRecord {
-                    kind: IteratorKind::MapKeys
-                        | IteratorKind::MapValues
-                        | IteratorKind::MapEntries,
-                    ..
-                })
+                Some(record) if matches!(
+                    record.kind(),
+                    IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries
+                )
             ),
             B::SetIterator => matches!(
                 self.heap.iterator(value),
-                Some(IteratorRecord {
-                    kind: IteratorKind::SetValues | IteratorKind::SetEntries,
-                    ..
-                })
+                Some(record) if matches!(
+                    record.kind(),
+                    IteratorKind::SetValues | IteratorKind::SetEntries
+                )
             ),
             _ => false,
         }
@@ -279,13 +274,10 @@ impl Vm {
         record: &IteratorRecord,
     ) -> Option<crate::CollectionPreview<Value>> {
         let IteratorRecord {
-            source,
-            kind,
-            index,
-            done,
-            ext,
-            ..
+            source, index, ext, ..
         } = record;
+        let done = record.is_done();
+        let kind = record.kind();
         let is_key_value = match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::SetValues => false,
             IteratorKind::MapEntries | IteratorKind::SetEntries => true,
@@ -293,10 +285,10 @@ impl Vm {
         };
         let mut output = Vec::new();
         let mut position = ext.position(*index);
-        if !*done {
+        if !done {
             self.push_live_iterator_entries(
                 *source,
-                kind,
+                &kind,
                 is_key_value,
                 &mut position,
                 &mut output,

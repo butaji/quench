@@ -19,7 +19,7 @@ const WORD: u64 = std::mem::size_of::<u64>() as u64;
 /// the body binds no receiver (`lexical`).
 #[derive(Clone, Copy)]
 pub struct BodyEntry<W, C> {
-    pub room: EntryRoom<W, C>,
+    pub room: EntryRoom<W>,
     pub top: W,
     pub registers: u16,
     pub arguments: W,

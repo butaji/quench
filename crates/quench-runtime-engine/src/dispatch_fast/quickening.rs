@@ -2,34 +2,32 @@
 //! observes a fact (`Specializations::observe`, the shared `quench_rows::specialization::observe` over the VM's one
 //! registry);
 //! the form it quickens to is the memo's entry for `guard(fact, leaf)` (`Specializations::install`), which
-//! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened`).
+//! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened_leaf`).
 //! Every quickened-form choice (operator forms, field-site forms) goes through `SiteEdge::quicken`.
 
-use quench_rows::lifecycle::specialize;
+use quench_rows::lifecycle::{Subject, specialize};
+use quench_rows::snapshot::Snapshot;
 use quench_rows::projection::Facts;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
-use quench_rows::{Combinator, Dep, Global, Program, Projection, Region, RowRef, Tier};
+use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Tier};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
 use quench_runtime::vm::specializations::Specializations;
 use std::cell::RefCell;
 
-/// What a fact read from the program text rests on: it never changes.
-pub(super) const PROGRAM_TEXT: Dep = Dep::global(Global::ProgramText);
-/// What a form the solver's speculative operand kinds chose rests on (`IntKinds`, a `Stable` int32 fact).
-pub(super) const OPERAND_KINDS: Dep = quench_runtime::staged::region_facts::OPERAND_KINDS;
+pub(super) use quench_runtime::staged::region_facts::{OPERAND_KINDS, PROGRAM_TEXT};
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
 pub(super) const LAYOUT_FORMS: Dep = Dep::global(Global::LayoutForms);
 /// What a site's operand feedback (the kinds its int32 row declined) rests on: the feedback byte, which only gains bits.
 pub(crate) use quench_runtime::vm::specializations::OPERAND_FEEDBACK;
 
-/// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened`).
+/// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened_leaf`).
 const ACC_SHIFT: u32 = u8::BITS;
 /// A leaf's operand byte where its opcode takes no operator (a field form).
 pub(super) const NO_OPERATOR: u8 = 0;
 
-/// The interpreter's projection over the forms that exist: the rows a guard can project to.
+/// The interpreter checks exactly one indexed candidate against the proof on a memo miss.
 pub(super) struct Quickening {
-    forms: &'static [LaneRow],
+    candidate: LaneRow,
 }
 quench_runtime::projection!(Quickening => Concrete);
 
@@ -55,19 +53,18 @@ impl<'s> SiteEdge<'s> {
         self.specializations.borrow().observe(site, dependency, (fact, seen))
     }
 
-    /// The form of `forms` that `specialization` quickens opcode `op` to: the memo's entry for
+    /// The candidate that `specialization` quickens opcode `op` to: the memo's entry for
     /// `guard(fact, leaf(op, acc, operand))` at accumulator field `acc` and leaf operand byte `operand` (an operator,
     /// or `NO_OPERATOR`).
     pub(super) fn quicken(
         self,
-        forms: &'static [LaneRow],
+        candidate: LaneRow,
         (op, acc, operand): (u16, u8, u8),
         specialization: &Specialization,
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
-        let request = Combinator::guard(specialization.proof().fact(), Combinator::leaf(leaf));
-        self.specializations.borrow_mut().install(specialization, request.clone(), |snapshot| {
-            specialize(&request, snapshot, &mut Quickening { forms })
+        self.specializations.borrow_mut().install(specialization, leaf, |request, snapshot| {
+            specialize(request, snapshot, &mut Quickening { candidate })
         })
     }
 }
@@ -79,17 +76,7 @@ impl Projection for Quickening {
     type Refusal = NoForm;
 
     fn project(&mut self, rows: &Combinator, facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        let Combinator::Guard { fact, .. } = rows else {
-            return Err(NoForm);
-        };
-        if !facts.holds(*fact) {
-            return Err(NoForm);
-        }
-        self.forms
-            .iter()
-            .copied()
-            .find(|row| row.kind().quickened().as_ref() == Some(rows))
-            .ok_or(NoForm)
+        self.select(rows.guarded_leaf().ok_or(NoForm)?, facts)
     }
 
     /// A region is the loop tiers' input: quickening projects one site.
@@ -107,6 +94,23 @@ impl Projection for Quickening {
     }
 }
 
+impl Subject<Quickening> for GuardedLeaf {
+    fn project_on(&self, target: &mut Quickening, snapshot: &Snapshot) -> Result<LaneRow, NoForm> {
+        target.select(*self, snapshot)
+    }
+}
+
+impl Quickening {
+    fn select(&self, request: GuardedLeaf, facts: &impl Facts) -> Result<LaneRow, NoForm> {
+        if !facts.holds(request.fact) {
+            return Err(NoForm);
+        }
+        (self.candidate.kind().quickened_leaf() == Some(request))
+            .then_some(self.candidate)
+            .ok_or(NoForm)
+    }
+}
+
 /// A field site's picker edge: the edge its record's function is observed at, and the record's pc.
 #[derive(Clone, Copy)]
 pub(super) struct FieldSite {
@@ -115,6 +119,30 @@ pub(super) struct FieldSite {
 }
 
 impl FieldSite {
+    /// A leaf runs without pushing a frame. Its caller still tops the stack, and a nested
+    /// activation can itself run while the leaf is set. Only publish a hint if retirement can reach
+    /// the record through its owning function. Extra inlined views have no such address.
+    fn hint_owner(self) -> Option<u32> {
+        // SAFETY: the running context keeps the program's views and any active leaf target live.
+        let cx = unsafe { &*self.cx };
+        let owns = |function: u32| {
+            // SAFETY: the program's views live for the lane run.
+            unsafe { &*cx.views }
+                .get(function as usize)
+                .and_then(super::program_store::derived_lane_view)
+                .is_some_and(|view| view.records() == cx.base)
+        };
+        if !cx.leaf.call.is_null() {
+            // SAFETY: a running leaf retains its resolved target until materialization or return.
+            let function = unsafe { (*cx.leaf.target).function };
+            if owns(function) {
+                return Some(function);
+            }
+        }
+        let function = super::running_function_in_lane(self.cx);
+        owns(function).then_some(function)
+    }
+
     /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
     /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
     pub(super) fn publish_shape(self, shape: u32) -> bool {
@@ -131,7 +159,10 @@ impl FieldSite {
     fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {
         // SAFETY: the context's VM outlives the lane run.
         let vm = unsafe { &*(*self.cx).vm };
-        let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(self.cx));
+        let Some(function) = self.hint_owner() else {
+            return false;
+        };
+        let edge = SiteEdge::new(vm.specializations(), function);
         let Some(specialization) = edge.observe(self.pc, dependency, fact, seen) else {
             return false;
         };
@@ -146,11 +177,11 @@ pub(super) fn field_site_at(cx: *mut LaneContext, ip: Ip) -> FieldSite {
     FieldSite { cx, pc: unsafe { ip.offset_from_unsigned((*cx).base) } }
 }
 
-/// The form of `forms` that field site `at` quickens opcode `op` to at storage form `site`: the fact `at` saw
+/// The candidate that field site `at` quickens opcode `op` to at storage form `site`: the fact `at` saw
 /// (`SiteFact::Form`) rests on `dependency`. `None` where the edge refuses it or no such form exists.
 pub(super) fn quicken_site(
     at: FieldSite,
-    forms: &'static [LaneRow],
+    candidate: LaneRow,
     op: u16,
     site: u8,
     dependency: Dep,
@@ -161,5 +192,5 @@ pub(super) fn quicken_site(
     let vm = unsafe { &*(*at.cx).vm };
     let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(at.cx));
     let specialization = edge.observe(at.pc, dependency, fact, Observed::Form(form))?;
-    edge.quicken(forms, (op, super::ACC_NONE, NO_OPERATOR), &specialization)
+    edge.quicken(candidate, (op, super::ACC_NONE, NO_OPERATOR), &specialization)
 }

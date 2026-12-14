@@ -152,7 +152,7 @@ impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
         // SAFETY: `ip` is a record of the running view.
         let argc = ImmediateLayout::argument_count(unsafe { (*ip).imm() });
         if plain_activation_refused(cx, ip) {
-            return Err(Err(exit(ip)));
+            return Err(Err(exit(cx, LaneExit::At((ip) as usize))));
         }
         if keeps_passed_values(target, argc) {
             return Err(keeping_form_entry_in_lane(

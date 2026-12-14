@@ -7,7 +7,7 @@ impl Vm {
     /// and its slot); `None` for any other value or layout.
     pub fn arguments_object_length(&self, target: Value) -> Option<Value> {
         let object = self.heap.object(target)?;
-        if !self.heap.array(target)?.is_arguments_object() {
+        if !self.heap.array(target)?.is_arguments_object(&self.heap.extras_arena) {
             return None;
         }
         let shape = object.shape();

@@ -13,7 +13,7 @@ const SCALAR_FIELD: &str = "scalar=";
 const STATS_FUNCTION_KEY: &str = "\"function\":";
 const STATS_PREFIX: &str = "QUENCH_JS_JIT_STATS ";
 const SITE_HEADER_KEY: &str = "\"header_pc\":";
-const SITE_COUNT_KEY: &str = "\"lane_backedge_count\":";
+const SITE_COUNT_KEY: &str = "\"iterations\":";
 const SITE_STATUS_KEY: &str = "\"status\":\"";
 const ADMITTED: &str = "admitted";
 
@@ -119,9 +119,9 @@ mod tests {
         "QUENCH_JS_JIT_DUMP code-000 loop header=7 address=0x7fb23c000000 bytes=1280\n",
         "QUENCH_JS_JIT_DUMP code-001 loop header=4 unpublished bytes=422\n",
         "QUENCH_JS_JIT_DUMP code-002 body function=3 scalar=64 address=0x7fb23c001000 bytes=900\n",
-        "QUENCH_JS_JIT_STATS {\"program\":0,\"function\":3,\"function_name\":\"sum\",\"osr\":{\"sites\":[{\"header_pc\":2,\"backedge_pc\":10,\"status\":\"admitted\",\"lane_backedge_count\":600},",
-        "{\"header_pc\":4,\"backedge_pc\":8,\"status\":\"admitted\",\"lane_backedge_count\":22600},",
-        "{\"header_pc\":9,\"backedge_pc\":12,\"status\":\"rejected\",\"lane_backedge_count\":99999}]},\"status\":\"admitted\"}\n",
+        "QUENCH_JS_JIT_STATS {\"program\":0,\"function\":3,\"function_name\":\"sum\",\"osr\":{\"sites\":[{\"header_pc\":2,\"backedge_pc\":10,\"status\":\"admitted\",\"iterations\":600},",
+        "{\"header_pc\":4,\"backedge_pc\":8,\"status\":\"admitted\",\"iterations\":22600},",
+        "{\"header_pc\":9,\"backedge_pc\":12,\"status\":\"rejected\",\"iterations\":99999}]},\"status\":\"admitted\"}\n",
     );
 
     #[test]

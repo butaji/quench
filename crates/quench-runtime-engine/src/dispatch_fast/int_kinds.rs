@@ -22,9 +22,11 @@ use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_rows::{Dep, Stable};
 use quench_runtime::staged::{
-    meaning_facts::reads_int32_facts,
+    int32_facts::Demand,
+    meaning_facts::reads_operator_operands,
     region_facts::{Int32Holds, OPERAND_KINDS, RegionFacts},
 };
+use quench_runtime::staged::lifetime::PlacementColumns;
 use quench_runtime::value::Value;
 
 pub(crate) use crate::compiled::lane_words::note_retired;
@@ -41,7 +43,6 @@ const MOST_SOLVED: usize = 1 << 17;
 pub(crate) struct IntKinds {
     region: RegionFacts,
     permitted: BitSet,
-    speculative: BitSet,
 }
 
 impl IntKinds {
@@ -54,8 +55,11 @@ impl IntKinds {
         }
     }
 
-    pub(crate) fn speculative(&self) -> impl Iterator<Item = u16> + '_ {
-        self.speculative.iter().map(|register| register as u16)
+    pub(crate) fn speculative(&self) -> Box<[u16]> {
+        let Some(registers) = self.region.speculative_registers(&self.permitted) else {
+            return Box::new([]);
+        };
+        registers.iter().map(|register| register as u16).collect()
     }
 
     /// Whether `register` holds an int32 before the instruction at `pc` while speculation stands.
@@ -84,7 +88,7 @@ pub(crate) fn covered(masks: &RegisterMasks) -> Option<usize> {
 
 /// The int32 facts of `function` (index `index`, decoded as `decoded`), over its program's
 /// `constants`, with its liveness `masks`; `None` where the function admits none (module
-/// documentation), where no row of it reads one (`reads_int32_facts`), where its solve would cost
+/// documentation), where no row of it reads one (`reads_operator_operands`), where its solve would cost
 /// more than `MOST_SOLVED`, or where none is proved. `speculate` admits `Stable` facts; with
 /// handlers (exception edges, which the solve does not follow) a register is followed only where
 /// its fact holds at every reached pc.
@@ -94,22 +98,27 @@ pub(crate) fn analyze(
     constants: &[Value],
     masks: Option<&RegisterMasks>,
     dynamic_scope: bool,
+    native_exits: bool,
     speculate: bool,
+    publish: &dyn Fn(PlacementColumns),
 ) -> Option<IntKinds> {
     let registers = usize::from(function.registers);
     let width = covered(masks?)?.min(registers);
     if dynamic_scope
         || decoded.is_empty()
         || decoded.len().checked_mul(registers)? > MOST_SOLVED
-        || !decoded.iter().copied().any(reads_int32_facts)
+        || !decoded.iter().copied().any(reads_operator_operands)
         || decoded.iter().any(|instruction| {
             instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
         })
     {
         return None;
     }
-    let region = solve((function, index), constants, decoded, speculate);
-    kinds_of(region, width, decoded.len(), !function.handlers.is_empty())
+    let handlers = !function.handlers.is_empty();
+    let demand = if handlers || native_exits { Demand::Frame } else { Demand::Operands };
+    let (region, placements) = solve((function, index), constants, decoded, speculate, demand);
+    publish(placements);
+    kinds_of(region, width, decoded.len(), handlers)
 }
 
 /// Only immediate constants can enter the open solve as known words.
@@ -118,7 +127,8 @@ fn solve(
     constants: &[Value],
     decoded: &[WideInstruction],
     speculate: bool,
-) -> RegionFacts {
+    demand: Demand,
+) -> (RegionFacts, PlacementColumns) {
     let constant_at = |at: usize| {
         constants
             .get(at)
@@ -134,49 +144,18 @@ fn solve(
         constant_at: Some(&constant_at),
         ..quench_runtime::staged::DecodeContext::EMPTY
     };
-    RegionFacts::solve_open((function, index), context, decoded, speculate)
+    RegionFacts::solve_open((function, index), context, decoded, speculate, demand)
 }
 
-/// The strongest int32 fact of `register` over the view: one on `OPERAND_KINDS` where any position
-/// has it, else one on `PROGRAM_TEXT`, else `None`. A handler can enter without following a solved
-/// edge, so one reachable, unproved position rules out the register for the whole view.
-fn register_fact(
-    region: &RegionFacts,
-    register: usize,
-    pcs: usize,
-    handlers: bool,
-) -> Option<Stable<Int32Holds, Dep>> {
-    let mut strongest: Option<Stable<Int32Holds, Dep>> = None;
-    for pc in 0..pcs {
-        match region.int32(pc, register) {
-            None if handlers && region.reaches(pc) => return None,
-            None => continue,
-            Some(fact) if strongest.is_none() || fact.dependency() == OPERAND_KINDS => {
-                strongest = Some(fact);
-            }
-            Some(_) => {}
-        }
-        let settled = strongest
-            .is_some_and(|fact| fact.dependency() == OPERAND_KINDS || region.speculated().is_empty());
-        if !handlers && settled {
-            break;
-        }
-    }
-    strongest
-}
-
+/// A handler can enter without following a solved edge. Only then does a
+/// register need proof at every reached position. Otherwise each read asks
+/// for its own proof, so the mask only needs to bound the register index.
 fn kinds_of(region: RegionFacts, width: usize, pcs: usize, handlers: bool) -> Option<IntKinds> {
-    let mut speculative = BitSet::new(width);
+    if !region.has_int32() {
+        return None;
+    }
     let permitted = BitSet::from_fn(width, |register| {
-        let fact = register_fact(&region, register, pcs, handlers);
-        if fact.is_some_and(|fact| fact.dependency() == OPERAND_KINDS) {
-            speculative.insert(register);
-        }
-        fact.is_some()
+        !handlers || (0..pcs).all(|pc| !region.reaches(pc) || region.int32(pc, register).is_some())
     });
-    (!permitted.is_empty()).then_some(IntKinds {
-        region,
-        permitted,
-        speculative,
-    })
+    (!permitted.is_empty()).then_some(IntKinds { region, permitted })
 }

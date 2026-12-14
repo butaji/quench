@@ -31,7 +31,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let descriptor = self.object_get_own_property_descriptor(p, &[object, key])?;
         if self.descriptor_flag(descriptor, self.atom.runtime.enumerable)
-            && let Some(name) = self.heap.string(key).cloned()
+            && let Some(name) = self.heap.string(key)
         {
             names.push(self.intern_js_atom(&name));
         }
@@ -52,14 +52,14 @@ impl Vm {
                 let length = vm
                     .heap
                     .array_elements(keys)
-                    .map(|elements| elements.len())
+                    .map(|elements| elements.len(vm.heap.element_arena()))
                     .expect("OwnPropertyKeys projects an array");
                 let mut names = super::super::object_keys::EnumerableKeys::new();
                 for index in 0..length {
                     let key = vm
                         .heap
                         .array_elements(keys)
-                        .map(|elements| elements.get(index).expect("rooted own-key projection"))
+                        .map(|elements| elements.get(vm.heap.element_arena(), index).expect("rooted own-key projection"))
                         .expect("rooted own-key projection");
                     if !vm.heap.is_string(key) {
                         continue;

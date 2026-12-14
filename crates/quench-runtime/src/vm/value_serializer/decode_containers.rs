@@ -78,7 +78,7 @@ impl Vm {
         hooks: &mut D,
     ) -> Read<JsString> {
         let value = self.wire_read(program, deserializer, hooks)?;
-        self.heap.string(value).cloned().ok_or(ReadFailure::Invalid)
+        self.heap.string(value).ok_or(ReadFailure::Invalid)
     }
 
     pub(super) fn wire_read_bigint(&mut self, deserializer: &mut ValueDeserializer) -> Read<Value> {
@@ -118,10 +118,7 @@ impl Vm {
 
     pub(super) fn new_wire_array(&mut self) -> Value {
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(prototype),
-            Vec::new(),
-        ))
+        self.heap.alloc_array_of(prototype, &[])
     }
 
     pub(super) fn wire_read_array_trailer(
@@ -375,7 +372,7 @@ impl Vm {
             tag = next_error_tag(deserializer)?;
         }
         let prototype = self.intrinsic_builtin_prototype(native);
-        let error = self.heap.alloc_object(Object::error(prototype));
+        let error = self.heap.alloc_error_object(prototype);
         let root = self.wire_add_object(deserializer, id, error);
         self.install_error_stack(program, error, StackData::Formatted(stack))?;
         if let Some(message) = message {

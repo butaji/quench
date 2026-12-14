@@ -15,15 +15,6 @@ mod value_body;
 pub use operands::*;
 pub use value_body::{ValueStep, value_step};
 
-/// Whether `instruction` runs a row that reads its registers' int32 facts: a binary operator, a
-/// comparison jump or an increment (the operator rows' proven forms and the proven compare jumps).
-pub fn reads_int32_facts(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::Binary)
-        || means(instruction, Meaning::NumericBinary)
-        || means(instruction, Meaning::CompareJump)
-        || means(instruction, Meaning::IncDec)
-}
-
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
 pub(crate) fn is_compare_jump(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::CompareJump)
@@ -185,7 +176,12 @@ pub fn is_inc_dec_local_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
 pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(
         operation,
-        Some(Operation::Jump | Operation::JumpIf { .. } | Operation::CompareJump { .. })
+        Some(
+            Operation::Jump
+                | Operation::JumpIf { .. }
+                | Operation::CompareJump { .. }
+                | Operation::CountedLoop { .. }
+        )
     )
 }
 

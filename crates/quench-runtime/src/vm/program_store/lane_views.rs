@@ -1,6 +1,7 @@
 //! ProgramStore: lane views.
 
 use super::*;
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 
 impl ProgramStore {
     #[inline]
@@ -85,6 +86,21 @@ impl ProgramStore {
         }
     }
 
+    /// `LaneView::reform_allocations` on `function`'s derived view of program `id`.
+    pub(in crate::vm) fn reform_allocations(
+        &self,
+        id: ProgramId,
+        function: u32,
+        placement: &dyn Fn(u32) -> crate::staged::lifetime::Placement,
+    ) {
+        let Some(entry) = self.entry_in_lane(id) else {
+            return;
+        };
+        if let Some(view) = entry.views_in_lane.derived(function) {
+            view.reform_allocations(placement);
+        }
+    }
+
     /// Gives every lane view's operator records that read a speculative int32 register their
     /// checked forms (`LaneView::retire_int_speculation`): an update of one overflowed.
     pub(in crate::vm) fn retire_int_speculation(&self) {
@@ -157,24 +173,21 @@ impl ProgramStore {
             return Some(view.as_ptr());
         }
         let code = entry.residual.function_get(function as usize)?;
-        if !deferred_run_completes(entry.lane_deferred.get(function as usize)?) && !may_loop(code)
+        let runs = entry.unit_runs.get(function as usize)?.get();
+        if !self.function_lane_due(runs) && !may_loop(code)
             || entry.residual.runs_tier0(function as usize)
-                && !entry.residual.tier0_blocked(
-                    function as usize,
-                    crate::vm::tier_policy::TIER0_BLOCKED_RUNS,
-                )
+                && !entry.residual.tier0_blocked(function as usize, runs, Depth::Lane, Depth::Lane, self.tiers())
         {
             return None;
         }
         Some(store_lane_view(entry, function, code, view, derive))
     }
 
-    /// Whether a lane call may derive `function`'s view now: it has one, or its earlier entries
-    /// and lane calls completed its deferred runs (`WARMUP_RUNS`), as
-    /// `entry_lane_view` defers its entries. A deferred call counts its run and takes the
-    /// general path.
+    /// Whether a lane call may derive `function`'s view now: it has one, or its runs are due
+    /// (`WARMUP_RUNS`), as `entry_lane_view` defers its entries. A deferred call takes the general
+    /// path, whose activation counts its run.
     /// An unlowered function derives only where `unlowered` (`Vm::call_may_derive_in_lane`); where
-    /// `now`, its deferred runs are skipped, uncounted.
+    /// `now`, its deferred runs are skipped.
     pub(in crate::vm) fn call_may_derive_in_lane(
         &self,
         id: ProgramId,
@@ -188,10 +201,15 @@ impl ProgramStore {
         let derived = entry.views_in_lane.derived(function).is_some();
         derived
             || entry
-                .lane_deferred
+                .unit_runs
                 .get(function as usize)
-                .is_some_and(|runs| now || deferred_run_completes(runs))
+                .is_some_and(|runs| now || self.function_lane_due(runs.get()))
                 && (unlowered || !entry.residual.runs_tier0(function as usize))
+    }
+
+    /// Whether a function with `runs` entries is due to derive its lane view (`Interpreter -> Lane`).
+    fn function_lane_due(&self, runs: u32) -> bool {
+        promotion_due(runs, Unit::Function, Depth::Interpreter, Depth::Lane, self.tiers())
     }
 
     pub fn view_in_lane<'s>(

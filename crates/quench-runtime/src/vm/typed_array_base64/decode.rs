@@ -16,7 +16,7 @@ enum ChunkKind {
 
 /// Reads one chunk of up to four alphabet characters, with whitespace skipped, and its padding.
 fn take_group(
-    alphabet: &[u8; 64],
+    alphabet: &Alphabet,
     bytes: &[u8],
     start: usize,
 ) -> Option<(Vec<u8>, ChunkKind, usize)> {
@@ -37,7 +37,7 @@ fn take_group(
     Some((group, kind, index))
 }
 
-fn collect_group(alphabet: &[u8; 64], bytes: &[u8], start: usize) -> Option<(Vec<u8>, usize)> {
+fn collect_group(alphabet: &Alphabet, bytes: &[u8], start: usize) -> Option<(Vec<u8>, usize)> {
     let mut group = Vec::new();
     let mut index = start;
     while group.len() < CHARS_PER_GROUP {
@@ -73,7 +73,7 @@ fn padded_chunk(group_len: usize, bytes: &[u8], index: usize) -> (ChunkKind, usi
 }
 
 /// Packs the group's characters into one word, then reads the bytes they hold from its top.
-fn decode_group(alphabet: &[u8; 64], group: &[u8], strict: bool) -> Option<Vec<u8>> {
+fn decode_group(alphabet: &Alphabet, group: &[u8], strict: bool) -> Option<Vec<u8>> {
     let mut word = 0u32;
     for byte in group {
         word = word << CHARACTER_BITS | alphabet_value(alphabet, *byte)?;
@@ -96,7 +96,7 @@ enum Step {
 }
 
 fn decode_step(options: DecodeOptions, input: &[u8], read: usize) -> Step {
-    let Some((group, kind, next)) = take_group(options.alphabet, input, read) else {
+    let Some((group, kind, next)) = take_group(&options.alphabet, input, read) else {
         return Step::Fail;
     };
     if kind == ChunkKind::BadPadding {
@@ -115,7 +115,7 @@ fn decode_step(options: DecodeOptions, input: &[u8], read: usize) -> Step {
         return Step::Fail;
     }
     let strict = options.last_chunk == LastChunk::Strict && kind == ChunkKind::Padded;
-    match decode_group(options.alphabet, &group, strict) {
+    match decode_group(&options.alphabet, &group, strict) {
         Some(bytes) => Step::Consumed { bytes, next },
         None => Step::Fail,
     }

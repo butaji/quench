@@ -3,24 +3,39 @@ use std::process::Command;
 
 const HOT_LOOP: &str = "function f(n){let s=0;for(let i=0;i<n;i++)s=(s+i)|0;return s} for(let k=0;k<200;k++)f(100000);";
 
-/// The compiles the run's JIT statistics report: function compiles and loop-region compiles.
-fn compiles(arguments: &[&str]) -> u64 {
-    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .args(arguments)
-        .args(["-e", HOT_LOOP])
+/// Missing counters are not evidence that a tier stayed idle.
+fn traced(command: &mut Command) -> (Vec<u8>, String) {
+    let output = command
         .env("QUENCH_TRACE", "js-jit")
         .env_remove("NODE_OPTIONS")
         .output()
         .expect("run quench");
+    let trace = String::from_utf8(output.stderr).expect("UTF-8 trace");
+    assert!(output.status.success(), "{command:?} failed\n{trace}");
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        trace
+            .lines()
+            .any(|line| line.starts_with("QUENCH_TIER_EVENTS ")),
+        "missing tier events for {command:?}\n{trace}"
     );
-    String::from_utf8_lossy(&output.stderr)
+    (output.stdout, trace)
+}
+
+fn hot_trace(arguments: &[&str]) -> String {
+    traced(
+        Command::new(env!("CARGO_BIN_EXE_quench"))
+            .args(arguments)
+            .args(["-e", HOT_LOOP]),
+    )
+    .1
+}
+
+/// Loop sites holding compiled code, as the hot loop's statistics report them.
+fn compiles(arguments: &[&str]) -> u64 {
+    hot_trace(arguments)
         .lines()
         .filter_map(|line| line.strip_prefix("QUENCH_JS_JIT_STATS "))
-        .map(|json| count_after(json, "\"compile_successes\":"))
+        .map(|json| count_after(json, "\"currently_compiled_sites\":"))
         .sum()
 }
 
@@ -94,12 +109,12 @@ fn the_jit_mode_flags_select_one_mode_and_the_old_flag_is_gone() {
 }
 
 /// Runs the fixture under `flag`; the exit status and stdout.
-fn run_fixture(flag: &str, fixture: &str) -> (bool, String) {
+fn run_fixture<'a>(flag: impl Into<Option<&'a str>>, fixture: &str) -> (bool, String) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(fixture);
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg(flag)
+        .args(flag.into())
         .arg(path)
         .env_remove("NODE_OPTIONS")
         .output()
@@ -129,25 +144,14 @@ fn b_jit_exits_leave_the_interpreters_state() {
 
 /// The function-level compile attempts (before each function's `osr` section) and the loop-region runs of a run's statistics.
 fn function_attempts_and_region_runs(flag: &str) -> (u64, u64) {
-    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .args([flag, "-e", HOT_LOOP])
-        .env("QUENCH_TRACE", "js-jit")
-        .env_remove("NODE_OPTIONS")
-        .output()
-        .expect("run quench");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let (mut attempts, mut runs) = (0, 0);
-    for json in String::from_utf8_lossy(&output.stderr)
+    for json in hot_trace(&[flag])
         .lines()
         .filter_map(|line| line.strip_prefix("QUENCH_JS_JIT_STATS "))
     {
         let (function, osr) = json.split_once("\"osr\"").unwrap_or((json, ""));
         attempts += count_after(function, "\"compile_attempts\":");
-        runs += count_after(osr, "\"native_region_runs\":");
+        runs += count_after(osr, "\"runs\":");
     }
     (attempts, runs)
 }
@@ -166,20 +170,23 @@ fn b_jit_compiles_no_function_and_runs_base_regions() {
 }
 
 /// Only count events from this run, including stores that report separately.
-fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/osr_transitions.js");
-    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg(flag)
-        .arg(path)
-        .env("QUENCH_TRACE", "js-jit")
-        .env_remove("NODE_OPTIONS")
-        .output()
-        .expect("run quench");
-    let trace = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{flag}: {trace}");
-    let mut counts = [0; 4];
-    let keys = ["published", "entered", "osr_entered", "osr_left"];
+fn fixture_events(flag: Option<&str>, fixture: &str) -> (Vec<u8>, [u64; 5]) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(fixture);
+    let (stdout, trace) = traced(
+        Command::new(env!("CARGO_BIN_EXE_quench"))
+            .args(flag)
+            .arg(path),
+    );
+    let mut counts = [0; 5];
+    let keys = [
+        "published",
+        "entered",
+        "osr_entered",
+        "osr_left",
+        "completed",
+    ];
     for json in trace
         .lines()
         .filter_map(|line| line.strip_prefix("QUENCH_TIER_EVENTS "))
@@ -188,21 +195,21 @@ fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
             *count += count_after(json, &format!("\"{key}\":"));
         }
     }
-    (output.stdout, counts)
+    (stdout, counts)
 }
 
 /// Stencil regions and published function bodies must preserve the interpreter's
 /// output across native exits. A closed image is ineligible for this open program.
 #[test]
 fn osr_transitions_between_tiers_keep_the_output() {
-    let (expected, interpreted) = fixture_events("--no-jit");
+    let (expected, interpreted) = fixture_events(Some("--no-jit"), "osr_transitions.js");
     assert_eq!(expected.iter().filter(|&&byte| byte == b'\n').count(), 6);
-    assert_eq!(interpreted, [0; 4], "no native code under --no-jit");
+    assert_eq!(interpreted, [0; 5], "no native code under --no-jit");
     for flag in ["--b-jit", "--u-jit", "--"] {
-        let (actual, events) = fixture_events(flag);
+        let (actual, events) = fixture_events(Some(flag), "osr_transitions.js");
         assert_eq!(actual, expected, "osr_transitions.js under {flag}");
         if cfg!(target_arch = "x86_64") {
-            let [published, entered, regions, exits] = events;
+            let [published, entered, regions, exits, _] = events;
             assert!(
                 published > 0 && entered > 0,
                 "{flag} body events {events:?}"
@@ -237,7 +244,14 @@ fn shared_conditional_exits_preserve_javascript_truth_and_order() {
         assert!(ok, "conditional_exits.js under {flag}");
         assert_eq!(
             stdout.lines().collect::<Vec<_>>(),
-            ["left a", "left a", "right ab", "right abc", "left abc", "5000"],
+            [
+                "left a",
+                "left a",
+                "right ab",
+                "right abc",
+                "left abc",
+                "5000"
+            ],
             "{flag}"
         );
     }
@@ -248,6 +262,56 @@ fn host_functions_and_resolvers_keep_independent_descriptors() {
     for flag in ["--no-jit", "--b-jit", "--u-jit", "--"] {
         let (ok, stdout) = run_fixture(flag, "native_info.cjs");
         assert!(ok, "native_info.cjs under {flag}");
-        assert_eq!(stdout.lines().collect::<Vec<_>>(), ["replaced false 4", "42"], "{flag}");
+        assert_eq!(
+            stdout.lines().collect::<Vec<_>>(),
+            ["replaced false 4", "42"],
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+fn lua_hot_calls_complete_natively_in_compiled_modes() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (stdout, events) = fixture_events(flag, "hot_calls.lua");
+        assert_eq!(stdout, b"209924915070000\n", "{flag:?}");
+        if flag == Some("--no-jit") {
+            assert_eq!(events, [0; 5]);
+        } else {
+            let [_, entered, _, _, completed] = events;
+            assert!(entered >= completed && completed > 0, "{flag:?} {events:?}");
+        }
+    }
+}
+
+/// Two frameless readers at the same PC depend on the parent's missing fields.
+#[test]
+fn prototype_writes_retire_both_leaf_readers() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (ok, output) = run_fixture(flag, "leaf_readers.lua");
+        assert!(ok, "{flag:?}");
+        assert_eq!(output, "99\t42\n", "{flag:?}");
+    }
+}
+
+#[test]
+fn operator_steps_resume_after_guest_conversion_and_throw() {
+    let cases = [
+        (
+            "operator_resume.js",
+            "25005000 4294967296 true\nstop/17 LR\n46 LRL 18\n",
+        ),
+        (
+            "operator_resume.lua",
+            "25005000\t4294967296\t0\nfalse\t8\t2\t18\n",
+        ),
+    ];
+    for (fixture, expected) in cases {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (ok, output) = run_fixture(flag, fixture);
+            assert!(ok, "{fixture} {flag:?}");
+            assert_eq!(output, expected, "{fixture} {flag:?}");
+        }
     }
 }

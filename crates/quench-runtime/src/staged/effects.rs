@@ -243,6 +243,8 @@ effect_table! {
     Self::CompareJump { comparison, .. } => {
         if comparison.runs_guest_code() { Effects::ANY } else { Effects::CONTROL }
     },
+    // A counted loop reads and writes its window and may leave to the VM, which raises Lua's errors.
+    Self::CountedLoop { .. } => Effects::ANY,
     Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => Effects::THROWS,
     Self::Safepoint { .. } => Effects::COLLECTS,
     Self::Call(operation) => operation.effects(),

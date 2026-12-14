@@ -80,6 +80,7 @@ impl Vm {
     pub(super) fn drain_coroutine_frames(&mut self, base_frame: usize) {
         while self.frames.len() > base_frame {
             let frame = self.frames.pop().expect("frame above base_frame");
+            self.leave_region(frame.region_base);
             self.finish_frame_scopes(&frame);
             self.pool_frame(frame);
         }

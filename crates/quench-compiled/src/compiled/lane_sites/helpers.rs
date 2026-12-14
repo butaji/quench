@@ -9,7 +9,7 @@ pub(super) fn name_load_reads(
     unit: &lane_unit::Unit,
     stored: &[Option<GlobalRead>],
 ) -> Vec<(usize, GlobalRead)> {
-    let immutable = quench_runtime::vm::builtins::immutable_globals();
+    let immutable = &quench_runtime::vm::builtins::IMMUTABLE_GLOBALS;
     vm.global_name_loads(program, function, unit)
         .into_iter()
         .map(|(pc, atom, site)| {

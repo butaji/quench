@@ -27,7 +27,7 @@ impl Vm {
         if next_meta.is_some()
             && self
                 .object_data(target)
-                .is_some_and(|data| data.was_used_as_prototype() && data.proto().is_null())
+                .is_some_and(|data| self.heap.object_was_used_as_prototype(target) && data.proto().is_null())
         {
             self.invalidate_after_prototype_change(target, false);
         }
@@ -106,7 +106,7 @@ impl Vm {
     fn descriptor_hooks(&mut self, descriptor: Value, keep: bool) -> DescriptorHooks {
         if let Some(hooks) = self
             .object_data(descriptor)
-            .and_then(Object::descriptor_hooks)
+            .and_then(|object| object.descriptor_hooks(self.heap.extras_arena()))
         {
             return hooks;
         }
@@ -116,9 +116,8 @@ impl Vm {
         };
         if keep && self.atom.meta_hooks.atoms.is_some() {
             self.heap
-                .object_mutation(descriptor)
-                .expect("descriptor checked as object")
-                .set_descriptor_hooks(hooks);
+                .set_object_descriptor_hooks(descriptor, hooks)
+                .expect("descriptor checked as object");
         }
         hooks
     }
@@ -176,7 +175,7 @@ impl Vm {
     fn adopt_prototype(&mut self, proto: Value) {
         if !self
             .object_data(proto)
-            .is_some_and(Object::was_used_as_prototype)
+            .is_some_and(|object| object.was_used_as_prototype(self.heap.extras_arena()))
         {
             self.purge_undefined_named_properties(proto);
             self.mark_prototype_shape_atoms(proto);
@@ -239,7 +238,7 @@ impl Vm {
         let retain_nil = !self.atom.meta_hooks.index_mutated
             && self
                 .object_data(target)
-                .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
+                .is_some_and(|d| !self.heap.object_was_used_as_prototype(target) && !d.proto().is_null());
         if retain_nil
             && !undefined
                 .iter()

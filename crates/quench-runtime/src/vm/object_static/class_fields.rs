@@ -26,11 +26,11 @@ impl Vm {
     /// exotic objects, and recording one clears every field cache.
     pub(in crate::vm) fn class_field_define_target(&self, target: Value) -> Option<u32> {
         let object = self.heap.ordinary_object(target)?;
-        (object.is_extensible()
-            && !object.is_arguments_object()
-            && object.boxed_primitive().is_none()
-            && object.stack_data().is_none()
-            && !object.has_error_data())
+        (object.is_extensible(self.heap.extras_arena())
+            && !object.is_arguments_object(self.heap.extras_arena())
+            && self.heap.object_boxed_primitive(target).is_none()
+            && self.heap.object_stack_data(target).is_none()
+            && !object.has_error_data(self.heap.extras_arena()))
         .then(|| object.shape())
     }
 

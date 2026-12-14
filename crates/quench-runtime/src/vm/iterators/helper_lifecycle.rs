@@ -20,17 +20,13 @@ impl Vm {
         let prototype = prototypes
             .map(|prototypes| prototypes.helper)
             .unwrap_or(self.proto.iterator_helper);
-        let iterator = self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(prototype),
+        let helper = self.heap.alloc_iterator_helper(helper);
+        let iterator = self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(prototype),
             source,
-            kind,
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt {
-                helper: Some(Box::new(helper)),
-                ..Default::default()
-            },
-        });
+            kind.code(),
+            crate::heap::IteratorExt::with_helper(helper),
+        ));
         Ok(iterator)
     }
 
@@ -40,7 +36,7 @@ impl Vm {
         iterator: Value,
     ) -> Result<Value, JsError> {
         match self.heap.iterator(iterator) {
-            Some(IteratorRecord { ext, .. }) if ext.next_method.is_none() => {
+            Some(record) if record.ext.next_method().is_none() => {
                 self.iterator_get_direct(p, iterator)
             }
             _ => Ok(iterator),
@@ -54,13 +50,11 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let (source, state, running, done) = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source, done, ext, ..
-            }) if let Some(helper) = &ext.helper => (
-                *source, // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): read one enum {Plain, Helper(phase, helper), Done} and step the helper in place; this clone per step goes.
-                helper.as_ref().clone(),
-                ext.helper_phase == HelperPhase::Running,
-                *done,
+            Some(record) if let Some(helper) = self.heap.iterator_helper(iterator) => (
+                record.source, // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): read one enum {Plain, Helper(phase, helper), Done} and step the helper in place; this clone per step goes.
+                helper.clone(),
+                record.ext.helper_phase() == HelperPhase::Running,
+                record.is_done(),
             ),
             _ => return Err(self.type_error(p, "iterator helper receiver is invalid".into())),
         };
@@ -155,8 +149,8 @@ impl Vm {
     }
 
     pub(super) fn set_helper_phase(&mut self, iterator: Value, phase: HelperPhase) {
-        if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(iterator) {
-            ext.helper_phase = phase;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.ext.set_helper_phase(phase);
         }
     }
 
@@ -166,14 +160,12 @@ impl Vm {
         iterator: Value,
     ) -> Result<Value, JsError> {
         let (done, running, started, active) = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source, done, ext, ..
-            }) if let Some(helper) = &ext.helper => {
-                let active = helper_open_iterators(helper.as_ref(), *source); // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): match the single enum {Plain, Helper(phase, helper), Done} and write the phase once; the double write here goes.
+            Some(record) if let Some(helper) = self.heap.iterator_helper(iterator) => {
+                let active = helper_open_iterators(helper, record.source); // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): match the single enum {Plain, Helper(phase, helper), Done} and write the phase once; the double write here goes.
                 (
-                    *done,
-                    ext.helper_phase == HelperPhase::Running,
-                    ext.helper_phase != HelperPhase::Fresh,
+                    record.is_done(),
+                    record.ext.helper_phase() == HelperPhase::Running,
+                    record.ext.helper_phase() != HelperPhase::Fresh,
                     active,
                 )
             }
@@ -205,16 +197,12 @@ impl Vm {
         source: Value,
         args: &[Value],
     ) -> Result<Option<Value>, JsError> {
-        if let Some(IteratorRecord {
-            source: iterator,
-            kind: IteratorKind::Protocol,
-            done: false,
-            ext,
-            ..
-        }) = self.heap.iterator(source)
-            && let Some(next) = ext.next_method
+        if let Some(record) = self.heap.iterator(source)
+            && record.kind() == IteratorKind::Protocol
+            && !record.is_done()
+            && let Some(next) = record.ext.next_method()
         {
-            return self.iterator_step_with_method(p, *iterator, next, args);
+            return self.iterator_step_with_method(p, record.source, next, args);
         }
         let next_atom = self.atom.runtime.next;
         self.with_call_roots([source], |vm| {
@@ -251,16 +239,14 @@ impl Vm {
     }
 
     pub(super) fn mark_iterator_done(&mut self, iterator: Value) {
-        if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
         }
     }
 
     pub(super) fn update_iterator_helper(&mut self, iterator: Value, state: IteratorHelper) {
-        if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(iterator)
-            && let Some(helper) = &mut ext.helper
-        {
-            **helper = state;
+        if let Some(helper) = self.heap.iterator_helper_mut(iterator) {
+            *helper = state;
         }
     }
 }

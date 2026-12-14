@@ -8,10 +8,14 @@ impl Object {
     /// and an object without extras that is no array has none yet (the shared empty backing).
     /// `array` is `is_array()`, a constant where the caller's type knows it (`ArrayObject`).
     #[inline(always)]
-    pub(crate) fn elements_where(&self, array: bool) -> &super::ArrayElements {
+    pub(crate) fn elements_where<'a>(
+        &'a self,
+        array: bool,
+        extras: &'a impl ExtrasRead,
+    ) -> &'a super::ArrayElements {
         debug_assert!(!(array && self.is_inline_array_elements()));
-        match self.extras() {
-            Some(extras) => &extras.elements,
+        match self.extras(extras) {
+            Some(record) => super::ArrayElements::from_record(&record.elements),
             // SAFETY: without extras, an array's payload word is the backing it owns.
             None if array => unsafe {
                 super::ArrayElements::from_raw_ref(std::ptr::addr_of!(self.payload))
@@ -23,16 +27,22 @@ impl Object {
     /// `elements_where` for a change: an object that is no array takes extras first, which
     /// then own its backing.
     #[inline(always)]
-    pub(crate) fn elements_raw_mut_where(&mut self, array: bool) -> &mut super::ArrayElements {
+    pub(crate) fn elements_raw_mut_where<'a>(
+        &'a mut self,
+        array: bool,
+        extras: &'a mut ExtrasArena,
+        arena: &mut ElementArena,
+    ) -> &'a mut super::ArrayElements {
         if !array {
-            return &mut self.extras_mut().head.elements;
+            return super::ArrayElements::from_record_mut(
+                &mut self.extras_mut(extras, arena).elements,
+            );
         }
         if self.is_inline_array_elements() {
-            self.materialize_inline_array_elements();
+            self.materialize_inline_array_elements(arena);
         }
-        match self.extras_pointer() {
-            // SAFETY: owned by this object, and `&mut self` makes the borrow unique.
-            Some(extras) => unsafe { &mut (*extras).head.elements },
+        match self.extras_mut_existing(extras) {
+            Some(record) => super::ArrayElements::from_record_mut(&mut record.elements),
             // SAFETY: as in `elements_where`, with `&mut self` making the borrow unique.
             None => unsafe {
                 super::ArrayElements::from_raw_mut(std::ptr::addr_of_mut!(self.payload))
@@ -42,67 +52,77 @@ impl Object {
 
     /// The indexed store of any object (`elements_where`).
     #[inline(always)]
-    pub fn elements(&self) -> &super::ArrayElements {
-        self.elements_where(self.is_array())
+    pub fn elements<'a>(&'a self, extras: &'a impl ExtrasRead) -> &'a super::ArrayElements {
+        self.elements_where(self.is_array(), extras)
     }
 
     /// The indexed store for any change, its backing's included: what `announce_shrinking`
     /// retires goes first.
     #[inline(always)]
-    pub fn elements_mut(&mut self) -> &mut super::ArrayElements {
-        self.announce_shrinking();
-        self.elements_raw_mut_where(self.is_array())
+    pub fn elements_mut<'a>(
+        &'a mut self,
+        extras: &'a mut ExtrasArena,
+        arena: &mut ElementArena,
+    ) -> &'a mut super::ArrayElements {
+        self.announce_shrinking(extras);
+        let array = self.is_array();
+        self.elements_raw_mut_where(array, extras, arena)
     }
 
     /// What a change to an object's elements that a proof may not bound retires: the proofs
     /// that read a prototype's elements, and the running lane's array storage proofs. A change
     /// the staged `array_pop` makes in place announces itself here, as `elements_mut` does.
     #[inline(always)]
-    pub(crate) fn announce_shrinking(&self) {
+    pub(crate) fn announce_shrinking(&self, extras: &impl ExtrasRead) {
         // A prototype's elements answer index reads of the objects it is the prototype of.
-        self.note_prototype_elements_change();
+        self.note_prototype_elements_change(extras);
         super::array_proofs::retire_array_storage_proofs();
     }
 
     /// Whether its indexed store holds any index key: a dense element or hole, a sparse part or
     /// an index-keyed descriptor. Its shape then lists only its other keys.
     #[inline(always)]
-    pub(crate) fn holds_index_keys(&self) -> bool {
-        self.element_len_where(self.is_array()) != 0
-            || self.sparse().is_some()
-            || self.has_indexed_descriptors()
+    pub(crate) fn holds_index_keys(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> bool {
+        self.element_len_where(self.is_array(), extras, arena) != 0
+            || self.sparse(extras).is_some()
+            || self.has_indexed_descriptors(extras)
     }
 
     /// Whether its index keys are its indexed store's (`elements`, `sparse`): every object but a
     /// String wrapper, a module namespace and a deferred one, whose indices are their own.
     #[inline(always)]
-    pub(crate) fn owns_indexed_store(&self) -> bool {
-        self.boxed_primitive().is_none()
-            && !self.is_module_namespace()
-            && self.deferred_module().is_none()
+    pub(crate) fn owns_indexed_store(&self, extras: &ExtrasArena) -> bool {
+        self.boxed_primitive(extras).is_none()
+            && !self.is_module_namespace(extras)
+            && self.deferred_module(extras).is_none()
     }
 
     /// The index keys an object's dense elements leave out, where it has any.
     #[inline(always)]
-    pub(crate) fn sparse(&self) -> Option<&crate::heap::SparseElements> {
-        self.extras()?.rare()?.sparse.as_deref()
+    pub(crate) fn sparse<'a>(
+        &'a self,
+        extras: &'a impl ExtrasRead,
+    ) -> Option<&'a crate::heap::SparseElements> {
+        self.rare(extras)?.sparse.as_deref()
     }
 
     /// `sparse` for a change, made present.
-    pub(crate) fn sparse_mut(&mut self) -> &mut crate::heap::SparseElements {
-        self.extras_mut()
-            .rare_mut()
+    pub(crate) fn sparse_mut<'a>(
+        &'a mut self,
+        extras: &'a mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) -> &'a mut crate::heap::SparseElements {
+        self.rare_mut(extras, elements)
             .sparse
             .get_or_insert_with(Box::default)
     }
 
     /// Takes the sparse part away, leaving the object none.
-    pub(crate) fn take_sparse(&mut self) -> Option<crate::heap::SparseElements> {
-        let sparse = self
-            .extras_mut_existing()?
-            .rare_mut_existing()?
-            .sparse
-            .take()?;
+    pub(crate) fn take_sparse(
+        &mut self,
+        extras: &mut ExtrasArena,
+    ) -> Option<crate::heap::SparseElements> {
+        let sparse = self.rare_existing_mut(extras)?.sparse.take()?;
         Some(*sparse)
     }
 
@@ -114,21 +134,23 @@ impl Object {
         array: bool,
         index: usize,
         value: Value,
+        extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> bool {
         if array && self.is_inline_array_elements() {
             if self.try_store_inline_element(index, value) {
-                self.note_prototype_elements_change();
+                self.note_prototype_elements_change(extras);
                 return true;
             }
             return false;
         }
         if !self
-            .elements_raw_mut_where(array)
-            .replace_in_place(index, value)
+            .elements_raw_mut_where(array, extras, arena)
+            .replace_in_place(arena, index, value)
         {
             return false;
         }
-        self.note_prototype_elements_change();
+        self.note_prototype_elements_change(extras);
         true
     }
 }

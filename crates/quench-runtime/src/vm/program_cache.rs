@@ -273,11 +273,11 @@ impl Vm {
     /// every pointer into it. The ones the VM keeps re-derive here, once, so no reader checks
     /// them: the active program's (`active_field_entries`), the lane frame's payload word
     /// generated code reads (`rebind_lane_field_entries`), and the epoch a run that kept one
-    /// across a program install compares (`run_nested_lane_method`).
+    /// across a program install compares (`run_lane_method`).
     pub(in crate::vm) fn field_caches_moved(&mut self) {
         self.cache_epochs.bump_field_entries();
         self.refresh_active_field_entries();
-        self.rebind_lane_field_entries();
+        layer_hooks::rebind_lane_field_entries(self);
     }
 
     /// Constant `index` of the active program.

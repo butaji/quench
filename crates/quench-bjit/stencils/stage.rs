@@ -5,16 +5,17 @@
 //! `UNSUPPORTED_*` symbol, which `build.rs` rejects, so a row cannot silently use one.
 
 use crate::layout::{
-    JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
+    JS_STEP_ELEMENT_RUN_BASE, JS_STEP_ENVIRONMENT_RUN_BASE,
+    JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
     JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
     JS_STEP_STORE_WATCH, JS_STEP_STORES_SPECIALIZED, LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
 };
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
-use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I32, hole};
+use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
 // Statics, not functions: an operation with no stencil form reads one, so its relocation fails the
 // build as a call's would, but the path holds no call, which would keep LLVM from unrolling a loop
@@ -22,6 +23,7 @@ use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I3
 unsafe extern "C" {
     static UNSUPPORTED_assumption: u8;
     static UNSUPPORTED_shape_in: u8;
+    static UNSUPPORTED_dispatch: u8;
     static UNSUPPORTED_site: u8;
 }
 
@@ -35,25 +37,43 @@ macro_rules! unsupported {
 }
 
 /// The stencil stage; `sites` is the number of the next value hole a `site` call names,
-/// `values` the property arena's value base a row that reads object storage was given (else the
-/// arena is found through `payload`), and `payload` the activation's dispatch payload
+/// and `payload` the activation's dispatch payload
 /// (`JsStepDispatch`), which the process tables (`table`) and the barrier words (`store_gate`)
-/// are read through; zero for a row that addresses none.
+/// are read through. A row that needs neither carries no dispatch.
+/// The stage of a row's staged step, bound to the dispatch payload of the row's activation (`payload`),
+/// through which the step's arena reads go.
+#[inline(always)]
+pub(crate) fn bound_stage(s: &S, first: u8) -> StencilStage {
+    let mut stage = StencilStage::from_hole(first);
+    stage.bind_dispatch(payload(s));
+    stage
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct StencilStage {
     sites: u8,
-    values: u64,
-    payload: u64,
+    payload: Option<u64>,
 }
 
 impl StencilStage {
+    /// Bind the dispatch that supplied the record table, including the arenas it indexes.
+    #[inline(always)]
+    pub(crate) fn bind_dispatch(&mut self, payload: usize) {
+        self.payload = Some(payload as u64);
+    }
+
+    /// Binding is static for a stencil. An unbound table read must fail at build time.
+    #[inline(always)]
+    fn dispatch(&self) -> u64 {
+        self.payload.unwrap_or_else(|| unsupported!(UNSUPPORTED_dispatch))
+    }
+
     /// A stage whose first `site` is hole `first`.
     #[inline(always)]
     pub(crate) fn from_hole(first: u8) -> Self {
         Self {
             sites: first,
-            values: 0,
-            payload: 0,
+            payload: None,
         }
     }
 
@@ -62,30 +82,10 @@ impl StencilStage {
     pub(crate) fn with_payload(first: u8, payload: u64) -> Self {
         Self {
             sites: first,
-            values: 0,
-            payload,
+            payload: Some(payload),
         }
     }
 
-    /// As `from_hole`, with the property arena's value base (`Table::PropertyValues`).
-    #[inline(always)]
-    pub(crate) fn with_values(first: u8, values: u64) -> Self {
-        Self {
-            sites: first,
-            values,
-            payload: 0,
-        }
-    }
-
-    /// As `with_values`, for a row that stores through the dispatch payload at `payload`.
-    #[inline(always)]
-    pub(crate) fn storing(first: u8, values: u64, payload: usize) -> Self {
-        Self {
-            sites: first,
-            values,
-            payload: payload as u64,
-        }
-    }
 
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
     #[inline(always)]
@@ -107,8 +107,7 @@ impl StencilStage {
     pub(crate) fn new(_property_values: *const crate::Value) -> Self {
         Self {
             sites: 0,
-            values: 0,
-            payload: 0,
+            payload: None,
         }
     }
 }
@@ -134,6 +133,19 @@ pub(crate) fn stage_site(stage: &mut StencilStage) -> u64 {
 }
 
 crate::projection!(StencilStage => StencilStage);
+
+/// The stencil stage never rewrites a record: a requicken leaves through its miss edge (`Miss = ()`), and the
+/// interpreter switches the record when it runs the row after the exit.
+impl crate::staged::requicken_trait::Requicken for StencilStage {
+    type Record = ();
+    type Row = ();
+    type Rule = ();
+
+    #[inline(always)]
+    fn requicken(&mut self, _record: (), _to: (), _rule: (), _miss: ()) -> Option<()> {
+        None
+    }
+}
 
 impl Machine for StencilStage {
     type Word = u64;
@@ -242,7 +254,7 @@ impl Stage for StencilStage {
                 count: JS_STEP_FUNCTION_MARK_BLOCK_COUNT,
             },
         };
-        let payload = self.payload;
+        let payload = self.dispatch();
         store_unlogged(
             self,
             payload,
@@ -266,7 +278,7 @@ impl Stage for StencilStage {
                 count: JS_STEP_FUNCTION_MARK_BLOCK_COUNT,
             },
         };
-        let payload = self.payload;
+        let payload = self.dispatch();
         held_unlogged(
             self,
             payload,
@@ -282,11 +294,11 @@ impl Stage for StencilStage {
     fn immediate_store_open(&mut self) -> bool {
         // A row given no payload has no gate word to read; its immediate stores stay open, as they
         // were before counts were read (each counted store row is given the payload).
-        if self.payload == 0 {
+        let Some(payload) = self.payload else {
             return true;
-        }
+        };
         // SAFETY: a payload word at a layout offset; a row that stores was given the live payload.
-        let watch = unsafe { ((self.payload as usize + JS_STEP_STORE_WATCH) as *const u64).read() };
+        let watch = unsafe { ((payload as usize + JS_STEP_STORE_WATCH) as *const u64).read() };
         watch & crate::layout::STORE_WATCH_COUNTS == 0
     }
     #[inline(always)]
@@ -327,14 +339,13 @@ impl Stage for StencilStage {
         None
     }
     #[inline(always)]
-    fn table(&mut self, table: Table) -> u64 {
+    fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             // The arena's header is the allocator's own, whose base native code reads each time.
-            Table::PropertyValues if self.values != 0 => self.values,
             Table::PropertyValues => {
                 let header = self.load_u64(
                     Region::Dispatch.mutable(),
-                    self.payload,
+                    self.dispatch(),
                     JS_STEP_PROPERTY_BUFFER as i32,
                 );
                 self.load_u64(
@@ -343,6 +354,23 @@ impl Stage for StencilStage {
                     PROPERTY_BUFFER_BASE as i32,
                 )
             }
+            Table::ExtrasRecords => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_EXTRAS_RECORD_BASE as i32,
+            ),
+            // The element arena's base, which the dispatch head holds beside the extras base.
+            Table::ElementRuns => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_ELEMENT_RUN_BASE as i32,
+            ),
+            // The environment arena's base, which the dispatch head holds beside the element base.
+            Table::EnvironmentRuns => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_ENVIRONMENT_RUN_BASE as i32,
+            ),
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,
         }

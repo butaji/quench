@@ -187,7 +187,7 @@ impl Vm {
     /// Reports whether an object admits a cached property add transition under current hook state.
     #[inline(always)]
     pub(in crate::vm) fn object_admits_cached_add(&self, data: &Object) -> bool {
-        data.admits_cached_add() && !(self.meta_newindex_installed() && self.has_metatable(data))
+        data.admits_cached_add(&self.heap.extras_arena) && !(self.meta_newindex_installed() && self.has_metatable(data))
     }
 
     #[inline(always)]
@@ -240,9 +240,8 @@ impl Vm {
             return;
         };
         self.heap
-            .object_mutation(object)
-            .expect("descriptor checked as object")
-            .drop_descriptor_hooks();
+            .drop_object_descriptor_hooks(object)
+            .expect("descriptor checked as object");
         if hook == MetaHook::Index {
             self.note_primitive_meta_index_write(object);
             self.record_meta_index_mutation();
@@ -372,7 +371,7 @@ impl Vm {
         let Some(data) = self.object_data(receiver) else {
             return true;
         };
-        data.was_used_as_prototype()
+        self.heap.object_was_used_as_prototype(receiver)
             || (self.has_metatable(data)
                 && (data.proto().is_null()
                     || (self.is_prototype_atom(atom)

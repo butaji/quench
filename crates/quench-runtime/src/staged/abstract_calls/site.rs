@@ -1,8 +1,25 @@
 //! Bind a call site once, before its arguments and effects are specialized.
-use super::{Abstract, AbstractFrame, Call, Invocation, Slot};
+use super::{Abstract, AbstractFrame, Call, Effect, Invocation, Made, Passed, Register, Slot};
+use crate::staged::program_set::ProgramSet;
 use crate::staged::{Callee, Receiver, abstract_objects::undefined};
 
 impl Call {
+    /// The fresh view a construction of a typed-array view constructor makes, its caller's file decoding
+    /// its constants (`ProgramSet::context`).
+    pub(super) fn view(
+        &self,
+        stage: &mut Abstract,
+        set: &ProgramSet<'_>,
+        site: &Invocation,
+        array: Option<Register>,
+        passed: &Passed,
+    ) -> Option<(Effect, Slot)> {
+        if self.this.is_some() || array.is_some() || site.forwards {
+            return None;
+        }
+        stage.new_view(set.context(self.caller), self.at, self.callee, &passed.listed)
+    }
+
     /// A native can invoke the callback repeatedly at one bytecode PC.
     pub(super) fn callback(self, callee: Slot, this: Slot) -> Self {
         Self {
@@ -63,4 +80,27 @@ fn receiver_slot(stage: &mut Abstract, frame: &AbstractFrame, receiver: Receiver
         Receiver::Undefined => undefined(),
         _ => Slot::ANY,
     }
+}
+
+pub(super) fn constructed_effect(
+    stage: &Abstract,
+    site: &Invocation,
+    array: Option<Register>,
+    effect: Effect,
+    result: Slot,
+) -> Effect {
+    if site.receiver == Receiver::Allocated && !site.forwards && array.is_none()
+        && site.arguments.count() == 0 && stage.dates(result)
+        && matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Time))
+    {
+        return Effect::TimeRecord(result);
+    }
+    // An array a construction makes with a dense length is one fresh site, its elements held at it.
+    if matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Elements))
+        && let &[made] = stage.sites(result.value)
+        && stage.dense_at(made).is_some()
+    {
+        return Effect::Allocated(made);
+    }
+    effect
 }

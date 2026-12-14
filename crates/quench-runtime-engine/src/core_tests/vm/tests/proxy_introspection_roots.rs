@@ -115,8 +115,7 @@ fn call_operands(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
     vm.heap
-        .array_elements(operands)
-        .map(|elements| elements.to_vec())
+        .array_values(operands)
         .expect("operands")
 }
 

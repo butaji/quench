@@ -64,7 +64,7 @@ impl Vm {
         };
         Ok(self
             .heap
-            .alloc_symbol(crate::heap::SymbolData::public(description)))
+            .alloc_symbol(description))
     }
 
     pub(super) fn call_symbol_value_native(
@@ -77,7 +77,7 @@ impl Vm {
             Native::SymbolToString => {
                 let value =
                     self.symbol_receiver(p, this, "Symbol method receiver is not a symbol")?;
-                let Some(description) = self.heap.symbol_data(value) else {
+                let Some(description) = self.heap.symbol_description(value) else {
                     unreachable!("symbol value was checked above")
                 };
                 let text = format!("Symbol({})", description.as_deref().unwrap_or(""));
@@ -118,14 +118,9 @@ impl Vm {
 
     /// `Symbol.prototype.description` of the validated `symbol`: its text, or undefined.
     fn symbol_description_value(&mut self, symbol: Value) -> Result<Value, JsError> {
-        match self.heap.symbol_data(symbol) {
-            Some(crate::heap::SymbolData {
-                description: Some(description),
-                ..
-            }) => Ok(self.heap.alloc_string(JsString::from_text(description))),
-            Some(crate::heap::SymbolData {
-                description: None, ..
-            }) => Ok(Value::UNDEFINED),
+        match self.heap.symbol_description(symbol) {
+            Some(Some(description)) => Ok(self.heap.alloc_string(JsString::from_text(&description))),
+            Some(None) => Ok(Value::UNDEFINED),
             _ => unreachable!("symbol receiver was validated"),
         }
     }
@@ -144,7 +139,7 @@ impl Vm {
                 }
                 let value = self
                     .heap
-                    .alloc_symbol(crate::heap::SymbolData::public(Some(key.clone())));
+                    .alloc_symbol(Some(key.clone()));
                 self.atom.symbol_registry.insert(key, value);
                 Ok(value)
             }

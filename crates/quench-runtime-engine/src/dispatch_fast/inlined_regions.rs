@@ -31,7 +31,6 @@ pub(super) fn region_left_in_lane(
 pub(super) fn inlined_continuation_in_lane(
     cx: *mut LaneContext,
     r: Registers,
-    site: &LoopSite,
     (region, code): (
         &crate::compiled::LoopRegion,
         &crate::compiled::CompiledOsrRegion,
@@ -41,13 +40,6 @@ pub(super) fn inlined_continuation_in_lane(
     if region.inlining.is_some() {
         return LoopContinuation::Inlined { frame, pc };
     }
-    // The exit is feedback as a top-level one is: the callee's instruction widens in the next plan, and is counted.
-    let call = code.calls.inlined[frame];
-    site.tier.borrow_mut().left_at(
-        site.tiers,
-        crate::compiled::base_region::inlined_exit_key(call.call, pc),
-        false,
-    );
     // SAFETY: the context's records are the activation's, which the region ran on.
     let base = unsafe { (*cx).base };
     let (registers, resume, carried) =
@@ -101,7 +93,7 @@ fn captures_in_lane(
             // SAFETY: the context's dense slots remain live until the next collection.
             // A cache miss follows the same non-effectful lookup as LoadCapture.
             let stored = unsafe {
-                quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot)
+                quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot)
             };
             stored
                 .or_else(|| capture_read_value(cx, 0, slot))
@@ -362,7 +354,7 @@ pub(super) fn inlined_target_in_lane(
     (target.function == frame.function
         && target.entry.activates()
         && target.program() == unsafe { (*cx).program }
-        && unsafe { (*cx).script_calls }
+        && unsafe { hosts_script_calls_in_lane(cx) }
         && activation_room_in_lane(vm, target)
         && call_this_in_lane(vm, target, receiver).is_some_and(|bound| {
             bound == receiver

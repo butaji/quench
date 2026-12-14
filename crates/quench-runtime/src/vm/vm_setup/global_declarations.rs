@@ -86,7 +86,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         if self
             .object_data(self.realm.globals)
-            .is_some_and(|object| !object.is_extensible())
+            .is_some_and(|object| !object.is_extensible(self.heap.extras_arena()))
         {
             return Err(self.type_error(program, "cannot declare global function".into()));
         }
@@ -137,7 +137,7 @@ impl Vm {
             }
             if self
                 .object_data(self.realm.globals)
-                .is_some_and(|object| !object.is_extensible())
+                .is_some_and(|object| !object.is_extensible(self.heap.extras_arena()))
             {
                 return Err(self.type_error(program, "cannot declare global var".into()));
             }

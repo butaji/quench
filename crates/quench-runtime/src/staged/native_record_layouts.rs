@@ -13,7 +13,10 @@ use super::object_encoding::{
     RecordBlock,
     START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS, WASM_GC_RECORD_CAPACITY,
 };
-use super::object_extras::ObjectExtrasWords;
+use super::object_extras::{
+    RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
+};
 
 /// The native reader's view of an ordinary object record and its out-of-line property words.
 ///
@@ -32,6 +35,8 @@ pub struct NativeObjectLayout {
     pub meta_offset: usize,
     pub auxiliary_offset: usize,
     pub payload_offset: usize,
+    /// The extras record's size, which the extras arena indexes by (`staged::object_extras`).
+    pub extras_record_size: usize,
     pub extras_arena_start_offset: usize,
     pub extras_element_facts_offset: usize,
     /// The auxiliary bit of exotic property access (`object_encoding::EXOTIC_ACCESS`).
@@ -78,12 +83,13 @@ pub const NATIVE_OBJECT_LAYOUT: NativeObjectLayout = NativeObjectLayout {
     meta_offset: META_OFFSET,
     auxiliary_offset: 0,
     payload_offset: core::mem::offset_of!(super::record_heads::ObjectHead, payload),
-    extras_arena_start_offset: core::mem::offset_of!(ObjectExtrasWords, arena_start),
-    extras_element_facts_offset: core::mem::offset_of!(ObjectExtrasWords, element_facts),
+    extras_record_size: RECORD_SIZE,
+    extras_arena_start_offset: RECORD_ARENA_START_OFFSET,
+    extras_element_facts_offset: RECORD_ELEMENT_FACTS_OFFSET,
     exotic_access_mask: EXOTIC_ACCESS,
     replace_blocking_facts: INDEXED_DESCRIPTORS_FACT | PROTOTYPE_FACT,
     observed_values_fact: OBSERVED_VALUES_FACT,
-    extras_inline_values_offset: core::mem::offset_of!(ObjectExtrasWords, inline_properties),
+    extras_inline_values_offset: RECORD_INLINE_PROPERTIES_OFFSET,
     inline_storage_mask: OBJECT_INLINE_STORAGE,
     array_mask: OBJECT_ARRAY,
     storage_start_mask: START_MASK,
@@ -118,10 +124,10 @@ pub struct NativeFunctionLayout {
 }
 
 /// The function record as the stencils see it: the runtime's `FunctionRecord` with words of the same size and
-/// alignment in its fields (`Object` is an `ObjectHead`; `FunctionKind` is 12 bytes, align 4; `Value` a `u64`).
+/// alignment in its fields (`Object` is an `ObjectHead`; `KindWords` is 12 bytes, align 4; `Value` a `u64`).
 /// `base_rows` checks each against the runtime type.
 pub(crate) type FunctionRecordWords =
-    super::record_heads::FunctionRecord<super::record_heads::ObjectHead, [u32; 3], u64>;
+    super::record_heads::FunctionRecord<super::record_heads::ObjectHead, super::record_heads::KindWords, u64>;
 
 pub const NATIVE_FUNCTION_LAYOUT: NativeFunctionLayout = NativeFunctionLayout {
     record_size: size_of::<FunctionRecordWords>(),
@@ -142,18 +148,13 @@ pub struct NativeArrayLayout {
     pub record_capacity: usize,
     pub record_size: usize,
     pub record_align: usize,
-    /// Where an array record keeps its backing's header pointer without extras: its
-    /// object's payload word. With extras, that word points at them (`NATIVE_OBJECT_LAYOUT`'s
-    /// extras tag), and they keep the pointer at `extras_elements_offset`.
+    /// Where an array record keeps its backing's element run id without extras: its object's
+    /// payload word. With extras, that word points at them (`NATIVE_OBJECT_LAYOUT`'s extras tag),
+    /// and they keep the run id at `extras_elements_offset`. The run's header is
+    /// `staged::element_run_layout`.
     pub elements_offset: usize,
     pub extras_elements_offset: usize,
-    pub elements_header_offset: usize,
-    pub header_length_offset: usize,
-    pub header_values_offset: usize,
-    /// The backing's owner count, one where no other array shares it.
-    pub header_owners_offset: usize,
-    /// The backing's capacity word: the values it has room for, under `capacity_mask`.
-    pub header_capacity_offset: usize,
+    /// The capacity word's flags are cleared by this mask: the values the backing has room for.
     pub capacity_mask: u32,
     /// The record's object part, whose meta and payload words `NATIVE_OBJECT_LAYOUT` names.
     pub object_offset: usize,
@@ -169,12 +170,7 @@ pub const NATIVE_ARRAY_LAYOUT: NativeArrayLayout = NativeArrayLayout {
     record_size: size_of::<super::record_heads::ObjectHead>(),
     record_align: align_of::<super::record_heads::ObjectHead>(),
     elements_offset: core::mem::offset_of!(super::record_heads::ObjectHead, payload),
-    extras_elements_offset: core::mem::offset_of!(ObjectExtrasWords, elements),
-    elements_header_offset: 0,
-    header_length_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len),
-    header_values_offset: size_of::<super::record_heads::ArrayHeaderHead>(),
-    header_owners_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, owners),
-    header_capacity_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, capacity),
+    extras_elements_offset: RECORD_ELEMENTS_OFFSET,
     capacity_mask: HEADER_CAPACITY_MASK,
     object_offset: 0,
     frozen_mask: VALUE_VEC_FROZEN,
@@ -241,15 +237,17 @@ pub(crate) const LOOP_ENTRY_ARRAY_COUNT_AT: u64 = size_of::<u64>() as u64;
 /// The runtime's `TypedArrayKind` (`heap/cell/typed_array_catalog.rs`, mounted once for both builds).
 pub(crate) use super::typed_array_catalog::TypedArrayKind;
 
-/// Layout facts for code generators reading a dense environment-slot storage
-/// (`EnvironmentSlots::dense`, `dense_plain`): the storage word holds a pointer to the slice
-/// header; the header's top bit marks a sparse storage and the rest is the length; the
-/// slots follow the header, one `Value` word each.
+/// Layout facts for code generators reading a dense environment storage
+/// (`EnvironmentRuns::dense_values`, `dense_plain`): the storage word is the run's header address, whose
+/// `len` word is the slot count and whose `flags` word's sparse bit marks a sparse run; the slots follow
+/// the header, one `Value` word each (`environment_run_layout`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeEnvironmentLayout {
-    /// Offset in the storage word of the header pointer.
-    pub header_pointer_offset: i32,
-    /// Header bit set on a sparse storage; the length is the other bits.
+    /// Offset of the header's `len` word, the slot count.
+    pub len_offset: i32,
+    /// Offset of the header's `flags` word.
+    pub flags_offset: i32,
+    /// The flags bit set on a sparse run.
     pub sparse_mark: u64,
     /// Offset from the header to the first slot.
     pub slots_offset: u64,
@@ -257,9 +255,10 @@ pub struct NativeEnvironmentLayout {
 }
 
 pub const NATIVE_ENVIRONMENT_LAYOUT: NativeEnvironmentLayout = NativeEnvironmentLayout {
-    header_pointer_offset: 0,
-    sparse_mark: super::encodings::MARK_BIT as u64,
-    slots_offset: size_of::<usize>() as u64,
+    len_offset: super::environment_run_layout::ENVIRONMENT_RUN_LEN_OFFSET as i32,
+    flags_offset: super::environment_run_layout::ENVIRONMENT_RUN_FLAGS_OFFSET as i32,
+    sparse_mark: super::environment_run_layout::ENVIRONMENT_RUN_SPARSE as u64,
+    slots_offset: super::environment_run_layout::ENVIRONMENT_RUN_HEADER_BYTES as u64,
     slot_size: size_of::<u64>() as u64,
 };
 

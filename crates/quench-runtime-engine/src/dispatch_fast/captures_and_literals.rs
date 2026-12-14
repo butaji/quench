@@ -91,11 +91,9 @@ pub(super) fn read_capture_value<const PLAIN: bool>(
     } else {
         // A frameless activation's function has no environment of its own.
         let (slots, root) = vm.walked_capture_slots(env, false, depth)?;
-        // SAFETY: as `Vm::walked_capture_slots`; no collection runs in the lane.
-        let slots = unsafe { &*slots };
         if depth == 0
             && root.is_none()
-            && let Some(dense) = slots.dense_storage()
+            && let Some(dense) = vm.heap_reads().dense_environment_storage(slots)
         {
             unsafe { (*cx).registers.set_capture(dense) };
         }
@@ -108,7 +106,7 @@ pub(super) fn read_capture_value<const PLAIN: bool>(
 }
 
 /// The running lane activation's dense capture slots, the view a lane body's reads take
-/// (`EnvironmentSlots::native_storage_view`), and whether they admit every direct store
+/// (`EnvironmentRuns::native_storage_view`), and whether they admit every direct store
 /// (`capture_stores`): a frame run finds them as its first store does (`admit_own_capture_stores`).
 /// Where `stores` (the caller stores a capture), a frame run whose reads found the slots
 /// untagged (`frame_capture_at_root`, which tags none: most runs store nothing) finds them
@@ -388,15 +386,11 @@ fn const_array_in_lane(
     array: WideInstruction,
 ) -> Option<()> {
     let start = array.constant_index();
-    let elements = vm.programs.const_array(
+    let array_value = vm.const_array_object(
         unsafe { (*cx).program },
         start,
         usize::from(array.element_count()),
     )?;
-    let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(
-        Vm::empty_object(vm.proto.array),
-        elements,
-    ));
     r.set(array.result_register(), array_value);
     Some(())
 }

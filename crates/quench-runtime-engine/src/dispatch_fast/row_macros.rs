@@ -162,30 +162,27 @@ macro_rules! returning_row_of {
 }
 
 /// The lane row of a returning constant-right `Binary` of arithmetic operator `$op` at leaf form
-/// `$leaf`, whose constant is an int32 where `$int32` (`returning_operator_row`): its RETURN parameter is
-/// `operator_return_code($op, $leaf)`, which its miss body (`returning_operator_miss_of`) completes.
+/// `$leaf`, whose constant is an int32 where `$int32` (`returning_operator_row`), each keyed by its canonical
+/// form (`operator_leaf_key`, `operator_int32_key`); its miss body (`returning_operator_miss_of`) completes.
 macro_rules! returning_operator_row_of {
     ($op:expr, $leaf:expr, $int32:expr) => {
         lane_row!(
             returning_operator_row::<
                 { quench_runtime::bytecode::BINARY_ROW as u16 },
                 { $op as u8 },
-                { $leaf },
-                { $int32 },
-                { operator_return_code($op as u8, $leaf) },
+                { operator_leaf_key($leaf) },
+                { operator_int32_key($op as u8, $int32) },
             >;
             quench_runtime::bytecode::BINARY_ROW as u16,
             $op as u8,
-            $leaf,
-            $int32,
-            operator_return_code($op as u8, $leaf)
+            operator_leaf_key($leaf),
+            operator_int32_key($op as u8, $int32)
         )
     };
 }
 
 /// The arithmetic operators the lane decides per operator (`returning_operator_miss`):
-/// `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with `all`, the array of every operator's
-/// `$pick!`.
+/// `$pick!(OPERATOR)` for the selected arithmetic operator, otherwise `None`.
 macro_rules! arithmetic_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::{
@@ -201,9 +198,6 @@ macro_rules! arithmetic_operators {
             BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR,
             BINARY_OP_INT64_XOR)
     }};
-    (all $pick:ident) => {
-        arithmetic_operators!(@with arithmetic_all ($pick))
-    };
     ($operator:expr, $pick:ident) => {
         arithmetic_operators!(@with arithmetic_match ($operator, $pick))
     };
@@ -211,7 +205,7 @@ macro_rules! arithmetic_operators {
 
 /// The relational operators a returning constant-right `Binary` decides per operator
 /// (`returning_operator_row`, its Number relation): `$pick!(OPERATOR)` of `$operator`'s, else
-/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is
+/// `None`. Their miss is
 /// `returning_relation_miss` (`returning_operator_miss_of`).
 macro_rules! relation_operators {
     (@with $form:ident ($($args:tt)*)) => {{
@@ -227,9 +221,6 @@ macro_rules! relation_operators {
         $form!($($args)*; EQUALITY, INEQUALITY, STRICT_EQUALITY, STRICT_INEQUALITY, LESS_THAN, LESS_EQUAL, GREATER_THAN,
             GREATER_EQUAL)
     }};
-    (all $pick:ident) => {
-        relation_operators!(@with arithmetic_all ($pick))
-    };
     ($operator:expr, $pick:ident) => {
         relation_operators!(@with arithmetic_match ($operator, $pick))
     };
@@ -241,13 +232,6 @@ macro_rules! arithmetic_match {
             $($op => Some($pick!($op)),)*
             _ => None,
         }
-    };
-}
-
-#[cfg(feature = "lane")]
-macro_rules! arithmetic_all {
-    ($pick:ident; $($op:ident),*) => {
-        [$($pick!($op)),*]
     };
 }
 

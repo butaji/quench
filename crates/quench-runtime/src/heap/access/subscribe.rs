@@ -43,7 +43,7 @@ impl Heap {
         for _ in 0..depth {
             self.mark_prototype(link);
             let object = self.object(link)?;
-            subjects.push(object.watched_subject()?);
+            subjects.push(object.watched_subject(&self.extras_arena)?);
             link = object.proto();
         }
         Some(subjects)

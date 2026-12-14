@@ -93,6 +93,9 @@ pub struct Body {
     pub number_guards: u64,
     /// Whether the activation reads its `this` (`RowEntries::uses_this`), so a direct call writes the receiver for it.
     pub uses_this: bool,
+    /// The feedback owners of the PCs whose operand feedback the body's plan read (`StableFacts::sites`), a gained
+    /// bit retiring it.
+    pub sites: Box<[u32]>,
 }
 
 impl Body {
@@ -107,6 +110,7 @@ impl Body {
             layouts: std::mem::take(&mut self.layouts),
             slots: std::mem::take(&mut self.slot_types),
             shapes: std::mem::take(&mut self.shapes),
+            sites: std::mem::take(&mut self.sites),
             ..Default::default()
         }
     }

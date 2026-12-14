@@ -5,8 +5,10 @@ mod cell_read;
 mod cell_write;
 mod environment;
 mod extras;
+pub(in crate::heap) use environment::{read_environment_scope, write_environment_scope};
+pub(in crate::heap) use extras::{read_rare_table, write_rare_table};
+pub(in crate::heap) use promise::{read_promise_rare, write_promise_rare};
 mod iterator;
-mod objects;
 mod promise;
 mod stack;
 mod suspension;
@@ -14,7 +16,6 @@ use super::*;
 use crate::snapshot::{
     Reader, Snap, SnapshotError, SnapshotResult, Writer, read_list, snap_struct, snapshot_enum,
 };
-use extras::{read_extras, write_extras};
 
 snapshot_enum!(proxy_kind: ProxyKind { Object, Callable, Constructor });
 macro_rules! typed_array_kind_snapshot {
@@ -23,19 +24,8 @@ macro_rules! typed_array_kind_snapshot {
     };
 }
 for_each_typed_array!(typed_array_kind_snapshot);
-snapshot_enum!(iterator_kind: IteratorKind {
-    Array, ArrayKeys, ArrayValues, ArrayEntries, String, MapKeys, MapValues, MapEntries, SetValues,
-    SetEntries, Protocol, RegExpStringMatchAll, IntlSegments, Map, Filter, Take, Drop, FlatMap, Concat,
-    Zip, Generator, AsyncFromSync, AsyncGenerator,
-});
-snapshot_enum!(helper_phase: HelperPhase { Fresh, Running, Idle });
 snapshot_enum!(prototype_lookup: PrototypeLookupState { Ordinary, Setup, Ready });
 snapshot_enum!(structured_serialization: StructuredSerialization { Ordinary, Forbidden, TransferRequired });
-snapshot_enum!(symbol_kind: SymbolKind { Public, HostPrivate });
-snapshot_enum!(promise_state: crate::heap::PromiseState { Pending, Fulfilled, Rejected });
-snapshot_enum!(promise_rejection: crate::heap::PromiseRejectionPhase {
-    Unobserved, Observed, AwaitingReport, Reporting, Reported, HandledReported, Handled,
-});
 snapshot_enum!(lexical_binding_kind: crate::bytecode::LexicalBindingKind { Mutable, Immutable, FunctionName, PrivateName });
 
 /// The stack data tag of a call-site record, the third `StackData` variant.
@@ -61,7 +51,6 @@ mod tag {
     pub(super) const DATE: u8 = 20;
     pub(super) const REGEXP: u8 = 21;
     pub(super) const ERROR: u8 = 22;
-    pub(super) const PROMISE: u8 = 23;
     pub(super) const PROMISE_RESOLVING_STATE: u8 = 24;
     pub(super) const ACCESSOR_PAIR: u8 = 25;
     pub(super) const EXACT_INT64: u8 = 26;
@@ -86,37 +75,9 @@ impl Native {
 
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         let index = reader.u16()?;
-        Self::from_discriminant(index)
-            .ok_or_else(|| SnapshotError("invalid snapshot native".into()))
-    }
-}
-
-/// A function kind's tag in a snapshot.
-const USER_FUNCTION: u8 = 0;
-const NATIVE_FUNCTION: u8 = 1;
-
-impl FunctionKind {
-    pub(crate) fn write_snapshot(self, writer: &mut Writer) {
-        match self {
-            Self::User(program, function) => {
-                writer.u8(USER_FUNCTION);
-                writer.u32(program.raw());
-                writer.u32(function);
-            }
-            Self::Native(native) => {
-                writer.u8(NATIVE_FUNCTION);
-                native.write_snapshot(writer);
-            }
-        }
+        Self::from_discriminant(index).ok_or_else(|| SnapshotError("invalid snapshot native".into()))
     }
 
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(match reader.u8()? {
-            USER_FUNCTION => Self::User(ProgramId::from_raw(reader.u32()?), reader.u32()?),
-            NATIVE_FUNCTION => Self::Native(Native::read_snapshot(reader)?),
-            _ => return Err(SnapshotError("invalid snapshot function kind".into())),
-        })
-    }
 }
 
 /// The tag a Latin-1 string takes in a snapshot (ASCII takes 0 and wide units 1).
@@ -140,7 +101,9 @@ impl JsString {
         }
     }
 
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(
+        reader: &mut Reader<'_>,
+    ) -> SnapshotResult<Self> {
         Ok(match reader.u8()? {
             0 => {
                 let bytes = reader.bytes()?;
@@ -158,52 +121,41 @@ impl JsString {
     }
 }
 
-fn write_object(writer: &mut Writer, object: &Object) -> SnapshotResult<()> {
+/// An object's record. Its payload word is the storage it names: the narrow inline values, an
+/// array's element run, or the storage position. A record with extras writes the extras record's
+/// id alone. Elements, like the extras, live in their arena sections, which a restore maps
+/// verbatim, so no element values are written here.
+fn write_object(writer: &mut Writer, _extras: &impl ExtrasRead, object: &Object) -> SnapshotResult<()> {
     writer.u32(object.meta());
     writer.u32(object.aux());
-    match object.extras() {
-        // The payload word: narrow inline values or the storage position.
+    match object.extras_id() {
+        // The payload word: narrow inline values, an element run's id, or the storage position.
         None => {
             writer.u8(0);
-            // An array's word is its backing, which its record writes on its own.
-            writer.u64(if object.is_array() {
-                u64::from(super::EMPTY_POSITION)
-            } else {
-                object.payload
-            });
+            writer.u64(object.payload);
         }
-        // The payload word is the extras pointer; the extras are written field by field.
-        Some(extras) => {
+        // The payload word names the extras record, which the arena section holds: its id alone.
+        Some(record) => {
             writer.u8(1);
-            write_extras(writer, extras)?;
+            writer.u32(record.raw());
         }
     }
-    writer.values(&object.elements().values_cow());
     Ok(())
 }
 
-/// An object and its elements, which an array's record attaches (`ArrayObject::attach`).
-fn read_object_and_elements(
-    reader: &mut Reader<'_>,
-) -> SnapshotResult<(Object, crate::heap::ArrayElements)> {
+/// An object's record as `write_object` wrote it.
+fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
     let meta = reader.u32()?;
     let auxiliary = reader.u32()?;
     let payload = match reader.u8()? {
         0 => reader.u64()?,
-        1 => Object::tag_extras(Box::new(read_extras(reader)?)),
+        1 => Object::tag_extras(
+            crate::heap::side_arena::ArenaId::from_raw(reader.u32()?)
+                .ok_or_else(|| SnapshotError("invalid snapshot object extras".into()))?,
+        ),
         _ => return Err(SnapshotError("invalid snapshot object".into())),
     };
-    let elements = crate::heap::ArrayElements::from(reader.values()?);
-    Ok((Object::from_header(meta, auxiliary, payload), elements))
-}
-
-/// An object that is no array, its elements in its extras.
-fn read_object(reader: &mut Reader<'_>) -> SnapshotResult<Object> {
-    let (mut object, elements) = read_object_and_elements(reader)?;
-    if !elements.is_empty() {
-        *object.elements_raw_mut_where(false) = elements;
-    }
-    Ok(object)
+    Ok(Object::from_header(meta, auxiliary, payload))
 }
 
 fn read_call_site(reader: &mut Reader<'_>) -> SnapshotResult<CallSiteRecord> {

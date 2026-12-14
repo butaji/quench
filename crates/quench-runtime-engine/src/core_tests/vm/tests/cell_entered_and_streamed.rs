@@ -128,7 +128,7 @@ fn interpreter_calls_cross_into_bodies_with_one_payload_per_lane_run() {
     })();"#;
     let events = assert_tier_agrees(source, Tier::Full, Expect::ENGAGED).events;
     // The caller's loop is compiled too and enters the callee's body by its entry, a nested
-    // lane entry (`Vm::run_nested_lane_method`), so the callee's cell is not crossed here.
+    // lane entry (`Vm::run_lane_method`), so the callee's cell is not crossed here.
     let (entries, binds) = (events.count(Event::Entered), events.count(Event::RunBound));
     assert!(
         entries > 1000,

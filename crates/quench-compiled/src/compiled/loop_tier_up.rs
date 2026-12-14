@@ -8,13 +8,8 @@ use quench_runtime::vm::engine_types::{LaneContext, LoopBody, RowKind};
 
 /// The running regions leave at their next backward jump (`left_for_tier_up`), and the header
 /// dispatch (`enter_loop_body`) takes the body that published.
-pub fn raise_tier_up(vm: &Vm, site: &LoopSite) {
+pub fn raise_tier_up(vm: &Vm) {
     vm.execution.interrupt.request_tier_up();
-    if site.diagnostics {
-        site.counters
-            .tier_ups
-            .set(site.counters.tier_ups.get().saturating_add(1));
-    }
 }
 
 /// Whether a region's exit at `pc` is its poll's tier-up leave: at the loop's unconditional

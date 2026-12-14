@@ -66,7 +66,7 @@ pub enum ReceiverLink {
 /// What a lane body's by-name global read takes when it is compiled (`Vm::lane_global_reads`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GlobalRead {
-    /// An immutable global's value (`builtins::immutable_globals`), which no binding changes.
+    /// An immutable global's value (`builtins::IMMUTABLE_GLOBALS`), which no binding changes.
     Constant(Value),
     /// A global cell's value, of type `ty`, held under `fact` by code that runs while the realm
     /// of global object `global` is active: the one the VM's field at `realm_offset` names.
@@ -291,7 +291,8 @@ impl Vm {
             .map(|mut edge| edge.observe_global_values())?;
         let cell = GlobalCell::Slot(u32::from(hint.slot));
         note_slot_store(table, cell, store);
-        let inherited = self.heap.object(globals)?.was_used_as_prototype();
+        self.heap.object(globals)?;
+        let inherited = self.heap.object_was_used_as_prototype(globals);
         let held = crate::heap::global_value_fact(table, cell).is_some();
         if store && (held || inherited) {
             return None;
@@ -388,7 +389,7 @@ impl Vm {
     fn active_global_values(&self) -> Option<u32> {
         self.heap
             .object(self.realm.globals)
-            .and_then(crate::heap::Object::global_values)
+            .and_then(|object| object.global_values(self.heap.extras_arena()))
     }
 
     /// A compiled Script's global declaration instantiation: its lexical names may not

@@ -122,7 +122,7 @@ fn under_ahead_every_opcode_lowers_as_under_the_process_helpers() {
 /// The opcodes whose only lowering is the generic helper step, each for the reason beside it:
 /// no fast arm a register's word, a shape or a backing the row can read decides, so the helper
 /// is their whole operation, not a slow arm.
-const RESIDUAL: [Op; 20] = [
+const RESIDUAL: [Op; 21] = [
     // Reads the frame's `this` binding, a VM-held dynamic binding of the derived constructor's environment.
     Op::SuperCallCheck,
     // The define adds a property: where its site recorded the transition (`Known::adds`) its staged row (`staged::add`) is the fast arm (`adds`) and this helper its slow arm; with none recorded, the helper is the whole operation.
@@ -157,6 +157,8 @@ const RESIDUAL: [Op; 20] = [
     Op::ForInNext,
     // Calls `return` on the iterator: guest code.
     Op::IteratorClose,
+    // Calls the iterator's `next` with its state and control, and writes its results over a window of registers: guest code, a call-out row.
+    Op::IteratorCall,
     // Pushes onto the frame's VM-held active-iterator stack.
     Op::IteratorCleanupPush,
     // Pops the frame's VM-held active-iterator stack.

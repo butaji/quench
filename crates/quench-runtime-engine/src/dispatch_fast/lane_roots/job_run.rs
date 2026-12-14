@@ -1,6 +1,7 @@
 //! A job's lane run: its window admitted over the suspended frame its owner keeps, the lane
 //! driven over that window, and how the run ended (`JobEnd`).
 use super::job_window::JobWindow;
+use crate::dispatch_fast::body_calls::Entering;
 use super::*;
 use crate::dispatch_fast::generator_windows::{
     cached_window_plan, open_window_locals, store_window_plan,
@@ -29,7 +30,7 @@ fn job_start<'a>(
         pending,
         executing,
         inline_calls: true,
-        script_calls: true,
+        conditions: Admission::script_host_condition(true),
         script_constructs: code
             .function_get(window.entry.function as usize)
             .is_some_and(|function| {
@@ -105,9 +106,10 @@ impl Vm {
             (std::ptr::from_mut(pending), &raw mut executing),
             entered.cell,
         );
+        let conditions = start.conditions;
         let mut context = self.context_for_start(start);
-        let ip = self.drive_lane(&mut context, entered, |cx| match resume {
-            JobResume::Sends(_) => window.enter(cx),
+        let ip = self.drive_lane(&mut context, entered, conditions, |cx| match resume {
+            JobResume::Sends(_) => window.enter(cx, Entering::Resumes),
             JobResume::Throws(error) => window.enter_raising(cx, error),
         });
         let end = self.job_end(code, job, &context, ip, pending, executing);

@@ -156,7 +156,7 @@ impl Vm {
         old: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::BigInt(old_number)) = self.heap.get(old).cloned() else {
+        let Some(Cell::BigInt(old_number)) = self.heap.get(old) else {
             return Err(self.type_error(p, "Atomics BigInt element is invalid".into()));
         };
         let old_number = old_number.to_num();

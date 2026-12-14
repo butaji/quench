@@ -184,10 +184,7 @@ impl Vm {
         length: u32,
     ) -> Result<Value, JsError> {
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        let v = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(prototype),
-            Vec::new(),
-        ));
+        let v = self.heap.alloc_array_of(prototype, &[]);
         self.set_array_length(p, v, Value::number(length as f64))?;
         Ok(v)
     }
@@ -395,7 +392,7 @@ impl Vm {
             _ => return Err(self.type_error(p, "Unknown owned Error kind".into())),
         };
         let proto = self.intrinsic_builtin_prototype(native);
-        Ok(self.heap.alloc_object(Object::error(proto)))
+        Ok(self.heap.alloc_error_object(proto))
     }
 
     pub(crate) fn embedding_clone_collection_insert(

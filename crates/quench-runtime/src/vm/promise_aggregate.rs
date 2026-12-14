@@ -9,14 +9,11 @@ impl Vm {
         values: Vec<Value>,
     ) -> Result<Value, JsError> {
         let Some(keys) = keys else {
-            return Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.proto.array),
-                values,
-            )));
+            return Ok(self.heap.alloc_array_of(self.proto.array, &values));
         };
         let result = self.heap.alloc_object(Self::empty_object(Value::NULL));
         for (key, value) in keys.into_iter().zip(values) {
-            let key = if let Some(name) = self.heap.string(key).cloned() {
+            let key = if let Some(name) = self.heap.string(key) {
                 PropertyKey::string(self.intern_js_atom(&name))
             } else if self.heap.is_symbol(key) {
                 PropertyKey::symbol(key)
@@ -35,10 +32,7 @@ impl Vm {
         errors: Vec<Value>,
     ) -> Result<Value, JsError> {
         let array_prototype = self.array_prototype_for_realm(self.realm.globals);
-        let errors = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(array_prototype),
-            errors,
-        ));
+        let errors = self.heap.alloc_array_of(array_prototype, &errors);
         let errors = self.heap.root(errors);
         let result = (|| {
             let message = self.heap.alloc_string("All promises were rejected".into());
@@ -64,7 +58,7 @@ impl Vm {
         value: Value,
     ) -> Result<Value, JsError> {
         let intrinsic = self.heap.function(resolve).is_some_and(|function| {
-            matches!(function.kind, FunctionKind::Native(Native::PromiseResolve))
+            function.kind() == FunctionKind::Native(Native::PromiseResolve)
                 && function.env.is_null()
                 && self.record_realm(function) == self.realm.globals
         });

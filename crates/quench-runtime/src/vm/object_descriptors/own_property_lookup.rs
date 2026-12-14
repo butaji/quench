@@ -14,7 +14,7 @@ impl Vm {
         key: Value,
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
         if let (Some(atom), Some(name)) =
-            (self.string_key_atom(key), self.heap.string(key).cloned())
+            (self.string_key_atom(key), self.heap.string(key))
         {
             // A lazy data property is an accessor whose getter is its member: only a property
             // found as one needs its group materialized and the lookup made again.
@@ -54,7 +54,7 @@ impl Vm {
                 .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
             return Ok(Some((value, attributes)));
         }
-        let (Some(atom), Some(key)) = (self.string_key_atom(key), self.heap.string(key).cloned())
+        let (Some(atom), Some(key)) = (self.string_key_atom(key), self.heap.string(key))
         else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };
@@ -166,7 +166,7 @@ impl Vm {
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
         let value = if self
             .object_data(target)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             self.module_namespace_value(p, target, atom)?
         } else {
@@ -180,7 +180,7 @@ impl Vm {
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
         let writable = self
             .object_data(target)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
             || attributes.writable;
         Ok(Some((
             value,
@@ -224,10 +224,10 @@ impl Vm {
     ) -> Option<Option<bool>> {
         match self.heap.ordinary_object(object) {
             Some(data) => {
-                if data.is_module_namespace() || data.deferred_module().is_some() {
+                if data.is_module_namespace(&self.heap.extras_arena) || self.heap.object_deferred_module(object).is_some() {
                     return None;
                 }
-                if !data.is_arguments_object() && data.boxed_primitive().is_none() {
+                if !data.is_arguments_object(&self.heap.extras_arena) && self.heap.object_boxed_primitive(object).is_none() {
                     let shape = data.shape();
                     return self.shape_own_query::<ENUMERABLE>(shape, key);
                 }
@@ -235,7 +235,7 @@ impl Vm {
             None => {
                 if matches!(self.heap.get(object), Some(Cell::Proxy { .. }))
                     || !self.object_data(object).is_some_and(|data| {
-                        !data.is_module_namespace() && data.deferred_module().is_none()
+                        !data.is_module_namespace(&self.heap.extras_arena) && self.heap.object_deferred_module(object).is_none()
                     })
                 {
                     return None;

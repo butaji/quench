@@ -115,7 +115,9 @@ impl Vm {
             ..
         }) = self.heap.environment(environment)
         {
-            if let Some(owner) = scope
+            if let Some(owner) = self
+                .heap
+                .scope_view(*scope)
                 .program()
                 .and_then(|program| self.programs.get(ProgramId::from_raw(program)))
                 && let Some(metadata) = owner.function_get(*function as usize)

@@ -236,7 +236,7 @@ pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
 #[inline(always)]
 pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
     vm.lane.completion.set(LaneCompletion::Returned(value));
-    exit(call)
+    exit(context_in_lane(), LaneExit::At((call) as usize))
 }
 
 /// Complete the innermost lane activation with `value` when it is the common return
@@ -247,7 +247,7 @@ pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
 /// `LaneView::specialize_leaf_returns`) completes the running leaf call first
 /// (`complete_leaf_in_lane`); with no leaf running (a call that took no leaf entry), it returns
 /// as any record does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_plain_activation_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     value: Value,
@@ -321,7 +321,7 @@ pub(crate) fn complete_native_callback_in_lane(
     vm.lane
         .completion
         .set(LaneCompletion::NativeReturned(value));
-    Some(Resumed::Exit(exit(frame.call())))
+    Some(Resumed::Exit(exit(cx, LaneExit::At((frame.call()) as usize))))
 }
 
 /// Restore the lane state the caller of the returning frame (`frame`, its return words) runs

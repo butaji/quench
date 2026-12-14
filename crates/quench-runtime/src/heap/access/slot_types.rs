@@ -76,8 +76,11 @@ impl Heap {
                 // SAFETY: an exact, non-dictionary shape holds its registered slots.
                 let value = unsafe { self.property_get_flat(object, slot) };
                 if !value.is_deleted()
-                    && !SlotObservation::new(SlotType::of(value), self.stored_referent(value))
-                        .ty()
+                    && !SlotObservation::new(
+                        SlotType::of(value),
+                        self.stored_referent_at(shape, slot, value),
+                    )
+                    .ty()
                         .is_subtype(self.properties.slot_observation(shape, slot).ty())
                 {
                     unrepresented += 1;

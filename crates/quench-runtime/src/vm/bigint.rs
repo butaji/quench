@@ -145,9 +145,9 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let bigint = self.bigint_value_of(p, this)?;
-        let Some(Cell::BigInt(value)) = self.heap.get(bigint).cloned() else {
+        if !matches!(self.heap.get(bigint), Some(Cell::BigInt(_))) {
             return Err(self.type_error(p, "invalid BigInt receiver".into()));
-        };
+        }
         let radix = args
             .first()
             .copied()
@@ -165,9 +165,11 @@ impl Vm {
                 "toString() radix argument must be between 2 and 36".into(),
             ));
         }
-        Ok(self
-            .heap
-            .alloc_string(value.to_str_radix(radix as u32).into()))
+        let Some(Cell::BigInt(value)) = self.heap.get(bigint) else {
+            unreachable!("the receiver was checked above")
+        };
+        let text = value.to_str_radix(radix as u32);
+        Ok(self.heap.alloc_string(text.into()))
     }
 
     fn bigint_as_n(

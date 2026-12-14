@@ -15,8 +15,8 @@ impl Vm {
         }
         // A Wasm function that may loop, or one of a program with an AOT image, gets its view at entry; any
         // other derives it once a loop turns hot (`Vm::note_back_edge`).
-        let image = self.programs.ahead_images(program, code).is_some();
-        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |code, constants, kind, live, sites| crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image))
+        let image = self.holds_ahead_image(program, code);
+        self.programs.entry_lane_view(program, function, |code| image || may_loop(code), |code, constants, kind, live, sites| crate::ahead_runner::view_in_lane(self, function, code, constants, kind, live, sites, image, &|pc| self.site_placement(program, function, pc), &|columns| self.queue_placements(program, function, columns)))
             .unwrap_or(std::ptr::null())
     }
 
@@ -109,9 +109,10 @@ impl Vm {
         registers: Registers,
         pc: usize,
     ) -> usize {
+        let conditions = start.conditions;
         let mut context = self.context_for_start(start);
         let function = self.frames[*frame].function;
-        let ip = self.drive_lane(&mut context, entered, |cx| {
+        let ip = self.drive_lane(&mut context, entered, conditions, |cx| {
             frame_start_record(cx, view, registers, function, pc)
         });
         *frame = context.frame();
@@ -120,7 +121,7 @@ impl Vm {
     }
 
     /// The start of a lane run entering `frame` of `code` at `view`: its `this`, the calls the run may
-    /// make in the lane (`script_calls`, `script_constructs`), and the floor it entered.
+    /// make in the lane (`Admission::NO_SCRIPT_HOST`, `script_constructs`), and the floor it entered.
     #[allow(clippy::too_many_arguments)]
     fn frame_lane_start<'a>(
         &mut self,
@@ -144,9 +145,11 @@ impl Vm {
             pending,
             executing,
             inline_calls,
-            script_calls: inline_calls
-                && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-                && frame + 1 == self.frames.len(),
+            conditions: Admission::script_host_condition(
+                inline_calls
+                    && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
+                    && frame + 1 == self.frames.len(),
+            ),
             script_constructs: code
                 .function_get(self.frames[frame].function as usize)
                 .is_some_and(|function| {

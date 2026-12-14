@@ -2,6 +2,55 @@
 
 use super::*;
 
+// One list binds each field to its intrinsic for every transition. Parking and
+// restoring copy fields directly. Only a cold switch consults the realm table.
+macro_rules! realm_prototypes {
+    ($($field:ident => $native:ident),+ $(,)?) => {
+        pub(super) struct RealmPrototypes {
+            $($field: Value,)+
+        }
+
+        crate::snapshot::snap_struct!(RealmPrototypes { $($field),+ });
+
+        impl RealmPrototypes {
+            fn capture(active: &Prototypes) -> Self {
+                Self { $($field: active.$field,)+ }
+            }
+
+            fn restore(&self, vm: &mut Vm, global: Value) {
+                $(
+                    debug_assert!(vm.realm.intrinsics.builtin_prototypes
+                        .get(&(global, Native::$native))
+                        .is_none_or(|&value| value == self.$field));
+                    vm.proto.$field = self.$field;
+                )+
+            }
+
+            fn follow(vm: &mut Vm, global: Value) {
+                $(
+                    if let Some(&value) = vm.realm.intrinsics.builtin_prototypes
+                        .get(&(global, Native::$native))
+                    {
+                        vm.proto.$field = value;
+                    }
+                )+
+            }
+        }
+    };
+}
+
+realm_prototypes! {
+    object => Object,
+    function => Function,
+    array => Array,
+    string => String,
+    number => Number,
+    promise => Promise,
+    map => Map,
+    set => Set,
+    regexp => RegExp,
+}
+
 impl Vm {
     /// Retire weak callee bindings at their lifetime-changing edge.
     pub(in crate::vm) fn clear_call_targets(&mut self) {
@@ -50,8 +99,7 @@ impl Vm {
         previous: Value,
         global: Value,
     ) -> Option<ParkedRealm> {
-        let prototypes =
-            REALM_FOLLOWING_PROTOTYPES.map(|native| *self.realm_prototype_field(native));
+        let prototypes = RealmPrototypes::capture(&self.proto);
         let leaving = ParkedRealm::new(
             previous,
             self.realm.take_lexical(),
@@ -79,19 +127,7 @@ impl Vm {
         global: Value,
         parked: ParkedRealm,
     ) -> GlobalLexicalState {
-        for (native, prototype) in REALM_FOLLOWING_PROTOTYPES
-            .into_iter()
-            .zip(parked.prototypes)
-        {
-            debug_assert!(
-                self.realm
-                    .intrinsics
-                    .builtin_prototypes
-                    .get(&(global, native))
-                    .is_none_or(|intrinsic| *intrinsic == prototype)
-            );
-            *self.realm_prototype_field(native) = prototype;
-        }
+        parked.prototypes.restore(self, global);
         debug_assert!(
             self.realm
                 .intrinsics
@@ -107,18 +143,8 @@ impl Vm {
     /// table. A realm without a `Promise` yet leaves its promise fields null, as the table's
     /// absent entry read before; the other fields keep what they held.
     pub(in crate::vm) fn follow_realm_fields(&mut self, global: Value) {
-        for native in REALM_FOLLOWING_PROTOTYPES {
-            if let Some(&prototype) = self
-                .realm
-                .intrinsics
-                .builtin_prototypes
-                .get(&(global, native))
-            {
-                *self.realm_prototype_field(native) = prototype;
-            } else if native == Native::Promise {
-                self.proto.promise = Value::NULL;
-            }
-        }
+        self.proto.promise = Value::NULL;
+        RealmPrototypes::follow(self, global);
         self.proto.promise_constructor = self
             .realm
             .intrinsics
@@ -143,25 +169,7 @@ impl Vm {
             self.proto.promise = prototype;
         } else if let Some(parked) = self.realm.parked_of_mut(global) {
             parked.promise_constructor = constructor;
-            let index = REALM_FOLLOWING_PROTOTYPES
-                .iter()
-                .position(|&native| native == Native::Promise);
-            parked.prototypes[index.expect("Promise follows the active realm")] = prototype;
-        }
-    }
-
-    /// The VM field holding the active realm's `native.prototype`.
-    pub(in crate::vm) fn realm_prototype_field(&mut self, native: Native) -> &mut Value {
-        match native {
-            Native::Object => &mut self.proto.object,
-            Native::Function => &mut self.proto.function,
-            Native::Array => &mut self.proto.array,
-            Native::String => &mut self.proto.string,
-            Native::Promise => &mut self.proto.promise,
-            Native::Map => &mut self.proto.map,
-            Native::Set => &mut self.proto.set,
-            Native::RegExp => &mut self.proto.regexp,
-            _ => unreachable!("only these prototypes follow the active realm"),
+            parked.prototypes.promise = prototype;
         }
     }
 }

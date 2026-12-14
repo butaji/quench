@@ -179,12 +179,11 @@ impl LaneView {
         }
     }
 
-    /// Whether its body specializes again at its next entry: it left too often, or its quick body (an ahead
-    /// image's included) repaid the optimizing compile (`optimize_due`).
+    /// Whether the quick body has paid for optimization at the next entry.
     #[inline(always)]
     pub(crate) fn respecializes(&self) -> bool {
         // SAFETY: as `lane_body`.
-        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { recompiles, .. } if *recompiles > 0 || self.optimize_due())
+        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { .. } if self.optimize_due())
     }
 
     /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_shape`)
@@ -264,4 +263,16 @@ impl LaneView {
         }
         self.start.set(self.prologue.get().cast_const());
     }
+}
+
+/// The lane view of `function` in the context's views table, where the table derived one: the view
+/// an entry of `function` runs in.
+///
+/// # Safety
+/// `cx` is a live lane context, whose views table outlives the lane run.
+pub(super) unsafe fn own_view_in_lane<'a>(cx: *mut LaneContext, function: u32) -> Option<&'a LaneView> {
+    // SAFETY: as the caller promises.
+    unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)
 }

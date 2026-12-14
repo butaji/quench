@@ -84,6 +84,9 @@ pub struct LaneMethod {
     /// Its code, none for a body the system linker placed in the executable (`of_linked_base`).
     pub _code: Option<CodeMemory>,
     pub entry: BodyEntry,
+    /// Where its code re-enters at each PC a control may enter (`base_region::resume`): the stub of each PC with a
+    /// row of its own, by code offset from `_code`. Empty for a body whose code has no stubs (Cranelift code).
+    pub resumes: ResumeTable,
     /// Where its scalar entry lies in the same code (`lane_region::scalar`), which a native call
     /// that proves its numeric arguments calls by the entry cell's `scalar` word.
     pub scalar: Option<usize>,
@@ -177,6 +180,8 @@ pub struct LaneTier {
 pub struct LaneDependencies {
     pub slots: Vec<crate::code_dependencies::SlotDependency>,
     pub departure_shapes: Vec<u32>,
+    /// The field cache sites whose shape sets the loads read (`NativeFieldLoad::cache`): a step of one retires the code.
+    pub field_caches: Vec<u32>,
     /// The direct callees' bodies, whose entries the code calls: a change of a Stable fact one of
     /// them folded retires it, and so the code that would still enter it.
     pub callees: Vec<Rc<LaneMethod>>,
@@ -185,13 +190,9 @@ pub struct LaneDependencies {
 /// A lane view's frameless body (`LaneView::tier_lane`). Shape compaction
 /// moves a body that names shape IDs back to `Unspecialized`.
 pub enum LaneBody {
-    /// Counting its entries toward specialization; `recompiles` bodies before it left too
-    /// often for their feedback (`LaneView::note_lane_body_end`), the last of them, where
-    /// `stuck`, at those few leaves only.
+    /// Counting entries toward specialization. Site feedback lives on the records.
     Unspecialized {
         entries: u32,
-        recompiles: u8,
-        stuck: LaneLeaves,
     },
     /// The body its prologue record enters directly (the body entry row (`PrologueFrame::body_entry`)); `tier_prologue` is
     /// the handler that record had, which it takes back when the body retires. Its
@@ -200,15 +201,10 @@ pub enum LaneBody {
     Specialized {
         method: std::rc::Rc<PublishedLaneMethod>,
         tier_prologue: *const (),
-        /// Its leaves' places (`LaneLeaves`); the counts of its leaves and completed runs since
-        /// it specialized live in its entry cell (`EntryCell::evidence`), toward
-        /// `TIERS.lane_body.reoptimize_exits` and `TIERS.lane_body.reoptimize_share`.
+        /// Sites already reported for this body, each counted at most once.
         leaves_at: std::cell::Cell<LaneLeaves>,
         /// Whether a run of it completed, natively called ones included.
         completed: std::cell::Cell<bool>,
-        recompiles: u8,
-        /// Its predecessor's few leaves, where it left only there.
-        stuck: LaneLeaves,
     },
     Declined,
 }
@@ -238,8 +234,9 @@ pub struct LaneBodyHistory {
     /// Whether its next compile is the optimizing one its quick body's entries repaid
     /// (`LaneView::optimize_body`): priced already, it compiles at its next entry.
     pub optimize: bool,
-    /// The runs its retired bodies made (`EntryCell::evidence` at each retirement): entries of the
-    /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
+    /// The completions and leaves its retired bodies made (`EntryCell::evidence` at each retirement).
+    /// Kept out of `runs(u)`: a body's leaves are its exit rate, which `retire_share` judges and an
+    /// entry count does not carry. A recompile's pricing counts these with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
 }
@@ -363,11 +360,7 @@ impl LaneDependencies {
 impl Default for LaneTier {
     fn default() -> Self {
         Self {
-            tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized {
-                entries: 0,
-                recompiles: 0,
-                stuck: LaneLeaves::NONE,
-            }),
+            tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized { entries: 0 }),
             warm_since: std::cell::Cell::new(0),
             body_epoch: std::cell::Cell::new(0),
             weigh_at: std::cell::Cell::new((0, 0, 0)),

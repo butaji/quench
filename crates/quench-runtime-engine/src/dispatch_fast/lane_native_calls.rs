@@ -131,7 +131,7 @@ const _: [fn(quench_runtime::tier_surface::Native) -> bool; 2] = [in_place_in_lo
 /// Whether `callee` is a function whose behavior is the native `native`'s.
 #[inline(always)]
 pub(super) fn callee_is_native(vm: &Vm, callee: Value, native: Native) -> bool {
-    matches!(vm.function_record(callee), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
+    matches!(vm.function_record(callee), Some(record) if matches!(record.kind(), FunctionKind::Native(found) if found == native))
 }
 
 /// The lane's side of a call record's completion (`call_complete::CallCompleted`, `native_complete_in_lane`).
@@ -154,7 +154,7 @@ impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneComp
         let (cx, ip, value) = (self.cx, self.ip, Value::from_bits(value));
         let Some(resumed) = complete_activation_in_lane(cx, ip, value) else {
             // A frame of a script run retires in place, as its `Return` would.
-            if unsafe { !(*cx).inline_calls && (*cx).script_calls } {
+            if unsafe { !(*cx).inline_calls && hosts_script_calls_in_lane(cx) } {
                 return Resumed::Exit(return_script_frame_in_lane(cx, ip, value, true));
             }
             return Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, value));
@@ -239,10 +239,7 @@ fn promise_catch_in_lane(
     let then = vm.plain_named_load(receiver, then_atom)?;
     if !matches!(
         vm.function_record(then),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::PromiseThen),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::PromiseThen))
     ) {
         return None;
     }
@@ -284,7 +281,7 @@ pub(super) fn call_native_out_in_lane(
     args: &[Value],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } {
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
         return None;
     }
     // Arguments in the call's window are held by the frame parked at the call, so the native

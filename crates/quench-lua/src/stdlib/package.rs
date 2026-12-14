@@ -41,7 +41,7 @@ pub(crate) fn install_package(
     cx.raw_set(globals, loaded_key, package)
 }
 
-fn is_nil(cx: &NativeContext<'_>, value: RootId) -> bool {
+pub(super) fn is_nil(cx: &NativeContext<'_>, value: RootId) -> bool {
     matches!(
         cx.value_type_rooted(value),
         None | Some(ValueType::Undefined | ValueType::Null)
@@ -133,7 +133,7 @@ pub(crate) fn host_require(
     let globals = cx.global_object();
     let package = field(cx, globals, NAME);
     let loaded = field(cx, package, "loaded");
-    let cached = cx.raw_get(loaded, name_root);
+    let cached = cx.get_property_rooted(loaded, name_root)?;
     if !is_nil(cx, cached) {
         return Ok(cached);
     }
@@ -144,7 +144,7 @@ pub(crate) fn host_require(
     if !is_nil(cx, result) {
         cx.raw_set(loaded, name_root, result)?;
     }
-    let mut module = cx.raw_get(loaded, name_root);
+    let mut module = cx.get_property_rooted(loaded, name_root)?;
     if is_nil(cx, module) {
         module = cx.boolean(true);
         cx.raw_set(loaded, name_root, module)?;

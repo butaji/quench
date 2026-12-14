@@ -28,13 +28,31 @@ struct Aliases<'a> {
 }
 
 impl<'a> Aliases<'a> {
+    /// Resolve ambiguity and shadowing once per file, retaining only possible matches.
+    fn candidates(&self, source: &Source) -> Vec<(&str, &str)> {
+        let local = self.per_file.get(source.path.as_str());
+        self.global
+            .iter()
+            .filter_map(|(ident, shared)| {
+                let knob = local.and_then(|own| own.get(ident)).or(shared.as_ref())?;
+                source
+                    .text
+                    .contains(ident)
+                    .then_some((ident.as_str(), knob.as_str()))
+            })
+            .collect()
+    }
+
     /// The aliases the Rust sources define.
     fn of(sources: &'a [Source]) -> Self {
         let mut aliases = Aliases {
             per_file: BTreeMap::new(),
             global: BTreeMap::new(),
         };
-        for source in sources.iter().filter(|source| source.rust) {
+        for source in sources
+            .iter()
+            .filter(|source| source.rust && source.text.contains("QUENCH_"))
+        {
             for line in code_lines(source).filter(|line| is_knob_alias(line)) {
                 let ident = line
                     .split_once("const ")
@@ -64,19 +82,14 @@ impl<'a> Aliases<'a> {
 
 /// The knobs a Rust code line names: its own `QUENCH_*` names, and the knob of each alias whose identifier
 /// the line uses, resolved in the line's own file first.
-fn rust_line_knobs(
-    line: &str,
-    local: Option<&BTreeMap<String, String>>,
-    global: &BTreeMap<String, Option<String>>,
-) -> BTreeSet<String> {
+fn rust_line_knobs(line: &str, aliases: &[(&str, &str)]) -> BTreeSet<String> {
     let mut names: BTreeSet<String> = rust_knob_names(line)
         .into_iter()
         .map(|(knob, _)| knob)
         .collect();
-    for (ident, knob) in global {
-        let resolved = local.and_then(|own| own.get(ident)).or(knob.as_ref());
-        if let Some(knob) = resolved.filter(|_| !word_positions(line, ident).is_empty()) {
-            names.insert(knob.clone());
+    for &(ident, knob) in aliases {
+        if !word_positions(line, ident).is_empty() {
+            names.insert(knob.to_owned());
         }
     }
     names
@@ -84,12 +97,7 @@ fn rust_line_knobs(
 
 /// The knobs a line uses, each with whether the line sets it. A Rust line sets all of its knobs when it
 /// holds a write token; a script line sets a knob its name is followed by a lone `=` for.
-fn line_uses(
-    source: &Source,
-    line: &str,
-    local: Option<&BTreeMap<String, String>>,
-    global: &BTreeMap<String, Option<String>>,
-) -> Vec<(String, bool)> {
+fn line_uses(source: &Source, line: &str, aliases: &[(&str, &str)]) -> Vec<(String, bool)> {
     if !source.rust {
         return knob_names(line)
             .into_iter()
@@ -105,7 +113,7 @@ fn line_uses(
         return Vec::new();
     }
     let sets = WRITE_TOKENS.iter().any(|token| line.contains(token));
-    rust_line_knobs(line, local, global)
+    rust_line_knobs(line, aliases)
         .into_iter()
         .map(|knob| (knob, sets))
         .collect()
@@ -114,7 +122,10 @@ fn line_uses(
 /// Every `QUENCH_*` name a Rust code line names: the universe of the env items.
 fn rust_knob_universe(sources: &[Source]) -> BTreeSet<String> {
     let mut universe = BTreeSet::new();
-    for source in sources.iter().filter(|source| source.rust) {
+    for source in sources
+        .iter()
+        .filter(|source| source.rust && source.text.contains("QUENCH_"))
+    {
         for line in code_lines(source) {
             universe.extend(rust_knob_names(line).into_iter().map(|(knob, _)| knob));
         }
@@ -129,9 +140,16 @@ pub(super) fn env_items(sources: &[Source]) -> Vec<Item> {
     let mut readers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut writers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for source in sources {
-        let local = aliases.per_file.get(source.path.as_str());
+        let candidates = if source.rust {
+            aliases.candidates(source)
+        } else {
+            Vec::new()
+        };
+        if candidates.is_empty() && !source.text.contains("QUENCH_") {
+            continue;
+        }
         for line in code_lines(source) {
-            for (knob, sets) in line_uses(source, line, local, &aliases.global) {
+            for (knob, sets) in line_uses(source, line, &candidates) {
                 let uses = if sets { &mut writers } else { &mut readers };
                 uses.entry(knob).or_default().insert(source.path.clone());
             }

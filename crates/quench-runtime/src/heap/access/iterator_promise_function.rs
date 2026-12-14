@@ -41,22 +41,17 @@ impl Heap {
         if !self.is_live(iterator) {
             return false;
         }
-        let Some(IteratorRecord {
-            source,
-            kind,
-            index,
-            done,
-            ext,
-            ..
-        }) = self.iterator_mut(iterator)
-        else {
+        let Some(record) = self.iterator_mut(iterator) else {
             return false;
         };
-        if *source != collection || *done || !kind.is_collection_iterator() {
+        if record.source != collection
+            || record.is_done()
+            || !record.kind().is_collection_iterator()
+        {
             return false;
         }
-        let position = move_slot(ext.position(*index));
-        ext.store_position(index, position);
+        let position = move_slot(record.ext.position(record.index));
+        record.ext.store_position(&mut record.index, position);
         true
     }
 
@@ -112,21 +107,22 @@ impl Heap {
         }
     }
 
-    /// The string `value` names, if it is one.
+    /// The string `value` names, if it is one: a copy of its text (`string_record_by_id`).
     #[inline(always)]
-    pub fn string(&self, value: Value) -> Option<&crate::vm::wtf16::JsString> {
+    pub fn string(&self, value: Value) -> Option<crate::vm::wtf16::JsString> {
         let record_id = value.direct_string_index()?;
         // SAFETY: string Values come only from `alloc_string` and stay live while reachable.
         Some(unsafe { self.string_record_by_id(record_id) })
     }
 
-    /// A string whose record identity was already resolved.
+    /// The text of a string whose record identity was already resolved, copied out of its
+    /// arena run (`record_units` reads it in place where a reader needs only the units).
     ///
     /// # Safety
     /// `record_id` names a live string, retained by a reachable Value.
     #[inline(always)]
-    pub unsafe fn string_record_by_id(&self, record_id: u32) -> &crate::vm::wtf16::JsString {
-        unsafe { self.written_out_string(record_id) }
+    pub unsafe fn string_record_by_id(&self, record_id: u32) -> crate::vm::wtf16::JsString {
+        crate::vm::wtf16::JsString::from_unit_run(unsafe { self.record_units(record_id) })
     }
 
     /// Whether `value` is a string.
@@ -165,6 +161,27 @@ impl Heap {
             Cell::Coroutine(state) => Some(state),
             _ => None,
         }
+    }
+
+    /// `promise`, mutably, with the rare table its reactions and host context live in. A legacy
+    /// slot's barrier is applied first, then the slot is borrowed beside the table.
+    pub(crate) fn promise_and_rare_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<(&mut PromiseCell, &mut crate::heap::PromiseRareTable)> {
+        if let Some(record_id) = value.direct_promise_index() {
+            // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
+            let cell = unsafe { self.promise_records.get_live_mut(record_id) };
+            return Some((cell, &mut self.promise_rare));
+        }
+        self.get_mut(value)?;
+        let crate::value::HeapReference::LegacySlot(index) = value.heap_reference()? else {
+            return None;
+        };
+        let Cell::Promise(promise) = self.slots.get_mut(index as usize)?.cell.as_mut()? else {
+            return None;
+        };
+        Some((&mut **promise, &mut self.promise_rare))
     }
 
     /// `promise`, mutably, past the write barrier.

@@ -117,10 +117,11 @@ impl Vm {
     /// The `Proxy` constructor, built when script first observes the global `Proxy`.
     pub(super) fn install_proxy(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let proxy = self.native_value(Native::Proxy);
-        self.set_builtin_function_name(proxy, "Proxy")?;
-        self.set_builtin_named(program, proxy, "revocable", Native::ProxyRevocable)?;
+        let holder = Holder::ProxyConstructor;
+        self.set_builtin_function_name(proxy, holder.global_name())?;
+        self.install_native_rows(program, proxy, holder)?;
         self.seal_initialized_intrinsic(proxy);
-        self.global(program, crate::vm::native_rows::Holder::ProxyConstructor.global_name(), proxy)
+        self.global(program, holder.global_name(), proxy)
     }
 
     /// The `caller` and `arguments` of the function prototype: undefined data properties whose
@@ -155,10 +156,11 @@ impl Vm {
         self.set_builtin_named(program, self.proto.object, "constructor", Native::Object)?;
         self.install_native_rows(program, self.proto.function, Holder::FunctionPrototype)?;
         self.install_restricted_function_properties(program)?;
-        let proxy = self.native_value(Native::Proxy);
-        self.set_builtin_function_name(proxy, "Proxy")?;
-        self.install_native_rows(program, proxy, Holder::ProxyConstructor)?;
-        self.global(program, crate::vm::native_rows::Holder::ProxyConstructor.global_name(), proxy)?;
+        self.install_lazy_builtin_namespace(
+            program,
+            Holder::ProxyConstructor.global_name(),
+            Native::ProxyInitialize,
+        )?;
         self.install_object_prototype_methods(program, self.proto.object, None)?;
         self.install_native_rows(program, object, Holder::ObjectConstructor)?;
         self.global(program, crate::vm::native_rows::Holder::ObjectConstructor.global_name(), object)

@@ -13,6 +13,15 @@ pub(super) enum Resumed {
 }
 
 impl Resumed {
+    /// The resumption an activation's result makes: its registers and first record continue with
+    /// `view`, or its exit leaves the lane there.
+    pub(super) fn of_activation(activated: Result<(Registers, Ip), Ip>, view: Carried) -> Self {
+        match activated {
+            Ok((registers, next)) => Resumed::At(registers, next, view),
+            Err(next) => Resumed::Exit(next),
+        }
+    }
+
     /// The record the lane loop continues at for this resumption, which it dispatches with
     /// the context's registers and view, as a build without sibling calls continues every
     /// record (`next!`): for a helper whose own result is the lane loop's.
@@ -23,11 +32,7 @@ impl Resumed {
     }
 }
 
-/// Which field of a record reads the accumulator: none, or the field the
-/// constant names. The view selects a reading instantiation only where the
-/// field's register is the previous record's result register and control
-/// reaches the record only by falling through from it.
-pub(super) const ACC_NONE: u8 = 0;
+pub(super) use quench_runtime::vm::engine_types::ACC_NONE;
 
 /// `LaneView::accumulator_registers` of a record that reads no accumulator.
 pub(crate) const NO_ACCUMULATOR: u16 = u16::MAX;

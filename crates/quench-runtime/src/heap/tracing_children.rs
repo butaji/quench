@@ -1,22 +1,31 @@
 use super::*;
+use super::box_slab::BoxSlab;
+use crate::vm::activation::GeneratorRecord;
 
 /// The edges one cell contributes to a trace walk: its object's edges go through
 /// `Heap::object_children`, every other edge onto the work list.
-struct CellEdges<'a, F> {
+struct CellEdges<'a, F, X, E> {
     owner: Value,
     properties: &'a ValueArena,
+    extras: &'a X,
+    elements: &'a E,
+    promises: &'a PromiseRareTable,
     work: &'a mut Vec<Value>,
     object_roots: &'a mut F,
     trace_kind: GcTraceKind,
     last_proto: &'a mut PushedProtos,
 }
 
-impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> CellEdges<'_, F> {
+impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>), X: ExtrasRead, E: ElementRead>
+    CellEdges<'_, F, X, E>
+{
     fn object(&mut self, object: &Object) {
         Heap::object_children(
             self.owner,
             object,
             self.properties,
+            self.extras,
+            self.elements,
             self.work,
             self.object_roots,
             self.trace_kind,
@@ -79,7 +88,7 @@ impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> CellEdges<'_, F> 
             }
             Cell::Promise(promise) => {
                 self.object(&promise.object);
-                promise.record.append_roots(self.work);
+                promise.record.append_roots(self.promises, self.work);
             }
             _ => self.wasm_object_edges(cell),
         }
@@ -184,6 +193,9 @@ impl Heap {
         owner: Value,
         cell: &Cell,
         properties: &ValueArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
+        promises: &PromiseRareTable,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -192,6 +204,9 @@ impl Heap {
         let mut edges = CellEdges {
             owner,
             properties,
+            extras,
+            elements,
+            promises,
             work,
             object_roots,
             trace_kind,
@@ -222,19 +237,19 @@ impl Heap {
 
     /// An iterator's edges besides its object: its source, cached next method, helper
     /// state and suspended generator.
-    pub(super) fn iterator_edges(iterator: &IteratorRecord, work: &mut Vec<Value>) {
-        let IteratorExt {
-            next_method,
-            helper,
-            generator,
-            ..
-        } = &iterator.ext;
+    pub(super) fn iterator_edges(
+        iterator: &IteratorRecord,
+        helpers: &BoxSlab<IteratorHelper>,
+        generators: &BoxSlab<GeneratorRecord>,
+        work: &mut Vec<Value>,
+    ) {
+        let ext = &iterator.ext;
         work.push(iterator.source);
-        work.extend(*next_method);
-        if let Some(helper) = helper {
-            Self::iterator_helper_edges(helper.as_ref(), work);
+        work.extend(ext.next_method());
+        if let Some(helper) = helpers.get(ext.helper) {
+            Self::iterator_helper_edges(helper, work);
         }
-        if let Some(record) = generator {
+        if let Some(record) = generators.get(ext.generator) {
             record.extend_roots(work);
         }
     }
@@ -339,10 +354,14 @@ impl Heap {
         }
     }
 
-    pub(super) fn cell_payload_bytes(cell: &Cell) -> usize {
+    pub(super) fn cell_payload_bytes(
+        cell: &Cell,
+        extras: &impl ExtrasRead,
+        promises: &PromiseRareTable,
+    ) -> usize {
         let object_extra_bytes = cell
             .object()
-            .map_or(0, |object| object.allocated_extra_bytes());
+            .map_or(0, |object| object.allocated_extra_bytes(extras));
         object_extra_bytes
             + match cell {
                 Cell::WasmObject { .. }
@@ -367,16 +386,16 @@ impl Heap {
                 | Cell::AccessorPair { .. }
                 | Cell::ExactInt64(_)
                 | Cell::WasmTag { .. } => 0,
-                _ => Self::external_payload_bytes(cell),
+                _ => Self::external_payload_bytes(cell, promises),
             }
     }
 
     /// The bytes a cell owns outside its object, for the cells whose payload is a Wasm
     /// collection, a promise or a host target.
-    fn external_payload_bytes(cell: &Cell) -> usize {
+    fn external_payload_bytes(cell: &Cell, promises: &PromiseRareTable) -> usize {
         match cell {
             Cell::Promise(promise) => {
-                size_of::<PromiseCell>() + promise.record.reaction_heap_bytes()
+                size_of::<PromiseCell>() + promise.record.reaction_heap_bytes(promises)
             }
             Cell::Coroutine(state) => state.payload_bytes(),
             Cell::WasmException { payload, .. } => payload.capacity() * size_of::<Value>(),

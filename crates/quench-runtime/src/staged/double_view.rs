@@ -2,7 +2,8 @@
 //! entering edge and reads and writes as a `Float64Array`'s elements (`lane_region::ElementViews::Double`).
 
 use super::Stage;
-use super::elements::{Backing, prove_view, record_backing};
+use super::elements::{Backing, from_values, prove_view, record_backing};
+use crate::staged::element_run_layout::ELEMENT_RUN_OTHERS_OFFSET;
 use super::region::Region;
 
 /// The raw doubles of the direct array `base` among the array records at `records`, whose backing
@@ -24,7 +25,7 @@ pub fn double_view<S: Stage>(
     let holes = stage.load_u32(
         Region::Elements.mutable(),
         view.values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let packed = stage.eq_imm(holes, 0u32);
     stage.guard(packed, miss)?;
@@ -36,12 +37,16 @@ pub fn double_view<S: Stage>(
 /// words are `Value`s again, `ArrayElements::make_mut`), so every access through the view leaves
 /// at its bounds test. A double backing gains no hole in place: its writers write Numbers alone.
 #[inline(always)]
-pub fn reloaded_double_view<S: Stage>(stage: &mut S, record: S::Word) -> (S::Word, S::Word) {
+pub fn reloaded_double_view<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word)> {
     use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK};
-    let Backing { values, length, .. } = record_backing(stage, record);
+    let Backing { values, length, .. } = record_backing(stage, record, miss)?;
     let flag = stage.and_imm(length, u64::from(DOUBLE_LEN));
     let double = stage.ne_imm(flag, 0u32);
     let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
     let empty = stage.constant(0);
-    (values, stage.select(double, count, empty))
+    Some((values, stage.select(double, count, empty)))
 }

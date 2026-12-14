@@ -2,16 +2,36 @@
 
 use super::*;
 
+/// The two address spaces an own-property layout can select. Capture both
+/// from the owning heap before projecting any property operation.
+#[derive(Clone, Copy)]
+pub struct PropertyTables {
+    pub(crate) values: *const Value,
+    pub(crate) extras: *const u8,
+}
+
+impl PropertyTables {
+    pub(super) fn of(values: &ValueArena, extras: &ExtrasArena) -> Self {
+        Self { values: values.values_base(), extras: extras.records_base().cast() }
+    }
+}
+
 impl Heap {
+    pub fn property_tables(&self) -> PropertyTables {
+        PropertyTables::of(&self.properties, &self.extras_arena)
+    }
+
+
     #[inline]
     pub(crate) fn sparse_get(&self, object: Value, index: usize) -> Option<Value> {
-        self.object(object)?.sparse()?.values.get(&index).copied()
+        self.object(object)?.sparse(&self.extras_arena)?.values.get(&index).copied()
     }
     /// The length an object's sparse elements give it, if it has any: one past their highest
     /// index, or an array's length past its dense part.
     #[inline(always)]
+    #[quench_macros::test_visible]
     pub(crate) fn sparse_length(&self, object: Value) -> Option<usize> {
-        self.object(object)?.sparse().map(|sparse| sparse.length)
+        self.object(object)?.sparse(&self.extras_arena).map(|sparse| sparse.length)
     }
     /// The write barrier for an edge stored outside `owner`'s own storage (sparse elements,
     /// owner-attached VM tables): `owner` is logged as if it had been written.
@@ -63,10 +83,15 @@ impl Heap {
 
     #[inline(always)]
     pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
-        let value = match object.properties().has_inline_property_storage() {
-            true if slot < INLINE_PROPERTY_COUNT => object.inline_property(slot),
+        let value = match object
+            .properties(&self.extras_arena)
+            .has_inline_property_storage()
+        {
+            true if slot < INLINE_PROPERTY_COUNT => object.inline_property(&self.extras_arena, slot),
             true => None,
-            false => self.properties.get(object.properties(), slot),
+            false => self
+                .properties
+                .get(object.properties(&self.extras_arena), slot),
         }?;
         (!value.is_deleted()).then_some(value)
     }
@@ -82,11 +107,14 @@ impl Heap {
             // SAFETY: the caller proves that the property slot exists.
             return Some(unsafe { self.properties.get_flat_at(start, slot) });
         }
-        if let Some(value) = object.inline_property(slot) {
+        if let Some(value) = object.inline_property(&self.extras_arena, slot) {
             Some(value)
         } else {
             // SAFETY: the caller proves that the property slot exists.
-            unsafe { self.properties.get_shaped(object.properties(), slot) }
+            unsafe {
+                self.properties
+                    .get_shaped(object.properties(&self.extras_arena), slot)
+            }
         }
     }
     /// `property_get_unchecked` of an object outside dictionary storage, as an exact shape
@@ -97,7 +125,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
-        unsafe { read_exact_slot(object, &self.properties, slot) }
+        unsafe { read_exact_slot(object, self.property_tables(), slot) }
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety
@@ -113,7 +141,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_own_field_hit(
                 object,
-                self.properties.values_base(),
+                self.property_tables(),
                 shape,
                 slot,
             )
@@ -133,7 +161,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_global_field_hit(
                 object,
-                self.properties.values_base(),
+                self.property_tables(),
                 shape,
                 slot,
             )
@@ -153,7 +181,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_hinted_own_field_hit::<FORM>(
                 object,
-                self.properties.values_base(),
+                self.property_tables(),
                 hint,
                 slot,
             )
@@ -167,9 +195,9 @@ impl Heap {
     /// As for `property_get_flat`.
     #[inline(always)]
     pub(crate) unsafe fn holder_property_get_flat(&self, holder: &Object, slot: usize) -> Value {
-        if let Some(start) = holder.extras_storage_start() {
+        if let Some(start) = holder.extras_storage_start(&self.extras_arena) {
             debug_assert!(
-                !holder.properties().is_dictionary(),
+                !holder.properties(&self.extras_arena).is_dictionary(),
                 "the caller matched an exact shape"
             );
             // SAFETY: the caller proves the slot exists outside dictionary storage.
@@ -180,11 +208,14 @@ impl Heap {
     }
     #[inline(always)]
     pub(crate) unsafe fn property_get_unchecked(&self, object: &Object, slot: usize) -> Value {
-        if let Some(value) = object.inline_property(slot) {
+        if let Some(value) = object.inline_property(&self.extras_arena, slot) {
             value
         } else {
             // SAFETY: the caller proves that the property slot exists.
-            unsafe { self.properties.get_unchecked(object.properties(), slot) }
+            unsafe {
+                self.properties
+                    .get_unchecked(object.properties(&self.extras_arena), slot)
+            }
         }
     }
 
@@ -204,7 +235,7 @@ impl Heap {
         writes: crate::typed_ir::Type,
     ) -> Option<*mut Value> {
         let data = self.object(object)?;
-        let vector = data.properties();
+        let vector = data.properties(&self.extras_arena);
         let shape = data.shape();
         if vector.has_inline_property_storage()
             || vector.is_dictionary()
@@ -249,7 +280,7 @@ impl Heap {
         let vector = self
             .object(object)
             .expect("property owner is an object")
-            .properties();
+            .properties(&self.extras_arena);
         if vector.has_inline_property_storage() || vector.is_narrow() {
             for (slot, value) in values.into_iter().enumerate() {
                 self.property_set(object, slot, value);

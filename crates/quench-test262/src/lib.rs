@@ -40,7 +40,7 @@ pub const NATIVE_SUPPORT_HAS_JIT: bool =
     quench_runtime::NativeImageSupport::DynamicSource.is_available();
 pub use stages::{ConformanceStage, ResolvedStage, list_stages, resolve_stages};
 
-use quench_runtime::{ExecutionMode, JitMode};
+use quench_runtime::{DepthCap, ExecutionMode, jit_mode};
 
 /// The switch that runs cases in the interpreter; compiled (JIT) execution is the default.
 pub const NO_JIT_FLAG: &str = "--no-jit";
@@ -59,36 +59,36 @@ pub fn take_dynamic_source<T: PartialEq<str>>(args: &mut Vec<T>) -> bool {
 
 /// Select native-only (`--aot`), the interpreter (`--no-jit`), one JIT tier alone (`--b-jit`,
 /// `--u-jit`, `--q-jit`) or, by default, every tier, and remove the mode switch. The tier choice is the
-/// process's (`JitMode::set_process_mode`), the one mapping `quench` uses.
+/// process's (`jit_mode::set_process`), the one mapping `quench` uses.
 pub fn take_execution_mode<T: PartialEq<str>>(args: &mut Vec<T>) -> ExecutionMode {
     let native = args.iter().any(|arg| arg == AOT_FLAG);
     args.retain(|arg| arg != AOT_FLAG);
-    let jit = JitMode::FLAGGED
+    let jit = jit_mode::FLAGGED
         .iter()
         .find(|(_, flag)| args.iter().any(|arg| arg == *flag))
-        .map_or_else(JitMode::default, |(mode, _)| *mode);
-    args.retain(|arg| !JitMode::FLAGGED.iter().any(|(_, flag)| arg == *flag));
-    jit.set_process_mode();
+        .map_or_else(DepthCap::default, |(mode, _)| *mode);
+    args.retain(|arg| !jit_mode::FLAGGED.iter().any(|(_, flag)| arg == *flag));
+    jit_mode::set_process(jit);
     if native {
         ExecutionMode::NativeOnly
     } else {
-        jit.execution_mode()
+        jit_mode::execution_mode(jit)
     }
 }
 
 /// The name reports and logs give `mode`: `no-jit`, the tier alone that runs (`b-jit`, `u-jit`, `q-jit`) or `jit`, or `aot`.
 pub fn execution_mode_name(mode: ExecutionMode) -> &'static str {
     match mode {
-        ExecutionMode::Interpreted => JitMode::Interp.name(),
-        ExecutionMode::Compiled => JitMode::process().name(),
+        ExecutionMode::Interpreted => jit_mode::name(DepthCap::NO_JIT),
+        ExecutionMode::Compiled => jit_mode::name(jit_mode::process()),
         ExecutionMode::NativeOnly => "aot",
     }
 }
 
 pub fn execution_mode_flag(mode: ExecutionMode) -> Option<&'static str> {
     match mode {
-        ExecutionMode::Interpreted => JitMode::Interp.flag(),
-        ExecutionMode::Compiled => JitMode::process().flag(),
+        ExecutionMode::Interpreted => jit_mode::flag_of(DepthCap::NO_JIT),
+        ExecutionMode::Compiled => jit_mode::flag_of(jit_mode::process()),
         ExecutionMode::NativeOnly => Some(AOT_FLAG),
     }
 }

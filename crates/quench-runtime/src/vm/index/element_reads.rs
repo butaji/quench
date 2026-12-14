@@ -14,7 +14,7 @@ impl Vm {
             _ if value.as_number().is_some()
                 || matches!(self.heap.get(value), Some(Cell::ExactInt64(_))) =>
             {
-                Native::Number
+                return (!self.proto.number.is_null()).then_some(self.proto.number);
             }
             _ => return None,
         };
@@ -23,10 +23,6 @@ impl Vm {
             .builtin_prototypes
             .get(&(self.realm.globals, native))
             .copied()
-            .or_else(|| {
-                (native == Native::Number && !self.proto.number.is_null())
-                    .then_some(self.proto.number)
-            })
     }
 
     pub(in crate::vm) fn require_object_coercible(
@@ -96,7 +92,7 @@ impl Vm {
             // A rejected base never invokes a property-key object's conversion hooks.
             let property = if self.is_object_like(key) {
                 None
-            } else if let Some(description) = self.heap.symbol_data(key) {
+            } else if let Some(description) = self.heap.symbol_description(key) {
                 Some(format!("Symbol({})", description.as_deref().unwrap_or("")))
             } else {
                 Some(self.to_string(p, key)?)
@@ -144,10 +140,10 @@ impl Vm {
     /// namespace, proxy), a boxed primitive, or no array or ordinary object (a typed array).
     pub(in crate::vm) fn own_state_decides_index(&self, holder: Value, data: &Object) -> bool {
         data.has_exotic_access()
-            || data.has_indexed_descriptors()
-            || data.boxed_primitive().is_some()
-            || data.deferred_module().is_some()
-            || data.has_value_keys()
+            || data.has_indexed_descriptors(&self.heap.extras_arena)
+            || self.heap.object_boxed_primitive(holder).is_some()
+            || self.heap.object_deferred_module(holder).is_some()
+            || self.heap.object_has_value_keys(holder)
             || self.has_metatable(data)
             || (self.heap.array(holder).is_none() && self.heap.ordinary_object(holder).is_none())
     }
@@ -157,7 +153,7 @@ impl Vm {
     fn own_element_absent(&self, current: Value, data: &Object, index: usize) -> Option<()> {
         if self.own_state_decides_index(current, data)
             || self.own_element_present(current, index)
-            || self.heap.array(current).is_some_and(|array| index < array.origin())
+            || self.heap.array(current).is_some_and(|array| index < array.origin(&self.heap.extras_arena, &self.heap.element_arena))
         {
             return None;
         }

@@ -71,6 +71,8 @@ pub struct Frame {
     /// `this`, and only in derived constructors, whose binding starts deleted; so for these
     /// frames `this` is authoritative and the binding lookup can be skipped.
     pub fixed_this: bool,
+    /// The region records the activation's region begins at (`Vm::enter_region`): what its return frees above.
+    pub(in crate::vm) region_base: usize,
 }
 
 /// A frame's innermost capture slots, valid for `env` until the next collection, which clears
@@ -82,7 +84,8 @@ pub(crate) struct CaptureCache {
     /// Whether `env` is the frame's own environment, which the walk steps past; a
     /// pooled frame can later run a closure whose parent is that same environment.
     pub(in crate::vm) captured: bool,
-    pub(in crate::vm) slots: *const crate::heap::EnvironmentSlots,
+    /// The run of the environment's slots (`EnvironmentRuns`), or `None` for no walk's end.
+    pub(in crate::vm) slots: Option<crate::heap::EnvironmentRun>,
     /// The program of a root environment, whose projected slots are read elsewhere
     /// (`owned_capture`); `None` for a function's environment.
     pub(in crate::vm) root: Option<Option<u32>>,
@@ -92,7 +95,7 @@ impl CaptureCache {
     pub(in crate::vm) const EMPTY: Self = Self {
         env: Value::NULL,
         captured: false,
-        slots: std::ptr::null(),
+        slots: None,
         root: None,
     };
 }
@@ -146,7 +149,7 @@ impl Frame {
     }
 
     #[quench_macros::test_visible]
-    pub(in crate::vm) fn empty(program: ProgramId, with_base: usize) -> Self {
+    pub(in crate::vm) fn empty(program: ProgramId, with_base: usize, region_base: usize) -> Self {
         Self {
             context: CallContext::Internal,
             reflected_parameters: 0,
@@ -171,6 +174,7 @@ impl Frame {
             with_base,
             js_jit_interpreter_started: None,
             fixed_this: false,
+            region_base,
         }
     }
 

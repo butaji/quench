@@ -3,6 +3,8 @@
 use super::*;
 use crate::dispatch_fast::rewrite;
 
+#[path = "passes/allocations.rs"]
+mod allocations;
 #[path = "passes/hazards.rs"]
 mod hazards;
 #[path = "passes/state.rs"]
@@ -13,7 +15,7 @@ use hazards::{hazard, plain_served};
 use quench_runtime::bitset::BitSet;
 use state::{FunctionFacts, Specialized};
 use view_facts::{
-    has_operand_feedback_in, hinted_records, loop_backedge_index, osr_table,
+    has_operand_feedback_in, hinted_records, loop_backedge_index,
     plain_backward_jump_count, reads_through_this,
 };
 
@@ -118,7 +120,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
-        diagnostics: (bool, &'static Tiers),
+        (diagnostics, tiers): (bool, &'static Tiers),
         specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         specialize_returning_binaries(
@@ -143,8 +145,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &mut self.scanned.records,
             )
         };
-        (self.spec.loops, self.spec.osr_rejections) =
-            self.loop_sites(function_id, sites, diagnostics, specializations);
+        self.spec.loops = self.loop_sites(function_id, sites, (diagnostics, tiers), specializations);
     }
 
     fn native_sites(&self) -> bool {
@@ -156,12 +157,9 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
-        diagnostics: (bool, &'static Tiers),
+        (diagnostics, tiers): (bool, &'static Tiers),
         specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
-    ) -> (
-        Box<[LoopSite]>,
-        Vec<(crate::compiled::RegionRejection, usize)>,
-    ) {
+    ) -> Box<[LoopSite]> {
         if !self.native_sites() {
             return Default::default();
         }
@@ -172,7 +170,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             self.facts.constants,
             sites,
             self.facts.live,
-            diagnostics,
+            (diagnostics, tiers),
             specializations,
             &mut self.scanned.records,
         )
@@ -193,7 +191,11 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The int32 kinds of the registers and the operator records they prove.
-    pub(super) fn specialize_operators(&mut self, function_id: u32) {
+    pub(super) fn specialize_operators(
+        &mut self,
+        function_id: u32,
+        publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
+    ) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
         // A vector region writes its registers from its own code, under no kind.
         self.spec.int_kinds = (!self.facts.wasm && self.spec.vector_regions.is_empty())
@@ -204,7 +206,9 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.facts.constants,
                 live_masks(self.facts.live),
                 self.facts.resolves_names,
+                !self.spec.loops.is_empty(),
                 self.facts.plan.speculates,
+                publish,
             )
         })
         .flatten();
@@ -389,8 +393,8 @@ impl<'a, 'live> Lane<'a, 'live> {
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
-            osr_rejections: osr_table(self.spec.osr_rejections),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
+            allocations: self.spec.allocations.into_boxed_slice(),
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,

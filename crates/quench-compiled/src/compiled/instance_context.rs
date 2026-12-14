@@ -188,10 +188,9 @@ impl Vm {
     /// The environment slot of `env`'s instance record: the last before the imported functions,
     /// which end the layout (`wasm_function_reference` derives their base from the end).
     pub fn wasm_context_slot(&self, env: Value, program: ProgramId) -> Option<usize> {
-        let quench_runtime::tier_surface::EnvironmentRecord { slots, .. } =
-            self.heap_reads().environment(env)?;
+        let slots = self.heap_reads().environment_slot_count(env)?;
         let imports = self.programs.wasm_signatures(program)?.imports().len();
-        slots.len().checked_sub(imports + 1)
+        slots.checked_sub(imports + 1)
     }
 
     /// The record of the instance `env` of `program`.
@@ -220,9 +219,8 @@ impl Vm {
     /// function of the instance.
     pub fn install_wasm_instance(&mut self, env: Value, program: ProgramId) -> Option<()> {
         let slot = self.wasm_context_slot(env, program)?;
-        let quench_runtime::tier_surface::EnvironmentRecord { slots, .. } =
-            self.heap_reads().environment(env)?;
-        let record = InstanceRecord::new(env, program, slots.len());
+        let slots = self.heap_reads().environment_slot_count(env)?;
+        let record = InstanceRecord::new(env, program, slots);
         let record = self.allocate_cell(Cell::WasmInstance(record));
         *self.environment_slot_mut(env, slot)? = record;
         Some(())

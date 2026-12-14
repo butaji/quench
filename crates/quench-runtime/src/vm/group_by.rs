@@ -204,7 +204,7 @@ impl Vm {
             Some(group) => {
                 if self
                     .heap
-                    .grow_array_elements(group, |elements| elements.push(value))
+                    .grow_array_elements(group, |elements, arena| elements.push(arena, value))
                     .is_none()
                 {
                     unreachable!("groupBy owns array groups")
@@ -247,10 +247,7 @@ impl Vm {
         key_atom: Option<Atom>,
         value: Value,
     ) -> Result<(), JsError> {
-        let group = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-            vec![value],
-        ));
+        let group = self.heap.alloc_array_of(self.array_prototype_for_realm(self.realm.globals), &[value]);
         match kind {
             GroupByKind::Object => match key_atom {
                 Some(atom) => {

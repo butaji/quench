@@ -212,8 +212,8 @@ impl Vm {
             let Some(array) = self.heap.array(current) else {
                 return self.plain_property_lookup(current, key) == Some(None);
             };
-            if array.is_arguments_object()
-                || array.has_side_descriptors()
+            if array.is_arguments_object(&self.heap.extras_arena)
+                || array.has_side_descriptors(&self.heap.extras_arena)
                 || self.property_shape_slot(array.shape(), key).is_some()
             {
                 return false;
@@ -297,7 +297,7 @@ impl Vm {
             false
         } else if let Some(array) = self.heap.array(value) {
             // An arguments object is an ordinary object to IsArray, so it serializes as one.
-            !array.is_arguments_object()
+            !array.is_arguments_object(&self.heap.extras_arena)
         } else {
             match json_cell_form(self.heap.get(value)) {
                 JsonForm::BigInt => {
@@ -333,7 +333,7 @@ impl Vm {
     }
 
     pub(super) fn json_raw_text(&self, value: Value) -> Option<String> {
-        if !self.object_data(value).is_some_and(Object::is_raw_json) {
+        if !self.object_data(value).is_some_and(|object| object.is_raw_json(self.heap.extras_arena())) {
             return None;
         }
         let raw = self.lookup_atom("rawJSON")?;

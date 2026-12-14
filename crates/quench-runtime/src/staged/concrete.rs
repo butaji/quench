@@ -4,7 +4,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{Stage, Table};
+use super::{Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -29,7 +29,7 @@ const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 /// so a guard never fails and each `choose` runs one arm.
 #[derive(Clone, Copy)]
 pub struct Concrete {
-    tables: [u64; 1],
+    tables: [u64; 4],
     /// The heap whose store barrier `store_gate` reads; null where no store runs.
     heap: *const crate::heap::Heap,
 }
@@ -38,7 +38,7 @@ impl Concrete {
     #[inline(always)]
     pub fn new(property_values: *const crate::Value) -> Self {
         Self {
-            tables: [property_values as u64],
+            tables: [property_values as u64, 0, 0, 0],
             heap: std::ptr::null(),
         }
     }
@@ -57,6 +57,36 @@ impl Concrete {
         unsafe { ((base as *mut u8).offset(offset as isize) as *mut T).write_unaligned(value) }
     }
 
+    /// A stage over the environment arena at `runs` (`Table::EnvironmentRuns`), for the interpreter's
+    /// reads and stores of environment storage. No store barrier: a caller takes its own.
+    #[inline(always)]
+    pub(crate) fn environment(runs: *const u64) -> Self {
+        Self {
+            tables: [0, 0, 0, runs as u64],
+            heap: std::ptr::null(),
+        }
+    }
+
+    /// A stage over the property arena and extras records of `tables` (`Table::PropertyValues`,
+    /// `Table::ExtrasRecords`), for the reads of an object's own fields.
+    #[inline(always)]
+    pub fn for_properties(tables: crate::heap::PropertyTables) -> Self {
+        Self {
+            tables: [tables.values as u64, tables.extras as u64, 0, 0],
+            heap: std::ptr::null(),
+        }
+    }
+
+    /// A stage over the element arena's runs (`Table::ElementRuns`), for the reads of an array's
+    /// backing. No store barrier: a caller takes its own.
+    #[inline(always)]
+    pub fn for_elements(arena: &crate::heap::ElementArena) -> Self {
+        Self {
+            tables: [0, 0, arena.runs_base() as u64, 0],
+            heap: std::ptr::null(),
+        }
+    }
+
     /// `storing` over the running VM's heap.
     #[cfg(not(stencil_build))]
     #[inline(always)]
@@ -69,7 +99,12 @@ impl Concrete {
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
         Self {
-            tables: [unsafe { (*heap).arena_values_base() } as u64],
+            tables: [
+                unsafe { (*heap).arena_values_base() } as u64,
+                unsafe { (*heap).extras_record_base() } as u64,
+                unsafe { (*heap).element_run_base() } as u64,
+                unsafe { (*heap).environment_run_base() } as u64,
+            ],
             heap,
         }
     }
@@ -243,9 +278,12 @@ impl Stage for Concrete {
         unsafe { (*(watch as *const crate::code_dependencies::PublishedCode<()>)).is_published() }
     }
     #[inline(always)]
-    fn table(&mut self, table: Table) -> u64 {
+    fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             Table::PropertyValues => self.tables[0],
+            Table::ExtrasRecords => self.tables[1],
+            Table::ElementRuns => self.tables[2],
+            Table::EnvironmentRuns => self.tables[3],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

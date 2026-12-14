@@ -22,7 +22,7 @@ fn shorten(text: String, head: usize, tail: usize) -> String {
 /// The `Native` brand check shared by the description and class-name paths.
 fn native_function_is(vm: &Vm, function: Option<Value>, native: Native) -> bool {
     function.is_some_and(|function| {
-        matches!(vm.heap.function(function), Some(FunctionRecord { kind: FunctionKind::Native(found), .. }) if *found == native)
+        matches!(vm.heap.function(function), Some(record) if matches!(record.kind(), FunctionKind::Native(found) if found == native))
     })
 }
 
@@ -39,6 +39,7 @@ fn boxed_class_name(brand: crate::BuiltinBrand) -> &'static str {
 }
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_structured_clone(
         &mut self,
         source: RootId,
@@ -62,7 +63,7 @@ impl Vm {
         while let Some((target, _)) = self.proxy_parts(value) {
             value = target;
         }
-        if let Some(description) = self.heap.symbol_data(value) {
+        if let Some(description) = self.heap.symbol_description(value) {
             let description = description
                 .as_deref()
                 .map(|text| shorten(text.to_string(), DESCRIPTION_END, DESCRIPTION_END));
@@ -72,7 +73,7 @@ impl Vm {
             return self.function_description(value);
         }
         let to_string = self.data_property(value, "toString");
-        if self.object_data(value).is_some_and(Object::has_error_data)
+        if self.object_data(value).is_some_and(|object| object.has_error_data(self.heap.extras_arena()))
             || native_function_is(self, to_string, Native::ErrorToString)
         {
             return self.error_description(value);
@@ -84,7 +85,7 @@ impl Vm {
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
             .and_then(|symbol| self.diagnostic_data_property(value, PropertyKey::symbol(symbol)))
-            .and_then(|tag| self.heap.string(tag).map(ToString::to_string));
+            .and_then(|tag| self.heap.string(tag).map(|string| string.to_string()));
         format!(
             "[object {}]",
             tag.unwrap_or_else(|| self.class_name(value).to_owned())
@@ -115,7 +116,7 @@ impl Vm {
     fn function_description(&mut self, value: Value) -> String {
         let source = self
             .function_source_value(value)
-            .and_then(|source| self.heap.string(source).map(ToString::to_string));
+            .and_then(|source| self.heap.string(source).map(|string| string.to_string()));
         let source = source.unwrap_or_else(|| {
             let name = self
                 .debug_function_name(value)
@@ -130,7 +131,7 @@ impl Vm {
     fn error_description(&mut self, value: Value) -> String {
         let text = |vm: &mut Self, name: &str| {
             vm.data_property(value, name)
-                .and_then(|value| vm.heap.string(value).map(ToString::to_string))
+                .and_then(|value| vm.heap.string(value).map(|string| string.to_string()))
         };
         let name = text(self, "name").unwrap_or_else(|| "Error".to_owned());
         let message = text(self, "message").unwrap_or_default();
@@ -153,14 +154,14 @@ impl Vm {
     pub(super) fn class_name(&self, value: Value) -> &'static str {
         if self
             .object_data(value)
-            .is_some_and(Object::is_arguments_object)
+            .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return "Arguments";
         }
         if let Some((brand, _)) = self.boxed_primitive_data(value) {
             return boxed_class_name(brand);
         }
-        if self.object_data(value).is_some_and(Object::has_error_data) {
+        if self.object_data(value).is_some_and(|object| object.has_error_data(self.heap.extras_arena())) {
             return "Error";
         }
         self.heap_class_name(value)
@@ -201,7 +202,7 @@ impl Vm {
         let message_value = self.heap.alloc_string(message.into());
         let error = self
             .construct_error_native(program, Native::Error, &[message_value])
-            .unwrap_or_else(|_| self.heap.alloc_object(Object::error(self.proto.object)));
+            .unwrap_or_else(|_| self.heap.alloc_error_object(self.proto.object));
         let name = self.heap.alloc_string("DataCloneError".into());
         let _ = self.set_builtin_value_named(error, "name", name);
         JsError::data_clone(error, message)

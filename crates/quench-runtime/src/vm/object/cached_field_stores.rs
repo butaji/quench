@@ -55,8 +55,7 @@ impl Vm {
         let Some(data) = self.heap.object(object) else {
             return false;
         };
-        if data.has_exotic_access()
-            || (self.meta_newindex_installed() && self.has_metatable(data))
+        if data.has_exotic_access() || (self.meta_newindex_installed() && self.has_metatable(data))
         {
             return false;
         }
@@ -151,9 +150,9 @@ impl Vm {
             return None;
         }
         let data = self.heap.object(object)?;
-        let properties = data.properties();
+        let properties = data.properties(&self.heap.extras_arena);
         // A prototype's or a read global's stores move what code holds (`Object::note_value_write`).
-        if properties.is_dictionary() || data.observes_value_writes() {
+        if properties.is_dictionary() || data.observes_value_writes(&self.heap.extras_arena) {
             return None;
         }
         let cache = self.field_cache_entry(site);

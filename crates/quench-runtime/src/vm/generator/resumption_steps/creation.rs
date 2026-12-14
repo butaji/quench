@@ -122,10 +122,7 @@ impl Vm {
             frame.locals[index] = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
         if function.rest {
-            frame.locals[fixed] = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.proto.array),
-                args.get(fixed..).unwrap_or_default().to_vec(),
-            ));
+            frame.locals[fixed] = self.heap.alloc_array_of(self.proto.array, args.get(fixed..).unwrap_or_default());
         }
     }
 
@@ -140,10 +137,7 @@ impl Vm {
         context: CallContext,
     ) -> Result<(), JsError> {
         let mapped = function.arguments_are_mapped();
-        let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.object),
-            args.to_vec(),
-        ));
+        let arguments = self.heap.alloc_array_of(self.proto.object, args);
         frame.locals[usize::from(slot)] = arguments;
         self.initialize_arguments_object(arguments, context.callee(), args, mapped)?;
         if function.arguments_alias_parameters() {
@@ -164,29 +158,31 @@ impl Vm {
         frame: Box<Frame>,
         realm: Value,
     ) -> Result<Value, JsError> {
-        let generator = self.heap.alloc_iterator(IteratorRecord {
+        let kind = if is_async {
+            IteratorKind::AsyncGenerator
+        } else {
+            IteratorKind::Generator
+        };
+        let generator = self.heap.alloc_iterator(IteratorRecord::new(
             object,
-            source: Value::NULL,
-            kind: if is_async {
-                IteratorKind::AsyncGenerator
-            } else {
-                IteratorKind::Generator
-            },
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        });
-        let Some(IteratorRecord { source, ext, .. }) = self.heap.iterator_mut(generator) else {
+            Value::NULL,
+            kind.code(),
+            crate::heap::IteratorExt::default(),
+        ));
+        let Some(IteratorRecord { source, .. }) = self.heap.iterator_mut(generator) else {
             self.pool_frame(frame);
             return Err(JsError(
                 "generator allocation lost its iterator cell".into(),
             ));
         };
         *source = generator;
-        ext.generator = Some(Box::new(GeneratorRecord::new(
+        let record = self.heap.alloc_generator(GeneratorRecord::new(
             Continuation::suspend(frame, Completion::GeneratorStart, None, Value::UNDEFINED),
             realm,
-        )));
+        ));
+        if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(generator) {
+            ext.generator = record;
+        }
         Ok(generator)
     }
 

@@ -16,7 +16,7 @@ use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 
 pub(in crate::staged) mod callbacks;
-mod numbers;
+pub(super) mod numbers;
 mod slices;
 
 /// A host object the solve models.
@@ -318,6 +318,11 @@ impl Abstract {
             && self.input_source(base, atom) == Some(HostObject::Arguments)
         {
             return Effect::Input(Input::Count);
+        }
+        // Consume the joined read, including releases and stores. The receiver
+        // must be a single realm record before the lookup can disappear.
+        if let Some(number) = numbers::exact_number(read) && self.realm_held(base) {
+            return Effect::Constant(number);
         }
         Effect::Field {
             base,

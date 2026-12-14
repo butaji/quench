@@ -48,10 +48,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let agent = self.object();
         for (method, name, length) in AGENT_METHODS {
-            let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.proto.array),
-                vec![Value::number(*method as u8 as f64)],
-            ));
+            let state = self.heap.alloc_array_of(self.proto.array, &[Value::number(*method as u8 as f64)]);
             let function = self.native_with_env(Native::Test262Agent, state);
             self.set_builtin_function_name(function, name)?;
             self.define_native_length(function, *length);
@@ -78,7 +75,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let method = self.active_native_env().and_then(|env| {
             let elements = self.heap.array_elements(env)?;
-            elements.first().and_then(|value| value.as_number())
+            elements.first(self.heap.element_arena()).and_then(|value| value.as_number())
         });
         match method.and_then(AgentMethod::from_index) {
             Some(AgentMethod::Start) => self.agent_start(p, args),

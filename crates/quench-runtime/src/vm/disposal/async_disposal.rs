@@ -71,21 +71,18 @@ impl Vm {
         let Some(values) = self.take_stack_resources(stack)? else {
             return self.disposal_result_promise(p, completion);
         };
-        let resource_count = values.len();
-        let resources = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            values,
-        ));
+        let resource_count = values.len(&self.heap.element_arena);
+        let resources = self.heap.alloc_new_array(Self::empty_object(self.proto.array), values);
         let result = self.with_call_roots([resources], |vm| vm.promise_object())?;
-        let state = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            vec![
+        let state = self.heap.alloc_literal_array_from_parts(
+            self.proto.array,
+            &[&[
                 resources,
                 Value::number(resource_count as f64),
                 completion,
                 result,
-            ],
-        ));
+            ]],
+        );
         self.continue_async_disposal(p, state)?;
         Ok(result)
     }
@@ -93,16 +90,21 @@ impl Vm {
     fn async_disposal_state_value(&self, state: Value, slot: usize) -> Value {
         self.heap
             .array_elements(state)
-            .and_then(|elements| elements.get(slot))
+            .and_then(|elements| elements.get(&self.heap.element_arena, slot))
             .unwrap_or(Value::UNDEFINED)
     }
 
     fn set_async_disposal_state_value(&mut self, state: Value, slot: usize, value: Value) {
-        if let Some(elements) = self.heap.array_elements_mut(state) {
-            let mut updated = elements.to_vec();
-            updated[slot] = value;
-            *elements = updated.into();
-        }
+        let Some(mut updated) = self
+            .heap
+            .array_elements(state)
+            .map(|elements| elements.to_vec(&self.heap.element_arena))
+        else {
+            return;
+        };
+        updated[slot] = value;
+        let fresh = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, &updated);
+        self.heap.replace_array_elements(state, fresh);
     }
 
     fn async_disposal_cursor(&self, state: Value) -> usize {
@@ -181,7 +183,7 @@ impl Vm {
         let Some(resource_elements) = self.heap.array_elements(resources) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
-        let entry = resource_elements.get(cursor).expect("resource entry");
+        let entry = resource_elements.get(&self.heap.element_arena, cursor).expect("resource entry");
         let Some(entry) = self.disposal_entry(entry) else {
             return Ok(false);
         };

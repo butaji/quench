@@ -122,7 +122,7 @@ fn continuation_attempt(
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
         LoopContinuation::Resume(pc) => LoopAttempt::At(loop_record_at(header, site, pc)),
-        LoopContinuation::Exit(pc) => exit_attempt(cx, header, site, region, pc),
+        LoopContinuation::Exit(pc) => exit_attempt(cx, header, site, pc),
         LoopContinuation::Inlined { frame, pc } => {
             inlined_attempt(cx, r, region, entry, header, site, frame, pc)
         }
@@ -158,9 +158,9 @@ fn pending_callee_in_lane(cx: *mut LaneContext) -> LoopAttempt {
             (*cx).callee.callee_acc,
         )
     };
-    let (record, _) = exited(resume);
+    let (record, _) = exited(cx, resume);
     if record != base {
-        return LoopAttempt::Leave(exit(resume));
+        return LoopAttempt::Leave(exit(cx, LaneExit::At((resume) as usize)));
     }
     let mut carried = Carried::script(cx);
     carried.acc = Slot::of(acc);
@@ -181,7 +181,7 @@ fn inlined_attempt(
     pc: u32,
 ) -> LoopAttempt {
     let frame = region.inlining.as_ref().expect("an inlining region").frames[frame];
-    LoopAttempt::Leave(exit(inlined_activation_in_lane(
+    LoopAttempt::Leave(exit(cx, LaneExit::At((inlined_activation_in_lane(
         cx,
         r,
         region,
@@ -189,77 +189,17 @@ fn inlined_attempt(
         frame,
         loop_record_at(header, site, frame.call),
         pc,
-    )))
+    )) as usize)))
 }
 
 /// The attempt for a run that exits the region at `pc`: a loop left for a tier-up resumes at its header, and any
-/// other exit counts as an arithmetic leave (`count_arithmetic_leave`) before the general path runs it.
+/// other exit runs the general path at `pc`.
 #[inline]
-fn exit_attempt(
-    cx: *mut LaneContext,
-    header: Ip,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    pc: u32,
-) -> LoopAttempt {
+fn exit_attempt(cx: *mut LaneContext, header: Ip, site: &LoopSite, pc: u32) -> LoopAttempt {
     if loop_body::left_for_tier_up(cx, site, pc) {
         return LoopAttempt::At(loop_record_at(header, site, site.header));
     }
-    count_arithmetic_leave(cx, site, pc, region.header..=region.backedge);
-    LoopAttempt::Leave(exit(loop_record_at(header, site, pc)))
-}
-
-/// Counts a leave at `pc` (`LoopTier::left_at`) where it is a Number operator, whose int32
-/// speculation a compilation can drop, an element read, whose observed type it can drop, an
-/// element store, whose append helper it can compile, a field store, whose VM store it can call
-/// (`Lowering::store_leaves`), or a capture read, whose root-held binding
-/// it can read by helper; a leave at any other guard (a shape, say) widens nothing.
-#[cold]
-pub(super) fn count_arithmetic_leave(
-    cx: *mut LaneContext,
-    site: &LoopSite,
-    pc: u32,
-    region: std::ops::RangeInclusive<u32>,
-) {
-    if !region.contains(&pc) {
-        return;
-    }
-    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
-    let machine = unsafe { vm(cx) };
-    let counted = machine
-        .programs
-        .get(machine.active.program)
-        .as_deref()
-        .and_then(|program| {
-            let body = program.function(site.function() as usize);
-            body.code.get(pc as usize).and_then(|packed| {
-                counted_leave(body.widened(*packed).op())
-            })
-        });
-    match counted {
-        Some((_, true)) => site.tier.borrow_mut().left_store(site.tiers, pc as usize),
-        Some((read, false)) => site
-            .tier
-            .borrow_mut()
-            .left_at(site.tiers, pc as usize, read),
-        None => {}
-    }
-}
-
-/// The element read and the store a leave at `op` counts (`count_arithmetic_leave`): `(reads, stores)`, for an
-/// instruction a compilation can widen.
-fn counted_leave(op: quench_runtime::bytecode::Op) -> Option<(bool, bool)> {
-    let stores = quench_runtime::staged::stores_field(op)
-        && matches!(
-            op.staged(),
-            Some(quench_runtime::bytecode::Decoder::Property)
-        ); // what decodes to `SetField` (`decode_property`), with no decode
-    (quench_runtime::staged::computes_numeric_binary(op)
-        || quench_runtime::staged::reads_element(op)
-        || op.stores_element()
-        || stores
-        || quench_runtime::staged::miss(op) == quench_runtime::staged::Miss::WalkScopes)
-        .then(|| (quench_runtime::staged::reads_element(op), stores))
+    LoopAttempt::Leave(exit(cx, LaneExit::At(loop_record_at(header, site, pc) as usize)))
 }
 
 /// Gives `site` its `header` record (`LoopSite::hookable`) once its region has code: the
@@ -280,18 +220,7 @@ pub(super) fn loop_hold_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
     }
 }
 
-/// The site whose header record is at `ip` (`LoopSite::hookable`): the header's `call_link`
-/// is the distance, in records, to the site's backward jump, whose operand is the site
-/// (`install_loop_sites`). A held header's jump still holds it: retiring the site gives the
-/// header its own handler back first (`loop_retire_in_lane`).
-///
-/// # Safety
-/// `ip` is a held header record of a live view.
-#[inline(always)]
-pub(super) unsafe fn header_site_in_lane(ip: Ip) -> *const LoopSite {
-    // SAFETY: the jump lies `call_link` records past its header in the same view.
-    unsafe { (*ip.add(usize::from((*ip).call_link.get()))).loop_site() }
-}
+pub(super) use quench_runtime::vm::engine_types::loop_header_site as header_site_in_lane;
 
 /// Gives a loop site that will not enter native code again its plain backward jump back,
 /// so each iteration takes the jump without the site's checks.

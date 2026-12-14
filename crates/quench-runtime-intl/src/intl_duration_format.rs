@@ -289,12 +289,7 @@ impl Vm {
             }
             values.push(object);
         }
-        Ok(
-            self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.proto.array),
-                values,
-            )),
-        )
+        Ok(self.allocate_array_of(self.proto.array, &values))
     }
 
     fn duration_format_parts(

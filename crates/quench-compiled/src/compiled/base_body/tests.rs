@@ -146,7 +146,7 @@ use crate::compiled_ext_traits::*;
 use crate::test_oracle::{Expect, Run, Tier, assert_tier_agrees_after};
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::Event;
-use quench_runtime::{Engine, JitMode};
+use quench_runtime::{Engine, DepthCap};
 #[path = "tests/field_and_property_access.rs"]
 mod field_and_property_access;
 
@@ -158,11 +158,11 @@ pub mod returns;
 /// What a program prints, run in the interpreter and under `--b-jit`, and the runs of lane bodies
 /// the second made (all, and those that completed their activation).
 pub fn run_both(source: &str) -> (Vec<String>, Vec<String>, [usize; 2]) {
-    run_in(JitMode::BaseOnly, source)
+    run_in(DepthCap::B_JIT, source)
 }
 
 /// `run_both` with the compiled run under `mode`.
-pub fn run_in(mode: JitMode, source: &str) -> (Vec<String>, Vec<String>, [usize; 2]) {
+pub fn run_in(mode: DepthCap, source: &str) -> (Vec<String>, Vec<String>, [usize; 2]) {
     run_after(mode, &[], source)
 }
 
@@ -170,11 +170,11 @@ pub fn run_in(mode: JitMode, source: &str) -> (Vec<String>, Vec<String>, [usize;
 /// is retained in the realm's records when `source` runs. The oracle has the tiers agree and engage; the printed lines
 /// come twice, as the two runs share them.
 pub fn run_after(
-    mode: JitMode,
+    mode: DepthCap,
     scripts: &[(&str, &str)],
     source: &str,
 ) -> (Vec<String>, Vec<String>, [usize; 2]) {
-    let tier = if mode == JitMode::UltraOnly {
+    let tier = if mode == DepthCap::U_JIT {
         Tier::UJit
     } else {
         Tier::BJit
@@ -496,14 +496,11 @@ fn a_callee_of_another_realm_is_not_inlinable() {
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     let atom = vm.lookup_atom("g").unwrap();
     let callee = vm.own_property(vm.realm.globals, atom).unwrap();
-    let Some(quench_runtime::tier_surface::FunctionRecord {
-        kind: quench_runtime::tier_surface::FunctionKind::User(_, function),
-        ..
-    }) = vm.function_record(callee)
+    let Some(quench_runtime::tier_surface::FunctionKind::User(_, function)) =
+        vm.function_record(callee).map(quench_runtime::tier_surface::FunctionRecord::kind)
     else {
         panic!("a script function")
     };
-    let function = *function;
     let residual = vm.programs.get(vm.active.program).unwrap();
     assert!(
         vm.same_realm_user_target(callee).is_some(),

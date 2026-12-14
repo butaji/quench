@@ -177,16 +177,42 @@ pub fn ext(attribute: TokenStream, input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// A conditional attribute can mix declaration metadata with body-only hints.
+/// Keep its predicate and project each nested attribute by the same rule.
+fn declaration_meta(meta: &syn::Meta) -> Option<syn::Meta> {
+    let path = meta.path();
+    if path.is_ident("cfg_attr") {
+        let syn::Meta::List(list) = meta else { return None };
+        let Ok((predicate, args)) = list.parse_args_with(|input: syn::parse::ParseStream<'_>| {
+            let predicate = input.parse::<Expr>()?;
+            input.parse::<syn::Token![,]>()?;
+            let args = input.parse_terminated(|arg| arg.parse::<syn::Meta>(), syn::Token![,])?;
+            Ok((predicate, args))
+        }) else {
+            // Preserve unrecognized syntax for rustc to validate on both items.
+            return Some(meta.clone());
+        };
+        let kept: Vec<_> = args.iter().filter_map(declaration_meta).collect();
+        if kept.is_empty() {
+            return None;
+        }
+        let mut projected = list.clone();
+        projected.tokens = quote!(#predicate, #(#kept),*);
+        return Some(syn::Meta::List(projected));
+    }
+    ["cfg", "allow", "expect", "doc", "deprecated"]
+        .iter()
+        .any(|kept| path.is_ident(kept))
+        .then(|| meta.clone())
+}
+
 fn declaration_attributes(attributes: &[syn::Attribute]) -> Vec<syn::Attribute> {
     attributes
         .iter()
-        .filter(|attribute| {
-            let path = attribute.path();
-            ["cfg", "cfg_attr", "allow", "expect", "doc", "deprecated"]
-                .iter()
-                .any(|kept| path.is_ident(kept))
+        .filter_map(|attribute| {
+            let meta = declaration_meta(&attribute.meta)?;
+            Some(syn::Attribute { meta, ..attribute.clone() })
         })
-        .cloned()
         .collect()
 }
 

@@ -75,7 +75,7 @@ impl Heap {
                 let referent = held.referent();
                 (class == crate::typed_ir::SlotType::Tagged
                     || class.join(crate::typed_ir::SlotType::of(value)) == class)
-                    && referent.join(self.stored_referent(value)) == referent
+                    && referent.join(self.stored_referent_at(shape, slot, value)) == referent
             }
     }
 

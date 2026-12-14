@@ -6,8 +6,7 @@
 //! never a controller.
 
 use crate::jit_mode::Tier;
-use quench_rows::cost::TierCost;
-use quench_rows::projection::Tier as RowTier;
+use quench_rows::cost::{CostKind, CostTable};
 
 mod limits;
 mod modes;
@@ -15,6 +14,8 @@ mod tables;
 pub use limits::*;
 mod speculation;
 pub use speculation::{SPECULATION, Speculation};
+mod promotion;
+pub(crate) use promotion::{Depth, Unit, promotion_due};
 use tables::*;
 
 /// The stitch threshold divides the native runs a regexp has run: a thirty-second.
@@ -63,47 +64,18 @@ pub struct Stitch {
     pub max_depth: usize,
 }
 
-/// Parts per thousand, the unit of a prior's share.
-pub const PER_MILLE: u64 = 1000;
+/// Parts per thousand, the unit of a prior's share (the cost table's `PER_MILLE`).
+pub use quench_rows::cost::PER_MILLE;
 
-/// The priors the tier model starts from, each a statement about the world until the engine's own
-/// measurements replace it (`tier-decision-rule-v1`): nothing here is fitted to a benchmark row.
+/// The numbers the tier model starts from, each a statement about the world until the engine's own
+/// measurements replace it (`tier-decision-rule-v1`): nothing here is fitted to a benchmark row. The
+/// costs of work, entries and compiles are the calibrated table (`quench_rows::cost::CALIBRATED`).
 pub struct Priors {
-    /// Nanoseconds an interpreted lane bytecode takes.
-    pub interpreter_ns: u64,
-    /// A u-jit body's per-bytecode time as a share of the interpreter's, in thousandths: bodies
-    /// run 2 to 5 times faster per entry than the interpreter once entered (inclusive timing).
-    pub body_share: u64,
-    /// Nanoseconds the code generator takes to compile one IR instruction: a fixed price on the
-    /// compile's work (the running ratio it replaced settled at 1.3-2.2 us on JS3 rows).
-    pub compile_ns_per_ir: u64,
-    /// The part per thousand of a compile's time that waits on the running program: compiles run
-    /// on the code generator's thread, so most of their time overlaps it (two cores).
-    pub compile_wall_permille: u64,
-    /// Nanoseconds entering a loop region from the lane costs per call, and a body's entry
-    /// (measured about 300 ns: some 1,100 instructions at 0.3 ns).
-    pub region_entry_ns: u64,
-    pub body_entry_ns: u64,
-    /// A b-jit body's per-bytecode time as a share of the interpreter's: stencil code runs about
-    /// half of it (values stay in the frame). Its entry is `body_entry_ns`, as a u-jit body's: both
-    /// publish a `LaneMethod` the one entry driver runs (`Vm::run_lane_body`),
-    /// whose binding of the lane frame is the crossing's cost, not the code the body enters.
-    pub base_body_share: u64,
-    /// A u-jit body compiled without the mid-end (`CompileLevel::Quick`: no e-graph, no loop
-    /// unswitching), as a share of the interpreter's time per bytecode, and the share of an
-    /// optimized compile's time its compile takes, both per mille. Richards' compile profile
-    /// (Nov 18): of 972M Ir of Cranelift, the e-graph took 179M and poll unswitching 140M, so a
-    /// quick compile costs about two thirds; its code keeps the values the e-graph would have
-    /// folded, a third more time per bytecode than `body_share`.
-    pub quick_body_share: u64,
-    pub quick_compile_permille: u64,
-    /// The divisor of the entries and the interpreter time so far that gives the credible lower
+    /// The calibrated cost of each kind of work, entry, compile and plan, in Ir.
+    pub costs: CostTable,
+    /// The divisor of the entries and the iterations so far that gives the credible lower
     /// bound of those to come, where the decision (a compile) is irreversible.
     pub remaining_divisor: u64,
-    /// Nanoseconds the plan of a lane body (inlining, proofs, lowering to IR) takes per IR
-    /// instruction on the program's own thread (measured 1.46 us on Box2D): a fixed price on its
-    /// work, none of which overlaps the program as a compile on the code generator's thread does.
-    pub plan_ns_per_ir: u64,
 }
 
 /// The loop tier (OSR regions at backward jumps).
@@ -120,10 +92,6 @@ pub struct Loops {
     /// site's measured runs outweigh it as they mount (`loop_model::repaid_entries`), and it stops
     /// entering where its entries cost more than the iterations they ran save.
     pub prior_runs: u64,
-    /// Runs that leave at one operation before the site compiles again with that operation's
-    /// int32 speculation dropped (`LoopTier::left_at`): a sum that overflows on most runs
-    /// (SHA-256's rounds) is a double's, and one that overflowed once is not.
-    pub widen_after_leaves: u16,
     /// Compilations a site may make: each after the first widens a value the last one held as
     /// an `i32`, and a region has few such values.
     pub max_compilations: u32,
@@ -140,20 +108,6 @@ pub struct LaneBody {
     /// no register allocator or code generator thread to pay for: a few entries show a function's
     /// parameters their types (the int32s its entry rows assume).
     pub(crate) base_entries: u16,
-    /// The share of a body's runs, in percent, its leaves may reach, from `reoptimize_exits`
-    /// leaves on, before it specializes again.
-    pub reoptimize_share: u8,
-    /// The runs after which a body that no more recompile may change, and that left more than
-    /// `retire_share` percent of them, stops being entered: it pays its entry and its exit for
-    /// work the lane does anyway.
-    pub retire_after_runs: u16,
-    pub retire_share: u8,
-    /// The leaves after which a body specializes again from the feedback its sites hold then:
-    /// a region compiled while its call graph warmed keeps leaving at sites whose targets came
-    /// later, the deoptimization that reoptimizes. Each recompile doubles it, as JSC's exit
-    /// threshold backs off, and `max_recompiles` bounds it.
-    pub reoptimize_exits: u16,
-    pub max_recompiles: u8,
     /// The most bodies of one function lifecycle edges may discard before it runs in the lane
     /// for good: past them a compile costs more than its runs regain.
     pub max_lifetimes: u8,
@@ -267,42 +221,10 @@ impl Tiers {
 }
 
 impl Priors {
-    /// The interpreter's cost of one run of `work` bytecodes of a lane body: `interpreter_ns` each.
-    /// The interpreter enters the lane's own run free, so it has no entry cost.
-    pub fn interpreted_cost(&self, work: u64) -> TierCost {
-        TierCost {
-            tier: RowTier::Interp,
-            per_run: work.saturating_mul(self.interpreter_ns),
-            entry: 0,
-            compile: 0,
-            runs: 1,
-        }
-    }
-
-    /// The cost of one run of `work` bytecodes of the lane body `tier` compiles: the share of the
-    /// interpreter's time per bytecode its code still takes (`base_body_share` for a stencil body,
-    /// `body_share` for a Cranelift body, which the AOT image shares), and each entry's crossing
-    /// (`body_entry_ns`, the one entry driver's). The compile is not a lane body's cost here: it
-    /// is paid by the program's own thread and priced by the compile model.
-    ///
-    /// Break-even against the interpreter, with `s` the share: the body wins once
-    /// `work x interpreter_ns x (1 - s) > body_entry_ns`, so the work must exceed
-    /// `body_entry_ns x PER_MILLE / (interpreter_ns x (PER_MILLE - s))`. A tie goes to the interpreter.
-    pub fn compiled_cost(&self, tier: Tier, work: u64) -> TierCost {
-        let (tier, share) = match tier {
-            Tier::Base => (RowTier::BJit, self.base_body_share),
-            Tier::Ahead => (RowTier::Aot, self.body_share),
-        };
-        TierCost {
-            tier,
-            per_run: work
-                .saturating_mul(self.interpreter_ns)
-                .saturating_mul(share)
-                / PER_MILLE,
-            entry: self.body_entry_ns,
-            compile: 0,
-            runs: 1,
-        }
+    /// The table the promotion rule prices with (`quench_rows::cost::threshold`): the calibrated rows, with the
+    /// compile's wall share set to `wall` per mille (`compile_wall_permille`: a second core waits for less).
+    pub fn priced(&self, wall: u64) -> CostTable {
+        self.costs.with(CostKind::CompileWallShare, wall)
     }
 }
 
@@ -394,15 +316,6 @@ pub const LANE_ENTRY_MIN_CALL_RUN: usize = 8;
 pub(crate) const LEARNED_RECEIVER_SAMPLES: u8 = 4;
 
 // Loop sites (dispatch_fast/loop_body, loop_runs): body planning, entry backoff
-/// The bodies a loop site plans, each from its predecessors' leaves.
-pub const LOOP_BODY_ATTEMPTS: u8 = 4;
-
-/// The runs of a loop's body that leave inside the loop before the next body plans around them.
-pub const LOOP_BODY_REOPTIMIZE: u16 = 16;
-
-/// The share of a loop body's runs, in percent, that may leave inside the loop for it to stay.
-pub const LOOP_BODY_KEEP_SHARE: u64 = 10;
-
 /// The widest backoff after declined entries: `2^16 - 1` entries pass untried between attempts.
 pub const MAX_ENTRY_BACKOFF: u32 = 16;
 

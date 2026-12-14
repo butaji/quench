@@ -384,8 +384,7 @@ impl Vm {
     /// request leaves `resume_async_generator_queue` nothing to run.
     fn requests_none_queued(&self, generator: Value) -> bool {
         self.heap
-            .iterator(generator)
-            .and_then(|record| record.ext.generator.as_deref())
+            .iterator_generator(generator)
             .is_some_and(|record| record.requests.is_empty())
     }
 

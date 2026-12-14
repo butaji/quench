@@ -34,6 +34,7 @@ struct Host<'p> {
     registers: Vec<u64>,
     records: u64,
     plans: &'p Plans,
+    plan_reads: std::cell::Cell<usize>,
     answers: bool,
     log: Vec<&'static str>,
     /// The shape this frame claims it proved of every owner, and the shapes its guards recorded.
@@ -47,6 +48,7 @@ impl<'p> Host<'p> {
             registers,
             records,
             plans,
+            plan_reads: std::cell::Cell::new(0),
             answers: true,
             log: Vec::new(),
             proven: None,
@@ -111,6 +113,7 @@ impl crate::staged::CallFrame<Concrete> for Host<'_> {}
 impl<'p> PropertyFrame<Concrete> for Host<'p> {
     type Plans = &'p Plans;
     fn plans(&self) -> &'p Plans {
+        self.plan_reads.set(self.plan_reads.get() + 1);
         self.plans
     }
 
@@ -291,7 +294,7 @@ fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
         store: NO_STORE,
     };
     let mut frame = Host::new(records(heap), &plans, vec![0]);
-    let mut stage = Concrete::new(heap.property_values_base());
+    let mut stage = Concrete::for_properties(heap.property_tables());
     read_with(
         &mut stage,
         &mut frame,
@@ -334,7 +337,7 @@ fn read_owned_by(
     };
     let mut frame = Host::new(records(heap), &plans, vec![0]);
     frame.proven = proven;
-    let mut stage = Concrete::new(heap.property_values_base());
+    let mut stage = Concrete::for_properties(heap.property_tables());
     let lookup = FieldLookup::Atom {
         atom: 0,
         base: FieldBase::register(1),

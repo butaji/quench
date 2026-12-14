@@ -307,7 +307,7 @@ impl Vm {
         let receiver = self.descriptor_forwarding_target(receiver);
         if self
             .object_data(receiver)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             return self.set_module_namespace_receiver(p, receiver, atom, value);
         }
@@ -430,7 +430,7 @@ impl Vm {
             || (new_property
                 && !self
                     .object_data(receiver)
-                    .is_some_and(Object::is_extensible))
+                    .is_some_and(|object| object.is_extensible(self.heap.extras_arena())))
         {
             return Ok(false);
         }
@@ -454,7 +454,7 @@ impl Vm {
             && self.heap.array(receiver).is_some()
             && !self
                 .object_data(receiver)
-                .is_some_and(Object::is_arguments_object)
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return self.set_array_length(p, receiver, value).map(Some);
         }

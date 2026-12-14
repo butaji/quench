@@ -29,8 +29,9 @@ impl Vm {
         constructor.is_undefined()
             || (matches!(
                 self.heap.function(constructor),
-                Some(record @ FunctionRecord { kind: FunctionKind::Native(Native::Array), .. })
-                    if self.record_realm(record) == self.realm.globals
+                Some(record)
+                    if record.kind() == FunctionKind::Native(Native::Array)
+                        && self.record_realm(record) == self.realm.globals
             ) && self.has_intrinsic_species_getter(constructor))
     }
 
@@ -47,10 +48,9 @@ impl Vm {
         // `new Array(length)` of this realm is ArrayCreate: Array.prototype is fixed.
         let constructor_is_intrinsic_array = matches!(
             self.heap.function(constructor),
-            Some(record @ FunctionRecord {
-                kind: FunctionKind::Native(Native::Array),
-                ..
-            }) if self.record_realm(record) == self.realm.globals
+            Some(record)
+                if record.kind() == FunctionKind::Native(Native::Array)
+                    && self.record_realm(record) == self.realm.globals
         );
         if constructor.is_undefined() || constructor_is_intrinsic_array {
             return self.array_create(p, length);
@@ -82,10 +82,9 @@ impl Vm {
         };
         let constructor_is_foreign_intrinsic_array = matches!(
             self.heap.function(constructor),
-            Some(record @ FunctionRecord {
-                kind: FunctionKind::Native(Native::Array),
-                ..
-            }) if self.record_realm(record) != self.realm.globals
+            Some(record)
+                if record.kind() == FunctionKind::Native(Native::Array)
+                    && self.record_realm(record) != self.realm.globals
         );
         if constructor_is_foreign_intrinsic_array {
             constructor = Value::UNDEFINED;
@@ -111,7 +110,7 @@ impl Vm {
         let Some(array) = self.heap.array(source) else {
             return false;
         };
-        if array.is_arguments_object() || array.has_side_descriptors() || array.proto() != prototype
+        if array.is_arguments_object(self.heap.extras_arena()) || array.has_side_descriptors(self.heap.extras_arena()) || array.proto() != prototype
         {
             return false;
         }

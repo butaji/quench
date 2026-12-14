@@ -205,7 +205,7 @@ impl Vm {
             (crate::bytecode::ModuleImportName::Named(name), "javascript") => {
                 let atom = self.intern_atom(name);
                 self.object_data(namespace)
-                    .and_then(|object| object.module_binding(atom))
+                    .and_then(|object| object.module_binding(&self.heap.extras_arena, atom))
             }
             _ => None,
         }
@@ -252,7 +252,7 @@ impl Vm {
         let atom = self.intern_atom(name);
         let is_namespace = self
             .object_data(namespace)
-            .is_some_and(Object::is_module_namespace);
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()));
         // A named import of a pending builtin export takes the member's value now.
         let fallback = match self.own_property(namespace, atom) {
             Some(value) => Some(self.resolve_pending_binding(p, value)?),

@@ -4,6 +4,12 @@ use super::*;
 
 #[quench_macros::ext(JsStepDispatchOps2)]
 impl JsStepDispatch {
+    /// A direct call reads the current lane context, including after a nested entry returns.
+    #[inline]
+    pub fn bind_lane_context(&mut self, context: usize) {
+        self.head.lane_context = context;
+    }
+
     /// What a VM may change between native entries: the call targets its eval state admits. The host's
     /// tail-call setting is the VM's for its life (its lane views are derived with it), so it is bound
     /// once, where the frame first meets the VM (`bind_native_storage`), not per entry.

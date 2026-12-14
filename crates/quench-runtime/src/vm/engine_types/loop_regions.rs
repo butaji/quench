@@ -73,9 +73,10 @@ pub struct LoopSite {
     pub skipped_entries: std::cell::Cell<u32>,
     /// Whether this VM requested OSR diagnostics when its lane view was derived.
     pub diagnostics: bool,
+    /// The counts the site keeps for the diagnostics report (`LoopSiteCounters`).
+    pub counters: LoopSiteCounters,
     /// The thresholds its VM's tier controllers read.
     pub tiers: &'static Tiers,
-    pub counters: LoopSiteCounters,
     pub tier: std::cell::RefCell<LoopTier>,
     /// The function's lane body planned to start at this loop's header (`run_loop_body`).
     pub body: std::cell::RefCell<LoopBody>,
@@ -93,21 +94,11 @@ pub struct LoopSite {
     pub enclosed: std::cell::Cell<bool>,
 }
 
-/// The counts a loop site keeps of the runs, entries, exits and compiles it made, which the
-/// diagnostics report and the tier model reads.
+/// The counts a loop site keeps for the diagnostics report, made only where diagnostics run.
 #[derive(Default)]
 pub struct LoopSiteCounters {
-    pub lane_backedge_count: std::cell::Cell<u64>,
-    pub native_entry_attempts: std::cell::Cell<u64>,
-    pub native_region_runs: std::cell::Cell<u64>,
-    /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
-    pub tier_ups: std::cell::Cell<u64>,
-    pub body_runs: std::cell::Cell<u64>,
-    pub entry_guard_misses: std::cell::Cell<u64>,
-    pub native_exits: std::cell::Cell<u64>,
-    pub widenings: std::cell::Cell<u64>,
-    pub compile_attempts: std::cell::Cell<u64>,
-    pub compile_successes: std::cell::Cell<u64>,
+    /// Visits to the jump handler that did not advance the site's admission count.
+    pub uncounted_backedges: std::cell::Cell<u64>,
 }
 
 /// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges
@@ -183,21 +174,9 @@ pub struct LoopRegion {
 
 /// What a loop site has of its body.  // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): merge this and LoopTier into one LoopSite enum (Idle, Compiling{pending,poll}, Published{method,tier}, Declined) with one wait field.
 pub enum LoopBody {
-    /// Not yet compiled: where its earlier bodies' leaves went (`stuck`) is the next one's
-    /// feedback, over `attempts` bodies.
-    Idle {
-        stuck: LaneLeaves,
-        attempts: u8,
-    },
-    /// `exits` counts its runs that left inside the loop, and `leaves` says where they went.
-    /// `runs` counts its runs, those that left inside the loop among them.
+    Idle,
     Ready {
         method: std::rc::Rc<PublishedLaneMethod>,
-        runs: u32,
-        exits: u16,
-        leaves: LaneLeaves,
-        stuck: LaneLeaves,
-        attempts: u8,
     },
     Declined,
 }
@@ -219,23 +198,10 @@ pub struct LoopTier {
     pub iterations: u64,
     /// Entries the guards declined: each paid for the entry's guards and ran no iteration.
     pub declined: u32,
-    /// Each operation the code left at, with its leaves so far; and those whose int32
-    /// speculation the next compilation drops, sorted.
-    pub leaves: Vec<(usize, u16)>,
-    pub widened: Vec<usize>,
-    /// The element reads among them that left again as Numbers, which the next compilation reads untyped.
-    pub abandoned: Vec<usize>,
-    /// The field stores the code left at often enough once, which the next compilation planned
-    /// again from their sites' caches (`left_store`), sorted.
-    pub refed: Vec<usize>,
-    /// Entries the published code's guards declined in a row, and whether the next compilation
-    /// versions no loop bound on entry (`RegionPlan::entry_bounds`): a loop that appends past its
-    /// bound misses every versioned entry.
-    pub entry_misses: u16,
+    /// Whether the next compilation versions no loop bound on entry (`RegionPlan::entry_bounds`), set
+    /// once a missed entry's loop repays its entry (`LoopTier::missed_entry`): a loop that appends past
+    /// its bound misses every versioned entry.
     pub unbounded: bool,
-    /// Runs in a row that left inside the loop before its first backward edge (`LoopTier::weigh_run`): code that
-    /// pays its entry for no iteration, whose site gives up its native code past `widen_after_leaves` of them.
-    pub fruitless: u16,
     /// The entries up to which the site is known to repay its native code (`LoopSite::settle`):
     /// the iterations only add, so until the entries pass this count the check is not due.
     pub settle_at: u64,
@@ -282,6 +248,12 @@ impl LoopSite {
 }
 
 impl LoopSite {
+    /// Warm jumps already advance `taken` on the fast path. Only the remaining
+    /// jumps need a separate count once diagnostics are requested.
+    pub fn lane_backedges(&self) -> u64 {
+        u64::from(self.taken.get()).saturating_add(self.counters.uncounted_backedges.get())
+    }
+
     /// Whether the model has admitted the compile.
     #[inline]
     pub fn is_hot(&self) -> bool {

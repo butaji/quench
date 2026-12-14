@@ -143,7 +143,7 @@ impl Vm {
         if matches!(native, Native::StringAt | Native::StringCodePointAt) {
             return self.string_position_native(p, native, this, args);
         }
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         match native {
@@ -319,14 +319,12 @@ impl Vm {
                 self.heap.alloc_string(text.into())
             }
         };
-        Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.string_iterator),
+        Ok(self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.string_iterator),
             source,
-            kind: IteratorKind::String,
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        }))
+            IteratorKind::String.code(),
+            crate::heap::IteratorExt::default(),
+        )))
     }
 }
 
@@ -393,7 +391,8 @@ impl Vm {
     #[inline(always)]
     pub fn string_code_point_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let raw = string_unit_index(index)?;
-        let units = self.heap.string(receiver)?.units();
+        let string = self.heap.string(receiver)?;
+        let units = string.units();
         Some(
             crate::staged::strings::relative_unit(units, raw, false)
                 .and_then(|position| crate::staged::strings::code_point_at(units, position))
@@ -406,10 +405,10 @@ impl Vm {
     /// or the index is no Number. Interpreter fast paths and the native both call this.
     #[inline(always)]
     pub fn string_char_code_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
-        let records = self.heap.string_record_base().unwrap_or(std::ptr::null());
+        let bases = self.heap.string_bases().unwrap_or_default();
         if let Some(code) = concrete_char_code_at(
             ConcreteString::Record {
-                records,
+                bases,
                 value: receiver,
             },
             index,
@@ -440,14 +439,14 @@ impl Vm {
     /// string or the index is no Number. Interpreter fast paths and the native both call this.
     #[inline(always)]
     pub fn string_char_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
-        let records = self.heap.string_record_base().unwrap_or(std::ptr::null());
+        let bases = self.heap.string_bases().unwrap_or_default();
         let table = self
             .heap
             .ascii_unit_strings_base()
             .unwrap_or(std::ptr::null());
         if let Some(character) = concrete_char_at(
             ConcreteString::Record {
-                records,
+                bases,
                 value: receiver,
             },
             table,

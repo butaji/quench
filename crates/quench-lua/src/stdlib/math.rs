@@ -5,6 +5,9 @@ use super::helpers::{
     opt_lua_num,
 };
 use quench_runtime::staged::host_rows::Extremum;
+use quench_runtime::staged::math::{
+    exact_remainder_truncated, float_remainder_truncated, float_split,
+};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 const PRNG_DISCARD_BITS: u32 = 11;
@@ -142,15 +145,13 @@ pub(crate) fn host_math_fmod(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     let b = opt_lua_num(cx, b_arg)?.ok_or_else(|| bad_arg(cx, "fmod", ARG_2, "number expected"))?;
     match (a, b) {
         (LuaNum::Int(x), LuaNum::Int(y)) => {
-            if y == 0 {
-                return Err(bad_arg(cx, "fmod", ARG_2, "zero"));
-            }
-            Ok(cx.exact_int64(x.wrapping_rem(y)))
+            let rem = exact_remainder_truncated(x, y).ok_or_else(|| bad_arg(cx, "fmod", ARG_2, "zero"))?;
+            Ok(cx.exact_int64(rem))
         }
         _ => {
             let fx = match a { LuaNum::Int(x) => x as f64, LuaNum::Float(f) => f };
             let fy = match b { LuaNum::Int(y) => y as f64, LuaNum::Float(f) => f };
-            Ok(cx.float64(fx % fy))
+            Ok(cx.float64(float_remainder_truncated(fx, fy)))
         }
     }
 }
@@ -164,8 +165,7 @@ pub(crate) fn host_math_modf(cx: &mut NativeContext<'_>, _this: RootId, args: &[
             cx.return_multiple(&[r1, r2])
         }
         Some(LuaNum::Float(f)) => {
-            let ip = f.trunc();
-            let fp = if ip == f { 0.0 } else { f - ip };
+            let (ip, fp) = float_split(f);
             let r1 = match float_as_exact_i64(ip) {
                 Some(i) => cx.exact_int64(i),
                 None => cx.float64(ip),

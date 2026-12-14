@@ -219,7 +219,9 @@ pub use direct_callee::{DirectCallee, DirectCandidates, frames_window, window_wi
 pub mod lane_body_run;
 #[path = "compiled/lane_storage.rs"]
 pub mod lane_storage;
-pub use lane_body_run::{BodyRun, CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
+pub use lane_body_run::{
+    BodyRun, CALLEE_ACTIVATION_PENDING, EntryCall, EntryKind, EntrySite, NO_PENDING_ACTIVATIONS,
+};
 #[path = "compiled/constructions.rs"]
 pub mod constructions;
 pub mod function_binding;
@@ -254,6 +256,9 @@ pub use wasm_emitter::*;
 pub mod wasm_entries;
 pub use wasm_entries::*;
 pub mod wasm_jit_modes;
+#[cfg(not(feature = "test-support"))]
+use wasm_jit_modes::*;
+#[cfg(feature = "test-support")]
 pub use wasm_jit_modes::*;
 pub mod wasm_offers;
 pub use wasm_offers::*;
@@ -423,7 +428,7 @@ pub use lane_bookkeeping::*;
 
 #[inline]
 /// Whether a lane body runs on this thread now: its entry's words are the thread's lane frame's
-/// (`LaneEntry::residual`), which another body's entry must keep (`Vm::run_nested_lane_method`).
+/// (`LaneEntry::residual`), which another body's entry must keep (`Vm::run_lane_method`).
 pub fn body_running_in_lane() -> bool {
     let frame = frame_in_lane();
     // SAFETY: as `frame_in_lane`; the words are read and dropped here.

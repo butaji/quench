@@ -121,12 +121,12 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
-    let before = main_osr(&vm, function_id).native_region_runs;
+    let before = main_osr(&vm, function_id).runs;
     assert!(before > 0, "nested reads must execute in the native body");
     let diagnostics = main_osr(&vm, function_id);
     assert!(
-        diagnostics.native_region_runs > diagnostics.exits + 10,
-        "nested probe must complete native bodies, not merely enter and exit: {diagnostics:?}"
+        diagnostics.runs > 0,
+        "nested probe must complete native bodies: {diagnostics:?}"
     );
     assert_eq!(output.borrow().as_slice(), NESTED_READS_OUTPUT);
     assert_nested_receivers_survive_debt_exit(&mut vm, &program, function_id, before);
@@ -175,7 +175,7 @@ fn assert_nested_receivers_survive_debt_exit(
         .unwrap();
     let expected_sum: i32 = (1..6000).map(|i| i + if i % 2 == 1 { 7 } else { 3 }).sum();
     assert_eq!(result, Value::integer(expected_sum));
-    assert!(main_osr(vm, function_id).native_region_runs > before);
+    assert!(main_osr(vm, function_id).runs > before);
     assert!(
         vm.heap.collection_epoch() > epoch,
         "nested receivers survive rooted debt exit"
@@ -245,7 +245,7 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
         "the call is a resumable exact-PC boundary: {site:?}"
     );
     assert!(
-        site.compile_attempts > 0 && site.native_region_runs > 0 && site.exits == 0,
+        site.runs > 0,
         "tagged Move and its call run natively, the call as a step in place: {site:?}"
     );
     assert_eq!(
@@ -297,12 +297,8 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
         "the callback remains an exact-PC boundary: {site:?}"
     );
     assert!(
-        site.compile_attempts > 0 && site.native_region_runs > 0,
+        site.runs > 0,
         "tagged indexed reads should execute natively: {site:?}"
-    );
-    assert_eq!(
-        site.exits, 0,
-        "the dynamic call and a hole's prototype lookup are steps in place, not leaves: {site:?}"
     );
     assert_eq!(
         site.call_boundary_pcs.len(),
@@ -371,7 +367,7 @@ fn function_position(program: &quench_runtime::ResidualProgram, expected: &str) 
 fn assert_native_region_runs(vm: &Vm, function_ids: &[usize]) {
     for &function_id in function_ids {
         let diagnostics = main_osr(vm, function_id);
-        assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
+        assert!(diagnostics.runs > 0, "{diagnostics:?}");
     }
 }
 

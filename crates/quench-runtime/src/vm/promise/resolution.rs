@@ -60,7 +60,7 @@ impl Vm {
         }
         let parent = self
             .promise_record(promise)
-            .and_then(|record| record.host_context().get());
+            .and_then(|record| record.host_context(&self.heap.promise_rare).get());
         let execution_context = self.host.capture_job_context(parent).into();
         let realm = self.realm.globals;
         let job = ThenableJob {

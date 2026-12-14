@@ -279,10 +279,7 @@ impl Vm {
     pub(super) fn set_function_debug_name(&mut self, function: Value, name: Atom) {
         if matches!(
             self.heap.function(function),
-            Some(FunctionRecord {
-                kind: FunctionKind::User(..),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::User(..))
         ) && self
             .original_function_name(function)
             .is_some_and(|original| self.atom_units_equal_str(original, ""))
@@ -307,7 +304,7 @@ impl Vm {
                 .shape_entries(object.shape())
                 .nth(FUNCTION_NATIVE_NAME_DESCRIPTOR_INDEX)
                 .is_some_and(|(candidate, _)| candidate == key)
-            && (!object.was_used_as_prototype() || object.prototype_lookup_ready())
+            && (!self.heap.object_was_used_as_prototype(function) || self.heap.object_prototype_lookup_ready(function))
     }
 
     pub(super) fn reconfigure_function_name(&mut self, function: Value, key: PropertyKey) {
@@ -351,7 +348,7 @@ impl Vm {
             && self
                 .heap
                 .array(object)
-                .is_some_and(|array| !array.is_arguments_object());
+                .is_some_and(|array| !array.is_arguments_object(self.heap.extras_arena()));
         if !array_length {
             self.prepare_function_info_prototypes(object, atom, atom == self.atom.runtime.name);
         }
@@ -401,14 +398,13 @@ impl Vm {
     fn prepare_receiver_prototype_lookup(&mut self, receiver: Value) {
         let mut current = receiver;
         while let Some(data) = self.object_data(current) {
-            if self.proxy_parts(current).is_some() || data.prototype_lookup_ready() {
+            if self.proxy_parts(current).is_some() || self.heap.object_prototype_lookup_ready(current) {
                 break;
             }
             let next = data.proto();
             self.heap
-                .object_mutation(current)
-                .expect("lookup object")
-                .prepare_prototype_lookup();
+                .prepare_object_prototype_lookup(current)
+                .expect("lookup object");
             current = next;
         }
     }
@@ -441,11 +437,9 @@ impl Vm {
     /// The source/debug name can differ from the public creation name: dynamic
     /// Function constructors expose "anonymous" while their source name is empty.
     pub(super) fn original_debug_name(&self, function: Value) -> Option<JsString> {
-        if let Some(FunctionRecord {
-            kind: FunctionKind::User(program, id),
-            ..
-        }) = self.heap.function(function)
-            && self.programs.is_function_constructor_body(*program, *id)
+        if let Some(FunctionKind::User(program, id)) =
+            self.heap.function(function).map(FunctionRecord::kind)
+            && self.programs.is_function_constructor_body(program, id)
         {
             return None;
         }

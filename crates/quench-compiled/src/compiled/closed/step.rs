@@ -33,16 +33,17 @@ pub fn step(
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
-    if !admitted(plans, instruction.op().staged()) {
+    let Some(operation) = decoded_operation(plans, instruction, context, homes.snapshot()) else {
+        return Ok(None);
+    };
+    // A projected no-op has no residual access requiring a plan.
+    if !matches!(operation, staged::Operation::Nop) && !admitted(plans, instruction.op().staged()) {
         return Ok(None);
     }
     // A caller's trap block may be reached: no instruction since counts as a residue (`has_predecessor`).
     let miss = plans
         .trap
         .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
-    let Some(operation) = decoded_operation(plans, instruction, context, homes.snapshot()) else {
-        return Ok(None);
-    };
     let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
     settle(builder, homes, plans, instruction, step, called)
 }
@@ -54,7 +55,14 @@ fn complete_plans(
     homes: &mut impl Homes,
     instruction: WideInstruction,
 ) -> Result<(), Residue> {
-    if let Some(staged::abstract_frame::Effect::Literal(index)) = homes.snapshot().and_then(|s| s.effect) {
+    use staged::abstract_frame::Effect;
+    let effect = homes.snapshot().and_then(|s| s.effect);
+    if let Some(Effect::Constant(value)) = effect
+        && matches!(instruction.op().staged(), Some(Decoder::Property | Decoder::Element))
+    {
+        plans.host = Some(immediate(builder, value).ok_or(Residue)?);
+    }
+    if let Some(Effect::Literal(index)) = effect {
         let address = homes.string_address(builder, index).ok_or(Residue)?;
         plans.host = Some((address, Rep::Word));
     }

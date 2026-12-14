@@ -81,10 +81,10 @@ fn body_construct(cx: *mut LaneContext, call: &BodyCall, moved: &mut bool) -> u6
 /// place, no construction is open, and no collection is due.
 fn construct_admitted(cx: *mut LaneContext, vm: &Vm) -> Result<(), u64> {
     if !quench_runtime::staged::call_construct::concrete_admits_construct_run(
-        unsafe { (*cx).script_calls },
+        unsafe { hosts_script_calls_in_lane(cx) },
         unsafe { (*cx).script_constructs },
     ) {
-        return Err(miss(vm, Miss::NoScriptCalls));
+        return Err(miss(vm, Miss::NoScriptHost));
     }
     if !quench_runtime::staged::call_construct::concrete_unpending(
         vm.call.construct_target.is_some(),

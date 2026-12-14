@@ -33,8 +33,6 @@ impl LaneView {
         entry: LaneRow,
         method: std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
         tier: quench_runtime::jit_mode::Tier,
-        recompiles: u8,
-        stuck: LaneLeaves,
     ) -> LaneBody {
         let tier_prologue = self.take_prologue(entry, &method);
         self.tier().history.set(LaneBodyHistory {
@@ -48,8 +46,6 @@ impl LaneView {
             tier_prologue,
             leaves_at: std::cell::Cell::new(LaneLeaves::NONE),
             completed: std::cell::Cell::new(false),
-            recompiles,
-            stuck,
         }
     }
 

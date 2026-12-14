@@ -9,10 +9,11 @@
 //! either. The projection side never sees the registry: `install` and `invalidate` take it as an argument.
 
 use core::marker::PhantomData;
+use std::borrow::Cow;
 
 use crate::abstraction::Abstraction;
 use crate::admission::Admitted;
-use crate::binding::{Dep, Generation, Stamp};
+use crate::binding::{Dep, Evidence, Generation, Stamp};
 use crate::projection::Projection;
 use crate::combinator::Combinator;
 use crate::region::{Program, Region};
@@ -54,13 +55,15 @@ impl<R> Plan<Pending, R> {
 /// ```compile_fail,E0451
 /// use quench_rows::lifecycle::{Entry, Live};
 /// use quench_rows::registry::FrameId;
-/// let _ = Entry::<Live, u32> { frame: FrameId(0), residual: 1, stamps: Vec::new(), _state: std::marker::PhantomData };
+/// fn forge(entry: Entry<Live, u32>) -> Entry<Live, u32> {
+///     Entry { frame: FrameId(0), residual: 1, ..entry }
+/// }
 /// ```
 #[derive(Debug)]
 pub struct Entry<S, R> {
     frame: FrameId,
     residual: R,
-    stamps: Vec<Stamp>,
+    evidence: Evidence,
     _state: PhantomData<S>,
 }
 
@@ -72,7 +75,7 @@ impl<R> Entry<Live, R> {
         &self.residual
     }
     pub fn stamps(&self) -> &[Stamp] {
-        &self.stamps
+        self.evidence.stamps()
     }
     /// The residual, once the entry is no longer live (evicted by its memo, which hands the residual back).
     pub fn into_residual(self) -> R {
@@ -169,18 +172,26 @@ pub fn install<R>(
     registry: &mut impl Registry,
 ) -> Result<Entry<Live, R>, Stale> {
     let _ = admitted;
-    publish(plan.residual, &plan.stamps, registry)
+    publish_with(plan.residual, Cow::Owned(plan.stamps), registry)
 }
 
 /// Makes `residual` live, resting on `stamps`, if every generation they name still holds: the one frame of the
 /// entry enrolls on all of them. For code a compiler published with the stamps it observed, which has no plan.
 pub fn publish<R>(residual: R, stamps: &[Stamp], registry: &mut impl Registry) -> Result<Entry<Live, R>, Stale> {
+    publish_with(residual, Cow::Borrowed(stamps), registry)
+}
+
+fn publish_with<R>(
+    residual: R,
+    stamps: Cow<'_, [Stamp]>,
+    registry: &mut impl Registry,
+) -> Result<Entry<Live, R>, Stale> {
     let changed: Vec<Changed> = stamps.iter().filter_map(|stamp| changed(stamp, &*registry)).collect();
     if !changed.is_empty() {
         return Err(Stale { changed });
     }
-    let frame = registry.enroll(stamps);
-    Ok(Entry { frame, residual, stamps: stamps.to_vec(), _state: PhantomData })
+    let frame = registry.enroll(&stamps);
+    Ok(Entry { frame, residual, evidence: Evidence::new(stamps), _state: PhantomData })
 }
 
 fn changed(stamp: &Stamp, registry: &impl Registry) -> Option<Changed> {
@@ -238,6 +249,19 @@ mod tests {
             let affected = invalidate(Change { dependency: DEP }, &mut registry);
             assert_eq!(affected.frames, vec![entry.frame()]);
         });
+    }
+
+    #[test]
+    fn publication_keeps_single_evidence_inline_and_group_order_intact() {
+        let mut registry = Dependencies::new();
+        let first = Stamp { dependency: DEP, generation: Generation::INITIAL };
+        let second = Stamp { dependency: Dep::shape(1), generation: Generation::INITIAL };
+        let one = publish((), &[first], &mut registry).expect("one stamp");
+        assert!(matches!(one.evidence, Evidence::One(stamp) if stamp == first));
+        for stamps in [&[][..], &[first, second, first]] {
+            let entry = publish((), stamps, &mut registry).expect("current stamps");
+            assert_eq!(entry.stamps(), stamps);
+        }
     }
 
     #[test]

@@ -29,24 +29,7 @@ impl Vm {
         if length >= osr_loop::MAX_INDEXED_LENGTH || !self.prototypes_hold_no_index(array) {
             return None;
         }
-        // A Number store logs nothing.
-        let elements = self
-            .record_array_store_mut_unlogged(array, Value::integer(0))?
-            .elements_mut();
-        if elements.owner_count() != 1 {
-            return None;
-        }
-        // A double backing keeps its kind (`ArrayElements::reserve_double`).
-        let (before, room) = if elements.is_double() {
-            let before = elements.capacity();
-            elements.reserve_double(1);
-            (before, elements.capacity())
-        } else {
-            let elements = quench_runtime::vm::index::mutable_array_elements(elements);
-            let before = elements.capacity();
-            elements.reserve(1);
-            (before, elements.capacity())
-        };
+        let (before, room) = self.reserve_record_array_element(array)?;
         self.charge_payload_growth((room - before) * size_of::<Value>());
         (!self.collection_due()).then_some(room.min(osr_loop::MAX_INDEXED_LENGTH))
     }

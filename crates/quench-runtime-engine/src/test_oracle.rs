@@ -7,7 +7,7 @@ use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::tier_events::{Event, TierEvents};
 use quench_runtime::vm::tier_policy::TierRows;
-use quench_runtime::{Engine, ExecutionMode, JitMode, Value};
+use quench_runtime::{Engine, ExecutionMode, DepthCap, Value};
 use std::{cell::RefCell, rc::Rc};
 
 /// The tier a run is held to.
@@ -24,11 +24,11 @@ pub(crate) enum Tier {
 }
 
 impl Tier {
-    pub(crate) fn jit_mode(self) -> JitMode {
+    pub(crate) fn cap(self) -> DepthCap {
         match self {
-            Self::BJit => JitMode::BaseOnly,
-            Self::UJit => JitMode::UltraOnly,
-            Self::Full | Self::Forced(_) => JitMode::Full,
+            Self::BJit => DepthCap::B_JIT,
+            Self::UJit => DepthCap::U_JIT,
+            Self::Full | Self::Forced(_) => DepthCap::DEFAULT,
         }
     }
 }
@@ -85,7 +85,7 @@ pub(crate) fn run(
     source: &str,
     scripts: &[(&str, &str)],
     mode: ExecutionMode,
-    jit: JitMode,
+    jit: DepthCap,
 ) -> Run {
     let program = Engine::specialize(source, "oracle.js").unwrap();
     let output = Rc::new(RefCell::new(Vec::new()));
@@ -149,12 +149,12 @@ pub(crate) fn assert_outcomes_agree_after(
     source: &str,
     tier: Tier,
 ) -> Run {
-    let interpreted = run(source, scripts, ExecutionMode::Interpreted, JitMode::Full);
+    let interpreted = run(source, scripts, ExecutionMode::Interpreted, DepthCap::DEFAULT);
     forced_miss::arm(match tier {
         Tier::Forced(guard) => Some(guard),
         _ => None,
     });
-    let compiled = run(source, scripts, ExecutionMode::Compiled, tier.jit_mode());
+    let compiled = run(source, scripts, ExecutionMode::Compiled, tier.cap());
     forced_miss::arm(None);
     assert_eq!(
         compiled.outcome, interpreted.outcome,

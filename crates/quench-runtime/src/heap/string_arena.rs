@@ -1,16 +1,21 @@
 //! String text in side arenas. A flat string's code units live in one run of a side arena: bytes
 //! of `latin1` for ASCII and Latin-1 text (one byte per unit), `u16`s of `wide` for the rest. A
-//! rope names its two halves by string slot id and holds no run. A `StringText` is the
-//! record-side form of that text: plain integers, so a record holds it with no address.
+//! rope names its two halves by string record id and holds no run. The record-side form,
+//! `StringText`, is defined once in `staged::string_layout`, which native code reads too.
+//!
+//! Stores take `&self`: a store writes only a fresh run (`SideArena::write_fresh`), so no borrowed
+//! run is written through, and the arenas need no exclusive borrow to flatten a rope.
 
 use super::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
+use crate::staged::string_layout::{KIND_ASCII, KIND_LATIN1, KIND_WIDE, NO_RUN, StringText};
 use crate::vm::wtf16::Units;
 
-/// The kinds of `StringText`: ASCII bytes, Latin-1 bytes, wide units, and a rope.
-pub(crate) const KIND_ASCII: u8 = 0;
-pub(crate) const KIND_LATIN1: u8 = 1;
-pub(crate) const KIND_WIDE: u8 = 2;
-pub(crate) const KIND_ROPE: u8 = 3;
+// The run of a text with none is the arena's `NO_PART`, which an arena never hands out.
+const _: () = assert!(NO_RUN == NO_PART);
+
+// SAFETY: `StringText` is `repr(C)` integers only: no address in any field, and every bit
+// pattern is a value of each field.
+unsafe impl Relocatable for StringText {}
 
 /// The side arenas that hold flat string text, one per unit width.
 pub(crate) struct StringArenas {
@@ -18,39 +23,6 @@ pub(crate) struct StringArenas {
     pub(crate) latin1: SideArena<u8>,
     /// Units past U+00FF, two bytes each.
     pub(crate) wide: SideArena<u16>,
-}
-
-/// A string's text as a record holds it. A flat kind names its run by `run` (`NO_PART` for an
-/// empty one) and has `len` units; a rope names its halves by string slot id in `left` and
-/// `right`, and its `len` is their total.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub(crate) struct StringText {
-    pub(crate) kind: u8,
-    pub(crate) len: u32,
-    pub(crate) run: u32,
-    pub(crate) left: u32,
-    pub(crate) right: u32,
-}
-
-// SAFETY: `StringText` is `repr(C)` integers only: no address in any field, and every bit
-// pattern is a value of each field.
-unsafe impl Relocatable for StringText {}
-
-impl StringText {
-    /// The text of a flat run of `len` units of `kind` at `run`.
-    pub(crate) const fn flat(kind: u8, len: u32, run: u32) -> Self {
-        Self { kind, len, run, left: NO_PART, right: NO_PART }
-    }
-
-    /// The text of a rope of `len` units whose halves are the string slots `left` and `right`.
-    pub(crate) const fn rope(len: u32, left: u32, right: u32) -> Self {
-        Self { kind: KIND_ROPE, len, run: NO_PART, left, right }
-    }
-
-    pub(crate) const fn is_rope(self) -> bool {
-        self.kind == KIND_ROPE
-    }
 }
 
 impl Default for StringArenas {
@@ -65,9 +37,15 @@ impl StringArenas {
         Some(Self { latin1: SideArena::new()?, wide: SideArena::new()? })
     }
 
+    /// The base addresses of the two arenas, which native code adds a run's id times the unit
+    /// size to (`staged::string_layout::StringBases`).
+    pub(crate) fn unit_bases(&self) -> (usize, usize) {
+        (self.latin1.base_addr(), self.wide.base_addr())
+    }
+
     /// Copies `units` into the arena of their width and returns their text. Panics when the
     /// arena is exhausted, as the string record space does.
-    pub(crate) fn store(&mut self, units: Units<'_>) -> StringText {
+    pub(crate) fn store(&self, units: Units<'_>) -> StringText {
         match units {
             Units::Ascii(bytes) => self.store_narrow(KIND_ASCII, bytes),
             Units::Latin1(bytes) => self.store_narrow(KIND_LATIN1, bytes),
@@ -75,24 +53,40 @@ impl StringArenas {
         }
     }
 
-    fn store_narrow(&mut self, kind: u8, bytes: &[u8]) -> StringText {
+    fn store_narrow(&self, kind: u8, bytes: &[u8]) -> StringText {
         let len = u32::try_from(bytes.len()).expect("a string's length is within MAX_STRING_UNITS");
         if bytes.is_empty() {
-            return StringText::flat(kind, 0, NO_PART);
+            return StringText::flat(kind, 0, NO_RUN);
         }
         let id = self.latin1.alloc(len).expect("string arena exhausted");
-        self.latin1.run_mut(id, len).copy_from_slice(bytes);
+        self.latin1.write_fresh(id, bytes);
         StringText::flat(kind, len, id.raw())
     }
 
-    fn store_wide(&mut self, units: &[u16]) -> StringText {
+    fn store_wide(&self, units: &[u16]) -> StringText {
         let len = u32::try_from(units.len()).expect("a string's length is within MAX_STRING_UNITS");
         if units.is_empty() {
-            return StringText::flat(KIND_WIDE, 0, NO_PART);
+            return StringText::flat(KIND_WIDE, 0, NO_RUN);
         }
         let id = self.wide.alloc(len).expect("string arena exhausted");
-        self.wide.run_mut(id, len).copy_from_slice(units);
+        self.wide.write_fresh(id, units);
         StringText::flat(KIND_WIDE, len, id.raw())
+    }
+
+    /// Copies `text` into the arenas: ASCII narrow, anything else as UTF-16 units. Used for text
+    /// that Rust holds as `str` (symbol descriptions).
+    pub(crate) fn store_text(&self, text: &str) -> StringText {
+        if text.is_ascii() {
+            return self.store(Units::Ascii(text.as_bytes()));
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        self.store(Units::Wide(&wide))
+    }
+
+    /// The text of a flat run as a Rust string. The arenas hold only text that was valid Unicode
+    /// when stored (`store_text`), so nothing is lost.
+    pub(crate) fn text_string(&self, t: StringText) -> String {
+        String::from_utf8_lossy(&self.text(t).to_utf8()).into_owned()
     }
 
     /// The units of a flat text, borrowed from its arena. A rope has none of its own: flatten it
@@ -104,7 +98,7 @@ impl StringArenas {
             KIND_LATIN1 => Units::Latin1(narrow_run(&self.latin1, t)),
             KIND_WIDE => Units::Wide(wide_run(&self.wide, t)),
             _ => {
-                debug_assert!(false, "a rope is flattened before its text is read");
+                debug_assert!(false, "a rope or parts string is written out before its text is read");
                 Units::Latin1(&[])
             }
         }
@@ -112,7 +106,7 @@ impl StringArenas {
 
     /// Returns the run of a flat text to its arena for reuse. A rope names no run of its own,
     /// so nothing is freed for it; its halves are released by their own records.
-    pub(crate) fn release(&mut self, t: StringText) {
+    pub(crate) fn release(&self, t: StringText) {
         match t.kind {
             KIND_ASCII | KIND_LATIN1 => {
                 if let Some(id) = ArenaId::from_raw(t.run) {
@@ -128,24 +122,33 @@ impl StringArenas {
         }
     }
 
-    /// The flat text of rope `rope` once its halves `left` and `right` are flat: both halves in
-    /// one new run, as wide when either half is wide, else narrow (ASCII only when both are).
-    /// `rope` is not released; its caller releases it. Panics as `store` does.
-    pub(crate) fn flatten(&mut self, rope: StringText, left: StringText, right: StringText) -> StringText {
-        debug_assert!(rope.is_rope() && !left.is_rope() && !right.is_rope());
-        let total = rope.len as usize;
-        if left.kind == KIND_WIDE || right.kind == KIND_WIDE {
+    /// Read the leaf widths before allocating, then copy the leaves in string order.
+    /// The width pass reads descriptors only and stops at the first wide leaf.
+    pub(crate) fn flatten(
+        &self,
+        rope: super::string_record::StringRecord,
+        leaves: impl Iterator<Item = StringText> + Clone,
+    ) -> StringText {
+        debug_assert!(rope.is_rope());
+        let total = rope.text().len as usize;
+        if !rope.ascii() && leaves.clone().any(|leaf| leaf.kind == KIND_WIDE) {
             let mut units = Vec::with_capacity(total);
-            extend_units(&mut units, self.text(left));
-            extend_units(&mut units, self.text(right));
-            return self.store(Units::Wide(&units));
+            for text in leaves {
+                self.text(text).extend_into(&mut units);
+            }
+            debug_assert_eq!(units.len(), total);
+            return self.store_wide(&units);
         }
+        let kind = if rope.ascii() { KIND_ASCII } else { KIND_LATIN1 };
         let mut bytes = Vec::with_capacity(total);
-        bytes.extend_from_slice(narrow_bytes(self.text(left)));
-        bytes.extend_from_slice(narrow_bytes(self.text(right)));
-        let both_ascii = left.kind == KIND_ASCII && right.kind == KIND_ASCII;
-        let units = if both_ascii { Units::Ascii(&bytes) } else { Units::Latin1(&bytes) };
-        self.store(units)
+        for text in leaves {
+            match self.text(text) {
+                Units::Ascii(run) | Units::Latin1(run) => bytes.extend_from_slice(run),
+                Units::Wide(_) => unreachable!("the width pass selects wide storage"),
+            }
+        }
+        debug_assert_eq!(bytes.len(), total);
+        self.store_narrow(kind, &bytes)
     }
 }
 
@@ -162,21 +165,5 @@ fn wide_run(arena: &SideArena<u16>, t: StringText) -> &[u16] {
     match ArenaId::from_raw(t.run) {
         Some(id) => arena.run(id, t.len),
         None => &[],
-    }
-}
-
-/// The bytes of narrow units; empty for wide units, which `flatten` never asks for.
-fn narrow_bytes(units: Units<'_>) -> &[u8] {
-    match units {
-        Units::Ascii(bytes) | Units::Latin1(bytes) => bytes,
-        Units::Wide(_) => &[],
-    }
-}
-
-/// Appends the units of `units` to `out`, widening narrow units.
-fn extend_units(out: &mut Vec<u16>, units: Units<'_>) {
-    match units {
-        Units::Ascii(bytes) | Units::Latin1(bytes) => out.extend(bytes.iter().map(|b| u16::from(*b))),
-        Units::Wide(wide) => out.extend_from_slice(wide),
     }
 }

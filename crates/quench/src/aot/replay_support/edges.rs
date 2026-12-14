@@ -417,12 +417,14 @@ fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) ->
     words.len()
 }
 
-/// Appends `Number::toString(value)` to the line.
+/// Append the same inspected number as the console.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_line_number(value: f64) {
-    let mut text = [0u8; super::number_format::FORMAT_BYTES];
-    let written = to_string(value, &mut text);
-    line_append(text.get(..written).unwrap_or_default());
+    super::number_format::inspect_number(value, |s| line_append(s.as_bytes()), || {
+        let mut text = [0u8; super::number_format::FORMAT_BYTES];
+        let written = to_string(value, &mut text);
+        line_append(text.get(..written).unwrap_or_default());
+    });
 }
 
 /// Appends `Number::toString(value)` to the message.

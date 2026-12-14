@@ -1,48 +1,50 @@
-//! An object's extras in a snapshot: its inline properties, rare fields and the stack data they end with.
+//! The side arena's rare extras in a snapshot: the `RareTable` slots, each with an object's rare fields
+//! (addresses excluded), and the free list. An object's record is in the arena section, which a
+//! restore maps verbatim, so an object writes only the record's id.
 
 use super::stack::write_stack_data;
 use super::*;
 use crate::bitset::{BitSet, words_contain, words_for};
+use crate::heap::extras_arena::ExtrasArena;
 
-pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> SnapshotResult<()> {
-    let ObjectExtras {
-        head:
-            ObjectExtrasHead {
-                inline_properties,
-                arena_start,
-                // Every object's elements are written after its header (`write_object`).
-                elements: _,
-                element_facts,
-            },
-        prototype_lookup: lookup,
-        // Descriptors stay out of a snapshot (`read_extras` restores none).
-        // A restored heap gives each prototype a new watch (`Heap::register_restored_prototypes`).
-        watch: _,
-        rare,
-    } = extras;
-    let default_rare = RareExtras::default();
-    let rare = rare.as_deref().unwrap_or(&default_rare);
-    if rare.external_address.is_some() {
-        return Err(SnapshotError::unsupported(
-            "an object whose address an embedder observed",
-        ));
+/// The rare table: its slot count, each slot's rare fields in slot order, then the free slots.
+pub(in crate::heap) fn write_rare_table(
+    writer: &mut Writer,
+    table: &ExtrasArena,
+) -> SnapshotResult<()> {
+    let slots = table.rare_slots();
+    writer.len(slots.len());
+    for rare in slots {
+        write_rare_slot(writer, rare)?;
     }
-    prototype_lookup::write(writer, *lookup);
-    writer.values(&inline_properties.0);
-    writer.u32(*arena_start);
-    write_rare_extras(writer, rare, ElementFacts(*element_facts))
+    writer.u32s(table.rare_free());
+    Ok(())
 }
 
-/// The rare fields of an object's extras, in the order the snapshot holds them.
-fn write_rare_extras(
-    writer: &mut Writer,
-    rare: &RareExtras,
-    element_facts: ElementFacts,
+/// Restores the rare table `write_rare_table` wrote, into the heap's `extras`.
+pub(in crate::heap) fn read_rare_table(
+    reader: &mut Reader<'_>,
+    extras: &mut ExtrasArena,
 ) -> SnapshotResult<()> {
+    let count = reader.len()?;
+    let slots = (0..count)
+        .map(|_| read_rare_slot(reader))
+        .collect::<SnapshotResult<Vec<RareExtras>>>()?;
+    let free = reader.u32s()?;
+    extras
+        .restore_rare(slots, free)
+        .ok_or_else(|| SnapshotError("snapshot rare extras do not fit".into()))
+}
+
+/// One rare slot's fields, in the order `read_rare_slot` reads them.
+fn write_rare_slot(writer: &mut Writer, rare: &RareExtras) -> SnapshotResult<()> {
     let RareExtras {
+        prototype_lookup: lookup,
+        // A restored heap gives each prototype a new watch (`Heap::register_restored_prototypes`).
+        watch: _,
         arguments_map,
         brand,
-        external_address: _,
+        external_address,
         boxed_primitive,
         function_realm,
         structured_serialization: serialization,
@@ -53,18 +55,23 @@ fn write_rare_extras(
         // Its code holds no global value; a restored heap runs no lane activation.
         global_values: _,
         window_depth: _,
+        // Descriptors stay out of a snapshot (`read_rare_slot` restores none).
+        descriptor_hooks: _,
         value_keys: _,
         sparse,
-        // Derived from the metatable's slots, which a restored heap derives again.
-        descriptor_hooks: _,
     } = rare;
+    if external_address.is_some() {
+        return Err(SnapshotError::unsupported(
+            "an object whose address an embedder observed",
+        ));
+    }
+    prototype_lookup::write(writer, *lookup);
     writer.bool(arguments_map.is_some());
     if let Some(map) = arguments_map {
         write_arguments_map(writer, map);
     }
     writer.u8(*brand as u8);
     writer.bool(*structured_transfer_forbidden);
-    writer.u8(element_facts.0);
     writer.option_value(*boxed_primitive);
     write_function_realm(writer, *function_realm);
     structured_serialization::write(writer, *serialization);
@@ -133,30 +140,9 @@ fn write_module_and_stack(
     Ok(())
 }
 
-/// An object's element facts: a byte of known flags.
-fn read_element_facts(reader: &mut Reader<'_>) -> SnapshotResult<ElementFacts> {
-    let element_facts = reader.u8()?;
-    if element_facts & !ElementFacts::ALL != 0 {
-        return Err(SnapshotError("invalid snapshot element facts".into()));
-    }
-    // A prototype's values have readers (`ElementFacts::OBSERVED_VALUES`), whichever build wrote it.
-    let observed = if element_facts & ElementFacts::PROTOTYPE != 0 {
-        ElementFacts::OBSERVED_VALUES
-    } else {
-        0
-    };
-    Ok(ElementFacts(element_facts | observed))
-}
-
-pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {
+/// One rare slot, read in the order `write_rare_slot` writes it.
+fn read_rare_slot(reader: &mut Reader<'_>) -> SnapshotResult<RareExtras> {
     let prototype_lookup = prototype_lookup::read(reader)?;
-    let inline = reader.values()?;
-    let inline_properties = DisplacedInline(
-        inline
-            .try_into()
-            .map_err(|_| SnapshotError("invalid snapshot inline properties".into()))?,
-    );
-    let arena_start = reader.u32()?;
     let arguments_map = if reader.bool()? {
         Some(read_arguments_map(reader)?)
     } else {
@@ -165,28 +151,6 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
     let brand = ObjectBrand::from_u8(reader.u8()?)
         .ok_or_else(|| SnapshotError("invalid snapshot object brand".into()))?;
     let structured_transfer_forbidden = reader.bool()?;
-    let element_facts = read_element_facts(reader)?;
-    let rare = read_rare_extras(reader, arguments_map, brand, structured_transfer_forbidden)?;
-    Ok(ObjectExtras {
-        head: ObjectExtrasHead {
-            inline_properties,
-            arena_start,
-            elements: Default::default(),
-            element_facts: element_facts.0,
-        },
-        prototype_lookup,
-        watch: Default::default(),
-        rare: Some(Box::new(rare)),
-    })
-}
-
-/// The rare fields of an object's extras, read in the order `write_rare_extras` writes them.
-fn read_rare_extras(
-    reader: &mut Reader<'_>,
-    arguments_map: Option<BitSet>,
-    brand: ObjectBrand,
-    structured_transfer_forbidden: bool,
-) -> SnapshotResult<RareExtras> {
     let boxed_primitive = reader.option_value()?;
     let function_realm = if reader.bool()? {
         Some(reader.value()?)
@@ -197,6 +161,8 @@ fn read_rare_extras(
     let sparse = read_sparse(reader)?;
     let (module_bindings, deferred_module, stack_data) = read_module_and_stack(reader)?;
     Ok(RareExtras {
+        prototype_lookup,
+        watch: Default::default(),
         arguments_map,
         brand,
         external_address: None,

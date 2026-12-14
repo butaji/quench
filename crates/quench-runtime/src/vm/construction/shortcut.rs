@@ -21,7 +21,7 @@ impl Vm {
             return None;
         }
         let record = self.heap.function(callee)?;
-        let FunctionKind::Native(native) = record.kind else {
+        let FunctionKind::Native(native) = record.kind() else {
             return None;
         };
         if callee != new_target

@@ -32,7 +32,7 @@ impl Vm {
         let excluded = self
             .heap
             .array_elements(exclusions)
-            .map_or_else(Vec::new, |elements| elements.to_vec());
+            .map_or_else(Vec::new, |elements| elements.to_vec(self.heap.element_arena()));
         self.copy_enumerable_properties(
             p,
             target,
@@ -65,7 +65,7 @@ impl Vm {
                 .array_elements(exclusions)
                 .map_or_else(smallvec::SmallVec::new, |elements| {
                     elements
-                        .iter()
+                        .iter(self.heap.element_arena())
                         .collect::<smallvec::SmallVec<[Value; PLAIN_COPY_INLINE_PROPERTIES]>>()
                 });
         self.copy_plain_properties(
@@ -223,7 +223,7 @@ impl Vm {
         let before = self
             .heap
             .object_record(target)
-            .map(|data| (data.shape(), data.proto(), data.was_used_as_prototype()));
+            .map(|data| (data.shape(), data.proto(), self.heap.object_was_used_as_prototype(target)));
         let adopts = matches!(kind, PropertyCopyKind::Set)
             && excluded.is_empty()
             && self.adopt_source_shape_for_set(target, source);
@@ -251,7 +251,7 @@ impl Vm {
             source_shape,
             memoizes: excluded.is_empty()
                 && self.shapes[target_shape as usize].storage_len() == 0
-                && !target_data.was_used_as_prototype(),
+                && !target_data.was_used_as_prototype(self.heap.extras_arena()),
         }
     }
 
@@ -300,10 +300,10 @@ impl Vm {
     /// non-dictionary shape, not an arguments object, module namespace or one with side
     /// descriptors.
     fn plain_copy_accepts_target(&self, target_data: &Object) -> bool {
-        target_data.is_extensible()
-            && !target_data.is_arguments_object()
-            && !target_data.is_module_namespace()
-            && !target_data.has_side_descriptors()
+        target_data.is_extensible(self.heap.extras_arena())
+            && !target_data.is_arguments_object(self.heap.extras_arena())
+            && !target_data.is_module_namespace(self.heap.extras_arena())
+            && !target_data.has_side_descriptors(self.heap.extras_arena())
             && !self.shape_is_dictionary(target_data.shape())
     }
 

@@ -26,7 +26,7 @@ pub struct WindowPlan {
     pub capture: *const usize,
     /// The window's locals (`locals`): their captured-slot mask and own slot storage.
     pub locals_captured: u64,
-    pub own_slots: *const crate::heap::EnvironmentSlots,
+    pub own_slots: *const usize,
     pub key_captured: bool,
     pub has_locals: bool,
     pub has_own_slots: bool,
@@ -348,7 +348,7 @@ macro_rules! miss_reasons {
 
 miss_reasons! {
     Form => "form",
-    NoScriptCalls => "no-script-calls",
+    NoScriptHost => "no-script-host",
     CallConstructing => "call:constructing",
     WithScope => "with-scope",
     CallReturningNotAdmitted => "call:returning-not-admitted",
@@ -458,4 +458,35 @@ impl<T: Copy> Slot<T> {
     pub const fn of(value: T) -> Self {
         Self(std::mem::MaybeUninit::new(value))
     }
+}
+
+/// The bits a loop site's address spans: the record keeps its low 16 bits in `a`, the next in `b`,
+/// the next in `c`, and the rest must be zero (`set_loop_site`).
+pub const LOOP_SITE_B_SHIFT: u32 = 16;
+pub const LOOP_SITE_C_SHIFT: u32 = 32;
+
+impl LaneInstruction {
+    /// The loop site of a loop's backward jump record (`set_loop_site`): its address, split over
+    /// `a`, `b` and `c`, which a jump record leaves unused, so the operand keeps the jump's distance.
+    #[inline(always)]
+    pub fn loop_site(&self) -> &LoopSite {
+        let address = u64::from(self.a)
+            | u64::from(self.b) << LOOP_SITE_B_SHIFT
+            | u64::from(self.c) << LOOP_SITE_C_SHIFT;
+        // SAFETY: `install_loop_sites` writes the address of a live site of the view, which holds this record.
+        unsafe { &*(address as usize as *const LoopSite) }
+    }
+}
+
+/// The site whose header record is at `ip` (`LoopSite::hookable`): the header's `call_link`
+/// is the distance, in records, to the site's backward jump, whose operand is the site
+/// (`install_loop_sites`). A held header's jump still holds it: retiring the site gives the
+/// header its own handler back first (`loop_retire_in_lane`).
+///
+/// # Safety
+/// `ip` is a held header record of a live view.
+#[inline(always)]
+pub unsafe fn loop_header_site(ip: *const LaneInstruction) -> *const LoopSite {
+    // SAFETY: the jump lies `call_link` records past its header in the same view.
+    unsafe { (*ip.add(usize::from((*ip).call_link.get()))).loop_site() }
 }

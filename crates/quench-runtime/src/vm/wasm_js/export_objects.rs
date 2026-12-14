@@ -119,14 +119,11 @@ impl Vm {
     /// interpreted function behind the wrapper, its instance, and a signature it admits.
     pub(super) fn resolve_wasm_export_call(&self, callee: Value) -> Option<WasmExportCall> {
         let closure = self.wasm_exported_closure(callee)?;
-        let &FunctionRecord {
-            kind: FunctionKind::User(program, index),
-            env,
-            ..
-        } = self.heap.function(closure)?
-        else {
+        let record = self.heap.function(closure)?;
+        let FunctionKind::User(program, index) = record.kind() else {
             return None;
         };
+        let env = record.env;
         let signatures = self.programs.wasm_signatures_shared(program)?;
         let signature = signatures.defined_signature(index)?;
         let result = match signature.results.as_slice() {
@@ -158,12 +155,9 @@ impl Vm {
 
     /// The Wasm closure behind an exported-function wrapper.
     pub(super) fn wasm_exported_closure(&self, value: Value) -> Option<Value> {
-        match self.heap.function(value)? {
-            FunctionRecord {
-                kind: FunctionKind::Native(Native::WasmExportedFunction),
-                env,
-                ..
-            } => Some(*env),
+        let record = self.heap.function(value)?;
+        match record.kind() {
+            FunctionKind::Native(Native::WasmExportedFunction) => Some(record.env),
             _ => None,
         }
     }
@@ -185,14 +179,13 @@ impl Vm {
         let function = self
             .active_native_env()
             .ok_or_else(|| JsError::validation("missing Wasm exported function".into()))?;
-        let Some(&FunctionRecord {
-            kind: FunctionKind::User(program, index),
-            env: environment,
-            ..
-        }) = self.heap.function(function)
-        else {
+        let Some(record) = self.heap.function(function) else {
             return self.call_wasm_host_export(p, function, args);
         };
+        let FunctionKind::User(program, index) = record.kind() else {
+            return self.call_wasm_host_export(p, function, args);
+        };
+        let environment = record.env;
         // The pool is shared, so the signature and declarations stay borrowed across the
         // call instead of being copied per call (JetStream richards-wasm calls a short export
         // two million times an iteration).

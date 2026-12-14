@@ -26,7 +26,7 @@ pub(crate) const OPERANDS_CONSTANT_REGISTER: u8 = 8;
 pub(crate) use quench_runtime::vm::engine_types::OPERANDS_NOTED;
 
 /// The number of operand forms, one `FORM_SHAPES` entry each.
-const FORM_COUNT: usize = 9;
+pub(crate) const FORM_COUNT: usize = 9;
 /// The number of plain forms, which `PLAIN_PRECEDENCE` lists.
 const PLAIN_FORM_COUNT: usize = 6;
 /// The `widened` of a form whose refused step leaves the Number forms: the general step.

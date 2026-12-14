@@ -7,12 +7,12 @@
 
 use super::abstract_calls::realize;
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
-use super::int32_facts::Int32Facts;
+use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_program::Calls;
 use super::exits::Exits;
-use super::abstract_stage::Abstract;
+use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
-use super::{DecodeContext, Edge};
+use super::{DecodeContext, Edge, Operation};
 use rows::step;
 use crate::bytecode::{
     ControlEdge, Successors, WideInstruction,
@@ -22,7 +22,9 @@ use crate::compile::aot_facts::Blocks;
 use crate::staged::program_set::ProgramSet;
 use crate::dataflow;
 
+mod induction;
 mod propagation;
+use propagation::refined;
 mod results;
 mod rows;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
@@ -43,19 +45,22 @@ pub struct Solved {
     /// The same block boundaries used to propagate the facts.
     pub leaders: crate::bitset::BitSet,
     pub entries: Vec<Option<AbstractFrame>>,
-    /// Reachability and int32 proofs at the fixpoint.
-    pub int32: Int32Facts,
-    /// Entry facts for each reachable instruction. Open solves omit these.
+    /// Entry facts for each reachable instruction.
     pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
     /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
     pub exits: Exits,
     pub count: Count,
-    /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
-    /// solve derived through them holds until the interpreter retires the speculation.
-    pub speculated: Vec<u32>,
-    /// What the readers of each register observe of its value after each instruction (`demand`).
+    /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
+    /// computes none, so every reader observes its value whole.
     pub demand: super::demand::Demands,
+}
+
+/// The interpreter retains just the proofs it can fold into its records.
+pub(super) struct Open {
+    pub int32: Int32Facts,
+    pub speculated: bool,
+    demand: Demand,
 }
 
 /// Function data independent of the incoming frame and shared store.
@@ -65,6 +70,7 @@ pub(super) struct Body<'code> {
     blocks: Blocks,
     constants: Constants,
     masks: LiveMasks,
+    induction: induction::Induction,
 }
 
 impl<'code> Body<'code> {
@@ -76,10 +82,45 @@ impl<'code> Body<'code> {
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
         let constants = constants(&code, context);
-        Self { code, blocks, constants, masks: LiveMasks::new() }
+        let induction = induction::Induction::discover(&blocks, &code, context);
+        Self { code, blocks, constants, masks: LiveMasks::new(), induction }
     }
 
-    /// Re-run the rows with fresh propagation state on each visit.
+    /// The same fixpoint as `solve`, with no program to realize calls in: it keeps the int32 facts
+    /// `demand` asks for, and the `Solved` the placements of the allocations read (its `returned`
+    /// and `exits`), without per-pc snapshots or block frames.
+    #[cold]
+    pub(super) fn solve_open(
+        &self,
+        stage: &mut Abstract,
+        context: DecodeContext<'_>,
+        entry: (u32, AbstractFrame),
+        demand: Demand,
+    ) -> (Open, Solved) {
+        let index = entry.0;
+        let mut open = Open {
+            int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
+            speculated: false,
+            demand,
+        };
+        let mut flow = Flow::new(self, context, stage, entry);
+        flow.open = Some(&mut open);
+        dataflow::solve(&mut flow);
+        let solved = Solved {
+            source: index,
+            leaders: self.blocks.leaders.clone(),
+            entries: Vec::new(),
+            before: Vec::new(),
+            returned: flow.returned,
+            exits: Exits::of(flow.returned, flow.thrown),
+            count: flow.count,
+            demand: super::demand::Demands::default(),
+        };
+        (open, solved)
+    }
+
+    /// Re-run the rows with fresh propagation state on each visit. The closed solve records every
+    /// register's int32 and exact-integer proof, which the demands run after the forward solve read.
     #[cold]
     pub(super) fn solve(
         &self,
@@ -88,36 +129,32 @@ impl<'code> Body<'code> {
         (index, entry): (u32, AbstractFrame),
         program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
     ) -> Solved {
-        stage.allocation_prefix(index, &self.blocks);
-        let entry = AbstractFrame {
-            constants: self.constants.clone(),
-            at: (index, 0),
-            ..entry
-        };
         let registers = entry.slots.len();
         let handled = self.blocks.kinds.iter().flatten().any(|kind| *kind == ControlEdge::Handler);
-        let mut flow = Flow::new(self, context, stage, entry);
-        if program.is_some() {
+        let mut open = Open {
+            int32: Int32Facts::new(self.code.len(), registers),
+            speculated: false,
+            demand: Demand::Frame,
+        };
+        let (entries, before, returned, thrown, count) = {
+            let mut flow = Flow::new(self, context, stage, (index, entry));
             flow.before = vec![None; self.code.len()];
             flow.program = program;
-        }
-        let entries = dataflow::solve(&mut flow);
+            flow.open = Some(&mut open);
+            let entries = dataflow::solve(&mut flow);
+            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, flow.count)
+        };
         // The demands run after the forward solve, so an additive op passes its result's demand to its operands only where
         // the int32 facts prove them exact integers.
-        let demand = super::demand::demands(&self.code, registers, context, handled, &flow.int32);
-        let mut speculated = flow.speculated;
-        speculated.sort_unstable();
-        speculated.dedup();
+        let demand = super::demand::demands(&self.code, registers, context, handled, &open.int32);
         Solved {
             source: index,
             leaders: self.blocks.leaders.clone(),
             entries,
-            int32: flow.int32,
-            before: flow.before,
-            returned: flow.returned,
-            exits: Exits::of(flow.returned, flow.thrown),
-            count: flow.count,
-            speculated,
+            before,
+            returned,
+            exits: Exits::of(returned, thrown),
+            count,
             demand,
         }
     }
@@ -157,17 +194,16 @@ struct Flow<'a> {
     /// Only its current targets and their refined frames need storage.
     edges: Vec<usize>,
     sent: Vec<AbstractFrame>,
+    induction: induction::Induction,
     returned: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
     count: Count,
     masks: &'a LiveMasks,
-    int32: Int32Facts,
+    open: Option<&'a mut Open>,
     before: Vec<Option<Snapshot>>,
-    /// The program, this function's index in it, and the calls the solve realizes.
+    /// The program set, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ProgramSet<'a>, u32, &'a mut Calls)>,
-    /// The instructions whose rows took a Stable fact (`Solved::speculated`).
-    speculated: Vec<u32>,
 }
 
 impl<'a> Flow<'a> {
@@ -176,26 +212,30 @@ impl<'a> Flow<'a> {
         body: &'a Body<'_>,
         context: DecodeContext<'a>,
         stage: &'a mut Abstract,
-        entry: AbstractFrame,
+        (index, entry): (u32, AbstractFrame),
     ) -> Self {
-        let Body { code, blocks, masks, .. } = body;
-        let int32 = Int32Facts::new(code.len(), entry.slots.len());
+        let Body { code, blocks, masks, induction, .. } = body;
+        stage.allocation_prefix(index, blocks);
         Self {
             code,
             context,
             blocks,
             stage: RefCell::new(stage),
-            entry,
+            entry: AbstractFrame {
+                constants: body.constants.clone(),
+                at: (index, 0),
+                ..entry
+            },
             edges: Vec::new(),
             sent: Vec::new(),
+            induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
             count: Count::Pending,
             masks,
-            int32,
+            open: None,
             before: Vec::new(),
             program: None,
-            speculated: Vec::new(),
         }
     }
 
@@ -219,7 +259,9 @@ impl<'a> Flow<'a> {
             self.stage.get_mut().take_pending();
             self.stage.get_mut().missed();
             frame.at.1 = pc as u32;
-            self.int32.record(pc, frame);
+            if let Some(open) = &mut self.open {
+                open.int32.record(pc, frame, open.demand, self.code[pc]);
+            }
             if let Some(before) = self.before.get_mut(pc) {
                 *before = Some(Snapshot::from(&*frame));
             }
@@ -230,13 +272,15 @@ impl<'a> Flow<'a> {
             // row that may miss defines what the VM's general operation does there.
             let speculated = self.stage.get_mut().speculated();
             let missed = self.stage.get_mut().missed();
-            if speculated {
-                self.speculated.push(pc as u32);
-            } else if missed {
+            if let Some(open) = &mut self.open {
+                open.speculated |= speculated;
+            }
+            if missed && !speculated {
                 self.missed_int(frame, pc);
             }
+            let call = matches!(frame.effect, Some(Effect::Call(..)));
             self.realize_effect(pc, frame);
-            self.escape_callee(block, pc);
+            self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
                 return Some(AbstractControl::Raise(self.code[pc].result_register()));
             }
@@ -304,6 +348,7 @@ impl<'a> Flow<'a> {
             _ => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
+        self.induction.send(block, &edges, &mut sent);
         self.edges = edges;
         self.sent = sent;
     }
@@ -390,18 +435,4 @@ impl<'a> Flow<'a> {
             push(target, raised);
         }
     }
-}
-
-/// `out` sent along `edge`: the registers its row proved a narrower type of there.
-fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
-    let mut frame = out.clone();
-    let proved = std::mem::take(&mut frame.refinements);
-    for (register, ty, _) in proved.into_iter().filter(|refinement| refinement.2 == edge) {
-        frame.narrow(register, ty);
-    }
-    let bounded = std::mem::take(&mut frame.bounds);
-    for (register, reals, _) in bounded.into_iter().filter(|bound| bound.2 == edge) {
-        frame.bound(register, reals);
-    }
-    frame
 }

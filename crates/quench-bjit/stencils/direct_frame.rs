@@ -20,14 +20,13 @@
 
 #[path = "direct_frame/lane.rs"]
 mod lane;
-pub(crate) use lane::Ended;
 
 use crate::Value;
 use crate::bytecode::Register;
 use crate::codes::{DOUBLE_PINS, LAST_INT_PIN, MEM, PIN, PINF};
 use crate::heap_rows::{payload, set_context_word, word_at};
 use crate::layout::call_record::{
-    BodyStatus, CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES,
+    CallRecord, LaneStatus, PLACED_ARGUMENTS, REGISTER_BYTES,
 };
 use crate::layout::{
     CELL_BODY_AT, CELL_COUNTERS_AT, CELL_ENTRY_AT, CELL_NUMBERS_AT, CELL_PROVEN_AT,
@@ -37,7 +36,7 @@ use crate::layout::{
     JS_STEP_VM, PLAIN_DEPTH_LIMIT, RAISED_RUN, RECOVERY_ACTIVATIONS_AT, RECOVERY_VALUES_AT,
 };
 use crate::places::Places;
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, bound_stage};
 use crate::staged::frame::{PLAIN_DEPTH_AT, PLAIN_REGISTERS_AT};
 use crate::staged::invoke::{Entered, Room};
 use crate::staged::plan::{Bound, WordList};
@@ -171,7 +170,7 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
     #[inline(always)]
     fn argument_words(&self) -> [u64; ARGC] {
         let s = &self.places.s;
-        let mut stage = StencilStage::from_hole(0);
+        let mut stage = bound_stage(s, 0);
         let window = self.register(offset_of!(CallRecord, args_register));
         let places = (self.record + offset_of!(CallRecord, argument_places)) as *const u8;
         let mut words = [0u64; ARGC];
@@ -184,10 +183,10 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             };
             *word = match place {
                 PIN..=LAST_INT_PIN => {
-                    value::int_word(&mut stage, s.p[usize::from(place - PIN)] as u32 as u64)
+                    value::int_word(&mut stage, s.p[usize::from(place - PIN) % s.p.len()] as u32 as u64)
                 }
                 PINF..=LAST_DOUBLE_PIN => stage.box_number(crate::staged::Float64::by_fact(
-                    s.f[usize::from(place - PINF)].to_bits(),
+                    s.f[usize::from(place - PINF) % s.f.len()].to_bits(),
                     crate::staged::NumberFact::float64_home(),
                 )),
                 _ => stage.load_u64(
@@ -222,9 +221,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED>
 {
     /// A direct row's site is a register callee and receiver (`site`) and its plan a script callee (`call_entry`).
-    const NATIVE_CALLEES: bool = false;
-    const THIS_PATHS: bool = false;
-    const METHOD_CALLEES: bool = false;
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Script;
 
     /// The record's plan: a script callee whose identity and global are the record's words (`call_identity`,
     /// `call_global`; the plan's constants stand for them), checked unless a Stable fact holds the callee; an

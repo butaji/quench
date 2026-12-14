@@ -113,6 +113,8 @@ pub struct LaneContext {
     /// Wasm program in a loop that allows inline calls. A compiled callee
     /// runs from the general path, which raises its traps.
     pub inline_calls: bool,
+    /// The exit the lane's last handler left by (`dispatch_fast::exit`), which `exited` reads.
+    pub exit: LaneExit,
     /// The view handlers start from when the lane loop dispatches.
     pub memory: MemoryView,
     /// The last memory binding resolved in this lane run and its view. No
@@ -120,9 +122,6 @@ pub struct LaneContext {
     /// holds for the whole run; calls and returns within one instance reuse
     /// it instead of resolving the binding again.
     pub resolved: (Value, MemoryView),
-    /// JavaScript calls may activate their callees without frames: the general loop
-    /// would push them in place (`Vm::user_call_activation`).
-    pub script_calls: bool,
     /// `new` may activate its callee without a frame too: the run's frame is an ordinary
     /// body, from which the general loop pushes constructions (`Vm::inline_construct_target`).
     pub script_constructs: bool,
@@ -396,6 +395,8 @@ impl InstructionField {
 }
 
 pub const WIDEST_DIRECT_ACCESS: usize = size_of::<u64>();
+
+pub const ACC_NONE: u8 = 0;
 
 pub const ACC_A: u8 = 1;
 

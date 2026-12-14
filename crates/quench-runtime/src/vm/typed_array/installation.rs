@@ -7,54 +7,30 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
+        use crate::vm::native_rows::Holder;
         let uint8_array = self.native_value(Native::Uint8Array);
         let typed_array = self.native_value(Native::TypedArray);
         self.link_typed_array_prototypes(program, typed_array)?;
         self.hide_typed_array_constructor_properties(typed_array);
         self.install_uint8_array_constructor(program, uint8_array, typed_array)?;
-        self.set_uint8_bytes_per_element(program, uint8_array)?;
         self.install_native_rows(
             program,
             self.proto.typed_array,
-            super::super::native_rows::Holder::TypedArrayPrototype,
+            Holder::TypedArrayPrototype,
         )?;
         self.install_native_rows(
             program,
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
-            super::super::native_rows::Holder::Uint8ArrayPrototype,
+            Holder::Uint8ArrayPrototype,
         )?;
         self.install_typed_array_getters(program)?;
-        self.global(program, crate::vm::native_rows::Holder::Uint8ArrayConstructor.global_name(), uint8_array)?;
-        self.install_native_rows(
-            program,
-            uint8_array,
-            super::super::native_rows::Holder::Uint8ArrayConstructor,
-        )?;
+        self.global(program, Holder::Uint8ArrayConstructor.global_name(), uint8_array)?;
+        self.install_native_rows(program, uint8_array, Holder::Uint8ArrayConstructor)?;
         self.realm.intrinsics.builtin_prototypes.insert(
             (self.realm.globals, Native::Uint8Array),
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
         );
         self.install_non_uint8_typed_array_kinds(program)
-    }
-
-    /// `BYTES_PER_ELEMENT` (1) on the Uint8Array constructor and on its prototype.
-    fn set_uint8_bytes_per_element(
-        &mut self,
-        program: &ResidualProgram,
-        uint8_array: Value,
-    ) -> Result<(), JsError> {
-        self.set_named_constant(
-            program,
-            uint8_array,
-            "BYTES_PER_ELEMENT",
-            Value::number(1.0),
-        )?;
-        self.set_named_constant(
-            program,
-            self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
-            "BYTES_PER_ELEMENT",
-            Value::number(1.0),
-        )
     }
 
     /// Installs every typed array kind but Uint8Array, in `TYPED_ARRAYS` order.
@@ -141,18 +117,15 @@ impl Vm {
             "constructor",
             uint8_array,
         )?;
-        self.set_builtin_function_name(uint8_array, "Uint8Array")?;
-        Ok(())
+        let kind = TypedArrayKind::Uint8;
+        self.set_builtin_function_name(uint8_array, kind.name())?;
+        let prototype = self.proto.typed_arrays[kind as usize];
+        self.install_element_width(program, kind, (uint8_array, prototype))
     }
 
     /// The `buffer`, `byteLength`, `byteOffset` and `length` accessors of `%TypedArray%.prototype`.
     fn install_typed_array_getters(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        for (name, native) in [
-            ("buffer", Native::TypedArrayBufferGetter),
-            ("byteLength", Native::TypedArrayByteLengthGetter),
-            ("byteOffset", Native::TypedArrayByteOffsetGetter),
-            ("length", Native::TypedArrayLengthGetter),
-        ] {
+        for (name, native) in super::accessors::GEOMETRY_GETTERS {
             let getter = self.native_with_realm(native, Value::NULL, self.realm.globals);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
             let atom = self.intern_atom(name);

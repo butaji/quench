@@ -147,13 +147,13 @@ fn environment_arguments<'a>(
     passed: &'a [Value],
 ) -> Result<(&'a [Value], u16), Ip> {
     let Ok(argc) = u16::try_from(passed.len()) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     // SAFETY: `ip` is a record of the running view.
     let i = unsafe { &*ip };
     let returns = i.returns_from_frame();
     if returns && !returning_call_admitted(cx) {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let extra = extra_arguments_kept(vm, ip, target, argc, rest)?;
     Ok(if extra {
@@ -192,7 +192,7 @@ fn arguments_object_local(
     every_passed: &[Value],
 ) -> Result<Option<(u16, Value)>, Ip> {
     let Some(code) = vm.programs.residual(target.program()) else {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     };
     let context = CallContext::user_function(target.function, target.callee);
     // The program store outlives the entry; the record is borrowed only for the object's make.
@@ -200,7 +200,7 @@ fn arguments_object_local(
     // SAFETY: as above.
     let Ok(object) = vm.activation_arguments_object(unsafe { &*body }, context, every_passed)
     else {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     };
     note_allocation(vm);
     Ok(Some((slot, object)))
@@ -221,11 +221,11 @@ fn extra_arguments_kept(
         return Ok(false);
     }
     let Some(code) = vm.programs.residual(target.program()) else {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     };
     let plan = code.function(target.function as usize).call_plan(code);
     if !plan.reads_passed_arguments && plan.legacy_reflection {
-        return Err(exit(ip));
+        return Err(exit(context_in_lane(), LaneExit::At((ip) as usize)));
     }
     Ok(!plan.reads_passed_arguments)
 }

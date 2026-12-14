@@ -7,6 +7,7 @@ use super::backing::{any_backing_element, array_backing, array_length, writable_
 use super::write::replace_element;
 use super::write::{append_in_room, other, recount, replace_uncounted_element};
 use super::*;
+use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 
 #[cfg(test)]
 /// The interpreter's reading of `replace_element` at `index` of the backing whose first value
@@ -49,7 +50,7 @@ pub unsafe fn concrete_replace_elements(
     let others = stage.load_u32(
         Region::Elements.mutable(),
         backing as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let counted = others != u64::from(crate::heap::OTHERS_UNKNOWN);
     let (mut added, mut removed) = (0u64, 0u64);
@@ -67,7 +68,7 @@ pub unsafe fn concrete_replace_elements(
         stage.store_u32(
             Region::Elements.mutable(),
             backing as u64,
-            crate::heap::OTHERS_FROM_VALUES,
+            from_values(ELEMENT_RUN_OTHERS_OFFSET),
             others,
         );
     }
@@ -87,7 +88,7 @@ pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, val
     let others = stage.load_u32(
         Region::Elements.mutable(),
         backing as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     if others != u64::from(crate::heap::OTHERS_UNKNOWN) {
         let count = |bits: &[u64]| {
@@ -101,7 +102,7 @@ pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, val
             stage.store_u32(
                 Region::Elements.mutable(),
                 backing as u64,
-                crate::heap::OTHERS_FROM_VALUES,
+                from_values(ELEMENT_RUN_OTHERS_OFFSET),
                 others,
             );
         }
@@ -115,14 +116,15 @@ pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, val
 /// barrier and a hole is no element, so neither is a word the row appends.
 #[inline(always)]
 pub(crate) fn concrete_append_in_room(
-    record_base: *const crate::heap::ArrayObject,
+    heap: &mut crate::heap::Heap,
     array: crate::Value,
     value: crate::Value,
 ) -> bool {
     if value.heap_index().is_some() || value.is_deleted() {
         return false;
     }
-    let mut stage = Concrete::new(std::ptr::null());
+    let Some(record_base) = heap.array_record_base() else { return false };
+    let mut stage = Concrete::for_elements(heap.element_arena());
     array_backing(&mut stage, record_base as u64, array.to_bits(), ()).is_some_and(|backing| {
         writable_backing(&mut stage, backing, ()).is_some()
             && append_in_room(&mut stage, backing, value.to_bits(), ()).is_some()
@@ -168,21 +170,23 @@ pub(crate) fn concrete_dense_element(
 /// array records at `record_base`, as the int32 it reads as.
 #[inline(always)]
 pub(crate) fn concrete_array_length(
-    record_base: *const crate::heap::ArrayObject,
+    heap: &crate::heap::Heap,
     base: crate::Value,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let record_base = heap.array_record_base()?;
+    let mut stage = Concrete::for_elements(heap.element_arena());
     array_length(&mut stage, record_base as u64, base.to_bits(), ()).map(crate::Value::from_bits)
 }
 
 /// `any_backing_element` on `Concrete`: the interpreter's read of element `index` of `base`.
 #[inline(always)]
 pub(crate) fn concrete_record_element(
-    record_base: *const crate::heap::ArrayObject,
+    heap: &crate::heap::Heap,
     base: crate::Value,
     index: usize,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let record_base = heap.array_record_base()?;
+    let mut stage = Concrete::for_elements(heap.element_arena());
     any_backing_element(
         &mut stage,
         record_base as u64,

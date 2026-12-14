@@ -6,7 +6,7 @@
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
@@ -190,8 +190,8 @@ impl Vm {
 
     /// A new symbol (`Heap::alloc_symbol`).
     #[inline(always)]
-    pub fn allocate_symbol(&mut self, symbol: crate::heap::SymbolData) -> Value {
-        self.heap.alloc_symbol(symbol)
+    pub fn allocate_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.heap.alloc_symbol(description)
     }
 
     /// A new cell (`Heap::alloc`).
@@ -252,31 +252,63 @@ impl Vm {
         if written && !self.prototypes_hold_no_index(value) {
             return None;
         }
-        let elements = self.heap.object(value)?.elements();
-        if elements.is_empty() || elements.is_double() {
+        let elements = self.heap.object(value)?.elements(self.heap.extras_arena());
+        if elements.is_empty(self.heap.element_arena()) || elements.is_double(self.heap.element_arena()) {
             return None;
         }
         self.heap.widen_array_elements(value);
         if !written {
-            let wide = self.heap.object(value)?.elements().wide_values()?;
+            let wide = self.heap.object(value)?.elements(self.heap.extras_arena()).wide_values(self.heap.element_arena())?;
             return Some((wide.as_ptr().cast_mut(), wide.len()));
         }
         // A Number store logs nothing.
         let mut object = self.heap.object_store_mutation(value, Value::integer(0))?;
-        let elements = object.ordinary_elements_for_store()?;
-        let elements = crate::vm::index::mutable_array_elements(elements);
-        Some((elements.as_mut_ptr(), elements.len()))
+        let (elements, arena) = object.ordinary_elements_for_store()?;
+        let elements = crate::vm::index::mutable_array_elements(elements, arena);
+        Some((elements.as_mut_ptr(arena), elements.len(arena)))
     }
 
-    /// The elements of the record array `value` for an in-place store of `stored`, unlogged
-    /// (`Heap::record_array_store_mut_unlogged`).
+    /// The elements of the record array `value` for an unlogged in-place store of `stored`, with
+    /// the element arena they live in (`Heap::unlogged_array_elements_mut`).
     #[inline(always)]
-    pub fn record_array_store_mut_unlogged(
+    pub fn unlogged_array_elements_mut(
         &mut self,
         value: Value,
         stored: Value,
-    ) -> Option<&mut ArrayObject> {
-        self.heap.record_array_store_mut_unlogged(value, stored)
+    ) -> Option<(&mut crate::heap::ArrayElements, &mut crate::heap::ElementArena)> {
+        self.heap.unlogged_array_elements_mut(value, stored)
+    }
+
+    /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).
+    #[inline(always)]
+    pub fn arenas_mut(
+        &mut self,
+    ) -> (
+        &mut crate::heap::extras_arena::ExtrasArena,
+        &mut crate::heap::ElementArena,
+    ) {
+        self.heap.arenas_mut()
+    }
+
+    /// The constants of the array literal `start..start + count` of program `id`, as a new handle
+    /// on the element arena (`Vm::const_array_elements`).
+    pub fn program_const_array(
+        &mut self,
+        id: crate::vm::program_store::ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<crate::heap::ArrayElements> {
+        self.const_array_elements(id, start, count)
+    }
+
+    /// A new array of record `prototype` holding `elements` (`Heap::alloc_fresh_array`).
+    #[inline(always)]
+    pub fn allocate_fresh_array(
+        &mut self,
+        prototype: Value,
+        elements: crate::heap::ArrayElements,
+    ) -> Value {
+        self.heap.alloc_fresh_array(prototype, elements)
     }
 
     /// Slot `slot` of `environment`, for a store (`Heap::environment_slot_mut`).

@@ -6,19 +6,20 @@ use super::super::Concrete;
 use super::super::spans::concrete_span;
 use super::*;
 use crate::Value;
-use crate::vm::wtf16::{JsString, Units};
+use crate::staged::string_layout::StringBases;
+use crate::vm::wtf16::Units;
 
 /// The shift of a pair's high unit in the packed word `push_code_point_units` reads.
 const HIGH_UNIT_SHIFT: u64 = 16;
 
 /// A flat string a concrete caller holds, in either form: its record among the string records
-/// at `records`, read in place, or its units already viewed, which covers the forms a record
-/// read leaves.
+/// in `bases`, read in place, or its units already viewed, which covers the forms a record read
+/// leaves.
 #[derive(Clone, Copy)]
 pub enum ConcreteString<'a> {
-    /// The string `value` among the string records at `records`.
+    /// The string `value` among the string records in `bases`.
     Record {
-        records: *const JsString,
+        bases: StringBases<u64>,
         value: Value,
     },
     /// The units of a flat string.
@@ -31,9 +32,9 @@ impl ConcreteString<'_> {
     #[inline(always)]
     fn flat(self) -> Option<FlatString<u64>> {
         match self {
-            Self::Record { records, value } => {
+            Self::Record { bases, value } => {
                 let mut stage = Concrete::new(std::ptr::null());
-                flat_string(&mut stage, records as u64, value.to_bits(), ())
+                flat_string(&mut stage, bases, value.to_bits(), ())
             }
             Self::Units(units) => {
                 let wide = u64::from(matches!(units, Units::Wide(_)));

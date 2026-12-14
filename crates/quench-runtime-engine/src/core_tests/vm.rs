@@ -24,3 +24,5 @@ mod tests;
 mod wasm;
 mod wasm_host;
 mod wasm_indirect;
+mod index;
+mod storage_tests;

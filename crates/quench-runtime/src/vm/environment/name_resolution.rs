@@ -91,7 +91,8 @@ impl Vm {
             ..
         }) = self.heap.environment(environment)
         {
-            match self.record_scope_name(scope.program(), *function, scope.binding_site_pc(), atom)
+            let view = self.heap.scope_view(*scope);
+            match self.record_scope_name(view.program(), *function, view.binding_site_pc(), atom)
             {
                 ScopeName::Bound(binding) => return binding_from_depth(binding, depth),
                 ScopeName::Opaque => return None,

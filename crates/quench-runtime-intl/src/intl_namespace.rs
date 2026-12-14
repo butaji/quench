@@ -88,9 +88,9 @@ impl Vm {
             .intl_number_format_prototypes
             .insert(global, prototype);
         let fallback_symbol =
-            self.allocate_symbol(quench_runtime::library_surface::SymbolData::public(Some(
-                "IntlLegacyConstructedSymbol".into(),
-            )));
+            self.allocate_symbol(Some(
+                "IntlLegacyConstructedSymbol",
+            ));
         self.realm
             .intrinsics
             .intl_number_format_fallback_symbols
@@ -363,10 +363,8 @@ impl Vm {
             .into_iter()
             .map(|value| self.allocate_string(value.into()))
             .collect::<Vec<_>>();
-        self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-            elements,
-        ))
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        self.allocate_array_of(prototype, &elements)
     }
 
     fn intl_supported_values_of(

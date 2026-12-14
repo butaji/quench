@@ -37,6 +37,31 @@ pub enum Stored {
 }
 
 impl Stored {
+    /// Calls inherit their caller's facts in order, interspersed with
+    /// activation-local cells. Skip the subsequence already witnessed.
+    /// Unmatched cells still require a full membership test because two
+    /// paths can initialize the same cells in different orders.
+    pub(super) fn unchecked_suffix<'a>(mut required: &'a [Self], available: &[Self]) -> &'a [Self] {
+        for cell in available {
+            let Some((first, rest)) = required.split_first() else { break };
+            if cell == first {
+                required = rest;
+            }
+        }
+        required
+    }
+
+    /// Intersection is unchanged when the incoming path retains every
+    /// guarantee. No sorting or temporary set is needed on this path.
+    pub(super) fn intersect(known: &mut Vec<Self>, incoming: &[Self]) -> bool {
+        if Self::unchecked_suffix(known, incoming).is_empty() {
+            return false;
+        }
+        let before = known.len();
+        known.retain(|cell| incoming.contains(cell));
+        known.len() != before
+    }
+
     /// Only cells with the same identity in caller and callee can carry
     /// definite initialization across a synchronous call in either direction.
     /// Field reads recheck singleton ownership, escape and possible deletion.

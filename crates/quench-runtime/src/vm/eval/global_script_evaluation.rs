@@ -224,7 +224,7 @@ impl Vm {
 
     /// The residual program of the eval `source` compiled under the caller `facts`, which keeps
     /// the eval string's ASCII storage `shared_text` when that is the whole text.
-    #[cfg_attr(not(feature = "jit"), allow(unused_variables))]
+    #[cfg_attr(not(feature = "lane"), allow(unused_variables))]
     fn compiled_eval_residual(
         &mut self,
         p: &ResidualProgram,
@@ -237,7 +237,7 @@ impl Vm {
         let provided_text = shared_text
             .and_then(eval_source::SharedText::whole_ascii)
             .map(crate::bytecode::SourceText::Local);
-        #[cfg(feature = "jit")]
+        #[cfg(feature = "lane")]
         let residual = crate::Engine::specialize_eval_with_context(
             source,
             source_name,
@@ -248,8 +248,8 @@ impl Vm {
             &facts.annex_b_forbidden_names,
             provided_text,
         );
-        // An execution-only build (no `jit`) compiles no source at run time.
-        #[cfg(not(feature = "jit"))]
+        // An execution-only build (no `lane`) compiles no source at run time.
+        #[cfg(not(feature = "lane"))]
         let residual: Result<ResidualProgram, Vec<crate::compile::Diagnostic>> = Err(Vec::new());
         residual.map_err(|diagnostics| self.compile_error(p, diagnostics, "invalid eval source"))
     }
@@ -330,7 +330,7 @@ impl Vm {
         if self.own_property(globals, atom).is_none() {
             if self
                 .object_data(globals)
-                .is_some_and(|object| !object.is_extensible())
+                .is_some_and(|object| !object.is_extensible(&self.heap.extras_arena))
             {
                 return Err(self.type_error(p, format!("cannot define global {name}")));
             }

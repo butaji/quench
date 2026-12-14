@@ -193,3 +193,31 @@ fn a_dependency_list_keeps_at_most_twice_its_live_frames() {
     assert_eq!(registry.capacity(), 1);
     assert!(registry.mentions(LAYOUT) <= 16);
 }
+
+#[test]
+fn replacing_one_reader_does_not_rescan_the_stable_readers_each_time() {
+    const READERS: usize = 1024;
+    let mut registry = Dependencies::new();
+    let stamp = [Stamp {
+        dependency: LAYOUT,
+        generation: registry.generation(LAYOUT),
+    }];
+    let mut live: Vec<_> = (0..READERS).map(|_| registry.enroll(&stamp)).collect();
+    let mut cleanups = 0;
+    for _ in 0..READERS {
+        let before = registry.mentions(LAYOUT);
+        registry.release(live.pop().unwrap());
+        let sweep = registry.sweep_due(LAYOUT);
+        live.push(registry.enroll(&stamp));
+        assert_eq!(sweep, registry.mentions(LAYOUT) <= before);
+        if sweep {
+            cleanups += 1;
+        }
+    }
+    assert!(
+        cleanups <= 2,
+        "{cleanups} cleanups for {READERS} replacements"
+    );
+    assert_eq!(registry.capacity(), READERS);
+    assert_eq!(registry.retire(LAYOUT), live);
+}

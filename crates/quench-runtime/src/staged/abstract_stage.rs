@@ -14,7 +14,7 @@ mod operate;
 use super::abstract_frame::Slot;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{Stage, Table};
+use super::{Resolve, Stage, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -70,6 +70,9 @@ pub struct Abstract {
     pub(super) host_names: Option<Vec<Box<str>>>,
     pub(super) scalar_calls: bool,
     pub(super) bare: Option<super::abstract_host::Bare>,
+    /// Whether the stage is an open-world solve (`Abstract::open`): its program is not the whole world, so no
+    /// entry edge proves a record is made once per run, and unknown code reaches what it hands out.
+    open: bool,
 }
 
 crate::projection!(Abstract => Emit);
@@ -98,10 +101,16 @@ impl Abstract {
     pub fn open(speculate: bool) -> Self {
         let mut stage = Self {
             speculate,
+            open: true,
             ..Self::default()
         };
         stage.escape();
         stage
+    }
+
+    /// Whether the solve is closed: its program is the whole world, so an entry edge proves a record is made once per run.
+    pub(super) fn closed(&self) -> bool {
+        !self.open
     }
 
     /// Whether the rows run since the last ask assumed a counter step does not overflow: their
@@ -457,7 +466,7 @@ impl Stage for Abstract {
     fn known(&self, cond: AbstractCond) -> Option<bool> {
         cond.known()
     }
-    fn table(&mut self, table: Table) -> AbstractValue {
+    fn table(&mut self, table: Table, _: Resolve) -> AbstractValue {
         AbstractValue {
             word: AbstractWord::TOP,
             points: Points::table(table),

@@ -46,7 +46,6 @@ fn instruction_reads(
     op.immediate_role() == ImmediateRole::SuperinstructionIndex
         || op.reads_arguments()
         || match op {
-            Op::LoadThis => this_reads,
             Op::InitializeThis
             | Op::SuperCallCheck
             | Op::LoadCallee
@@ -64,22 +63,24 @@ fn instruction_reads(
             Op::MakeClosure => {
                 arrow_reads(code, instruction.closure_function_index(), depth, this_reads)
             }
-            _ => this_reads && reads_this_field(code, instruction),
+            _ => this_reads && reads_receiver(code, instruction),
         }
 }
 
-/// Whether `instruction` reads `this` through a field base (`FieldBase::THIS`): its field
-/// lookup, or a field-site operand in one of its fields. An arrow's `this.x` compiles to a
-/// field read of base `this` with no `LoadThis`, and that `this` is its maker's. A field that
-/// is no operand but decodes as one only answers `true`, which keeps the closure on its
-/// maker's environment.
-pub(super) fn reads_this_field(code: &ResidualProgram, instruction: WideInstruction) -> bool {
+/// Direct activations and lexical arrows need the same receiver. Stores and
+/// method calls can carry it in the row itself, with no load or field operand.
+pub(super) fn reads_receiver(code: &ResidualProgram, instruction: WideInstruction) -> bool {
+    let op = instruction.op();
+    if op.traits().has(Traits::THIS_RECEIVER) || crate::staged::loads_this(op) {
+        return true;
+    }
+    // A field-like encoding in a non-operand can only retain an extra binding.
     let site_base_is_this = |index: usize| {
         code.field_sites
             .get(index)
             .is_some_and(|site| site.base == FieldBase::THIS)
     };
-    let lookup_reads_this = instruction.op().immediate_role() == ImmediateRole::FieldLookup
+    let lookup_reads_this = op.immediate_role() == ImmediateRole::FieldLookup
         && match instruction.field_lookup() {
             Some(FieldLookup::Atom { base, .. }) => base == FieldBase::THIS,
             Some(FieldLookup::Site(index)) => site_base_is_this(index),

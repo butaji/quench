@@ -70,7 +70,7 @@ impl Vm {
         if !self
             .heap
             .iterator(this)
-            .is_some_and(|iterator| brand(&iterator.kind))
+            .is_some_and(|iterator| brand(&iterator.kind()))
         {
             return Err(self.type_error(p, format!("{name} next called on incompatible receiver")));
         }
@@ -85,11 +85,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let (receiver, async_from_sync) = match self.heap.iterator(iterator) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::AsyncFromSync,
-                ..
-            }) => (*source, true),
+            Some(record) if record.kind() == IteratorKind::AsyncFromSync => (record.source, true),
             _ => (iterator, false),
         };
         let result = self.call_value(p, method, receiver, args)?;
@@ -108,15 +104,12 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
             let (source, kind, index) = match vm.heap.iterator(this) {
-                Some(IteratorRecord {
-                    source,
-                    kind,
-                    index,
-                    done,
-                    ext,
-                    ..
-                }) if !done => (*source, *kind, ext.position(*index)),
-                Some(IteratorRecord { done: true, .. }) => {
+                Some(record) if !record.is_done() => (
+                    record.source,
+                    record.kind(),
+                    record.ext.position(record.index),
+                ),
+                Some(record) if record.is_done() => {
                     return vm.iterator_result(Value::UNDEFINED, true);
                 }
                 _ => return vm.iterator_next_unrecorded(p, this, args),
@@ -186,7 +179,7 @@ impl Vm {
         source: Value,
     ) -> Result<Value, JsError> {
         let next_method = match self.heap.iterator(this) {
-            Some(IteratorRecord { ext, .. }) if let Some(next_method) = ext.next_method => {
+            Some(record) if let Some(next_method) = record.ext.next_method() => {
                 next_method
             }
             _ => {
@@ -239,10 +232,10 @@ impl Vm {
         this: Value,
         kind: IteratorKind,
     ) -> Result<Value, JsError> {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(this) {
-            *done = true;
+        if let Some(record) = self.heap.iterator_mut(this) {
+            record.set_done(true);
             if kind.is_array_iterator() {
-                *source = Value::UNDEFINED;
+                record.source = Value::UNDEFINED;
             }
         }
         self.iterator_result(Value::UNDEFINED, true)
@@ -259,8 +252,8 @@ impl Vm {
         let (input, _, _) = state;
         let result = self.regexp_exec_value(p, source, input)?;
         if result.is_null() {
-            if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
-                *done = true;
+            if let Some(record) = self.heap.iterator_mut(this) {
+                record.set_done(true);
             }
             return self.iterator_result(Value::UNDEFINED, true);
         }
@@ -275,17 +268,12 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<(Value, bool, bool), JsError> {
-        match self.heap.iterator(this) {
-            Some(IteratorRecord { ext, .. }) if let Some(helper) = &ext.helper => {
-                match helper.as_ref() {
-                    IteratorHelper::RegExpStringMatchAll {
-                        input,
-                        global,
-                        unicode,
-                    } => Ok((*input, *global, *unicode)),
-                    _ => Err(self.type_error(p, "invalid RegExp string iterator".into())),
-                }
-            }
+        match self.heap.iterator_helper(this) {
+            Some(IteratorHelper::RegExpStringMatchAll {
+                input,
+                global,
+                unicode,
+            }) => Ok((*input, *global, *unicode)),
             _ => Err(self.type_error(p, "invalid RegExp string iterator".into())),
         }
     }
@@ -307,11 +295,8 @@ impl Vm {
                 let last_index_atom = self.atom.runtime.last_index;
                 let last_index = self.get_property(p, source, last_index_atom)?;
                 let index = self.regexp_to_length_value(p, last_index)?;
-                let units = self
-                    .heap
-                    .string(input)
-                    .expect("the input is a string")
-                    .units();
+                let input_string = self.heap.string(input).expect("the input is a string");
+                let units = input_string.units();
                 let next = super::super::regexp::advance_string_index_units(units, index, unicode);
                 self.set_property_with_program_mode(
                     p,
@@ -321,8 +306,8 @@ impl Vm {
                     true,
                 )?;
             }
-        } else if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
-            *done = true;
+        } else if let Some(record) = self.heap.iterator_mut(this) {
+            record.set_done(true);
         }
         self.iterator_result(result, false)
     }
@@ -337,20 +322,18 @@ impl Vm {
         if !self.proved_step_native(callee, StepNative::ArrayIteratorNext) {
             return None;
         }
-        let (source, kind, position) = match self.heap.iterator(iterator)? {
-            IteratorRecord { done: true, .. } => {
-                return self.iterator_result(Value::UNDEFINED, true).ok();
-            }
-            IteratorRecord {
-                source,
-                kind:
-                    kind @ (IteratorKind::Array | IteratorKind::ArrayValues | IteratorKind::ArrayKeys),
-                index,
-                ext,
-                ..
-            } => (*source, *kind, ext.position(*index)),
-            _ => return None,
-        };
+        let record = self.heap.iterator(iterator)?;
+        if record.is_done() {
+            return self.iterator_result(Value::UNDEFINED, true).ok();
+        }
+        let kind = record.kind();
+        if !matches!(
+            kind,
+            IteratorKind::Array | IteratorKind::ArrayValues | IteratorKind::ArrayKeys
+        ) {
+            return None;
+        }
+        let (source, position) = (record.source, record.ext.position(record.index));
         let Some(element) = self.plain_array_element(source, position)? else {
             return self.exhaust_array_iterator(iterator);
         };
@@ -368,14 +351,14 @@ impl Vm {
     /// to the general path, and `Some(None)` past its elements.
     fn plain_array_element(&self, source: Value, position: usize) -> Option<Option<Value>> {
         let array = self.heap.array(source)?;
-        if array.has_indexed_descriptors()
-            || array.is_arguments_object()
+        if array.has_indexed_descriptors(&self.heap.extras_arena)
+            || array.is_arguments_object(&self.heap.extras_arena)
             || self.heap.sparse_length(source).is_some()
         {
             return None;
         }
-        let element = if position < array.element_len() {
-            array.element_at(position)
+        let element = if position < array.element_len(&self.heap.extras_arena, &self.heap.element_arena) {
+            array.element_at(position, &self.heap.extras_arena, &self.heap.element_arena)
         } else {
             None
         };
@@ -387,9 +370,9 @@ impl Vm {
 
     /// The done result of a plain array iterator whose position is past its elements.
     fn exhaust_array_iterator(&mut self, iterator: Value) -> Option<Value> {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
+            record.source = Value::UNDEFINED;
         }
         self.iterator_result(Value::UNDEFINED, true).ok()
     }

@@ -23,6 +23,8 @@ mod slots;
 mod step;
 
 use super::Stage;
+#[cfg(not(stencil_build))]
+use crate::vm::engine_types::FieldSiteTier;
 use read::{arms_at, callout_read, hold_arms, nested_read, proven_arm, record_read};
 
 pub use frame::PropertyFrame;
@@ -77,22 +79,13 @@ pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
     }
 }
 
-/// Site tier for a local-slot `GetField` miss (`step_local_field_miss_of`).
-#[cfg(not(stencil_build))]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LocalFieldTier {
-    Own,
-    Holder,
-    Inherited,
-    Other,
-}
-
 /// Primitives for resolving a local-slot `GetField` past its fast own-field hint.
 #[cfg(not(stencil_build))]
 pub trait LocalFieldMiss {
     type Value: Copy;
     fn target_object(&self) -> Option<Self::Value>;
-    fn site_tier(&self) -> LocalFieldTier;
+    /// The site tier of a local-slot `GetField` miss (`step_local_field_miss_of`).
+    fn site_tier(&self) -> FieldSiteTier;
     fn hit_own(&mut self, object: Self::Value) -> Option<Self::Value>;
     fn hit_holder(&mut self, object: Self::Value) -> Option<Self::Value>;
     fn hit_inherited(&mut self, object: Self::Value) -> Option<Self::Value>;
@@ -107,16 +100,16 @@ pub trait LocalFieldMiss {
 pub fn step_local_field_miss_of<S: LocalFieldMiss>(stage: &mut S) -> Option<S::Value> {
     let object = stage.target_object()?;
     let cached = match stage.site_tier() {
-        LocalFieldTier::Own => {
+        FieldSiteTier::Own => {
             let hit = stage.hit_own(object);
             if hit.is_some() {
                 stage.bind_own(object);
             }
             hit
         }
-        LocalFieldTier::Holder => stage.hit_holder(object),
-        LocalFieldTier::Inherited => stage.hit_inherited(object),
-        LocalFieldTier::Other => None,
+        FieldSiteTier::Holder => stage.hit_holder(object),
+        FieldSiteTier::Inherited => stage.hit_inherited(object),
+        _ => None,
     };
     cached.or_else(|| stage.plain(object))
 }

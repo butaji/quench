@@ -64,6 +64,9 @@ impl Abstract {
                 continue;
             }
             self.changed(Location::Object(site));
+            if let Some(view) = self.objects.views.get(&site) {
+                work.push(view.backing);
+            }
             if let Allocation::Closure { function } = self.sites[site as usize].1 {
                 self.objects.callbacks.insert_growing(function as usize);
                 self.objects.entries.push(function);

@@ -2,32 +2,34 @@
 //! of their own space, where a string of parts (`JsString::from_parts`) takes a 24-byte string
 //! record. Their ids are string ids of the hole the string record space keeps
 //! (`records::STRING_RECORD_HOLE`), so a Value names one as it names any string and stays
-//! narrow. The text is made on first read and replaces the parts in the record: its shared
-//! storage's pointer and length, the 12 bytes still. A read is answered by a view of that text
-//! (`SmallViews`), a string value held until the next collection, which no reference outlives.
+//! narrow. The text is made on first read and replaces the parts in the record: the run of its
+//! ASCII bytes in the Latin-1 arena (`StringArenas`), named by id, the 12 bytes still, so the
+//! space is `Relocatable` and a snapshot keeps it as an image. The sweep releases the run when the
+//! record dies. A read is answered by a view of that text (`SmallViews`), a copy held until the
+//! next collection, which no reference outlives.
 use super::records::{ParallelRecordMarks, STRING_RECORD_HOLE};
+use super::string_record::StringRecord;
 use super::*;
 use crate::vm::wtf16::Part;
 use crate::vm::wtf16::Units;
 use std::cell::UnsafeCell;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
-use std::rc::Rc;
 
 mod parts;
 mod views;
 pub use parts::SmallParts;
-use parts::{NO_VIEW, VIEW_MASK};
 pub(super) use views::SmallViews;
 
 /// The small string records, by local id (a string id less `STRING_RECORD_HOLE`).
 pub(super) type SmallStringSpace = records::RecordSpace<SmallParts, STRING_RECORD_HOLE>;
 
 /// A string's existing flat units (`Heap::flat_text`): borrowed from its record, or a small
-/// string's shared text.
+/// string's text, borrowed from its run in the Latin-1 arena.
 pub enum FlatText<'a> {
     Record(Units<'a>),
-    Small(Rc<str>),
+    /// A small string's text: ASCII, borrowed from its run in the Latin-1 arena.
+    Small(&'a [u8]),
 }
 
 impl FlatText<'_> {
@@ -35,7 +37,7 @@ impl FlatText<'_> {
     pub fn units(&self) -> Units<'_> {
         match self {
             Self::Record(units) => *units,
-            Self::Small(text) => Units::Ascii(text.as_bytes()),
+            Self::Small(bytes) => Units::Ascii(bytes),
         }
     }
 }
@@ -93,7 +95,7 @@ pub(super) fn trace_small(
 /// `trace_small` through a parallel view.
 pub(super) fn trace_small_if_new(
     small: &ParallelRecordMarks<'_, SmallParts>,
-    records: &ParallelRecordMarks<'_, JsString>,
+    records: &ParallelRecordMarks<'_, StringRecord>,
     local: RecordId,
     work: &mut Vec<Value>,
 ) {
@@ -109,7 +111,7 @@ pub(super) fn trace_small_if_new(
 #[inline(always)]
 pub(super) fn mark_leaf_small_if_new(
     small: &ParallelRecordMarks<'_, SmallParts>,
-    records: &ParallelRecordMarks<'_, JsString>,
+    records: &ParallelRecordMarks<'_, StringRecord>,
     local: RecordId,
     work: &mut Vec<Value>,
 ) -> bool {
@@ -205,16 +207,17 @@ impl Heap {
     unsafe fn replace_parts_with_text(&self, local: RecordId) {
         // SAFETY: the caller's contract.
         let text = self.small_parts_text(unsafe { self.small_strings.get_live(local) });
-        let written = ManuallyDrop::new(SmallParts::written(text));
+        let stored = self.string_arenas.store(text.units());
+        let written = ManuallyDrop::new(SmallParts::written(stored));
         let base = self
             .small_strings
             .base_ptr()
             .expect("a live record has a space")
             .cast_mut();
-        // SAFETY: the record is live; its parts own nothing, so overwriting drops nothing, and
-        // no reference to it is held across this (callers read it again after). The collector
-        // does not run now. Its text holds no edge, so an old record needs no barrier; the
-        // parts it no longer names are not traced through it from now on.
+        // SAFETY: the record is live; its parts own nothing (`SmallParts` has no drop glue), so
+        // overwriting drops nothing, and no reference to it is held across this (callers read
+        // it again after). The collector does not run now. Its text is a run, not an edge, so an
+        // old record needs no barrier; the parts it no longer names are not traced from now on.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 &*written as *const SmallParts,
@@ -224,14 +227,24 @@ impl Heap {
         };
     }
 
+    /// The ASCII text a written small string names in the Latin-1 arena.
+    fn written_bytes(&self, record: &SmallParts) -> &[u8] {
+        match record.text().map(|text| self.string_arenas.text(text)) {
+            Some(Units::Ascii(bytes)) => bytes,
+            _ => unreachable!("a small string is written out before its text is read"),
+        }
+    }
+
     /// Writes out the small string `local` if it is parts, and makes a view of its text.
     #[cold]
     #[inline(never)]
     unsafe fn view_small_string(&self, local: RecordId) -> &JsString {
         // SAFETY: the caller's contract.
         let record = unsafe { self.write_out_small_string(local) };
-        let view = JsString::from_shared_text(&record.text().expect("written above"));
-        crate::vm::wtf16::charge_materialized_beside(size_of::<(u32, Option<JsString>)>());
+        let bytes = self.written_bytes(record);
+        let view = JsString::from_ascii_bytes(bytes);
+        let charge = size_of::<(u32, Option<JsString>)>() + bytes.len();
+        crate::vm::wtf16::charge_materialized_beside(charge);
         let slot = self.small_views.push_shared(local, view);
         if slot + 1 >= VIEW_COLLECTION_LIMIT {
             // A collection drops the views; a loop reading many strings once would keep them all.
@@ -242,10 +255,9 @@ impl Heap {
             .base_ptr()
             .expect("a live record has a space")
             .cast_mut();
-        // SAFETY: as above; the view bits of a written record are only a hint, read by copy.
-        // A slot past the bits leaves `NO_VIEW`, which no view answers.
+        // SAFETY: as above; the view slot of a written record is only a hint, read by copy.
         let record = unsafe { &mut *base.add(local as usize) };
-        record.tail = record.tail & !(VIEW_MASK as u32) | slot.min(NO_VIEW);
+        record.set_view_slot(slot);
         self.small_views
             .get()
             .get(slot, local)
@@ -261,9 +273,10 @@ impl Heap {
             return Some(unsafe { self.write_out_small_string(local) }.text_bytes());
         }
         // SAFETY: as above.
-        unsafe { self.string_record_by_id(record_id) }
-            .existing_flat()?
-            .ascii_len()
+        match unsafe { self.record_units(record_id) } {
+            Units::Ascii(bytes) => Some(bytes.len()),
+            Units::Latin1(_) | Units::Wide(_) => None,
+        }
     }
 
     /// The existing flat units of the string `value`, as `string(value)?.existing_flat()?.view()`
@@ -271,20 +284,50 @@ impl Heap {
     /// measures the units takes.
     #[inline(always)]
     pub fn flat_text(&self, value: Value) -> Option<FlatText<'_>> {
-        let record_id = value.direct_string_index()?;
-        if let Some(local) = small_string_local(record_id) {
-            // SAFETY: string Values come only from allocation and stay live while reachable.
+        let id = value.direct_string_index()?;
+        // SAFETY: the value keeps its record live.
+        Some(unsafe { self.flat_text_by_id(id) })
+    }
+
+    /// # Safety
+    /// The id must belong to a live string.
+    #[inline]
+    unsafe fn flat_text_by_id(&self, id: u32) -> FlatText<'_> {
+        if let Some(local) = small_string_local(id) {
+            // SAFETY: the caller holds the small string live.
             let record = unsafe { self.write_out_small_string(local) };
-            return Some(FlatText::Small(Rc::clone(
-                &record.text().expect("written above"),
-            )));
+            return FlatText::Small(self.written_bytes(record));
         }
-        // SAFETY: as above.
-        Some(FlatText::Record(
-            unsafe { self.string_record_by_id(record_id) }
-                .existing_flat()?
-                .view(),
-        ))
+        // SAFETY: the caller holds the string live.
+        FlatText::Record(unsafe { self.record_units(id) })
+    }
+
+    /// Establish both string identities before requesting either text. Equal
+    /// identities decide even a pair of deferred strings without writing them out.
+    #[inline]
+    fn compare_strings<R>(
+        &self,
+        left: Value,
+        right: Value,
+        identical: R,
+        compare: impl FnOnce(Units<'_>, Units<'_>) -> R,
+    ) -> Option<R> {
+        let (a, b) = (left.direct_string_index()?, right.direct_string_index()?);
+        if a == b {
+            return Some(identical);
+        }
+        // SAFETY: both values name live strings. Neither read calls guest code
+        // or collects, and each view retains its storage through the comparison.
+        let (a, b) = unsafe { (self.flat_text_by_id(a), self.flat_text_by_id(b)) };
+        Some(compare(a.units(), b.units()))
+    }
+
+    pub(crate) fn strings_equal(&self, left: Value, right: Value) -> Option<bool> {
+        self.compare_strings(left, right, true, |a, b| a == b)
+    }
+
+    pub(crate) fn string_order(&self, left: Value, right: Value) -> Option<std::cmp::Ordering> {
+        self.compare_strings(left, right, std::cmp::Ordering::Equal, |a, b| a.cmp(&b))
     }
 
     /// The text of the parts of `record`, each part written out first.
@@ -293,7 +336,7 @@ impl Heap {
         let pieces = record.each(&self.small_templates).map(|part| match part {
             None => &[][..],
             // SAFETY: a part is a string its small string keeps alive.
-            Some(Part::Text(id)) => match unsafe { self.written_out_string(id) }.units() {
+            Some(Part::Text(id)) => match unsafe { self.record_units(id) } {
                 Units::Ascii(bytes) => bytes,
                 Units::Latin1(_) | Units::Wide(_) => {
                     unreachable!("a part is ASCII (`Vm::string_of_parts`)")

@@ -118,6 +118,7 @@ impl Vm {
                 slot,
                 value,
                 specialization,
+                self.field_cache_index(site) as u32,
             ));
         }
         loads
@@ -150,9 +151,11 @@ impl Vm {
         slot: u16,
         value: Value,
         specialization: Specialization,
+        site_cache: u32,
     ) -> crate::vm::engine_types::NativeFieldLoad {
         crate::vm::engine_types::NativeFieldLoad {
             specialization,
+            cache: site_cache,
             holder: Some(holder.exact_shape()),
             slot,
             storage_len: usize::from(slot) + 1,
@@ -255,6 +258,7 @@ impl Vm {
         let layout = Self::entry_layout_id(entry);
         Some(crate::vm::engine_types::NativeFieldLoad {
             specialization,
+            cache: self.field_cache_index(site) as u32,
             holder,
             slot: entry.slot,
             storage_len,

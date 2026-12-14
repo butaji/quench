@@ -20,14 +20,16 @@ impl Vm {
                     .alloc_fresh_inline_array(Value::NULL, slots, true)
                     .expect("DELETED fits narrow inline slots");
             }
-            let elements = crate::heap::ArrayElements::holes_one_based(length);
+            let elements =
+                crate::heap::ArrayElements::holes_one_based(&mut self.heap.element_arena, length);
             return self.heap.alloc_fresh_array(Value::NULL, elements);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         // `new Array(n)` starts double where backings take the kind (`double_elements`): a
         // numeric program then stores and loads raw doubles. Holes read `undefined` still,
         // and a value that is no Number widens the backing once (`make_mut`).
-        let elements = crate::heap::ArrayElements::double_holes(length);
+        let elements =
+            crate::heap::ArrayElements::double_holes(&mut self.heap.element_arena, length);
         self.heap.alloc_fresh_array(prototype, elements)
     }
 
@@ -53,10 +55,9 @@ impl Vm {
             return self.hole_array_with_origin(0, true);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        self.heap.alloc_fresh_array(
-            prototype,
-            crate::heap::ArrayElements::double_with_room_origin(false),
-        )
+        let elements =
+            crate::heap::ArrayElements::double_with_room_origin(&mut self.heap.element_arena, false);
+        self.heap.alloc_fresh_array(prototype, elements)
     }
 
     /// An array literal of `length` elements, each the value `element` gives for its index:
@@ -87,18 +88,25 @@ impl Vm {
                 if let Some(array) = self.heap.alloc_fresh_inline_array(Value::NULL, slots, true) {
                     return array;
                 }
-                let elements =
-                    crate::heap::ArrayElements::from_fn_one_based(length, |index| slots[index]);
+                let elements = crate::heap::ArrayElements::from_fn_one_based(
+                    &mut self.heap.element_arena,
+                    length,
+                    |index| slots[index],
+                );
                 return self.heap.alloc_fresh_array(Value::NULL, elements);
             }
-            let elements = crate::heap::ArrayElements::from_fn_one_based(length, |index| {
-                let value = element(index);
-                if value.is_undefined() {
-                    Value::DELETED
-                } else {
-                    value
-                }
-            });
+            let elements = crate::heap::ArrayElements::from_fn_one_based(
+                &mut self.heap.element_arena,
+                length,
+                |index| {
+                    let value = element(index);
+                    if value.is_undefined() {
+                        Value::DELETED
+                    } else {
+                        value
+                    }
+                },
+            );
             return self.heap.alloc_fresh_array(Value::NULL, elements);
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
@@ -184,10 +192,7 @@ impl Vm {
     /// which it takes off the stack.
     fn template_array_step(&mut self, values: &mut Vec<Value>, count: usize) -> Value {
         let elements = values.split_off(values.len() - count);
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-            elements,
-        ))
+        self.heap.alloc_array_of(self.array_prototype_for_realm(self.realm.globals), &elements)
     }
 
     /// The object a `LiteralStep::Object` step makes of the site's last values on the build stack,
@@ -217,7 +222,9 @@ impl Vm {
         site: usize,
     ) -> crate::heap::InlineObjectHeader {
         let shape = self.literal_shape(&program.object_sites[site].atoms);
-        let header = crate::heap::InlineObjectHeader::of_run(self.proto.object, shape);
+        let (extras, elements) = self.heap.arenas_mut();
+        let header =
+            crate::heap::InlineObjectHeader::of_run(self.proto.object, shape, extras, elements);
         if self.specialized && program.specialized {
             let cache_site = self.object_cache_index(site);
             self.shape.object.set(cache_site, header);
@@ -238,15 +245,12 @@ impl Vm {
     pub fn plain_function_length(&self, value: Value) -> Option<Value> {
         if !matches!(
             self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::User(..),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::User(..))
         ) {
             return None;
         }
         let object = self.object_data(value)?;
-        if object.has_side_descriptors()
+        if object.has_side_descriptors(&self.heap.extras_arena)
             || self.shapes[object.shape() as usize].facts.slot_getters()
         {
             return None;
@@ -340,9 +344,7 @@ impl Vm {
         }
         // The staged row answers a direct array without extras; any other (an arguments object,
         // sparse elements, a length past int32) is `own_array_length`'s.
-        self.heap
-            .array_record_base()
-            .and_then(|records| crate::staged::elements::concrete_array_length(records, object))
+        crate::staged::elements::concrete_array_length(&self.heap, object)
             .or_else(|| self.own_array_length(object).map(Value::length))
     }
 
@@ -351,10 +353,7 @@ impl Vm {
     #[inline(always)]
     pub fn array_length_value(&self, object: Value) -> Option<Value> {
         // The row inline, the other forms out of line, so the hit is a straight line.
-        if let Some(length) = self
-            .heap
-            .array_record_base()
-            .and_then(|records| crate::staged::elements::concrete_array_length(records, object))
+        if let Some(length) = crate::staged::elements::concrete_array_length(&self.heap, object)
         {
             return Some(length);
         }
@@ -366,24 +365,10 @@ impl Vm {
         self.own_array_length(object).map(Value::length)
     }
 
-    /// The `length` of a direct string, from the staged row over its record (`staged::strings`);
-    /// the rows' other forms (a rope, a slice, a length past int32) are read through the string.
-    #[inline(always)]
+    /// The primitive string's unit count as a JavaScript Number.
+    #[inline]
     pub fn string_length_value(&self, object: Value) -> Option<Value> {
-        // The row inline, the other forms out of line, so the hit is a straight line.
-        if let Some(length) = self.heap.string_record_base().and_then(|records| {
-            crate::staged::string_length::concrete_string_length(records, object)
-        }) {
-            return Some(length);
-        }
-        self.string_length_general(object)
-    }
-
-    #[inline(never)]
-    fn string_length_general(&self, object: Value) -> Option<Value> {
-        self.heap
-            .string(object)
-            .map(|text| Value::length(text.len()))
+        self.string_length(object).map(Value::length)
     }
 
     /// The `length` of a direct array or string, from the one staged row over both record
@@ -392,7 +377,7 @@ impl Vm {
     pub fn direct_array_or_string_length(&self, object: Value) -> Option<Value> {
         let (arrays, strings) = (
             self.heap.array_record_base()?,
-            self.heap.string_record_base()?,
+            self.heap.string_bases()?,
         );
         crate::staged::string_length::concrete_length_of(arrays, strings, object)
     }

@@ -16,6 +16,8 @@ enum Input {
     Shape(u32),
     Global(GlobalFact),
     Layout(GlobalLayoutFact),
+    Site(u32),
+    FieldCache(u32),
     Views,
     ThisTrust,
 }
@@ -41,6 +43,7 @@ impl StableFacts {
             .chain(self.globals.iter().copied().map(Input::Global))
             .chain(self.layouts.iter().copied().map(Input::Layout))
             .chain(self.slots.iter().copied().map(Input::Slot))
+            .chain(self.sites.iter().copied().map(Input::Site))
             .chain(self.views.then_some(Input::Views))
             .chain(self.this_trust.then_some(Input::ThisTrust))
     }
@@ -56,6 +59,8 @@ impl Input {
             Self::Shape(shape) => facts.subscribe_shape(shape, code),
             Self::Global(global) => heap::subscribe_global_value(global, code),
             Self::Layout(layout) => heap::subscribe_global_layout(layout, code),
+            Self::Site(site) => crate::code_dependencies::subscribe_site_feedback(site, code),
+            Self::FieldCache(site) => crate::code_dependencies::subscribe_field_cache(site, code),
             Self::Views => heap::subscribe_typed_views(code),
             Self::ThisTrust => heap::subscribe_this_trust(code),
         }
@@ -90,6 +95,7 @@ impl LaneDependencies {
             .copied()
             .map(Input::Slot)
             .chain(self.departure_shapes.iter().copied().map(Input::Shape))
+            .chain(self.field_caches.iter().copied().map(Input::FieldCache))
             .all(&mut subscribe)
             && self.visit_stable(stable, &mut |body| body.inputs().all(&mut subscribe))
     }
@@ -127,6 +133,7 @@ mod tests {
         let stable = StableFacts {
             holders: Box::new([6]),
             instanceofs: Box::new([fact]),
+            sites: Box::new([7]),
             views: true,
             this_trust: true,
             ..Default::default()
@@ -137,6 +144,7 @@ mod tests {
             Input::Slot(fact.slot_dependency()),
             Input::Shape(2),
             Input::PrototypeValue(4),
+            Input::Site(7),
             Input::Views,
             Input::ThisTrust,
         ]));

@@ -5,20 +5,44 @@ use crate::heap::mutation::Integrity;
 use crate::heap::{ArrayObject, Object};
 
 fn array(heap: &mut Heap) -> Value {
-    heap.alloc_array(ArrayObject::new(
-        Object::new(Value::NULL),
-        [Value::integer(1), Value::integer(2)],
-    ))
+    let elements = ArrayElements::from_slice(
+        &mut heap.element_arena,
+        &[Value::integer(1), Value::integer(2)],
+    );
+    heap.alloc_new_array(Object::new(Value::NULL), elements)
+}
+
+/// The array at `base` with the arenas its elements are written through, split apart.
+fn parts(
+    heap: &mut Heap,
+    base: Value,
+) -> (&mut ArrayObject, &mut ExtrasArena, &mut ElementArena) {
+    let record = base.direct_array_index().expect("a direct array");
+    let extras = &mut heap.extras_arena;
+    let arena = &mut heap.element_arena;
+    // SAFETY: the record is live and the borrow is exclusive: `heap` is borrowed mutably.
+    let array = unsafe { heap.array_records.get_live_mut_unbarriered(record) };
+    (array, extras, arena)
+}
+
+/// A new owner of the elements of the array at `base`, as a clone of its backing was.
+fn share(heap: &mut Heap, base: Value) -> ArrayElements {
+    let run = heap
+        .array(base)
+        .unwrap()
+        .elements(&heap.extras_arena)
+        .run();
+    ArrayElements::from_raw(u64::from(run.raw())).retain(&mut heap.element_arena)
 }
 
 #[test]
 fn a_reused_slot_cannot_carry_permission_or_origin_across_bases() {
     let mut heap = Heap::new();
     let zero = array(&mut heap);
-    let one = heap.alloc_fresh_array(
-        Value::NULL,
-        ArrayElements::from_fn_one_based(3, |_| Value::integer(1)),
-    );
+    let one_elements = ArrayElements::from_fn_one_based(&mut heap.element_arena, 3, |_| {
+        Value::integer(1)
+    });
+    let one = heap.alloc_fresh_array(Value::NULL, one_elements);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
     let alias = ARRAY_PROOF_SLOTS as u16;
@@ -73,21 +97,24 @@ fn proved_replacements_preserve_element_kinds_and_copy_on_write() {
         assert!(proofs.replace(0, base, 0, value));
         assert_eq!(proofs.element(0, base, 0), Some(value));
         assert_eq!(
-            heap.array(base).unwrap().elements().holds_only_int32(),
+            heap.array(base)
+                .unwrap()
+                .elements(&heap.extras_arena)
+                .holds_only_int32(&heap.element_arena),
             value.as_int().is_some()
         );
     }
-    let copy = heap.array(base).unwrap().elements().clone();
+    let copy = share(&mut heap, base);
     assert!(!proofs.holds(0, base), "sharing retires the writable proof");
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     assert!(!proofs.replace(0, base, 0, Value::integer(4)));
-    heap.array_mut(base)
-        .unwrap()
-        .elements_mut()
-        .make_mut()
-        .set(0, Value::number(1.5));
-    assert_eq!(copy[0], Value::integer(3));
-    assert!(copy.holds_only_int32());
+    let (array, extras, arena) = parts(&mut heap, base);
+    array
+        .elements_mut(extras, arena)
+        .make_mut(arena)
+        .set(arena, 0, Value::number(1.5));
+    assert_eq!(copy.get(&heap.element_arena, 0), Some(Value::integer(3)));
+    assert!(copy.holds_only_int32(&heap.element_arena));
     assert!(!proofs.holds(0, base));
 }
 
@@ -97,29 +124,35 @@ fn further_shared_owners_preserve_read_proofs_until_detachment() {
     let base = array(&mut heap);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
-    let first = heap.array(base).unwrap().elements().clone();
+    let first = share(&mut heap, base);
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
-    let second = first.clone();
+    let second = first.retain(&mut heap.element_arena);
     assert!(proofs.holds(0, base));
     assert_eq!(proofs.element(0, base, 0), Some(Value::integer(1)));
     assert!(!proofs.replace(0, base, 0, Value::integer(9)));
-    drop(first);
-    drop(second);
+    first.release(&mut heap.element_arena);
+    second.release(&mut heap.element_arena);
     // Becoming unique cannot upgrade an existing read-only proof to writable.
     assert!(!proofs.replace(0, base, 0, Value::integer(9)));
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
     assert!(proofs.replace(0, base, 0, Value::integer(9)));
-    let copy = heap.array(base).unwrap().elements().clone();
+    let copy = share(&mut heap, base);
     assert!(!proofs.holds(0, base));
     assert!(heap.prove_array_storage(&mut proofs, 0, base));
-    heap.array_mut(base)
-        .unwrap()
-        .elements_mut()
-        .make_mut()
-        .set(0, Value::integer(4));
+    let (array, extras, arena) = parts(&mut heap, base);
+    array
+        .elements_mut(extras, arena)
+        .make_mut(arena)
+        .set(arena, 0, Value::integer(4));
     assert!(!proofs.holds(0, base));
-    assert_eq!(copy[0], Value::integer(9));
-    assert_eq!(heap.array(base).unwrap().elements()[0], Value::integer(4));
+    assert_eq!(copy.get(&heap.element_arena, 0), Some(Value::integer(9)));
+    assert_eq!(
+        heap.array(base)
+            .unwrap()
+            .elements(&heap.extras_arena)
+            .get(&heap.element_arena, 0),
+        Some(Value::integer(4))
+    );
 }
 
 #[test]
@@ -127,18 +160,20 @@ fn proved_storage_retires_before_mutation_collection_and_nested_lanes() {
     let mut heap = Heap::new();
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
-    let mutations: [fn(&mut ArrayObject); 5] = [
-        |array| array.elements_mut().make_mut().truncate(0),
-        |array| array.mutation().set_integrity(Integrity::Frozen(true)),
-        |array| array.mark_indexed_descriptors(),
-        |array| array.set_arguments_map(1),
-        |array| array.mark_as_prototype(),
+    type Mutation = fn(&mut ArrayObject, &mut ExtrasArena, &mut ElementArena);
+    let mutations: [Mutation; 5] = [
+        |array, extras, arena| array.elements_mut(extras, arena).make_mut(arena).truncate(arena, 0),
+        |array, extras, arena| array.mutation(extras, arena).set_integrity(Integrity::Frozen(true)),
+        |array, extras, arena| array.mark_indexed_descriptors(extras, arena),
+        |array, extras, arena| array.set_arguments_map(extras, arena, 1),
+        |array, extras, arena| array.mark_as_prototype(extras, arena),
     ];
     for mutate in mutations {
         let base = array(&mut heap);
         assert!(heap.prove_array_storage(&mut proofs, 0, base));
         assert!(proofs.replace(0, base, 0, Value::integer(2)));
-        mutate(heap.array_mut(base).unwrap());
+        let (array, extras, arena) = parts(&mut heap, base);
+        mutate(array, extras, arena);
         assert!(!proofs.holds(0, base));
         assert!(!proofs.replace(0, base, 0, Value::integer(3)));
     }

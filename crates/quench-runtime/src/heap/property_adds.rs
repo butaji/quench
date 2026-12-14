@@ -1,6 +1,7 @@
 //! Property adds: the appends that move an object to its next shape.
 
 use super::*;
+use super::property_writes::joined_referent;
 
 impl Heap {
     /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).
@@ -45,10 +46,15 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
-        let referent = self.stored_referent(value);
         let Self {
-            slots, properties, ..
+            slots,
+            properties,
+            object_records,
+            extras_arena: extras,
+            element_arena: elements,
+            ..
         } = &mut *self;
+        let referent = joined_referent(object_records, properties, shape, slot, value);
         let Some(data) = slots
             .get_mut(index)
             .and_then(|slot| slot.cell.as_mut())
@@ -60,7 +66,7 @@ impl Heap {
             // Carries the exotic bit: a match proves it ordinary.
             return false;
         }
-        let stored = store_exact_slot(data, properties, slot, value, layout, referent);
+        let stored = store_exact_slot(data, properties, extras, elements, slot, value, layout, referent);
         if stored && value.heap_index().is_some() {
             self.remember(index);
         }
@@ -77,18 +83,21 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
-        let referent = self.stored_referent(value);
         let Self {
             array_records,
+            object_records,
             properties,
+            extras_arena: extras,
+            element_arena: elements,
             ..
         } = &mut *self;
+        let referent = joined_referent(object_records, properties, shape, slot, value);
         // SAFETY: an array reference names a live record; the borrow passes the barrier
         // `value` needs.
         let data = unsafe { array_records.get_live_mut_storing(id, value) };
         // Carries the exotic bit: a match proves the store ordinary.
         data.exact_shape() == shape
-            && store_exact_slot(data, properties, slot, value, layout, referent)
+            && store_exact_slot(data, properties, extras, elements, slot, value, layout, referent)
     }
 
     /// Appends `value` as the next property of `object`, which moves to `shape`, whose
@@ -98,26 +107,36 @@ impl Heap {
     /// is disjoint from the owner.
     #[inline(always)]
     pub fn property_add(&mut self, object: Value, value: Value, shape: u32) {
-        let referent = self.stored_referent(value);
-        let _slot = if let Some(record_id) = object.direct_object_index() {
+        let slot = self.storage_len(object);
+        let referent = self.stored_referent_at(shape, slot, value);
+        if let Some(record_id) = object.direct_object_index() {
             let Self {
                 object_records,
                 properties,
+                extras_arena: extras,
+                element_arena: elements,
                 ..
             } = &mut *self;
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
-            let slot = properties.len(data.properties());
-            append_property(data, properties, slot, value, shape, 0, referent);
+            let slot = properties.len(data.properties(extras));
+            append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
             slot
         } else {
-            let (data, properties) = self
-                .object_and_arena_mut(object)
+            let (data, properties, extras, elements) = self
+                .object_arenas_mut(object)
                 .expect("property owner is an object");
-            let slot = properties.len(data.properties());
-            append_property(data, properties, slot, value, shape, 0, referent);
+            let slot = properties.len(data.properties(extras));
+            append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
             slot
         };
+    }
+
+    /// The storage length of the property owner `object`: the slot an add to it appends at.
+    #[inline(always)]
+    fn storage_len(&self, object: Value) -> usize {
+        let data = self.object(object).expect("property owner is an object");
+        self.properties.len(data.properties(&self.extras_arena))
     }
 
     /// `property_add` to a direct object's record at `slot`, which the caller proved its
@@ -147,16 +166,18 @@ impl Heap {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_add(object, value, shape);
         };
-        let referent = self.stored_referent(value);
+        let referent = self.stored_referent_at(shape, slot, value);
         let Self {
             object_records,
             properties,
+            extras_arena: extras,
+            element_arena: elements,
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
-        debug_assert_eq!(slot, properties.len(data.properties()));
-        append_property(data, properties, slot, value, shape, want, referent);
+        debug_assert_eq!(slot, properties.len(data.properties(extras)));
+        append_property(data, properties, extras, elements, slot, value, shape, want, referent);
     }
 
     /// `record_property_add_at` out of line, for an add whose storage moves or whose store
@@ -188,9 +209,9 @@ impl Heap {
         value: Value,
         shape: u32,
     ) -> bool {
-        let referent = self.stored_referent(value);
-        self.append_unlogged(record_id, value, |data, properties| {
-            data.append_plain(properties, slot, value, shape, referent);
+        let referent = self.stored_referent_at(shape, slot, value);
+        self.append_unlogged(record_id, value, |data, properties, extras| {
+            data.append_plain(properties, extras, slot, value, shape, referent);
             true
         })
     }
@@ -203,7 +224,7 @@ impl Heap {
         &mut self,
         record_id: u32,
         value: Value,
-        append: impl FnOnce(&mut Object, &mut ValueArena) -> bool,
+        append: impl FnOnce(&mut Object, &mut ValueArena, &mut ExtrasArena) -> bool,
     ) -> bool {
         if self.object_records.store_logs(record_id, value) {
             return false;
@@ -211,11 +232,12 @@ impl Heap {
         let Self {
             object_records,
             properties,
+            extras_arena,
             ..
         } = &mut *self;
         // SAFETY: the caller read the record from a direct-object Value; `&mut self` is
         // exclusive, and the barrier logs nothing for this store.
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
-        append(data, properties)
+        append(data, properties, extras_arena)
     }
 }

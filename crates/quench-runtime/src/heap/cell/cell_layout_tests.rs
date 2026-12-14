@@ -1,6 +1,10 @@
 //! Layout-test helpers for the cell records: the native layouts the stencils and the runtime agree on.
 
 use super::*;
+use crate::heap::extras_arena::{
+    RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
+};
 
 /// Every heap slot stores an `Option<Cell>`: a tag word and a payload of at most three
 /// words. No variant may grow past that; an array record is smaller.
@@ -25,10 +29,10 @@ fn native_array_layout_is_derived_from_the_current_storage_types() {
             + std::mem::offset_of!(Object, head)
             + std::mem::offset_of!(ObjectHead, payload)
     );
+    assert_eq!(NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET, RECORD_ELEMENTS_OFFSET);
     assert_eq!(
-        NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET,
-        std::mem::offset_of!(ObjectExtras, head)
-            + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, elements)
+        RECORD_ELEMENTS_OFFSET,
+        crate::staged::object_extras::RECORD_ELEMENTS_OFFSET
     );
     let layout = super::super::NATIVE_ARRAY_LAYOUT;
     assert_eq!(
@@ -52,18 +56,25 @@ fn native_object_layout_is_derived_from_the_current_storage_types() {
         NATIVE_OBJECT_PAYLOAD_OFFSET,
         std::mem::offset_of!(Object, head) + std::mem::offset_of!(ObjectHead, payload)
     );
+    assert_eq!(NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET, RECORD_ARENA_START_OFFSET);
     assert_eq!(
-        NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET,
-        std::mem::offset_of!(ObjectExtras, head)
-            + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, arena_start)
+        NATIVE_OBJECT_EXTRAS_ELEMENT_FACTS_OFFSET,
+        RECORD_ELEMENT_FACTS_OFFSET
+    );
+    assert_eq!(
+        NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET,
+        RECORD_INLINE_PROPERTIES_OFFSET
     );
 
     let layout = super::super::NATIVE_OBJECT_LAYOUT;
+    assert_eq!(layout.extras_record_size, RECORD_SIZE);
     assert_eq!(
         layout.extras_inline_values_offset,
-        std::mem::offset_of!(ObjectExtras, head)
-            + std::mem::offset_of!(ObjectExtrasHead<DisplacedInline, super::ArrayElements>, inline_properties)
-            + std::mem::offset_of!(DisplacedInline, 0)
+        RECORD_INLINE_PROPERTIES_OFFSET
+    );
+    assert_eq!(
+        layout.extras_element_facts_offset,
+        RECORD_ELEMENT_FACTS_OFFSET
     );
     assert_eq!(layout.record_size, std::mem::size_of::<Object>());
     assert_eq!(layout.record_align, std::mem::align_of::<Object>());

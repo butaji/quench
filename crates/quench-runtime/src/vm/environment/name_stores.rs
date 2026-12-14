@@ -196,7 +196,7 @@ impl Vm {
                 function, scope, ..
             }) => Ok((
                 *function,
-                scope.program(),
+                self.heap.scope_view(*scope).program(),
                 self.heap
                     .environment_slot(env, usize::from(slot))
                     .is_some_and(Value::is_deleted),
@@ -299,7 +299,7 @@ impl Vm {
             && self.own_property(self.realm.globals, atom).is_none()
             && self
                 .object_data(self.realm.globals)
-                .is_some_and(|object| !object.is_extensible())
+                .is_some_and(|object| !object.is_extensible(&self.heap.extras_arena))
         {
             return Ok(());
         }

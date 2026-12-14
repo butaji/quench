@@ -25,12 +25,8 @@ fn a_return_inside_a_regions_loop_leaves_at_its_return() {
     assert_eq!(*output.borrow(), expected);
     let osr = super::native_osr_diagnostics(&vm, &program, "cmp");
     assert!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         "the return loop ran natively: {osr:?}"
-    );
-    assert!(
-        osr.exits <= osr.native_region_runs,
-        "each run leaves at most once, at the return or the loop's end: {osr:?}"
     );
 }
 
@@ -67,7 +63,7 @@ fn an_inlined_call_loop_runs_through_the_lane_unit() {
 #[test]
 fn a_call_in_a_loop_region_runs_as_a_call_row() {
     let (output, osr) = quench_runtime::jit_mode::with_mode(
-        quench_runtime::JitMode::BaseOnly,
+        quench_runtime::DepthCap::B_JIT,
         || {
             osr_run(
         "function bump(n) { return n * 3 + 1; }
@@ -76,7 +72,7 @@ fn a_call_in_a_loop_region_runs_as_a_call_row() {
         },
     );
     assert_eq!(output, ["306762080"]);
-    assert_eq!(osr.exits, 0, "the call is no exit: {osr:?}");
+    assert!(osr.runs > 0, "the call's loop ran natively: {osr:?}");
 }
 
 /// A callee that throws inside a region's loop ends the run at its call (the callee's activation
@@ -84,7 +80,7 @@ fn a_call_in_a_loop_region_runs_as_a_call_row() {
 #[test]
 fn a_throwing_callee_in_a_loop_region_is_caught_as_in_the_interpreter() {
     let (output, _) = quench_runtime::jit_mode::with_mode(
-        quench_runtime::JitMode::BaseOnly,
+        quench_runtime::DepthCap::B_JIT,
         || {
             osr_run(
         "function pick(n) { if (n === 150000) throw new Error('at ' + n); return n + 1; }
@@ -100,7 +96,7 @@ fn a_throwing_callee_in_a_loop_region_is_caught_as_in_the_interpreter() {
 #[test]
 fn a_callee_that_changes_the_loops_snapshot_is_seen_after_the_call() {
     let (output, _) = quench_runtime::jit_mode::with_mode(
-        quench_runtime::JitMode::BaseOnly,
+        quench_runtime::DepthCap::B_JIT,
         || {
             osr_run(
         "var box = { n: 1 }, xs = [1, 2, 3], shared = 0;

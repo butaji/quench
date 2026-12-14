@@ -2,6 +2,7 @@
 
 use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, opt_float_arg};
 use crate::compiler::{compile_chunk, compile_chunk_with_custom_env};
+use quench_runtime::staged::host_rows::rest_window_start;
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 const ARG_LOAD_ENV: usize = 3;
@@ -27,15 +28,9 @@ pub(crate) fn host_select(
     let Some(idx) = opt_float_arg(cx, sel)?.and_then(super::helpers::float_as_exact_i64) else {
         return Err(bad_arg(cx, "select", 1, "number expected"));
     };
-    let len = rest.len() as i64;
-    let resolved = if idx < 0 { len + idx + 1 } else { idx };
-    if resolved < 1 {
-        return Err(bad_arg(cx, "select", 1, "index out of range"));
-    }
-    if resolved > len {
-        return cx.return_multiple(&[]);
-    }
-    cx.return_multiple(&rest[(resolved - 1) as usize..])
+    let start = rest_window_start(idx, rest.len())
+        .ok_or_else(|| bad_arg(cx, "select", 1, "index out of range"))?;
+    cx.return_multiple(&rest[start..])
 }
 
 pub(crate) fn host_load(

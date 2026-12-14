@@ -1,8 +1,10 @@
 //! The live-value pass of `Heap::memory_composition`: every live value is counted into the
 //! composition once, and the record spaces and property arenas are read off the heap at the end.
+use crate::heap::{ElementRead, EnvironmentRead};
 use super::*;
 use crate::heap::{
-    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, WasmGcRecord,
+    ArrayObject, EnvironmentRecord, FreeSlotBitmap, Object, Slot, SparseElements, SymbolData,
+    WasmGcRecord,
 };
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 use crate::vm::wtf16::JsString;
@@ -72,7 +74,7 @@ impl HeapMemoryComposition {
 pub(super) struct LiveCensus {
     composition: HeapMemoryComposition,
     cell_variant_counts: BTreeMap<&'static str, usize>,
-    array_identities: HashSet<*const ()>,
+    array_identities: HashSet<u32>,
     string_identities: HashSet<*const ()>,
     buffer_identities: HashSet<*const ()>,
 }
@@ -111,22 +113,23 @@ impl LiveCensus {
             self.count_object_header(heap, object);
         }
         let payload =
-            live_payload_bytes(heap, identity, &flags, object_record, array, cell, string);
-        self.count_storage(payload, string, array, cell);
+            live_payload_bytes(heap, identity, &flags, object_record, array, cell, string.as_ref());
+        self.count_storage(heap, payload, string.as_ref(), array, cell);
     }
 
     fn count_environment(&mut self, heap: &Heap, identity: Value) {
         if let Some(EnvironmentRecord { slots, .. }) = heap.environment(identity) {
-            self.composition.environment_logical_slots += slots.len();
-            self.composition.environment_storage_bytes += slots.0.allocated_bytes();
-            self.composition.environment_sparse_count += usize::from(slots.dense().is_none());
+            let runs = &heap.environment_runs;
+            self.composition.environment_logical_slots += runs.len(*slots);
+            self.composition.environment_storage_bytes += runs.allocated_bytes(*slots);
+            self.composition.environment_sparse_count += usize::from(!runs.is_dense(*slots));
         }
     }
 
     fn count_object_header(&mut self, heap: &Heap, object: &Object) {
         self.composition.sparse_array_sidecar_bytes +=
-            object.sparse().map_or(0, SparseElements::allocated_bytes);
-        let width = heap.properties.len(object.properties());
+            object.sparse(heap.extras_arena()).map_or(0, SparseElements::allocated_bytes);
+        let width = heap.properties.len(object.properties(heap.extras_arena()));
         self.composition.object_headers += 1;
         self.composition.embedded_object_headers += 1;
         add_at_width(
@@ -134,8 +137,8 @@ impl LiveCensus {
             width,
             1,
         );
-        if !object.properties().has_inline_property_storage() {
-            let (used, capacity) = heap.properties.vector_stats(object.properties());
+        if !object.properties(heap.extras_arena()).has_inline_property_storage() {
+            let (used, capacity) = heap.properties.vector_stats(object.properties(heap.extras_arena()));
             let composition = &mut self.composition;
             composition.live_property_used_values += used;
             composition.live_property_capacity_values += capacity;
@@ -156,6 +159,7 @@ impl LiveCensus {
     /// elements, or an ArrayBuffer's backing store, each once per identity.
     fn count_storage(
         &mut self,
+        heap: &Heap,
         payload: usize,
         string: Option<&JsString>,
         array: Option<&ArrayObject>,
@@ -164,7 +168,7 @@ impl LiveCensus {
         if let Some(value) = string {
             self.count_string_storage(value, payload);
         } else if let Some(array) = array {
-            self.count_array_storage(array, payload);
+            self.count_array_storage(heap, array, payload);
         } else if let Some(Cell::ArrayBuffer { bytes, .. }) = cell {
             self.composition.other_cell_payload_bytes += payload.saturating_sub(bytes.capacity());
             if self.buffer_identities.insert(bytes.as_ptr().cast()) {
@@ -196,15 +200,15 @@ impl LiveCensus {
         self.composition.string_buffer_count += 1;
     }
 
-    fn count_array_storage(&mut self, array: &ArrayObject, payload: usize) {
-        let Some(elements) = array.elements_if_backed() else {
+    fn count_array_storage(&mut self, heap: &Heap, array: &ArrayObject, payload: usize) {
+        let Some(elements) = array.elements_if_backed(heap.extras_arena()) else {
             self.composition.other_cell_payload_bytes += payload;
             return;
         };
-        let element_bytes = elements.value_bytes();
+        let element_bytes = heap.element_arena().value_bytes(elements.run()).len();
         self.composition.other_cell_payload_bytes += payload.saturating_sub(element_bytes);
-        let allocated_bytes = elements.allocated_bytes();
-        if allocated_bytes != 0 && self.array_identities.insert(elements.as_ptr()) {
+        let allocated_bytes = elements.allocated_bytes(heap.element_arena());
+        if allocated_bytes != 0 && self.array_identities.insert(elements.run().raw()) {
             let composition = &mut self.composition;
             composition.dense_array_elements_bytes += element_bytes;
             composition.dense_array_headers_bytes += allocated_bytes - element_bytes;
@@ -273,18 +277,18 @@ fn live_payload_bytes(
     string: Option<&JsString>,
 ) -> usize {
     if flags.object {
-        object_record.map_or(0, Object::allocated_extra_bytes)
+        object_record.map_or(0, |object| object.allocated_extra_bytes(heap.extras_arena()))
     } else if let Some(array) = array {
-        array.allocated_extra_bytes()
+        array.allocated_extra_bytes(heap.extras_arena())
             + array
-                .elements_if_backed()
-                .map_or(0, |elements| elements.capacity() * size_of::<Value>())
+                .elements_if_backed(heap.extras_arena())
+                .map_or(0, |elements| elements.capacity(heap.element_arena()) * size_of::<Value>())
     } else if let Some(bytes) = record_payload_bytes(heap, identity, flags) {
         bytes
     } else if let Some(string) = string {
         string.existing_capacity()
     } else {
-        cell.map_or(0, Heap::cell_payload_bytes)
+        cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, &heap.extras_arena, &heap.promise_rare))
     }
 }
 
@@ -293,23 +297,22 @@ fn live_payload_bytes(
 fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Option<usize> {
     let bytes = if flags.function {
         heap.function(identity)
-            .map_or(0, |function| function.object.allocated_extra_bytes())
+            .map_or(0, |function| function.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.promise {
         heap.promise(identity)
-            .map_or(0, |promise| promise.object.allocated_extra_bytes())
+            .map_or(0, |promise| promise.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.wasm_gc {
         heap.wasm_gc(identity)
             .map_or(0, WasmGcRecord::allocated_bytes)
     } else if flags.symbol {
         heap.symbol_data(identity)
-            .and_then(|symbol| symbol.description.as_ref())
-            .map_or(0, |description| description.len())
+            .map_or(0, SymbolData::description_units)
     } else if flags.iterator {
         heap.iterator(identity)
-            .map_or(0, |iterator| iterator.object.allocated_extra_bytes())
+            .map_or(0, |iterator| iterator.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.collection {
         heap.collection(identity).map_or(0, |collection| {
-            collection.object.allocated_extra_bytes() + collection.entries.payload_bytes()
+            collection.object.allocated_extra_bytes(heap.extras_arena()) + collection.entries.payload_bytes()
         })
     } else {
         return None;

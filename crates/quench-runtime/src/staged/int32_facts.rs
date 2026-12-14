@@ -1,9 +1,12 @@
 //! The int32 facts one abstract solve (`abstract_flow`) proved: which registers hold an int32
-//! before each instruction, as bits, and which instructions a path reaches. The solve records
-//! them as it runs each row, so no frame per instruction is kept.
+//! before each instruction, as bits, which of them hold an integer that sums exactly, and which
+//! instructions a path reaches. The solve records them as it runs each row, so no frame per
+//! instruction is kept.
 
-use super::abstract_frame::AbstractFrame;
-use crate::bitset::BitSet;
+use super::abstract_frame::{AbstractFrame, Slot};
+use super::meaning_facts::reads_operator_operands;
+use crate::bitset::{BitSet, word_members};
+use crate::bytecode::WideInstruction;
 use crate::typed_ir::Type;
 
 /// The largest magnitude an integer may have and still sum exactly, in binary64, with another such integer: both within
@@ -15,6 +18,16 @@ const EXACT_SUM_BOUND: i64 = 1 << 52;
 pub fn sums_exactly(ty: Type) -> bool {
     ty.int_range()
         .is_some_and(|range| range.min >= -EXACT_SUM_BOUND && range.max <= EXACT_SUM_BOUND)
+}
+
+/// Which registers an open solve records before each instruction. This selects the int32 proofs a view asks for, and is
+/// not the backward per-register lattice of `demand` (`demand::Demand`), which the closed solve computes from these facts.
+#[derive(Clone, Copy)]
+pub enum Demand {
+    /// Plain records ask only about the two operands at an operator or comparison.
+    Operands,
+    /// A handler can enter between rows, and native exits can expose intermediate values.
+    Frame,
 }
 
 /// Which registers a solve proved an int32 before each instruction (`Type::INT32`, a defined
@@ -39,14 +52,18 @@ impl Int32Facts {
     }
 
     /// Records `frame` as the frame before the instruction at `pc`, over what an earlier
-    /// transfer of its block recorded.
-    pub(super) fn record(&mut self, pc: usize, frame: &AbstractFrame) {
+    /// transfer of its block recorded. `demand` selects which of its registers are recorded.
+    pub(super) fn record(
+        &mut self,
+        pc: usize,
+        frame: &AbstractFrame,
+        demand: Demand,
+        instruction: WideInstruction,
+    ) {
         self.reached.insert(pc);
         let row = pc * self.registers;
-        for (register, slot) in frame.slots.iter().take(self.registers).enumerate() {
-            if slot.ty != Type::NEVER
-                && slot.ty.is_subtype(Type::INT32)
-            {
+        let mut record = |register: usize, slot: &Slot| {
+            if slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32) {
                 self.int32.insert(row + register);
             } else {
                 self.int32.remove(row + register);
@@ -56,7 +73,42 @@ impl Int32Facts {
             } else {
                 self.exact.remove(row + register);
             }
+        };
+        match demand {
+            Demand::Frame => {
+                for (register, slot) in frame.slots.iter().take(self.registers).enumerate() {
+                    record(register, slot);
+                }
+            }
+            Demand::Operands if reads_operator_operands(instruction) => {
+                for operand in [instruction.operand_b(), instruction.operand_c()] {
+                    if let Some(register) = operand.register_index().map(usize::from) {
+                        record(register, &frame.slots[register]);
+                    }
+                }
+            }
+            Demand::Operands => {}
         }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.int32.is_empty()
+    }
+
+    /// Project just the extra proofs onto registers. Keep the rows packed
+    /// across word boundaries, visiting individual bits only in the difference.
+    pub(super) fn additional_registers(&self, proved: &Self, permitted: &BitSet) -> BitSet {
+        let mut registers = BitSet::new(permitted.len());
+        let words = self.int32.words().iter().zip(proved.int32.words());
+        for (index, (&assumed, &known)) in words.enumerate() {
+            for bit in word_members(index, assumed & !known) {
+                let register = bit % self.registers;
+                if permitted.contains(register) {
+                    registers.insert(register);
+                }
+            }
+        }
+        registers
     }
 
     /// Whether a path reaches the instruction at `pc`.
@@ -78,5 +130,39 @@ impl Int32Facts {
         register < self.registers
             && self.reaches(pc)
             && self.int32.contains(pc * self.registers + register)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bytecode::{Op, Operand};
+    use crate::typed_ir::IntRange;
+    use crate::vm::operations::binary_operator::Addition;
+
+    #[test]
+    fn operand_projection_overwrites_only_demanded_facts_across_visits() {
+        let constant = Operand::constant(0).unwrap().0;
+        let code = [
+            WideInstruction::new(Op::Binary, 2, 64, 1, Addition),
+            WideInstruction::new(Op::JumpBinaryFalse, 0, 2, constant, 0),
+            WideInstruction::new(Op::Return, 1, 0, 0, 0),
+        ];
+        let mut frame = AbstractFrame::new(65, Slot::ANY);
+        let mut facts = Int32Facts::new(code.len(), frame.slots.len());
+        frame.slots.fill(Slot::of_ints(IntRange { min: 1, max: 2 }));
+        for (pc, instruction) in code.into_iter().enumerate() {
+            facts.record(pc, &frame, Demand::Operands, instruction);
+            assert!(facts.reaches(pc));
+            for register in 0..frame.slots.len() {
+                let demanded = matches!((pc, register), (0, 64 | 1) | (1, 2));
+                assert_eq!(facts.holds(pc, register), demanded);
+            }
+        }
+        frame.slots[64] = Slot::ANY;
+        facts.record(0, &frame, Demand::Operands, code[0]);
+        assert!(!facts.holds(0, 64));
+        assert!(facts.holds(0, 1));
+        assert!(facts.holds(1, 2));
     }
 }

@@ -15,6 +15,14 @@ use quench_runtime::staged::{
 };
 use quench_runtime::typed_ir::Type;
 
+/// A record and its run ID belong to the same heap. Bind the tables only when
+/// the frame requests records, so a proven span needs neither lookup.
+#[inline(always)]
+fn bind_array_records(stage: &mut Concrete, machine: &Vm) -> u64 {
+    *stage = Concrete::storing_in(machine);
+    machine.heap_reads().live_array_records() as u64
+}
+
 /// How a by-name load's record reads its name once resolved (`name_resolution`).
 #[derive(Clone, Copy)]
 pub(crate) enum NameRead {
@@ -79,7 +87,8 @@ pub(crate) use literal_frame::{literal_row, literal_step};
 #[path = "lane_frame/operator_frame.rs"]
 mod operator_frame;
 pub(crate) use operator_frame::operator_frame_row;
-use operator_frame::{element_row, operator_frame};
+use operator_frame::element_row;
+pub(crate) use operator_frame::{OperatorFrame, operator_frame};
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
 use row_families::*;

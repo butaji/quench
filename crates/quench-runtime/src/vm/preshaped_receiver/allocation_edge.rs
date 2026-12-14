@@ -83,10 +83,10 @@ impl Vm {
     /// The layout of `this` and the header of its receivers over a run, where it is a receiver
     /// template: inline storage, no properties, no extras or exotic access, outside dictionary
     /// storage.
-    pub(super) fn template_headers(&self, this: Value) -> Option<(u32, InlineObjectHeader)> {
+    pub(super) fn template_headers(&mut self, this: Value) -> Option<(u32, InlineObjectHeader)> {
         let data = self.object_data(this)?;
-        let (prototype, shape) = (data.proto(), data.shape());
-        if data.inline_properties().is_none()
+        let (prototype, shape, layout) = (data.proto(), data.shape(), data.layout_id());
+        if data.inline_properties(self.heap.extras_arena()).is_none()
             || data.has_extras()
             || data.has_exotic_access()
             || self.shape_is_dictionary(shape)
@@ -94,10 +94,9 @@ impl Vm {
         {
             return None;
         }
-        Some((
-            data.layout_id(),
-            InlineObjectHeader::of_run(prototype, shape),
-        ))
+        let (extras, elements) = self.heap.arenas_mut();
+        let header = InlineObjectHeader::of_run(prototype, shape, extras, elements);
+        Some((layout, header))
     }
 
     /// Forgets every allocation edge: a collection may renumber the shapes and free the

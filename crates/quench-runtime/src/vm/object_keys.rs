@@ -170,7 +170,7 @@ impl Vm {
         }
         let data = self.object_data(object)?;
         let shape = data.shape();
-        if data.has_side_descriptors() || self.shape_is_dictionary(shape) {
+        if data.has_side_descriptors(self.heap.extras_arena()) || self.shape_is_dictionary(shape) {
             return None;
         }
         if let Some(keys) = self.shape.enumerable_key_table.get(shape) {
@@ -198,7 +198,7 @@ impl Vm {
         }
         let data = self.object_data(object)?;
         let shape = data.shape();
-        if data.has_side_descriptors() || self.shape_is_dictionary(shape) {
+        if data.has_side_descriptors(self.heap.extras_arena()) || self.shape_is_dictionary(shape) {
             return None;
         }
         self.own_enumerable_key_values_of_shape(object, shape)
@@ -239,7 +239,7 @@ impl Vm {
             return None;
         }
         let data = self.object_data(object)?;
-        if data.has_side_descriptors() || self.shape_is_dictionary(data.shape()) {
+        if data.has_side_descriptors(self.heap.extras_arena()) || self.shape_is_dictionary(data.shape()) {
             return None;
         }
         self.shape_enumerable_slots_checked(object, data)
@@ -303,7 +303,7 @@ impl Vm {
             && !self.holds_index_keys(object)
             && self
                 .object_data(object)
-                .is_some_and(|data| !data.is_module_namespace())
+                .is_some_and(|data| !data.is_module_namespace(self.heap.extras_arena()))
     }
 
     /// The enumerable own string keys of `object` with their slots, in OrdinaryOwnPropertyKeys
@@ -437,10 +437,7 @@ impl Vm {
             .iter()
             .map(|root| self.heap.root_value(*root).unwrap())
             .collect::<Vec<_>>();
-        self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            elements,
-        ))
+        self.heap.alloc_array_of(self.proto.array, &elements)
     }
 
     /// The value `kind` takes from the key `key` of the rooted `object`: the key itself for `Key`,
@@ -473,10 +470,7 @@ impl Vm {
     ) -> Value {
         match kind {
             EnumerableOwnPropertyKind::KeyValue => {
-                self.heap.alloc_array(crate::heap::ArrayObject::new(
-                    Self::empty_object(self.proto.array),
-                    vec![self.heap.root_value(key).unwrap(), item],
-                ))
+                self.heap.alloc_array_of(self.proto.array, &[self.heap.root_value(key).unwrap(), item])
             }
             EnumerableOwnPropertyKind::Key | EnumerableOwnPropertyKind::Value => item,
         }
@@ -492,9 +486,6 @@ impl Vm {
             .into_iter()
             .filter(|key| self.heap.is_string(*key))
             .collect::<Vec<_>>();
-        Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            values,
-        )))
+        Ok(self.heap.alloc_array_of(self.proto.array, &values))
     }
 }

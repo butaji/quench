@@ -11,7 +11,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(this) else {
             return Err(JsError("array group receiver is not array".into()));
         };
-        let length = self.heap.sparse_length(this).unwrap_or(elements.len());
+        let length = self.heap.sparse_length(this).unwrap_or(elements.len(self.heap.element_arena()));
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !self.is_function(callback) {
             return Err(JsError("array group callback is not callable".into()));
@@ -62,7 +62,7 @@ impl Vm {
         if let Some(existing) = self.group_bucket_of(grouped, key_atom, key) {
             if self
                 .heap
-                .grow_array_elements(existing, |elements| elements.push(value))
+                .grow_array_elements(existing, |elements, arena| elements.push(arena, value))
                 .is_none()
             {
                 return Err(JsError("array group bucket is not an array".into()));
@@ -95,10 +95,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        let bucket = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            vec![value],
-        ));
+        let bucket = self.heap.alloc_array_of(self.proto.array, &[value]);
         if let Some(atom) = key_atom {
             self.set_property(grouped, atom, bucket)?;
         } else {

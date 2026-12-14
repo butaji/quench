@@ -201,7 +201,7 @@ impl Vm {
 
     /// `trimStart`, `trimEnd` and `trim` of the receiver's text.
     fn string_trim(&mut self, native: Native, this: Value) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let from_start = native != Native::StringTrimEnd;
@@ -222,7 +222,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let count = self.repeat_count(p, args)?;
@@ -283,7 +283,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let target = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;

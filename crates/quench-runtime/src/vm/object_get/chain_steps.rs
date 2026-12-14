@@ -49,11 +49,7 @@ impl Vm {
     /// The `description` of the symbol `object`, as a string value, or `undefined` for a symbol
     /// without one.
     fn symbol_chain_description(&mut self, object: Value) -> Value {
-        let description = self
-            .heap
-            .symbol_data(object)
-            .and_then(|symbol| symbol.description.as_deref())
-            .map(String::from);
+        let description = self.heap.symbol_description(object).flatten();
         description.map_or(Value::UNDEFINED, |text| {
             self.heap.alloc_string(text.as_str().into())
         })
@@ -71,7 +67,7 @@ impl Vm {
         if let Some(prototype) = self.cell_record_proto(object) {
             return ControlFlow::Continue(prototype);
         }
-        if let Some(length) = self.heap.string(object).map(|v| v.len()) {
+        if let Some(length) = self.string_length(object) {
             return self.string_chain_step(p, object, atom, length);
         }
         match self.heap.get(object) {

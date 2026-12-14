@@ -45,11 +45,11 @@ impl Vm {
             return Some(ApplyValues::new());
         }
         let object = self.heap.array(list)?;
-        if object.has_indexed_descriptors() || self.heap.sparse_length(list).is_some() {
+        if object.has_indexed_descriptors(&self.heap.extras_arena) || self.heap.sparse_length(list).is_some() {
             return None;
         }
-        let elements = object.elements_if_backed()?;
-        let length = if object.is_arguments_object() {
+        let elements = object.elements_if_backed(&self.heap.extras_arena)?;
+        let length = if object.is_arguments_object(&self.heap.extras_arena) {
             let attributes =
                 self.property_attributes(list, PropertyKey::string(self.atom.length))?;
             if attributes.accessor {
@@ -57,14 +57,14 @@ impl Vm {
             }
             usize::try_from(self.own_property(list, self.atom.length)?.as_int()?).ok()?
         } else {
-            elements.len()
+            elements.len(&self.heap.element_arena)
         };
-        if length > elements.len() {
+        if length > elements.len(&self.heap.element_arena) {
             return None;
         }
         // One pass copies the prefix and refuses a hole on the way, not a check and then a copy.
         let mut values = ApplyValues::new();
-        for value in elements.range(0..length) {
+        for value in elements.range(&self.heap.element_arena, 0..length) {
             if value.is_deleted() {
                 return None;
             }
@@ -83,16 +83,16 @@ impl Vm {
         if self.heap.sparse_length(list).is_some() {
             return None;
         }
-        let elements = array.elements_if_backed()?;
-        let length = if array.is_arguments_object() {
-            if array.has_indexed_descriptors() {
+        let elements = array.elements_if_backed(&self.heap.extras_arena)?;
+        let length = if array.is_arguments_object(&self.heap.extras_arena) {
+            if array.has_indexed_descriptors(&self.heap.extras_arena) {
                 return None;
             }
             usize::try_from(self.arguments_object_length(list)?.as_int()?).ok()?
         } else {
-            elements.len()
+            elements.len(&self.heap.element_arena)
         };
-        (length <= elements.len() && !elements.range(0..length).any(|value| value.is_deleted()))
+        (length <= elements.len(&self.heap.element_arena) && !elements.range(&self.heap.element_arena, 0..length).any(|value| value.is_deleted()))
             .then_some(length)
     }
 }

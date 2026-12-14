@@ -6,6 +6,15 @@
 pub enum Table {
     /// The property arena's values, where a flat object's run starts at its position.
     PropertyValues,
+    /// The extras arena's records, where an object's `ExtrasRecord` is `base + id * RECORD_SIZE`
+    /// (`staged::object::extras_record`). The base is fixed for the heap's life.
+    ExtrasRecords,
+    /// The element arena's runs, where an element run is `base + id * ELEMENT_RUN_STRIDE`
+    /// (`staged::elements::element_run`). The base is fixed for the heap's life.
+    ElementRuns,
+    /// The environment arena's runs, where an environment run is `base + id * ENVIRONMENT_RUN_STRIDE`
+    /// (`staged::environment::run_header`). The base is fixed for the heap's life.
+    EnvironmentRuns,
     /// The object layout table (`heap::layouts`): a record's header words at its layout id
     /// times eight. Entries never change once written.
     Layouts,

@@ -108,6 +108,8 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
         Op::GetIterator => register_b_step(Protocol::GetIterator, instruction),
         Op::ForInStart => register_b_step(Protocol::ForInStart, instruction),
         Op::IteratorClose => register_b_step(Protocol::IteratorClose, instruction),
+        Op::IteratorCall => iterator_call_parts(instruction),
+        Op::CloseScope => close_scope_parts(instruction),
         Op::ConstantFieldsHeld => register_b_step(
             Protocol::ConstantFieldsHeld {
                 site: instruction.cache_site_index(),
@@ -130,6 +132,25 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
         destination,
         operands,
     })
+}
+
+/// `IteratorCall`: the next, state and control of the window from register A, its results written from A+4.
+#[inline(always)]
+fn iterator_call_parts(instruction: WideInstruction) -> ProtocolParts {
+    let step = protocol_values::ValueStep::IteratorCall {
+        base: instruction.register_a(),
+        count: instruction.element_count(),
+    };
+    (Protocol::Value(step), None, [None, None])
+}
+
+/// `CloseScope`: the error in register A, and the window of values it closes.
+#[inline(always)]
+fn close_scope_parts(instruction: WideInstruction) -> ProtocolParts {
+    let step = protocol_values::ValueStep::CloseScope {
+        window: instruction.register_window(),
+    };
+    (Protocol::Value(step), None, [Some(instruction.register_a()), None])
 }
 
 /// `RestGet`: `rest[key]` of the rest view, reading the key and the rest register.

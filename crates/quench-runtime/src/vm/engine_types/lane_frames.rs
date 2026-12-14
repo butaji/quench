@@ -57,7 +57,7 @@ impl Default for PlainFrames {
 pub struct OuterWalk {
     pub env: Value,
     pub depth: u16,
-    pub slots: *const crate::heap::EnvironmentSlots,
+    pub slots: *const usize,
 }
 
 /// The words of an innermost activation's state that a parked lane keeps: its receiver and its environment.

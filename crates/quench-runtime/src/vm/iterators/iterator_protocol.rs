@@ -14,7 +14,7 @@ impl Vm {
         };
         let data = &record.object;
         if self.property_shape_slot(data.shape(), key).is_some()
-            || (data.has_side_descriptors() && self.descriptors.contains_key(&(iterator, key)))
+            || (data.has_side_descriptors(&self.heap.extras_arena) && self.descriptors.contains_key(&(iterator, key)))
         {
             return false;
         }
@@ -39,13 +39,13 @@ impl Vm {
     /// record closes its source, so the walk ends at the first other record (or non-record).
     pub(in crate::vm) fn iterator_close_target(&self, iterator: Value) -> Value {
         let mut current = iterator;
-        while let Some(IteratorRecord {
-            source,
-            kind: IteratorKind::Protocol | IteratorKind::AsyncFromSync,
-            ..
-        }) = self.heap.iterator(current)
+        while let Some(record) = self.heap.iterator(current)
+            && matches!(
+                record.kind(),
+                IteratorKind::Protocol | IteratorKind::AsyncFromSync
+            )
         {
-            current = *source;
+            current = record.source;
         }
         current
     }
@@ -100,11 +100,7 @@ impl Vm {
         wrapper: Value,
     ) -> Result<Value, JsError> {
         let source = match self.heap.iterator(wrapper) {
-            Some(IteratorRecord {
-                source,
-                kind: IteratorKind::Protocol,
-                ..
-            }) => *source,
+            Some(record) if record.kind() == IteratorKind::Protocol => record.source,
             _ => return Err(self.type_error(p, "iterator wrapper receiver is invalid".into())),
         };
         let atom = self.atom.runtime.iterator_return;
@@ -182,14 +178,12 @@ impl Vm {
         } else {
             return Err(self.type_error(p, "value is not iterable".into()));
         };
-        Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.iterator),
+        Ok(self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.iterator),
             source,
-            kind,
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        }))
+            kind.code(),
+            crate::heap::IteratorExt::default(),
+        )))
     }
 
     #[quench_macros::test_visible]
@@ -269,17 +263,12 @@ impl Vm {
             .map(|prototypes| prototypes.wrapper)
             .unwrap_or(self.proto.wrap_for_valid_iterator);
         Ok(self.with_call_roots([source, next_method], |vm| {
-            vm.heap.alloc_iterator(IteratorRecord {
-                object: Self::empty_object(prototype),
+            vm.heap.alloc_iterator(IteratorRecord::new(
+                Self::empty_object(prototype),
                 source,
-                kind: IteratorKind::Protocol,
-                index: 0,
-                done: false,
-                ext: crate::heap::IteratorExt {
-                    next_method: Some(next_method),
-                    ..Default::default()
-                },
-            })
+                IteratorKind::Protocol.code(),
+                crate::heap::IteratorExt::with_next_method(Some(next_method)),
+            ))
         }))
     }
 

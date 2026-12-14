@@ -3,16 +3,16 @@
 use super::*;
 
 impl Heap {
-    /// An environment record, with the address of its slot storage, which stays put while it
-    /// lives. An environment's weight is one allocation: it has no prototype, payload or
-    /// external bytes.
+    /// An environment record over `slots`, its run in the environment arena (`EnvironmentRuns`), which
+    /// the record names by id. An environment's weight is one allocation: it has no prototype, payload
+    /// or external bytes. Returns the record's value and its run.
     pub fn alloc_environment(
         &mut self,
         parent: Value,
         function: u32,
-        slots: EnvironmentSlots,
+        slots: EnvironmentRun,
         scope: EnvironmentScopeRef,
-    ) -> (Value, *const EnvironmentSlots) {
+    ) -> (Value, EnvironmentRun) {
         let Some(record_id) = self.environment_records.bump_id(&mut self.allocated) else {
             panic!("environment records exhausted");
         };
@@ -27,10 +27,19 @@ impl Heap {
                     scope,
                 })
         };
-        // SAFETY: just written; records never move while they live.
-        let storage = unsafe { &self.environment_records.get_live(record_id).slots }
-            as *const EnvironmentSlots;
-        (Value::direct_environment(record_id), storage)
+        (Value::direct_environment(record_id), slots)
+    }
+
+    /// `alloc_environment` over a new run of `values`, owned (`EnvironmentRuns::from_values`).
+    pub fn alloc_environment_values(
+        &mut self,
+        parent: Value,
+        function: u32,
+        values: impl ExactSizeIterator<Item = Value>,
+        scope: EnvironmentScopeRef,
+    ) -> (Value, EnvironmentRun) {
+        let slots = self.environment_runs.from_values(values);
+        self.alloc_environment(parent, function, slots, scope)
     }
 
     /// An ordinary object's allocation: its prototype marked, its values admitted, and its record
@@ -185,16 +194,18 @@ impl Heap {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_set(object, slot, value);
         };
-        let referent = self.stored_referent(value);
+        let referent = self.record_stored_referent(record_id, slot, value);
         let Self {
             object_records,
             properties,
+            extras_arena,
+            element_arena,
             ..
         } = &mut *self;
         // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
-        if !data.properties().has_inline_property_storage()
-            || !data.store_inline_narrow(slot, value)
+        if !data.properties(extras_arena).has_inline_property_storage()
+            || !data.store_inline_narrow(extras_arena, element_arena, slot, value)
         {
             return self.property_set(object, slot, value);
         }
@@ -211,7 +222,7 @@ impl Heap {
     #[inline]
     pub(super) fn prototype_flagged(&self, prototype: Value) -> bool {
         self.object(prototype)
-            .is_none_or(Object::was_used_as_prototype)
+            .is_none_or(|object| object.was_used_as_prototype(&self.extras_arena))
     }
 
     /// The record of `object`, an ordinary object's only allocation, charged as one allocation
@@ -237,7 +248,36 @@ impl Heap {
     #[inline(always)]
     pub(super) fn admit_object_contents(&mut self, object: &Object) {
         if self.properties.tracks() {
-            join_object_slot_values(object, &mut self.properties, &self.object_records);
+            join_object_slot_values(object, &mut self.properties, &self.object_records, &self.extras_arena);
         }
+    }
+}
+
+impl Heap {
+    /// Pins `value`'s object record as a static root: the marker starts from it, and no sweep frees it. A value that
+    /// is not a direct object is left as it is.
+    pub(crate) fn pin_static(&mut self, value: Value) {
+        if let Some(index) = value.direct_object_index() {
+            self.static_records.insert_growing(index as usize);
+        }
+    }
+
+    /// Frees the object record `id` now, as the sweep frees a dead one: its storage released, its id reusable.
+    /// `false` where `id` is not an occupied object record.
+    pub(crate) fn release_object_record(&mut self, id: u32) -> bool {
+        debug_assert!(!self.static_records.contains(id as usize));
+        // A carried owner is the object's own value: it names the record it frees, so it leaves the carried set.
+        self.carried_owners.retain(|owner| owner.direct_object_index() != Some(id));
+        let Self {
+            object_records,
+            properties,
+            extras_arena,
+            element_arena,
+            ..
+        } = self;
+        object_records.release_occupied(id, |_, object| {
+            object.release_storage(properties, extras_arena, element_arena);
+            true
+        })
     }
 }

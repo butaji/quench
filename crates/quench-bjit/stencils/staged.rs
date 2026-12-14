@@ -3,12 +3,18 @@ pub(crate) use crate::layout::shared_words;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/stage.rs"]
 mod stage;
+// The call outcome and its status discriminant table: every call row decides and returns by it.
+#[path = "../../quench-runtime/src/staged/helpers/call_outcome.rs"]
+pub(crate) mod call_outcome;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/helpers/requicken_trait.rs"]
+pub(crate) mod requicken_trait;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use stage::{
-    Passed, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
+    Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) type Concrete = crate::stage::StencilStage;
@@ -55,6 +61,7 @@ pub(crate) mod builtins;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/call_native.rs"]
 pub(crate) mod call_native;
+pub(crate) use crate::layout::string_layout;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/strings.rs"]
 pub(crate) mod strings;
@@ -84,6 +91,10 @@ pub(crate) mod entry;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/environment.rs"]
 pub(crate) mod environment;
+pub(crate) use crate::layout::environment_run_layout;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+#[path = "../../quench-runtime/src/staged/counted_loop.rs"]
+pub(crate) mod counted_loop;
 #[path = "../../quench-runtime/src/staged/frame.rs"]
 pub(crate) mod frame;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
@@ -186,10 +197,8 @@ pub(crate) use operation::kind as op_kind;
 mod steps;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use steps::{
-    RowStep, step, step_arith, step_arith_of, step_flow, step_flow_of, step_generic,
-    step_generic_of, step_keyed, step_keyed_of, step_local, step_local_of, step_names,
-    step_names_of, step_number, step_of, step_property, step_property_of, step_value,
-    step_value_of,
+    step, step_arith_of, step_flow_of, step_generic_of, step_keyed_of, step_local_of,
+    step_names_of, step_of, step_property_of, step_value_of,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/names.rs"]

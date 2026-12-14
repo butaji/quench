@@ -160,7 +160,7 @@ fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
 fn route_lua(arguments: &[String]) -> Option<Result<std::process::ExitCode, String>> {
     let first = arguments
         .iter()
-        .find(|arg| !quench_runtime::JitMode::is_flag(arg))?;
+        .find(|arg| !quench_runtime::jit_mode::is_flag(arg))?;
     let extension = std::path::Path::new(first).extension();
     let lua = extension == Some(quench_lua::SOURCE_EXTENSION.as_ref());
     lua.then(|| quench_lua::run_cli(arguments))

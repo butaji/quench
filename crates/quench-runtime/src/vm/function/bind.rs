@@ -67,10 +67,7 @@ impl Vm {
         self.heap.release_root(target_root);
         let (prototype, length, name) = metadata?;
         let this = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let bound_args = self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            args.get(1..).unwrap_or_default().to_vec(),
-        ));
+        let bound_args = self.heap.alloc_array_of(self.proto.array, args.get(1..).unwrap_or_default());
         // `name` is "bound " and the target's name, interned as a builtin's name is.
         let name_atom = self.intern_atom(&format!("bound {name}"));
         let name = self.heap.alloc_string(self.atom_value(name_atom));
@@ -102,11 +99,11 @@ impl Vm {
         let object_prototype = self.realm_object_prototype(self.realm.globals);
         let env = self
             .heap
-            .alloc_object(crate::heap::Object::with_property_storage(
+            .alloc_object_with_storage(
                 object_prototype,
                 storage,
                 inline,
-            ));
+            );
         let realm = self.realm.globals;
         let object = self.finished_closure_object(
             parts.prototype,
@@ -115,11 +112,7 @@ impl Vm {
             None,
         );
         let function = self.alloc_function_in(
-            FunctionRecord {
-                object,
-                kind: FunctionKind::Native(Native::FunctionBoundCall),
-                env,
-            },
+            FunctionRecord::new(object, FunctionKind::Native(Native::FunctionBoundCall), env),
             realm,
         );
         self.capture_function_name_for_atom(function, parts.name_atom);
@@ -204,7 +197,7 @@ impl Vm {
                 bound_length(length, bound_count),
                 self.heap
                     .string(name)
-                    .map(ToString::to_string)
+                    .map(|string| string.to_string())
                     .unwrap_or_default(),
             ));
         }
@@ -257,7 +250,7 @@ impl Vm {
         Ok(self
             .heap
             .string(target_name)
-            .map(ToString::to_string)
+            .map(|string| string.to_string())
             .unwrap_or_default())
     }
 }

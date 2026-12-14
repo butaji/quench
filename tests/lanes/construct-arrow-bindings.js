@@ -33,3 +33,29 @@ for (let k = 0; k < 3000; k++) {
 console.log(total, seen, args, tags, early);
 class Sub extends Target {}
 console.log(new Sub().seen[0], new Range('x|yy').set.join(','));
+
+// A store or method can use the receiver without loading it into a register.
+// Keep several makers alive so a write through an older closure is visible.
+class Ticket {
+  constructor(id) {
+    this.set = value => { this.value = value; };
+    this.notify = () => this.accept();
+    this.ready = new Promise(resolve => { this.finish = resolve; });
+    this.set(id);
+  }
+  accept() { this.finish(this.value); }
+}
+function Writer() {
+  this.store = value => () => { this.value = value; };
+}
+const tickets = [], writers = [];
+for (let i = 0; i < 16; ++i) {
+  tickets.push(new Ticket(i));
+  writers.push(new Writer());
+}
+for (let i = tickets.length - 1; i >= 0; --i) {
+  tickets[i].notify();
+  writers[i].store(i)();
+}
+console.log(writers.map(writer => writer.value).join());
+Promise.all(tickets.map(ticket => ticket.ready)).then(values => console.log(values.join()));

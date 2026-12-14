@@ -21,6 +21,7 @@ mod escape;
 mod host_calls;
 mod rest;
 mod store;
+mod views;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
@@ -30,6 +31,9 @@ mod store;
 pub enum Position {
     Allocation(u32, u32),
     Construction(u32, u32),
+    /// A length overload allocates its own backing at this construction site.
+    View(u32, u32, Native, Option<Site>),
+    Backing(Site),
     /// Different divisions of one loader call can instantiate different bodies.
     Chunk(u32, u32, u32),
     Prototype(Site),
@@ -54,12 +58,17 @@ pub const TIME_VALUE: u32 = u32::MAX - 2;
 #[derive(Default)]
 pub struct Objects {
     key_rule: crate::bytecode::KeyRule,
+    pub(super) views: HashMap<Site, views::View>,
+    pub(super) virtual_views: crate::bitset::BitSet,
+    pub(super) view_inputs: crate::bitset::BitSet,
+    pub(super) exposed_view_prototype: bool,
+    pub(super) unknown_array_iteration: bool,
     rest: HashMap<Site, Vec<Slot>>,
     pub(super) cells: BTreeMap<(Site, u32), Slot>,
     rounds: crate::dataflow::Widening<(Site, u32)>,
     pub(super) links: HashMap<Site, Slot>,
     descriptors: crate::bitset::BitSet,
-    modified: crate::bitset::BitSet,
+    pub(super) modified: crate::bitset::BitSet,
     /// The atoms every record of a site holds as its own from its making on (a literal's shape,
     /// its definitions): a read of one is its own cell's alone.
     pub(super) definite: HashSet<(Site, u32)>,
@@ -214,7 +223,7 @@ impl Abstract {
     /// What `site`'s cell of `atom` holds, joined with what a store of a key the solve does not
     /// know wrote there (`ANY_KEY`).
     pub(super) fn own(&mut self, site: Site, atom: u32) -> Slot {
-        self.watch(Location::Object(site));
+        self.watch_field(site, atom);
         let cell = |key| self.objects.cells.get(&(site, key)).copied();
         let own = cell(atom).unwrap_or(Slot::UNSET);
         match cell(super::abstract_keys::ANY_KEY) {
@@ -245,7 +254,7 @@ impl Abstract {
     /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
     /// (`dense_at`).
     pub(super) fn within_elements(&self, base: Slot, key: Slot) -> bool {
-        let range = key.ty.is_subtype(Type::NUMBER).then(|| key.ty.int_range().or_else(|| key.value.reals().int32())).flatten();
+        let range = key.integer_range();
         let sites = match records(self, base) && !self.escaped() {
             true => self.sites(base.value),
             false => &[],
@@ -357,7 +366,7 @@ impl AbstractFrame {
                 }
             }
             Allocation::ConstArray { .. } | Allocation::Template { .. } => {
-                stage.named_store(record, ELEMENTS, Slot::ANY);
+                stage.store_property(record, ELEMENTS, Slot::ANY, true);
             }
             _ => {}
         }
@@ -454,7 +463,7 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             bounded: true,
             write: Some(value),
         });
-        stage.named_store(array, ELEMENTS, value);
+        stage.store_property(array, ELEMENTS, value, true);
         Some(())
     }
 }

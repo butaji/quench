@@ -310,7 +310,7 @@ impl Vm {
         }
         if self
             .object_data(object)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             return Some(
                 self.module_namespace_value(p, object, atom)
@@ -369,7 +369,7 @@ impl Vm {
     fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            && !self.heap.array(object).is_some_and(|array| array.is_one_based())
+            && !self.heap.array(object).is_some_and(|array| array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena))
         {
             return self
                 .heap

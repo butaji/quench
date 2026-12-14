@@ -2,25 +2,6 @@
 
 use super::*;
 
-/// A deletion's staged row makes the host's deleter (`LaneFrame::delete_property`), which a hosted frame carries.
-#[inline(always)]
-pub(super) fn hosted_frame<const OP: u16, const ACC: u8>(
-    cx: *mut LaneContext,
-    r: Registers,
-    view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::Property)
-        ) && OP != crate::dispatch_fast::FIELD_LEAF_READ
-            && LaneFields::<OP>::OPCODE.field_store().is_none()
-    }) {
-        return None;
-    }
-    Some(LaneFrame::<ACC>::hosted(r, view, cx))
-}
-
 /// A value row may read `this` (the context word, else the frame's, `this_in_lane`, read lazily), and a
 /// capture row reads the running function's dense slots (its miss walks: `row_miss`) and stores through the
 /// lane's own store.
@@ -29,20 +10,12 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
     view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::Value)
-        )
-    }) {
-        return None;
-    }
+) -> LaneFrame<ACC> {
     let (capture_slots, captures) = (
         Some(capture_reads(r.capture())),
         Some(CaptureStores::own(r)),
     );
-    Some(LaneFrame::<ACC> {
+    LaneFrame::<ACC> {
         this: r.this(),
         frame_this: Some(cx),
         capture_slots,
@@ -51,7 +24,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
         reads: captured_reads_of::<OP>(cx),
         operators: operators_of::<OP>(cx),
         ..LaneFrame::<ACC>::hosted(r, view, cx)
-    })
+    }
 }
 
 /// A `LoadCapture` past the running function's own scope reads through the lane's remembered walks
@@ -76,145 +49,77 @@ fn operators_of<const OP: u16>(cx: *mut LaneContext) -> Option<*mut LaneContext>
 /// may name a constant, a plain local or a capture, and a comparison pair its words leave is the VM's steady
 /// decision (`staged::step` over the comparison). Its `ToPropertyKey` answers through the names step.
 #[inline(always)]
-pub(super) fn generic_frame<const OP: u16, const ACC: u8>(
+pub(super) fn generic_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
     view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::Generic)
-        )
-    }) {
-        return None;
-    }
-    Some(LaneFrame::<ACC> {
+) -> LaneFrame<ACC> {
+    LaneFrame::<ACC> {
         operators: Some(cx),
         decisions: Some(Decisions(cx)),
         reads: Reads::of_jump(cx, None),
         names: Some(cx),
         ..LaneFrame::<ACC>::new(r, view)
-    })
-}
-
-/// A superinstruction pair runs the whole of `step` (its `Binary` parts beside its allocations), whose
-/// allocations are made in the lane context (`allocation_in_lane`, or window scope closure). Every other
-/// literal row steps over its own frame (`literal_step`).
-#[inline]
-pub(super) fn super_pair_frame<const OP: u16, const ACC: u8>(
-    cx: *mut LaneContext,
-    r: Registers,
-    view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const { quench_runtime::staged::super_const_array_family(LaneFields::<OP>::OPCODE) }) {
-        return None;
     }
-    Some(LaneFrame::<ACC>::hosted(r, view, cx))
 }
 
 /// A direct access addresses the memory its view resolved, as the hand handler did, and a generic access names
 /// its memory by register, which `wasm_memory_of` resolves.
 #[inline(always)]
-pub(super) fn wasm_memory_frame<const OP: u16, const ACC: u8>(
+pub(super) fn wasm_memory_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
     view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::WasmMemory)
-        )
-    }) {
-        return None;
-    }
+) -> LaneFrame<ACC> {
     // SAFETY: the view resolved this memory in the current lane run (`MemoryView::extent`).
     let memory = unsafe { view.memory.extent() };
-    Some(LaneFrame::<ACC> {
+    LaneFrame::<ACC> {
         memory: Some(memory),
         memories: Some(WasmMemories { context: cx }),
         ..LaneFrame::<ACC>::new(r, view)
-    })
-}
-
-/// An instance-state row reads and writes the VM's globals through the lane context.
-#[inline(always)]
-pub(super) fn wasm_state_frame<const OP: u16, const ACC: u8>(
-    cx: *mut LaneContext,
-    r: Registers,
-    view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::WasmState)
-        )
-    }) {
-        return None;
     }
-    Some(LaneFrame::<ACC>::instance_state(cx, r, view))
 }
 
 /// A SIMD row reads and defines vector cells through the lane context's heap.
 #[inline(always)]
-pub(super) fn wasm_vector_frame<const OP: u16, const ACC: u8>(
+pub(super) fn wasm_vector_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
     view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::WasmVector)
-        )
-    }) {
-        return None;
-    }
-    Some(LaneFrame::<ACC> {
+) -> LaneFrame<ACC> {
+    LaneFrame::<ACC> {
         vectors: Some(WasmVectors { context: cx }),
         ..LaneFrame::<ACC>::new(r, view)
-    })
+    }
 }
 
 /// A `GetField` of a local slot reads the plain local its record names (`plain_local_operand`), which the
 /// row's base is; any other local leaves to the record's miss (`local_field_miss`).
 #[inline(always)]
-pub(super) fn local_object_frame<const ACC: u8, const FLAG: u8>(
-    cx: *mut LaneContext,
-    r: Registers,
-    i: &LaneInstruction,
-    view: Carried,
-) -> Option<LaneFrame<ACC>> {
-    if !(const { FLAG == crate::dispatch_fast::LOCAL_FIELD_SITE }) {
-        return None;
-    }
-    let local = quench_runtime::bytecode::FieldBase(i.b)
-        .local_index()
-        .and_then(|slot| crate::dispatch_fast::plain_local_operand(cx, slot));
-    Some(LaneFrame::<ACC> {
-        local_object: local.map(Value::to_bits),
-        ..LaneFrame::<ACC>::new(r, view)
-    })
-}
-
-/// The frame of the rows that read the activation's locals, which a local access holds only in an activation
-/// without its own environment, and not a root body's frame. Any other row takes the bare frame.
-#[inline(always)]
-pub(super) fn local_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
+pub(super) fn local_object_frame<const ACC: u8>(
     cx: *mut LaneContext,
     r: Registers,
     i: &LaneInstruction,
     view: Carried,
 ) -> LaneFrame<ACC> {
-    if !(const {
-        matches!(
-            LaneFields::<OP>::OPCODE.staged(),
-            Some(quench_runtime::bytecode::Decoder::Local)
-        )
-    }) {
-        return LaneFrame::<ACC>::new(r, view);
+    let local = quench_runtime::bytecode::FieldBase(i.b)
+        .local_index()
+        .and_then(|slot| crate::dispatch_fast::plain_local_operand(cx, slot));
+    LaneFrame::<ACC> {
+        local_object: local.map(Value::to_bits),
+        ..LaneFrame::<ACC>::new(r, view)
     }
+}
+
+/// The frame of the rows that read the activation's locals, which a local access holds only in an activation
+/// without its own environment, and not a root body's frame. Other local accesses take the bare frame.
+#[inline(always)]
+pub(super) fn local_frame<const ACC: u8, const FLAG: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+    view: Carried,
+) -> LaneFrame<ACC> {
     if const { FLAG == FLAG_KEPT_MARKER || FLAG == FLAG_KEPT_OBJECT } {
         return kept_arguments_frame::<ACC, FLAG>(cx, r, view);
     }

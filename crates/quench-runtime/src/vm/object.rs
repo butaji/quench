@@ -17,6 +17,7 @@ mod field_add_fills;
 mod field_add_hits;
 #[path = "object/field_cache_invalidation.rs"]
 mod field_cache_invalidation;
+mod field_cache_steps;
 #[path = "object/field_census.rs"]
 mod field_census;
 #[path = "object/field_miss_records.rs"]
@@ -295,7 +296,7 @@ impl Vm {
         // site one of its sites, and the record table and arena the heap's own; the read ends here.
         let value = unsafe {
             crate::staged::concrete_site_own_read(
-                self.heap.arena_values_base(),
+                self.heap.property_tables(),
                 (entries, records),
                 object,
                 offset,
@@ -323,7 +324,7 @@ impl Vm {
         // SAFETY: as `primary_own_field_hit`, for both sites.
         let value = unsafe {
             crate::staged::concrete_site_own_chain(
-                self.heap.arena_values_base(),
+                self.heap.property_tables(),
                 (entries, records),
                 base,
                 (offset(first), offset(second)),

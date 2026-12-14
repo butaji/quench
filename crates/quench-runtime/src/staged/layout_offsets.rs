@@ -3,7 +3,7 @@
 // re-exports it), and the runtime includes it as `crate::staged::layout_offsets`. The `JS_STEP_*`
 // offsets are `offset_of!` of the shared `#[repr(C)]` head `staged/js_step_head.rs`, which the
 // runtime embeds as the first field of `JsStepDispatch`. The native records' offsets are `offset_of!`
-// of the heads in `staged/record_heads.rs` (`ObjectHead`, `ArrayHeaderHead`, `NativeViewHead`), which
+// of the heads in `staged/record_heads.rs` (`ObjectHead`, `NativeViewHead`), which
 // the runtime embeds as the first field of `Object`, `Header` and `NativeView`; the shared length and
 // mark encodings are `staged/encodings.rs`. Values not yet derived are literals, because a stencil is
 // compiled before the runtime; `vm/compiled/base_rows.rs` holds `const` checks that each equals the
@@ -22,7 +22,19 @@ use super::object_encoding::{
     RECORDS_PER_BLOCK, RecordBlock, START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS,
     WASM_GC_RECORD_CAPACITY,
 };
-use super::object_extras::ObjectExtrasWords;
+pub(crate) use super::element_run_layout::{
+    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
+    ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE,
+};
+pub(crate) use super::environment_run_layout::{
+    ENVIRONMENT_RUN_EPOCH_OFFSET, ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES,
+    ENVIRONMENT_RUN_LEN_OFFSET, ENVIRONMENT_RUN_PARENT_OFFSET, ENVIRONMENT_RUN_PARENT_RUN_OFFSET,
+    ENVIRONMENT_RUN_SPARSE, ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
+};
+pub(crate) use super::object_extras::{
+    RECORD_ARENA_START_OFFSET, RECORD_ELEMENT_FACTS_OFFSET, RECORD_ELEMENTS_OFFSET,
+    RECORD_INLINE_PROPERTIES_OFFSET, RECORD_SIZE,
+};
 pub(crate) use crate::staged::frame::{
     ACTIVATION_BYTES, ACTIVATION_KIND_OFFSET, CONTEXT_WORDS as FRAME_CONTEXT_WORDS,
 };
@@ -64,15 +76,6 @@ pub(crate) const STRING_RECORD_HOLE: u32 = 1 << 24;
 /// A string id whose bits under the mask are the base is small: it names no string record.
 pub const SMALL_STRING_ID_MASK: u32 = !(STRING_RECORD_HOLE - 1);
 pub const SMALL_STRING_ID_BASE: u32 = STRING_RECORD_HOLE;
-/// The byte offsets from a backing's first value to its `len` and `others` words: the head
-/// `ArrayHeaderHead` is the backing's header, and its values follow it.
-pub(crate) const LENGTH_FROM_VALUES: i32 =
-    core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len) as i32
-        - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
-pub(crate) const OTHERS_FROM_VALUES: i32 =
-    core::mem::offset_of!(super::record_heads::ArrayHeaderHead, others) as i32
-        - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
-
 /// The value encoding's constants under the stencil's names (`words::*`), each the runtime's own
 /// `staged::value_encoding` item. `ValueLayout` and `NarrowLayout` are that file's structs.
 pub(crate) use super::value_encoding::{NarrowLayout, ValueLayout};
@@ -142,6 +145,15 @@ pub(crate) const JS_STEP_LOCAL_COUNT: usize =
 /// `PROPERTY_BUFFER_BASE`) and the field cache entries of the running program.
 pub(crate) const JS_STEP_OBJECT_RECORD_BASE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, object_record_base);
+/// The extras arena's record base, which a staged read of an object's extras addresses.
+pub(crate) const JS_STEP_EXTRAS_RECORD_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, extras_record_base);
+/// The element arena's run base, which a staged read of an array's header addresses.
+pub(crate) const JS_STEP_ELEMENT_RUN_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, element_run_base);
+/// The environment arena's run base, which a staged read of an environment's header and slots addresses.
+pub(crate) const JS_STEP_ENVIRONMENT_RUN_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, environment_run_base);
 pub(crate) const JS_STEP_PROPERTY_BUFFER: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, property_buffer);
 /// What a store's barrier reads (`Stage::store_gate`): the object records' mark blocks and their
@@ -227,8 +239,6 @@ pub(crate) const JS_STEP_ACTIVATION_COUNT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_count);
 pub(crate) const JS_STEP_ACTIVATION_LIMIT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, activation_limit);
-pub(crate) const JS_STEP_SCRIPT_CALLS: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, script_calls);
 /// The entry cell's run counters, and the unit a raised run adds (`entry_cell::RAISED_RUN`). The entry cell's
 /// offsets come from `staged::call`, which the Wasm rows' family does not compile (`stencil_family`).
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
@@ -263,10 +273,12 @@ pub(crate) const CELL_USES_THIS_AT: usize =
 pub(crate) const RECOVERY_VALUES_AT: usize = 0;
 pub(crate) const RECOVERY_ACTIVATIONS_AT: usize = 8;
 
-/// The flat string forms a string record is read in (`vm::wtf16::native_string`): the record's
-/// size (three words), where it keeps its form's tag, each form's tag, and where a short and a
-/// shared form keep their unit count. Checked against the runtime by `stencil_layout_matches`.
-pub(crate) use super::string_form;
+/// The arena bases a string's units are read at (`string_layout::StringBases`), beside the record
+/// base (`JS_STEP_STRING_RECORD_BASE`): the Latin-1 arena's and the wide arena's.
+pub(crate) const JS_STEP_STRING_LATIN1_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_latin1_base);
+pub(crate) const JS_STEP_STRING_WIDE_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_wide_base);
 /// What an inline-cache row reads of the dispatch payload (`stencils/ic_rows.rs`): whether stores
 /// are specialized.
 pub(crate) const JS_STEP_STORES_SPECIALIZED: usize =

@@ -4,6 +4,7 @@ use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
+use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
 use crate::staged::program_set::TextId;
@@ -121,9 +122,35 @@ impl Flow<'_> {
         }
     }
 
-    /// Under nullish-or-false truth every number, including zero, is
-    /// present. Both successors must discard the original value.
+    /// A declaration overwrites the dead-zone marker before any observer
+    /// if its initializer only moves registers or loads constants. Keep the
+    /// initializing store itself, including its captured cell and all uses.
+    fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
+        let Some((set, ..)) = self.program.as_ref() else { return false };
+        if !set.record(source).handlers.is_empty() || self.code[pc].returns_from_frame() {
+            return false;
+        }
+        for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
+            if self.blocks.leaders.contains(at) || row.returns_from_frame() {
+                return false;
+            }
+            match Operation::<(), ()>::decode(row, self.context) {
+                Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
+                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     fn observed(&mut self, pc: usize, frame: &mut AbstractFrame, effect: Option<Effect>) -> Option<Effect> {
+        if let Some(Effect::Open(slot)) = effect
+            && self.overwritten_open(frame.at.0, pc, slot)
+        {
+            return Some(Effect::Virtual);
+        }
+        // Under nullish-or-false truth every number is present. Both
+        // successors must discard the original numeric payload.
         let Some(Effect::Recognize { callee, .. }) = effect else { return effect };
         let result = self.code[pc].result_register();
         if !self.presence_only(frame.at.0, pc, result) {
@@ -179,18 +206,21 @@ impl Flow<'_> {
     }
 
     /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
-    fn escape_callee(&mut self, block: usize, pc: usize) {
-        let Some((_, _, calls)) = self.program.as_ref() else {
+    /// A completely projected call has only its normal results. An unresolved callee may throw any word.
+    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
+        if !call || self.effect_at(pc).and_then(Effect::normal_results).is_some() {
             return;
+        }
+        let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
+            (Some((_, _, calls)), Some(body)) => calls.abrupt[body as usize],
+            _ => Slot::ANY,
         };
-        let Some(body) = self.callee_body(pc) else { return };
-        let thrown = calls.abrupt[body as usize];
         self.escape(block, thrown);
     }
 
     /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
     /// row always raises (`Effect::Abrupt`).
-    fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
+    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
         if let Some(AbstractControl::Raise(register)) = control {
             self.escape(block, frame.slot(register));
         }
@@ -254,22 +284,15 @@ impl Flow<'_> {
         };
         match row.effect {
             Some(Effect::Direct(body)) => calls.counts[body as usize],
-            Some(Effect::ReturnWindow { second, .. }) => {
-                let slot = row.slots[usize::from(second)];
-                Count::Multiple(Extra::of(&self.stage.borrow(), slot))
-            }
-            // Each of these rewrites supplies exactly one result, even
-            // when its word is held entirely by the specialization.
-            Some(
-                Effect::Virtual
-                | Effect::Alias(_)
-                | Effect::Constant(_)
-                | Effect::Choice(_)
-                | Effect::Recognize { .. }
-                | Effect::Literal(_),
-            ) => Count::One,
             Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
-            _ => Count::Dynamic,
+            effect => match effect.and_then(Effect::normal_results) {
+                Some(NormalResults::One) => Count::One,
+                Some(NormalResults::Window(second)) => {
+                    let slot = row.slots[usize::from(second)];
+                    Count::Multiple(Extra::of(&self.stage.borrow(), slot))
+                }
+                _ => Count::Dynamic,
+            },
         }
     }
 

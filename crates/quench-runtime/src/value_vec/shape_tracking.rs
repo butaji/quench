@@ -203,6 +203,15 @@ impl ValueArena {
         SlotObservation::new(self.owner_types[owner], referent)
     }
 
+    /// Whether `slot` of `shape`'s objects has an owner whose referent is already `Mixed`, which
+    /// every join keeps (`join_owner_type`): a store then needs no referent read. An out-of-range
+    /// slot answers false, as it has no owner.
+    #[inline(always)]
+    pub(crate) fn owner_mixed(&self, shape: u32, slot: usize) -> bool {
+        slot < self.shape_length(shape)
+            && self.owner_referents[self.slot_owner(shape, slot) as usize] == Referent::Mixed
+    }
+
     /// What can be published now. A layout change can leave the shape intact.
     /// Read this at both planning and subscription so neither can revive an old layout.
     pub(crate) fn tracked_slot(&self, shape: u32, slot: usize) -> Option<SlotObservation> {

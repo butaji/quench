@@ -12,7 +12,7 @@ impl Vm {
             return None;
         }
         crate::staged::elements::concrete_record_element(
-            self.heap.array_record_base()?,
+            &self.heap,
             base,
             index,
         )
@@ -38,8 +38,8 @@ impl Vm {
             return false;
         };
         // An array record is its own family: its arm knows the store's home statically.
-        if let Some(array) = self.heap.array_store_mut(object, value) {
-            return array.mutation().replace_present_element::<true>(index, value);
+        if let Some(mut array) = self.heap.array_store_mutation(object, value) {
+            return array.replace_present_element::<true>(index, value);
         }
         self.heap
             .object_store_mutation(object, value)
@@ -78,11 +78,11 @@ impl Vm {
             return false;
         };
         if array.is_inline_elements()
-            || array.is_one_based()
-            || !array.holds_ordinary_elements()
+            || array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
+            || !array.holds_ordinary_elements(&self.heap.extras_arena)
             || !array
-                .elements()
-                .get(index)
+                .elements(&self.heap.extras_arena)
+                .get(&self.heap.element_arena, index)
                 .is_some_and(|element| element.is_deleted())
         {
             return false;
@@ -91,9 +91,7 @@ impl Vm {
         if !self.chain_holds_no_index(proto) {
             return false;
         }
-        self.heap
-            .record_array_store_mut_unlogged(object, value)
-            .is_some_and(|array| array.replace_in_place(index, value))
+        self.heap.replace_record_element_unlogged(object, index, value)
     }
 
     /// `try_replace_dense_element` of an array whose object is a record and whose elements no
@@ -113,9 +111,7 @@ impl Vm {
         {
             return false;
         }
-        self.heap.array_record_base().is_some_and(|records| {
-            crate::staged::element_rows::concrete_record_replace(records, object, index, value)
-        })
+        crate::staged::element_rows::concrete_record_replace(&mut self.heap, object, index, value)
     }
 
     /// Overwrites a present dense array element after every guard has passed.
@@ -126,15 +122,15 @@ impl Vm {
         index: usize,
         value: Value,
     ) {
-        if let Some(array) = self.heap.array_store_mut(object, value) {
-            array.mutation().replace_dense_element::<true>(index, value);
+        if let Some(mut array) = self.heap.array_store_mutation(object, value) {
+            array.replace_dense_element::<true>(index, value);
             return;
         }
         // Only a mapped arguments object mirrors its elements into parameter bindings.
         let mapped = self
             .heap
             .object(object)
-            .is_some_and(|data| data.arguments_map().is_some());
+            .is_some_and(|_| self.heap.object_arguments_map(object).is_some());
         let Some(mut data) = self.heap.object_store_mutation(object, value) else {
             unreachable!("dense element replacement requires an object")
         };

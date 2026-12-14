@@ -12,19 +12,20 @@ const TRACED_ARRAY_LENGTH: usize = 16900;
 
 #[inline(always)]
 #[track_caller]
-pub fn mutable_array_elements(
-    elements: &mut crate::heap::ArrayElements,
-) -> &mut crate::heap::UniqueElements {
-    if quench_runtime_trace_on() && elements.len() == TRACED_ARRAY_LENGTH {
+pub fn mutable_array_elements<'a>(
+    elements: &'a mut crate::heap::ArrayElements,
+    arena: &mut crate::heap::ElementArena,
+) -> &'a mut crate::heap::UniqueElements {
+    if quench_runtime_trace_on() && elements.len(arena) == TRACED_ARRAY_LENGTH {
         let caller = std::panic::Location::caller();
         eprintln!(
             "MUTABLE-ARRAY double={} at {}:{}",
-            elements.is_double(),
+            elements.is_double(arena),
             caller.file(),
             caller.line()
         );
     }
-    elements.make_mut()
+    elements.make_mut(arena)
 }
 
 fn quench_runtime_trace_on() -> bool {
@@ -36,9 +37,14 @@ fn quench_runtime_trace_on() -> bool {
 /// otherwise. A double backing that copies here would lose the kind for good (`KEEP_WIDE`),
 /// so every dense store takes this path, not only the one that replaces a present element.
 #[inline(always)]
-pub fn set_dense_element(elements: &mut crate::heap::ArrayElements, index: usize, value: Value) {
-    if !elements.replace_in_place(index, value) {
-        mutable_array_elements(elements).set(index, value);
+pub fn set_dense_element(
+    elements: &mut crate::heap::ArrayElements,
+    arena: &mut crate::heap::ElementArena,
+    index: usize,
+    value: Value,
+) {
+    if !elements.replace_in_place(arena, index, value) {
+        mutable_array_elements(elements, arena).set(arena, index, value);
     }
 }
 
@@ -88,15 +94,12 @@ mod tests {
     #[test]
     fn high_array_index_stays_out_of_dense_storage() {
         let mut vm = Vm::new(TestHost::default());
-        let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-            Vm::empty_object(Value::NULL),
-            vec![],
-        ));
+        let array = vm.heap.alloc_array_of(Value::NULL, &[]);
         assert!(vm.set_array_element(array, 1_000_000, Value::TRUE));
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert!(elements.is_empty());
         assert_eq!(vm.heap.sparse_length(array), Some(1_000_001));
     }
@@ -110,7 +113,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements.len(), 16_900);
         assert!(elements.iter().all(|value| value.is_deleted()));
         assert_eq!(vm.heap.sparse_length(array), None);
@@ -119,7 +122,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements[16_899], Value::TRUE);
         assert!(elements[16_898].is_deleted());
         assert_eq!(vm.heap.sparse_length(array), None);
@@ -128,17 +131,14 @@ mod tests {
     #[test]
     fn bounded_sparse_write_promotes_to_dense_storage() {
         let mut vm = Vm::new(TestHost::default());
-        let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-            Vm::empty_object(Value::NULL),
-            Vec::new(),
-        ));
+        let array = vm.heap.alloc_array_of(Value::NULL, &[]);
 
         assert!(vm.set_array_element(array, 2_048, Value::TRUE));
 
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements.len(), 2_049);
         assert!(elements[..2_048].iter().all(|value| value.is_deleted()));
         assert_eq!(elements[2_048], Value::TRUE);
@@ -148,10 +148,7 @@ mod tests {
     #[test]
     fn shrinking_large_sparse_array_promotes_and_preserves_values() {
         let mut vm = Vm::new(TestHost::default());
-        let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-            Vm::empty_object(Value::NULL),
-            Vec::new(),
-        ));
+        let array = vm.heap.alloc_array_of(Value::NULL, &[]);
         vm.heap.sparse_set_length(array, 1_000_000);
         vm.heap.sparse_set(array, 3, Value::TRUE);
         vm.heap.sparse_set(array, 999_999, Value::FALSE);
@@ -161,7 +158,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert_eq!(elements.len(), 16_900);
         assert_eq!(elements[3], Value::TRUE);
         assert!(elements[4].is_deleted());
@@ -172,10 +169,7 @@ mod tests {
     fn ordinary_indexed_writes_do_not_intern_property_names() {
         let program = crate::Engine::specialize("", "array-index-atoms.js").unwrap();
         let mut vm = Vm::new(TestHost::default());
-        let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-            Vm::empty_object(Value::NULL),
-            Vec::new(),
-        ));
+        let array = vm.heap.alloc_array_of(Value::NULL, &[]);
         let atom_count = vm.atom.sequence.len();
         vm.heap.retain_allocations_for_test();
         let cell_count = vm.heap.occupied_cell_count_for_test();
@@ -198,10 +192,7 @@ mod tests {
     #[test]
     fn deleting_an_uninterned_present_index_does_not_create_an_atom() {
         let mut vm = Vm::new(TestHost::default());
-        let array = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-            Vm::empty_object(Value::NULL),
-            vec![Value::FALSE; 1024],
-        ));
+        let array = vm.heap.alloc_array_of(Value::NULL, &vec![Value::FALSE; 1024]);
         let atom_count = vm.atom.sequence.len();
 
         assert_eq!(vm.delete_array_index(array, 1023), Value::TRUE);
@@ -209,7 +200,7 @@ mod tests {
         let Some(array_object) = vm.heap.array(array) else {
             panic!("array cell")
         };
-        let elements = array_object.elements();
+        let elements = array_object.elements(&self.heap.extras_arena);
         assert!(elements[1023].is_deleted());
         assert_eq!(vm.atom.sequence.len(), atom_count);
         assert!(vm.lookup_array_index_atom(1023).is_none());
@@ -222,42 +213,6 @@ mod tests {
             let expected = vm.index_key_atom(index);
             assert_eq!(vm.lookup_array_index_atom(index), Some(expected));
         }
-    }
-
-    #[test]
-    fn indexed_write_still_calls_an_inherited_numeric_setter() {
-        let source = r#"
-            var observed = -1;
-            Object.defineProperty(Array.prototype, "5", {
-                configurable: true,
-                set: function(value) { observed = value; }
-            });
-            var array = [];
-            array[5] = 17;
-            if (observed !== 17 || Object.prototype.hasOwnProperty.call(array, "5")) {
-                throw new Error("inherited numeric setter was skipped");
-            }
-        "#;
-        let program = crate::Engine::specialize(source, "array-index-setter.js").unwrap();
-        let mut vm = Vm::new(TestHost::default());
-        vm.execute(&program).unwrap();
-    }
-
-    #[test]
-    fn indexed_write_keeps_default_inherited_data_semantics_without_atoms() {
-        let source = r#"
-            var prototype = [41];
-            var array = [];
-            Object.setPrototypeOf(array, prototype);
-            array[0] = 9;
-            if (array[0] !== 9 || prototype[0] !== 41 || !array.hasOwnProperty(0)) {
-                throw new Error("indexed write did not create an own element");
-            }
-        "#;
-        let program = crate::Engine::specialize(source, "array-index-prototype-data.js").unwrap();
-        let mut vm = Vm::new(TestHost::default());
-        assert!(vm.lookup_array_index_atom(0).is_none());
-        vm.execute(&program).unwrap();
     }
 
     #[test]

@@ -358,7 +358,7 @@ fn assert_error_data_survives_collection(compile: Compile, kind: Native) {
         vm.embedding_builtin_data(root),
         Ok(Some(quench_runtime::BuiltinData::Error))
     ));
-    let clone = vm.heap.alloc_object(vm.object_data(error).unwrap().clone());
+    let clone = vm.embedding_structured_clone(root, None).unwrap();
     assert!(vm.error_is_error(clone));
     vm.heap.release_root(root);
     vm.collect_now(&program);

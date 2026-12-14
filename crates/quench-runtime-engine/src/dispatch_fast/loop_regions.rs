@@ -16,25 +16,64 @@ pub(super) fn loop_run_in_lane(
     views: crate::compiled::ElementViews,
     from: u32,
 ) -> LoopContinuation {
-    let mut tier = site.tier.borrow_mut();
-    if !tier.select(site.tiers, views) {
-        return site.declined(RegionDecline::Views);
-    }
-    if let Err(continuation) = loop_tier_ready_in_lane(cx, r, site, region, &mut tier) {
-        return continuation;
-    }
-    // The code alone is held for the run (its publication is the tier's): one count, not two.
-    let code = tier
-        .code
-        .as_ref()
-        .and_then(|publication| publication.lease())
-        .expect("compiled above");
-    drop(tier);
-    let run = match loop_native_run_in_lane(cx, r, site, region, entry, &code, from) {
-        Ok(run) => run,
+    let code = match loop_ready_in_lane(cx, r, site, region, views) {
+        Ok(code) => code,
         Err(continuation) => return continuation,
     };
+    let run = loop_native_run_in_lane(cx, r, site, region, entry, &code, from);
     loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
+}
+
+/// The published code of `site`'s region for the element `views` its entry proved: `Err` where the
+/// facts the tier holds before any run decline it (a view mismatch, no compile, a compile not yet
+/// published), with the continuation the interpreter takes (`loop_run_in_lane`).
+pub(super) fn loop_ready_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: &LoopSite,
+    region: &crate::compiled::LoopRegion,
+    views: crate::compiled::ElementViews,
+) -> Result<std::rc::Rc<crate::compiled::CompiledOsrRegion>, LoopContinuation> {
+    // The code alone is held for the run (its publication is the tier's): one count, not two.
+    let code = {
+        let mut tier = site.tier.borrow_mut();
+        if !tier.select(site.tiers, views) {
+            return Err(site.declined(RegionDecline::Views));
+        }
+        loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
+        tier.code
+            .as_ref()
+            .and_then(|publication| publication.lease())
+            .expect("compiled above")
+    };
+    lane_admits_code_in_lane(cx, site, &code)?;
+    Ok(code)
+}
+
+/// Whether the lane admits a run of `code` (`loop_ready_in_lane`): a VM frame where the code needs one, and the room
+/// its calls' activations take. Both are the lane's facts before entry; a short room grows for the next entry
+/// (`room_prepare_in_lane`). Runs after the tier is released: growing the room rebases the lane's registers.
+fn lane_admits_code_in_lane(
+    cx: *mut LaneContext,
+    site: &LoopSite,
+    code: &crate::compiled::CompiledOsrRegion,
+) -> Result<(), LoopContinuation> {
+    if code.needs_frame() && !unsafe { &*cx }.has_frame() {
+        return Err(declined_entry(site, RegionDecline::Frame));
+    }
+    if region_admits_in_lane(cx, code) {
+        return Ok(());
+    }
+    if frame_holds_window_in_lane(cx, &code.calls) {
+        room_prepare_in_lane(cx, code.calls.recovery_space());
+    }
+    Err(declined_entry(site, RegionDecline::Room))
+}
+
+/// Counts an entry the lane declined before any run for `reason`, and returns the interpreter's jump.
+fn declined_entry(site: &LoopSite, reason: RegionDecline) -> LoopContinuation {
+    site.note_decline();
+    site.declined(reason)
 }
 
 /// Compiles the region of `site` into `tier` when it has no published code.
@@ -53,6 +92,9 @@ fn loop_tier_ready_in_lane(
         }
         loop_compile_in_lane(cx, r, site, region, tier);
         if !tier.is_published() {
+            if tier.pending.is_none() {
+                return Err(site.declined(RegionDecline::NoCompile));
+            }
             site.count_decline(RegionDecline::Compiling);
             return Err(LoopContinuation::Compiling);
         }
@@ -60,9 +102,9 @@ fn loop_tier_ready_in_lane(
     Ok(())
 }
 
-/// Runs the published `code` of `region` from `from` on the lane's activation, diagnosing the run
-/// under `site.diagnostics`. Where the lane admits no run, the continuation the interpreter takes.
-fn loop_native_run_in_lane(
+/// Runs the published `code` of `region` from `from` on the lane's activation. Where the lane admits
+/// no run, the continuation the interpreter takes.
+pub(super) fn loop_native_run_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     site: &LoopSite,
@@ -70,10 +112,10 @@ fn loop_native_run_in_lane(
     entry: &mut crate::compiled::LoopEntry,
     code: &std::rc::Rc<crate::compiled::CompiledOsrRegion>,
     from: u32,
-) -> Result<crate::compiled::RegionRun, LoopContinuation> {
+) -> crate::compiled::RegionRun {
     let (machine, program, interrupt) = region_probe_pointers(cx);
     // SAFETY: `r` and `machine` are the running lane activation's storage and VM; the callback executes no guest code.
-    let run = match unsafe {
+    unsafe {
         region_run_in_lane(
             cx,
             r,
@@ -82,20 +124,7 @@ fn loop_native_run_in_lane(
             (site.function, from),
             (machine, program, interrupt),
         )
-    } {
-        Ok(run) => run,
-        // The lane admitted no run, so the region's code entered nothing and the interpreter takes the jump.
-        // The entry was paid for no iteration: it weighs as a declined one, as a native run's checked
-        // entry does (`loop_native_runs`), which backs off (`weigh_declines`).
-        Err(decline) => {
-            site.note_decline();
-            return Err(site.declined(decline));
-        }
-    };
-    if site.diagnostics {
-        loop_diagnose_in_lane(cx, site, region, run);
     }
-    Ok(run)
 }
 
 /// The raw pointers a native run of the lane's region takes: its VM, program and execution interrupt.
@@ -114,7 +143,7 @@ fn region_probe_pointers(cx: *mut LaneContext) -> (*mut Vm, ProgramId, *const Ex
 }
 
 /// Where the lane continues after the native run `run` of `region`'s code (`loop_run_in_lane`).
-fn loop_run_left_in_lane(
+pub(super) fn loop_run_left_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     site: &LoopSite,
@@ -138,14 +167,11 @@ fn loop_run_left_in_lane(
     });
     unsafe { vm(cx) }.refresh_body_bases(); // the region reloaded only its own payload's bases, not a body frame's below it
     // A run pays for its entry with the iterations it completed, wherever it leaves.
-    site.note_run(
-        entry.backedge_count(),
-        region.holds_exit(exit) || matches!(exit, LaneExit::Inlined { .. }),
-    );
+    site.note_run(entry.backedge_count());
     if nested {
         return region_left_in_lane(cx, r, site.function, exit);
     }
-    loop_exit_in_lane(cx, r, site, region, code, exit)
+    loop_exit_in_lane(cx, r, region, code, exit)
 }
 
 /// The entry guard of a native run missed: registers are untouched, so the backward jump runs in the
@@ -154,7 +180,8 @@ fn loop_entry_missed_in_lane(
     site: &LoopSite,
     exit: crate::compiled::LaneExit,
 ) -> LoopContinuation {
-    site.tier.borrow_mut().missed_entry(site.tiers);
+    site.tier.borrow_mut().missed_entry(site.tiers, site.span());
+    site.note_decline();
     site.declined(if matches!(exit, crate::compiled::LaneExit::Stub) {
         RegionDecline::Stub
     } else {
@@ -166,7 +193,6 @@ fn loop_entry_missed_in_lane(
 fn loop_exit_in_lane(
     cx: *mut LaneContext,
     r: Registers,
-    site: &LoopSite,
     region: &crate::compiled::LoopRegion,
     code: &std::rc::Rc<crate::compiled::CompiledOsrRegion>,
     exit: crate::compiled::LaneExit,
@@ -176,7 +202,7 @@ fn loop_exit_in_lane(
         LaneExit::At(pc) if region.holds_exit(exit) => LoopContinuation::Exit(pc as u32),
         LaneExit::At(pc) => LoopContinuation::Resume(pc as u32),
         LaneExit::Inlined { frame, pc } => {
-            inlined_continuation_in_lane(cx, r, site, (region, code), (frame, pc))
+            inlined_continuation_in_lane(cx, r, (region, code), (frame, pc))
         }
         // The call made the callee's activation, whose own records the lane runs next.
         LaneExit::Callee => LoopContinuation::Callee,
@@ -188,43 +214,8 @@ fn loop_exit_in_lane(
     }
 }
 
-/// The diagnostics of a loop site's native attempt that ended in `run`, under its `site.diagnostics`.
-pub(super) fn loop_diagnose_in_lane(
-    cx: *mut LaneContext,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    run: crate::compiled::RegionRun,
-) {
-    use crate::compiled::LaneExit;
-    let bump = |count: &std::cell::Cell<u64>| count.set(count.get().saturating_add(1));
-    bump(&site.counters.native_entry_attempts);
-    if run.nested {
-        bump(&site.counters.native_region_runs);
-        return;
-    }
-    match run.exit {
-        LaneExit::Entry | LaneExit::Stub => {
-            bump(&site.counters.entry_guard_misses);
-        }
-        LaneExit::Terminated => {}
-        LaneExit::Inlined { .. } => {
-            bump(&site.counters.native_region_runs);
-            bump(&site.counters.native_exits);
-        }
-        // A guard's exit inside the loop; the poll's leave for a published body is a handover, not one.
-        LaneExit::At(pc)
-            if region.holds_exit(run.exit) && !loop_body::left_for_tier_up(cx, site, pc as u32) =>
-        {
-            bump(&site.counters.native_region_runs);
-            bump(&site.counters.native_exits);
-        }
-        _ => bump(&site.counters.native_region_runs),
-    }
-}
-
 /// Runs `code`, the region of the loop of `function` over the activation with registers `r`, from
-/// its header or the record `from`, where the lane admits the run (`region_admits_in_lane`); a run it
-/// does not admit enters nothing, and the `RegionDecline` names why.
+/// its header or the record `from`. The lane admitted the run before entry (`lane_admits_code_in_lane`).
 ///
 /// # Safety
 /// As `CompiledOsrRegion::run`: `machine` and `interrupt` belong to the running lane.
@@ -238,16 +229,9 @@ pub(super) unsafe fn region_run_in_lane(
     ),
     (function, from): (u32, u32),
     (machine, program, interrupt): (*mut Vm, ProgramId, *const ExecutionInterrupt),
-) -> Result<crate::compiled::RegionRun, RegionDecline> {
-    // A job's frameless lane (a generator step) has no frame for the region's activation.
-    if code.needs_frame() && !unsafe { &*cx }.has_frame() {
-        return Err(RegionDecline::Frame);
-    }
-    if !region_admits_in_lane(cx, code) {
-        return Ok(region_declined_run(cx, region, code));
-    }
+) -> crate::compiled::RegionRun {
     // SAFETY: the caller's contract.
-    Ok(unsafe {
+    unsafe {
         code.run(
             r.0,
             entry,
@@ -260,23 +244,7 @@ pub(super) unsafe fn region_run_in_lane(
             (cx as usize, direct_calls_in_lane(cx)),
             from,
         )
-    })
-}
-
-/// The run of `code` the lane admits none of (`region_admits_in_lane`): it enters nothing. A run the
-/// lane lacks room for grows it and leaves at the loop's header, so the next entry admits.
-fn region_declined_run(
-    cx: *mut LaneContext,
-    region: &crate::compiled::LoopRegion,
-    code: &crate::compiled::CompiledOsrRegion,
-) -> crate::compiled::RegionRun {
-    let grown = frame_holds_window_in_lane(cx, &code.calls)
-        && room_prepare_in_lane(cx, code.calls.recovery_space());
-    crate::compiled::RegionRun::own(if grown {
-        crate::compiled::LaneExit::At(region.header as usize)
-    } else {
-        crate::compiled::LaneExit::Entry
-    })
+    }
 }
 
 /// Whether a run of `code`, the region of the loop of `function` the lane is in, may start: the lane

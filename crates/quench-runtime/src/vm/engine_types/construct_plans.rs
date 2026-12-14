@@ -48,7 +48,7 @@ pub struct ConstructPlan {
     pub callee_layout: (u32, usize),
     pub prototype: Value,
     pub shape: u32,
-    /// The receiver's header (`ConstructPlan::derive_header`): of inline storage when its
+    /// The receiver's header (`ConstructPlan::finish`): of inline storage when its
     /// fields fit the inline slots, else of an arena run.
     pub header: InlineObjectHeader,
     pub kind: ConstructPlanKind,
@@ -63,7 +63,7 @@ pub struct ConstructPlan {
     /// Fields whose store computes a Number from its parameter (`InitializerValue::Numeric`),
     /// one bit per field index, each with `operators` and the constant in `fallbacks` at it.
     pub computed: PlanFieldMask,
-    /// Each field's class, derived from the masks with the header (`derive_header`), so a
+    /// Each field's class, derived from the masks with the header (`finish`), so a
     /// construction walks one dense array.
     pub classes: [FieldClass; CONSTRUCT_PLAN_FIELDS],
     pub operators: [u8; CONSTRUCT_PLAN_FIELDS],
@@ -171,23 +171,24 @@ pub struct FieldOperand {
 
 /// The cache tier a single-read `GetField` site's entries call for, to which a miss of its
 /// single-entry handler moves the record (`row_get_field_miss`, `row_returning_field_miss`).
+/// The discriminant indexes the engine's per-tier row table (`TIER_ROWS`), so it is pinned.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FieldSiteTier {
     /// A nested read whose steps hit primary own entries, or an array's own `length`
     /// (`nested_value_in_lane`).
-    Nested,
+    Nested = 0,
     /// A nested read with another step, which only the general cached read makes.
-    General,
+    General = 1,
     /// A read that met an accessor the site cached (`Vm::field_site_getter`).
-    Getter,
+    Getter = 2,
     /// Past one shape (`Vm::field_site_polymorphic`).
-    Polymorphic,
+    Polymorphic = 3,
     /// A primary entry naming a prototype holder (`Vm::field_site_holder`).
-    Holder,
+    Holder = 4,
     /// An entry beyond the immediate prototype (`Vm::field_site_inherited`).
-    Inherited,
+    Inherited = 5,
     /// The primary own entry, which the record already reads.
-    Own,
+    Own = 6,
 }
 
 /// An own member a constant-marked object holds (`Vm::own_constant_of`): the object a lane body
@@ -205,6 +206,9 @@ pub struct NativeFieldLoad {
     /// The receiver shape the site's cache proved, as the cache site's specialization (`SiteFact::Shape`), resting on
     /// that shape (`Dep::shape`).
     pub specialization: Specialization,
+    /// The field cache site the load reads, by its owner (`Vm::field_cache_index`): a step of its shape set retires the
+    /// code enrolled on it (`code_dependencies::subscribe_field_cache`).
+    pub cache: u32,
     /// The exact shape of the receiver's prototype, an object record, that holds the slot;
     /// `None` for the receiver's own (`FieldCache::holder`).
     pub holder: Option<u32>,

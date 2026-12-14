@@ -142,10 +142,7 @@ impl Vm {
     /// generator has not started or no handler covers its suspension.
     fn return_unwind(&self, generator: Value) -> Result<Option<(u32, u16, bool, Value)>, JsError> {
         let unwind = {
-            let Some(record) = (match self.heap.iterator(generator) {
-                Some(IteratorRecord { ext, .. }) => ext.generator.as_ref(),
-                _ => None,
-            }) else {
+            let Some(record) = self.heap.iterator_generator(generator) else {
                 return Err(JsError("generator receiver is invalid".into()));
             };
             let Some(continuation) = record.continuation() else {

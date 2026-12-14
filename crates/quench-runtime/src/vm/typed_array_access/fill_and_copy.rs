@@ -133,7 +133,7 @@ impl Vm {
         let Some(dst) = self.copy_side(target) else {
             unreachable!("typed copy target was validated");
         };
-        if src.kind.is_bigint() != dst.kind.is_bigint() {
+        if !src.kind.same_content_type(dst.kind) {
             return Err(self.type_error(p, super::super::operations::MIXED_BIGINT_TYPES.into()));
         }
         Ok((src, dst))

@@ -174,12 +174,8 @@ impl Vm {
             self.set_property(object, atom, value)?;
             values.push(object);
         }
-        Ok(
-            self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-                Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-                values,
-            )),
-        )
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        Ok(self.allocate_array_of(prototype, &values))
     }
 
     fn list_format_parts(
@@ -196,7 +192,7 @@ impl Vm {
                 let iterator = vm.iterator_get_direct(p, iterator)?;
                 vm.with_call_roots([iterator], |vm| {
                     while let Some(item) = vm.iterator_step_value(p, iterator)? {
-                        let Some(item) = vm.heap_reads().string(item).cloned() else {
+                        let Some(item) = vm.heap_reads().string(item) else {
                             let error = vm
                                 .type_error(p, "ListFormat iterable values must be strings".into());
                             return Err(vm.iterator_abrupt(p, iterator, error));

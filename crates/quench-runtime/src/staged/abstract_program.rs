@@ -6,8 +6,11 @@
 //! context-insensitive view joins the same transfers into one summary per source.
 
 mod module_roots;
+mod readers;
 mod scalarize;
+mod views;
 mod worklist;
+pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
@@ -17,7 +20,6 @@ use super::abstract_stage::Abstract;
 use super::program_set::{ProgramSet, TextId};
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
-use std::collections::HashMap;
 
 pub use module_roots::solve_modules;
 use worklist::solve_worklist;
@@ -48,85 +50,42 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
         .then_some(first)
 }
 
-/// One literal argument partitions a function's incoming frames. Choosing
+/// One static argument partitions a function's incoming frames. Choosing
 /// one position avoids a Cartesian product, even on recursive paths.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Argument {
-    position: usize,
-    literal: TextId,
+enum Argument {
+    Text { position: usize, literal: TextId },
+    View { position: usize, site: super::abstract_stage::Site },
 }
 
 impl Argument {
     #[cold]
     fn of(stage: &Abstract, args: &[Slot]) -> Option<Self> {
         let string = Type::language(crate::ValueType::String);
-        args.iter().enumerate().find_map(|(position, slot)| {
-            if slot.ty != string {
-                return None;
+        let object = Type::language(crate::ValueType::Object);
+        let mut view = None;
+        for (position, slot) in args.iter().enumerate() {
+            if slot.ty == string
+                && let Some(&[literal]) = stage.string_indices(&slot.value)
+            {
+                return Some(Self::Text { position, literal });
             }
-            let &[literal] = stage.string_indices(&slot.value)? else {
-                return None;
-            };
-            Some(Self { position, literal })
-        })
+            // Preserve the correlation between a view and its other arguments.
+            // Key by allocation site, never by a runtime object or index.
+            if view.is_none() && slot.ty == object && !stage.objects.views.is_empty()
+                && let &[site] = stage.sites(slot.value)
+                && stage.objects.views.contains_key(&site)
+            {
+                view = Some(Self::View { position, site });
+            }
+        }
+        view
     }
 }
 
 /// Bound residual code growth for a function consuming many different
-/// strings. Overflow joins the ordinary summary, as dynamic calls do.
+/// static inputs. Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
-
-/// Track a whole site as one dependency. An unknown key can alias every
-/// field, and a named read can observe an earlier unknown-key write.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Location {
-    Activation(u32),
-    Object(super::abstract_stage::Site),
-    Binding(super::abstract_bindings::Binding),
-}
-
-/// Each read subscribes the current solve, even when the cell is still
-/// empty. Growth consumes the subscription. The next solve renews it
-/// only if the read remains reachable.
-#[derive(Default)]
-pub(super) struct Readers {
-    current: Option<usize>,
-    by_location: HashMap<Location, BitSet>,
-    pending: BitSet,
-}
-
-impl Abstract {
-    pub(super) fn watch(&mut self, location: Location) {
-        if let Some(index) = self.readers.current {
-            self.readers
-                .by_location
-                .entry(location)
-                .or_default()
-                .insert_growing(index);
-        }
-    }
-
-    pub(super) fn changed(&mut self, location: Location) {
-        if self.readers.current.is_none() {
-            self.mark_grown();
-        } else if let Some(readers) = self.readers.by_location.remove(&location) {
-            self.readers.pending.union_with(&readers);
-        }
-    }
-
-    /// Escape, re-entry and raw heap writes still invalidate all summaries.
-    fn schedule(&mut self, dirty: &mut BitSet, solved: &[Option<Solved>]) {
-        dirty.union_with(&self.readers.pending);
-        self.readers.pending.clear();
-        if self.grew() {
-            for (index, done) in solved.iter().enumerate() {
-                if done.is_some() {
-                    dirty.insert(index);
-                }
-            }
-        }
-    }
-}
 
 /// What the program solve knows of each function: the frame its calls enter it with, what it
 /// returns, the functions that call it, and whether it must be solved again.
@@ -149,7 +108,7 @@ pub struct Calls {
     prefix: Vec<Option<Vec<u32>>>,
     /// Original indices name general summaries. Extra indices name versions.
     origins: Vec<u32>,
-    /// Whether calls enter a version keyed by their literal argument (`project`). Without it,
+    /// Whether calls enter a version keyed by their static argument (`project`). Without it,
     /// every call of a source enters the source's one summary (`solve`).
     versioned: bool,
     versions: Vec<Vec<(Argument, u32)>>,
@@ -198,7 +157,7 @@ impl Calls {
     }
 
     /// The summary a call of `source` with `args` enters: a version keyed by
-    /// the literal argument when versioned, else the source's own summary.
+    /// the static argument when versioned, else the source's own summary.
     fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<&[Slot]>) -> u32 {
         match args.filter(|_| self.versioned).and_then(|args| Argument::of(stage, args)) {
             Some(key) => self.target(stage, source, key),
@@ -327,9 +286,7 @@ impl Calls {
                 self.normal[index] = Some(Stored::shared(&frame.stored).collect());
             }
             Some(cells) => {
-                let before = cells.len();
-                cells.retain(|cell| frame.stored.contains(cell));
-                if cells.len() == before {
+                if !Stored::intersect(cells, &frame.stored) {
                     return;
                 }
             }
@@ -341,7 +298,7 @@ impl Calls {
     /// still determines each cell's value, including writes through aliases.
     pub(super) fn resume(&self, body: u32, frame: &mut AbstractFrame) -> bool {
         let Some(cells) = &self.normal[body as usize] else { return false };
-        for &cell in cells {
+        for &cell in Stored::unchecked_suffix(cells, &frame.stored) {
             frame.remember(cell);
         }
         true
@@ -395,6 +352,7 @@ pub fn project(
     let set = ProgramSet::single(program, context);
     let calls = Calls::new(set.function_count(), true);
     let mut solved = propagate(stage, &set, entry, calls);
+    views::scalarize(stage, &set, &mut solved);
     scalarize::time_values(stage, &set, &mut solved);
     stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
     if stage.scalar_calls {
@@ -411,14 +369,18 @@ pub fn project(
 fn scalar_calls(solved: &[Option<Solved>]) -> bool {
     solved.iter().flatten().flat_map(|body| body.before.iter().flatten())
         .filter_map(|row| row.effect)
-        .all(|effect| match effect {
-            Effect::Abrupt | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
-            Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
-            Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
-            | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
-            | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
-            | Effect::Environment { .. } | Effect::Field { .. } | Effect::Allocated(_) | Effect::Element { .. } => true,
-        })
+        .all(scalar_effect)
+}
+
+fn scalar_effect(effect: Effect) -> bool {
+    match effect {
+        Effect::Abrupt | Effect::FreshView(_) | Effect::TimeRecord(_) | Effect::Callee(_) | Effect::Call(..) | Effect::Pack(None) => false,
+        Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
+        Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
+        | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
+        | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
+        | Effect::Environment { .. } | Effect::Field { .. } | Effect::Allocated(_) | Effect::Element { .. } => true,
+    }
 }
 
 #[cold]
@@ -439,3 +401,5 @@ fn propagate(
     solved
 }
 
+#[cfg(test)]
+mod dependencies;

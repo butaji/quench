@@ -11,7 +11,7 @@ impl Vm {
             let Some(data) = self.heap.object_record(prototype) else {
                 return true;
             };
-            if data.has_side_descriptors() {
+            if data.has_side_descriptors(self.heap.extras_arena()) {
                 return true;
             }
             if let Some(slot) = self.property_shape_slot(data.shape(), key) {
@@ -49,7 +49,7 @@ impl Vm {
             return None;
         }
         let data = self.object_data(object)?;
-        if !data.is_extensible() {
+        if !data.is_extensible(self.heap.extras_arena()) {
             return None;
         }
         let (shape, proto) = (data.shape(), data.proto());
@@ -93,7 +93,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> bool {
-        matches!(self.heap.symbol_data(key), Some(symbol) if symbol.kind != crate::heap::SymbolKind::HostPrivate)
+        matches!(self.heap.symbol_data(key), Some(symbol) if symbol.kind() != crate::heap::SymbolKind::HostPrivate)
             && self.set_plain_symbol_property(object, key, value) == Some(true)
     }
 
@@ -118,7 +118,7 @@ impl Vm {
             }
             return writable;
         }
-        data.is_extensible()
+        data.is_extensible(self.heap.extras_arena())
             && self
                 .create_shape_data_property(object, symbol, value, HOST_PRIVATE_DATA_ATTRIBUTES)
                 .is_ok()
@@ -140,7 +140,7 @@ impl Vm {
         let Some(data) = self.heap.ordinary_object(object) else {
             return false;
         };
-        if !data.is_extensible() {
+        if !data.is_extensible(self.heap.extras_arena()) {
             return false;
         }
         match self.proof.symbol_write.site_step(site, data.shape(), key) {
@@ -197,7 +197,7 @@ impl Vm {
         use super::super::symbol_write_proof::SymbolWriteStep;
         let data = self.heap.ordinary_object(object)?;
         let (after, prototype) = (data.shape(), data.proto());
-        if !data.is_extensible()
+        if !data.is_extensible(self.heap.extras_arena())
             || self.shape_is_dictionary(before)
             || self.shape_is_dictionary(after)
         {
@@ -445,7 +445,7 @@ impl Vm {
         } else if self.symbol_property(receiver, key).is_none()
             && !self
                 .object_data(receiver)
-                .is_some_and(Object::is_extensible)
+                .is_some_and(|object| object.is_extensible(self.heap.extras_arena()))
         {
             return Ok(false);
         }

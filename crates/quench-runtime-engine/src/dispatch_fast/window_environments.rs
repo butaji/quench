@@ -31,11 +31,11 @@ pub(super) unsafe fn window_environment(
         if !made.is_deleted() {
             return made;
         }
-        let slots = window_slots_taken(entries);
+        let slots = window_slots_taken(vm, entries);
         let bindings = window_bindings(vm, code, function, this, bindings);
-        let scope = window_scope_ref(program, bindings);
+        let scope = window_scope_ref(vm, program, bindings);
         let (environment, storage) = vm.allocate_environment(parent, function, slots, scope);
-        link_parent_storage(vm, parent, storage);
+        link_parent_storage(vm, environment, parent);
         write_window_environment(entries, environment, storage);
         environment
     }
@@ -61,34 +61,14 @@ fn window_bindings(
     bindings
 }
 
-/// Links the storage of a new environment to its parent's for its closures' outer captures
-/// (`EnvironmentSlots::link`), as a capture walk would find the parent's.
-///
-/// # Safety
-/// `storage` is the live storage `allocate_environment` made.
-unsafe fn link_parent_storage(
-    vm: &Vm,
-    parent: Value,
-    storage: *const quench_runtime::tier_surface::EnvironmentSlots,
-) {
-    // SAFETY: as the caller guarantees.
-    unsafe {
-        if let Some(quench_runtime::tier_surface::EnvironmentRecord {
-            function: owner,
-            slots: parent_slots,
-            ..
-        }) = vm.heap_reads().environment(parent)
-            && *owner != u32::MAX
-            && *owner != quench_runtime::vm::ROOT_FUNCTION_ID
-            && let Some(parent_storage) = parent_slots.dense_storage()
-            && let Some(own) = (*storage).dense_storage()
-        {
-            quench_runtime::tier_surface::EnvironmentSlots::link(
-                own,
-                parent_storage,
-                vm.heap_reads().collection_epoch(),
-            );
-        }
+/// Links the run of a new environment to its parent's for its closures' outer captures
+/// (`EnvironmentRuns::link`), as a capture walk would find the parent's.
+fn link_parent_storage(vm: &mut Vm, environment: Value, parent: Value) {
+    let linkable = vm.heap_reads().environment(parent).is_some_and(|record| {
+        record.function != u32::MAX && record.function != quench_runtime::vm::ROOT_FUNCTION_ID
+    });
+    if linkable {
+        vm.link_environment_runs(environment, parent);
     }
 }
 
@@ -96,11 +76,7 @@ unsafe fn link_parent_storage(
 ///
 /// # Safety
 /// `entries` starts the entries of a live environment window (`activate_environment_in_lane`).
-unsafe fn write_window_environment(
-    entries: *mut Value,
-    environment: Value,
-    storage: *const quench_runtime::tier_surface::EnvironmentSlots,
-) {
+unsafe fn write_window_environment(entries: *mut Value, environment: Value, storage: *const usize) {
     // SAFETY: as the caller guarantees.
     unsafe {
         entries
@@ -118,17 +94,18 @@ unsafe fn write_window_environment(
 /// # Safety
 /// `entries` starts the entries of a live environment window (`activate_environment_in_lane`).
 pub(super) unsafe fn window_slots_taken(
+    vm: &mut Vm,
     entries: *mut Value,
-) -> quench_runtime::tier_surface::EnvironmentSlots {
+) -> quench_runtime::tier_surface::EnvironmentRun {
     // SAFETY: as the caller guarantees.
     unsafe {
         let captured =
             std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_CAPTURED)));
-        let in_place = &*(std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_SLOTS)))
-            as *const quench_runtime::tier_surface::EnvironmentSlots);
+        let in_place =
+            std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_SLOTS))) as *const usize;
         let locals = entries.add(usize::from(WINDOW_LOCALS));
         let window = EnvironmentWindow {
-            locals: in_place.len() as u16,
+            locals: quench_runtime::tier_surface::EnvironmentRuns::storage_len(in_place) as u16,
             captured,
             rest: false,
             self_binding: None,
@@ -136,8 +113,8 @@ pub(super) unsafe fn window_slots_taken(
             arguments: None,
         };
         // SAFETY: the mask names locals of the window, which hold owned values.
-        let slots = quench_runtime::tier_surface::EnvironmentSlots::from_captured(
-            in_place.len(),
+        let slots = vm.captured_environment_run(
+            quench_runtime::tier_surface::EnvironmentRuns::storage_len(in_place),
             window.captured,
             locals,
         );
@@ -171,21 +148,20 @@ unsafe fn delete_captured_locals(locals: *mut Value, mut remaining: u64) {
 /// The scope of a window's environment: its program's alone, which needs no allocation, or
 /// holding the dynamic `bindings` it takes over.
 pub(super) fn window_scope_ref(
+    vm: &mut Vm,
     program: ProgramId,
     bindings: Vec<(quench_runtime::bytecode::Atom, Value)>,
 ) -> quench_runtime::tier_surface::EnvironmentScopeRef {
     if bindings.is_empty() {
         return quench_runtime::tier_surface::EnvironmentScopeRef::of_program(program.raw());
     }
-    quench_runtime::tier_surface::EnvironmentScopeRef::new(
-        quench_runtime::tier_surface::EnvironmentScope {
-            program: Some(program.raw()),
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: bindings.into(),
-            with_objects: Box::default(),
-        },
-    )
+    vm.intern_environment_scope(quench_runtime::tier_surface::EnvironmentScope {
+        program: Some(program.raw()),
+        root_eval_scope: false,
+        binding_site_pc: None,
+        dynamic_bindings: bindings.into(),
+        with_objects: Box::default(),
+    })
 }
 
 /// The body of [[Construct]] for a constructor that only stores its parameters into fields
@@ -257,7 +233,7 @@ pub(super) fn planned_receiver_in_lane(
             kind: ConstructPlanKind::Forwarding,
             ..EMPTY_CONSTRUCT_PLAN
         }
-        .finish();
+        .finish(vm);
         vm.lane_stack.construct_plans.install(index, plan);
         watch_construct_plan(vm, index, &[callee, prototype]);
     }

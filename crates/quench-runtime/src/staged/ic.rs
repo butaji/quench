@@ -13,7 +13,10 @@ use super::region::Region;
 pub use super::ic_read::*;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
+use super::string_layout::StringBases;
 
+// The concrete wrappers bind live VM property tables. Stencils project the operations below.
+#[cfg(not(stencil_build))]
 #[path = "ic/concrete.rs"]
 mod concrete;
 #[path = "ic/ops.rs"]
@@ -21,13 +24,12 @@ mod ops;
 
 use ops::run_op;
 
-#[cfg(test)]
+#[cfg(all(test, not(stencil_build)))]
 pub(crate) use concrete::concrete_site_read;
 #[cfg(not(stencil_build))]
-pub use concrete::concrete_site_store;
 pub use concrete::{
     concrete_global_field_hit, concrete_hinted_own_field_hit, concrete_own_field_hit,
-    concrete_site_own_chain, concrete_site_own_read,
+    concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
 };
 
 /// One step of a proved property read, over the record the read has reached.
@@ -61,8 +63,8 @@ pub enum IcOp<'a> {
     /// at `records` (`elements::array_length`); any other receiver or form misses.
     ArrayLength { records: u64 },
     /// A flat string's `length` from the receiver's word, its record among the string records
-    /// at `records` (`string_length::string_length`); any other receiver or form misses.
-    StringLength { records: u64 },
+    /// in `strings` (`string_length::string_length`); any other receiver or form misses.
+    StringLength { strings: StringBases<u64> },
     /// The read moves to the record's prototype, an object record, else misses.
     Prototype,
     /// The value at `slot` of the record, whose guarded shapes keep at least `storage_len`

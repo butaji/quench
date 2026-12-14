@@ -151,6 +151,7 @@ fn shape_field_load(shape: u32) -> Option<NativeFieldLoad> {
     )?;
     Some(NativeFieldLoad {
         specialization,
+        cache: 0,
         holder: None,
         slot: 0,
         storage_len: 1,

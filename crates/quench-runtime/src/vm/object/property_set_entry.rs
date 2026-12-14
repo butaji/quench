@@ -1,5 +1,6 @@
 //! Named property set entry points: program-driven [[Set]], accessors, proxies and field records.
 
+use super::field_cache_steps::retire_field_step;
 use super::*;
 
 impl Vm {
@@ -127,6 +128,12 @@ impl Vm {
         }
     }
     pub(in crate::vm) fn record_field_cache(&mut self, site: usize, cache: FieldCache) {
+        let before = self.field_get_rung(site);
+        self.write_field_cache(site, cache);
+        retire_field_step(site, before, self.field_get_rung(site));
+    }
+
+    fn write_field_cache(&mut self, site: usize, cache: FieldCache) {
         if !self.field_cache_records(site) {
             return;
         }

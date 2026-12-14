@@ -2347,7 +2347,6 @@ dependencies = [
  "quench-alloc",
  "quench-bjit",
  "quench-intl",
- "quench-layers",
  "quench-macros",
  "quench-regexp",
  "quench-rows",

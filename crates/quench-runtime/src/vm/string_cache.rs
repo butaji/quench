@@ -161,7 +161,7 @@ impl Vm {
         let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) else {
             return None;
         };
-        let text = left.concat(right);
+        let text = left.concat(&right);
         Some(self.heap.alloc_string(text))
     }
 
@@ -215,7 +215,7 @@ impl Vm {
 
     /// `StringConcat` of two or three parts, at most one a Number and the rest flat ASCII
     /// strings, whose text will not fit inline: a string of parts, which writes its text out
-    /// when it is first read (`Heap::written_out_string`) and costs a record until then. `None`
+    /// when it is first read (`Heap::record_units`) and costs a record until then. `None`
     /// for any other parts. It is a small string (`Heap::alloc_small_string`), in a smaller
     /// record, while that space has room.
     #[inline(always)]

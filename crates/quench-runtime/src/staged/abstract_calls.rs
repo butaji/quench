@@ -46,10 +46,15 @@ pub(super) fn realize(
         Some(register) => stage.listed(frame.slot(register)),
         None => passed(stage, calls, set, (caller, frame), &site),
     };
+    if let Some((effect, record)) = call.view(stage, set, &site, array, &passed) {
+        frame.write(stage, site.result, record.value, record.ty);
+        return effect;
+    }
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
         frame.host_call(stage, set, source, call.callee, &site, &passed.listed)
+            .or_else(|| stage.math_result(frame, call.callee, &site, &passed.listed, set.function(source).0))
             .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
     }).flatten();
     let (effect, result) = parsed.unwrap_or_else(|| {
@@ -60,30 +65,7 @@ pub(super) fn realize(
         (effect, invoke((stage, calls), set, call, passed))
     });
     frame.write(stage, site.result, result.value, result.ty);
-    constructed_effect(stage, &site, array, effect, result)
-}
-
-fn constructed_effect(
-    stage: &Abstract,
-    site: &Invocation,
-    array: Option<Register>,
-    effect: Effect,
-    result: Slot,
-) -> Effect {
-    if site.receiver == super::Receiver::Allocated && !site.forwards && array.is_none()
-        && site.arguments.count() == 0 && stage.dates(result)
-        && matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Time))
-    {
-        return Effect::TimeRecord(result);
-    }
-    // An array a construction makes with a dense length is one fresh site, its elements held at it.
-    if matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Elements))
-        && let &[made] = stage.sites(result.value)
-        && stage.dense_at(made).is_some()
-    {
-        return Effect::Allocated(made);
-    }
-    effect
+    site::constructed_effect(stage, &site, array, effect, result)
 }
 
 /// The call `call` on `passed`: a realm native's by its row's effect, else the closures its
@@ -302,6 +284,12 @@ fn native_effect(
 /// not see (`Abstract::release`), and it returns any word.
 #[cold]
 fn released(stage: &mut Abstract, call: &Call, passed: &Passed) -> Slot {
+    // Unseen code can replace %ArrayIteratorPrototype%.next without
+    // receiving a reference to any of the arrays whose iteration it changes.
+    if !stage.objects.unknown_array_iteration {
+        stage.objects.unknown_array_iteration = true;
+        stage.changed(super::abstract_program::Location::ArrayIteration);
+    }
     stage.release([call.callee].into_iter().chain(call.this).chain(passed.values()));
     Slot::ANY
 }

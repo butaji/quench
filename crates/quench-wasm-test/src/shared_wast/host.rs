@@ -60,17 +60,17 @@ pub const EXECUTION_MODE_VARIABLE: &str = "QUENCH_EXECUTION_MODE";
 /// The execution mode `name` selects, as `execution_mode_name` spells it: `no-jit`, a JIT tier alone
 /// (`b-jit`, `u-jit`, `q-jit`), `jit` (every tier) or `aot`; the tier choice becomes the process's.
 pub fn mode_named(name: &str) -> Option<quench_runtime::ExecutionMode> {
-    use quench_runtime::JitMode;
+    use quench_runtime::{DepthCap, jit_mode};
     if name == "aot" {
         return Some(quench_runtime::ExecutionMode::NativeOnly);
     }
-    let jit = JitMode::FLAGGED
+    let jit = jit_mode::FLAGGED
         .iter()
         .map(|(mode, _)| *mode)
-        .chain([JitMode::default()])
-        .find(|mode| mode.name() == name)?;
-    jit.set_process_mode();
-    Some(jit.execution_mode())
+        .chain([DepthCap::default()])
+        .find(|mode| jit_mode::name(*mode) == name)?;
+    jit_mode::set_process(jit);
+    Some(jit_mode::execution_mode(jit))
 }
 
 /// The host resources every wast module may import (the `spectest` module): both memory kinds, tables and globals.

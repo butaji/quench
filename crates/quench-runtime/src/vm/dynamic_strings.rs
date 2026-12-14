@@ -24,7 +24,7 @@ impl Vm {
             && self
                 .heap
                 .string(value)
-                .is_some_and(|candidate| candidate == &text)
+                .is_some_and(|candidate| candidate == text)
         {
             return value;
         }

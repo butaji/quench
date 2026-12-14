@@ -12,10 +12,6 @@ pub(crate) const MAX_PREFIX_WORDS: usize = 2;
 /// The header's top bit: a mark its owner may set on a non-empty slice (`ThinBoxSlice::mark`)
 /// to tell two layouts of its elements apart; the length is the rest of the header.
 pub(crate) use crate::staged::encodings::MARK_BIT;
-/// The mark bit and where a word-sized element run starts, for code that reads a slice header
-/// natively (`heap::NATIVE_ENVIRONMENT_LAYOUT`); `lay_out_in_place` asserts the offset.
-pub(crate) const NATIVE_MARK_BIT: u64 = MARK_BIT as u64;
-pub(crate) const NATIVE_WORD_ELEMENTS_OFFSET: usize = size_of::<usize>();
 
 /// `P` words precede the header in a slice's allocation, zero when it is made, for its owner's
 /// own use (`prefix`); the header and elements sit where an unprefixed slice's do relative to
@@ -50,25 +46,6 @@ impl<T> Drop for PartialSlice<T> {
 }
 
 impl<T, const P: usize> ThinBoxSlice<T, P> {
-    /// The allocation's header, stable while this storage remains live and unchanged.
-    #[inline]
-    pub(crate) fn storage(&self) -> NonNull<usize> {
-        self.header
-    }
-
-    /// Reconstructs a non-owning descriptor without duplicating the storage layout.
-    ///
-    /// # Safety
-    /// `header` came from `storage` and its allocation (or shared empty header) remains
-    /// live for every use of the returned descriptor. Do not replace/drop its inner
-    /// owner or change its header. Element borrows must obey the usual aliasing rules.
-    #[inline(always)]
-    pub(crate) unsafe fn borrow_storage(header: NonNull<usize>) -> std::mem::ManuallyDrop<Self> {
-        std::mem::ManuallyDrop::new(Self {
-            header,
-            marker: std::marker::PhantomData,
-        })
-    }
 
     fn layout(len: usize) -> (Layout, usize) {
         Self::try_layout(len).expect("slice layout overflow")
@@ -115,13 +92,6 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
             .wrapping_sub(Self::PREFIX_BYTES)
     }
 
-    /// The prefix words before the header at `header`, of a slice of this type with any
-    /// length; an empty slice's are the shared empty header's zeros.
-    #[inline(always)]
-    pub(crate) fn prefix(header: NonNull<usize>) -> *mut usize {
-        header.as_ptr().wrapping_sub(P)
-    }
-
     fn empty() -> Self {
         Self {
             header: NonNull::from(&EMPTY_HEADER[MAX_PREFIX_WORDS]),
@@ -150,24 +120,6 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
                 .add(Self::ELEMENTS_OFFSET)
                 .cast::<T>()
         }
-    }
-
-    /// Where the elements start and how many there are, for a reader that tests its index
-    /// against the length before it loads: the address is past the header even when the
-    /// slice is empty, so it is dereferenceable only below the length.
-    #[inline(always)]
-    pub(crate) fn run(&self) -> (*const T, usize) {
-        // SAFETY: an offset within the header's allocation, or one past the static empty header.
-        (
-            unsafe {
-                self.header
-                    .as_ptr()
-                    .cast::<u8>()
-                    .add(Self::ELEMENTS_OFFSET)
-                    .cast::<T>()
-            },
-            self.len(),
-        )
     }
 
     #[inline(always)]
@@ -211,10 +163,6 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
         // SAFETY: a non-empty slice owns its allocation, header included.
         unsafe { *self.header.as_ptr() |= MARK_BIT };
     }
-
-    /// Words a slice laid out in place (`lay_out_in_place`) takes before its elements: the
-    /// slice itself, then its header.
-    pub(crate) const IN_PLACE_WORDS: usize = 2;
 
     /// A slice of `len` elements made in place by `element(index)`, or `None` when one is
     /// missing, which drops those made before it, or when no room is left for them.
@@ -370,32 +318,6 @@ impl<const P: usize> ThinBoxSlice<u8, P> {
 }
 
 impl<T: Copy, const P: usize> ThinBoxSlice<T, P> {
-    /// A slice of `len` copies of `value`, written by one fill of its one allocation.
-    pub(crate) fn filled(len: usize, value: T) -> Self {
-        if len == 0 {
-            return Self::empty();
-        }
-        let (layout, offset) = Self::layout(len);
-        // SAFETY: the layout is non-zero sized, as it always holds the header.
-        let raw = unsafe { alloc(layout) };
-        if raw.is_null() {
-            handle_alloc_error(layout)
-        }
-        // SAFETY: a new allocation of this layout.
-        let header = unsafe { NonNull::new_unchecked(Self::header_in(raw)) };
-        // SAFETY: the allocation fits the header and `len` elements from `offset`.
-        unsafe {
-            header.as_ptr().write(len);
-            let elements = raw.add(offset).cast::<T>();
-            for index in 0..len {
-                elements.add(index).write(value);
-            }
-        }
-        Self {
-            header,
-            marker: std::marker::PhantomData,
-        }
-    }
 
     /// A slice of copies of `values`, made with one allocation and one copy.
     pub(crate) fn from_slice(values: &[T]) -> Self {

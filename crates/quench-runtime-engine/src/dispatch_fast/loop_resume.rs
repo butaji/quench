@@ -3,6 +3,7 @@
 //! interpreter: the leave's frame slots are canonical, so the region's resume stub loads the
 //! pinned registers live there, and its guards decline to the interpreter at the same PC.
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::Target;
 
 /// The innermost loop site of `own` holding `pc` whose published code can re-enter at it, with
 /// its region.
@@ -32,41 +33,81 @@ fn resumable_site<'a>(
     innermost.map(|(_, site, region)| (site, region))
 }
 
-/// Runs the loop's published code from `pc` on the activation's registers `r`, and where the
-/// lane continues after it; `None` where no code re-enters there or its entry record cannot be
-/// built, and the caller resumes the interpreter at `pc`.
-pub(crate) fn resume_loop(
+/// The accumulator register a record at `pc` of `own` reads, if any.
+pub(crate) fn accumulator_at(own: &LaneView, pc: usize) -> Option<u16> {
+    own.accumulator_registers
+        .get(pc)
+        .copied()
+        .filter(|&register| register != NO_ACCUMULATOR)
+}
+
+/// A loop residual a leave enters: its site and region, the code published for the facts before
+/// entry (`loop_ready_in_lane`), and the entry its checks built over the live registers, so entering
+/// it cannot decline.
+pub(crate) struct Entered<'a> {
+    site: &'a LoopSite,
+    region: std::rc::Rc<crate::compiled::LoopRegion>,
+    code: std::rc::Rc<crate::compiled::CompiledOsrRegion>,
+    entry: crate::compiled::LoopEntry,
+}
+
+/// The target of a leave at `pc` of `own`'s function on registers `r`: the published code of the
+/// innermost loop whose region re-enters at `pc` (`resumable_site`), when that code reads no
+/// accumulator at `pc`, its entry checks pass over `r` and its tier holds code for the entry's views
+/// (`loop_ready_in_lane`); else the interpreter (`Target::Unspecialized`, `spec(p, ∅)`). A residual
+/// named here is valid for these facts, so entering it runs its code.
+pub(crate) fn target<'a>(
     cx: *mut LaneContext,
     r: Registers,
-    own: &LaneView,
-    pc: usize,
-) -> Option<LaneBodyLeft> {
-    let memo = unsafe { vm(cx) }.specializations();
-    let found = resumable_site(own, &memo.borrow(), pc as u32);
-    let (site, owned) = found?;
-    let region = &*owned;
+    own: &'a LaneView,
+    memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
+    pc: u32,
+) -> Target<Entered<'a>> {
+    let Some((site, region)) = resumable_site(own, &memo.borrow(), pc) else {
+        return Target::Unspecialized;
+    };
+    if accumulator_at(own, pc as usize).is_some() {
+        return Target::Unspecialized;
+    }
     let mut entry = crate::compiled::LoopEntry::new();
-    let views = loop_entry_checked_in_lane(cx, r, region, &mut entry).ok()?;
-    let continuation = loop_run_in_lane(cx, r, site, region, &mut entry, views, pc as u32);
+    let Ok(views) = loop_entry_checked_in_lane(cx, r, &region, &mut entry) else {
+        return Target::Unspecialized;
+    };
+    match loop_ready_in_lane(cx, r, site, &region, views) {
+        Ok(code) => Target::Residual(Entered { site, region, code, entry }),
+        Err(continuation) => {
+            if matches!(continuation, LoopContinuation::Jump) {
+                site.note_decline();
+            }
+            Target::Unspecialized
+        }
+    }
+}
+
+/// Runs the entered loop's published code from `pc` on the activation's registers `r`, and where
+/// the lane continues after it.
+pub(crate) fn resume_residual(
+    cx: *mut LaneContext,
+    r: Registers,
+    entered: Entered<'_>,
+    pc: u32,
+) -> LaneBodyLeft {
+    let Entered { site, region, code, mut entry } = entered;
+    let run = loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, pc);
+    let continuation = loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run);
     count_continuation(cx, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
     }
-    Some(continuation_left(
-        cx,
-        r,
-        (site, region),
-        pc as u32,
-        continuation,
-    ))
+    continuation_left(cx, r, &region, pc, continuation)
 }
 
-/// The body's leave for the continuation `continuation` of the loop `(site, region)`, whose
-/// backward jump at `pc` (`resume_loop`).
+/// The body's leave for the continuation `continuation` of the loop `region`, whose
+/// backward jump at `pc` (`resume_residual`).
 fn continuation_left(
     cx: *mut LaneContext,
     r: Registers,
-    (site, region): (&LoopSite, &crate::compiled::LoopRegion),
+    region: &crate::compiled::LoopRegion,
     pc: u32,
     continuation: LoopContinuation,
 ) -> LaneBodyLeft {
@@ -74,12 +115,9 @@ fn continuation_left(
     let at = |pc: u32| unsafe { (*cx).base.add(pc as usize) };
     let script = |next| LaneBodyLeft::Resume(r, next, Carried::script(cx));
     match continuation {
+        // A run whose entry guards missed continues in the interpreter at `pc` (`loop_entry_missed_in_lane`).
         LoopContinuation::Jump | LoopContinuation::Compiling => script(at(pc)),
-        LoopContinuation::Resume(next) => script(at(next)),
-        LoopContinuation::Exit(next) => {
-            count_arithmetic_leave(cx, site, next, region.header..=region.backedge);
-            script(at(next))
-        }
+        LoopContinuation::Resume(next) | LoopContinuation::Exit(next) => script(at(next)),
         // The backward jump's own record polls the interrupt.
         LoopContinuation::Safepoint => script(at(region.backedge)),
         LoopContinuation::Completed(next, value) => LaneBodyLeft::Completed(at(next), value),

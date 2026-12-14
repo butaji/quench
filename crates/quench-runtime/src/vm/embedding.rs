@@ -23,10 +23,7 @@ impl Vm {
     pub(crate) fn create_embedding_array(&mut self, values: &[RootId]) -> Result<Value, JsError> {
         self.embedding_program()?;
         let elements = self.embedding_arguments(values)?;
-        Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-            Self::empty_object(self.proto.array),
-            elements,
-        )))
+        Ok(self.heap.alloc_array_of(self.proto.array, &elements))
     }
 
     pub(crate) fn create_embedding_exception(
@@ -54,7 +51,7 @@ impl Vm {
 
     pub(crate) fn embedding_external_address(&self, root: RootId) -> Option<usize> {
         let value = self.root_value(root)?;
-        self.heap.object(value)?.external_address()
+        self.heap.object_external_address(value)
     }
 
     pub(crate) fn create_embedding_object(&mut self) -> Result<Value, JsError> {
@@ -67,12 +64,11 @@ impl Vm {
 
     pub(crate) fn embedding_symbol(&mut self, description: Option<String>) -> Value {
         self.heap
-            .alloc_symbol(crate::heap::SymbolData::public(description))
+            .alloc_symbol(description)
     }
 
     pub(crate) fn embedding_private_symbol(&mut self, description: Option<String>) -> Value {
-        self.heap
-            .alloc_symbol(crate::heap::SymbolData::host_private(description))
+        self.heap.alloc_host_private_symbol(description)
     }
 
     /// The ordinary object `{ [names[0]]: values[0], ... }` of the realm's `Object.prototype`
@@ -98,9 +94,9 @@ impl Vm {
         };
         Ok(self
             .heap
-            .alloc_object(crate::heap::Object::with_property_storage(
+            .alloc_object_with_storage(
                 prototype, storage, inline,
-            )))
+            ))
     }
 
     /// The shape adding `names` in order to an empty ordinary object reaches, memoized by

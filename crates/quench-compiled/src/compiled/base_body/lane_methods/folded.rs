@@ -1,6 +1,7 @@
 //! The folded base body of a lane method: the region and facts a body's code folds, and the body built over them.
 
 use super::*;
+use crate::compiled::base_region::sites::distinct;
 use quench_runtime::staged::add_plan::{AddSite, Transition};
 
 /// What a folded base body is built from: its region and callees, the facts its code folds and the observations its entry made.
@@ -61,7 +62,6 @@ impl Vm {
         program: &ResidualProgram,
         inputs: &FoldedInputs,
         (function, registers): (u32, u16),
-        generic: &[LaneExit],
     ) -> Result<Body, crate::compiled::Refusal> {
         let folds = inputs.folds;
         let reads = |site: u16| self.native_field_read_descriptors(site);
@@ -91,7 +91,7 @@ impl Vm {
             },
             shapes: &[],
         };
-        self.build_known_body((function, registers), known, inputs, generic)
+        self.build_known_body((function, registers), known, inputs)
     }
 
     /// The constructor the `instanceof` at `pc` names, with the fact the VM holds of it (`held_instanceof_fact`), where it has one.
@@ -128,43 +128,58 @@ impl Vm {
             .unwrap_or_default()
     }
 
-    /// The base body of `function` built over its `known` facts, with the entry's observations and the places a
-    /// predecessor left at (`generic`) for its widened rows.
+    /// The base body of `function` built over its `known` facts, with the entry's observations. Its widened rows
+    /// are the site feedback that declines (`kinds`), as a loop's are: no leave list is read.
     fn build_known_body(
         &self,
         (function, registers): (u32, u16),
         known: Known<'_>,
         inputs: &FoldedInputs,
-        generic: &[LaneExit],
     ) -> Result<Body, crate::compiled::Refusal> {
-        let speculated = widened(generic);
         let typed = self.typed_element_kinds(function, &inputs.region);
         // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
         // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
-        let region = &inputs.region;
+        let pcs = inputs.region.header as usize..=inputs.region.backedge as usize;
         let specializations = crate::compiled::lane_interface::region_operand_specializations(self,
             self.active.program,
             function,
-            region.header as usize..=region.backedge as usize,
+            pcs.clone(),
         );
         let spec = BodySpec {
             function,
             registers,
             known,
             realm: Some(self.realm_proof()),
-            widened: &speculated,
+            widened: &[],
             seen: &inputs.seen,
             kinds: &specializations,
             typed: &typed,
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
-        unsafe {
+        let body = unsafe {
             build_body(
                 &inputs.region,
                 &spec,
                 &inputs.callees,
                 crate::compiled::process_lane_helpers(),
             )
-        }
+        };
+        body.map(|body| Body { sites: self.plan_sites(function, pcs, &body.sites), ..body })
+    }
+
+    /// The feedback owners a body subscribes to (`Body::sites`): those of the PCs its plan read, and those of its
+    /// inlined callees' sites (`inlined`), a site whose owner gains a bit retiring the body.
+    fn plan_sites(
+        &self,
+        function: u32,
+        pcs: std::ops::RangeInclusive<usize>,
+        inlined: &[u32],
+    ) -> Box<[u32]> {
+        distinct(
+            self.site_owners(function, pcs)
+                .iter()
+                .copied()
+                .chain(inlined.iter().copied()),
+        )
     }
 }

@@ -1,5 +1,5 @@
 //! The abstract object store. Reads, escape and representation proofs
-//! follow the same cells. A growing cell wakes the site's readers.
+//! follow the same cells. A growing cell wakes its readers.
 use super::*;
 use crate::staged::program_set::{ProgramSet, TextId};
 
@@ -94,8 +94,8 @@ impl Abstract {
         let sites = self.sites(base.value).to_vec();
         for site in sites {
             if !initial
-                && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. })
-                    || matches!(self.sites[site as usize].0, Position::Rest(_)))
+                && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. } | Allocation::ConstArray { .. } | Allocation::Array { .. })
+                    || matches!(self.sites[site as usize].0, Position::Rest(_) | Position::Intrinsic(Holder::ArrayPrototype)))
                 && self.objects.modified.insert_growing(site as usize)
             {
                 self.changed(Location::Object(site));
@@ -141,6 +141,6 @@ impl Abstract {
             new = new.widened(old);
         }
         self.objects.cells.insert(key, new);
-        self.changed(Location::Object(key.0));
+        self.changed_field(key.0, key.1);
     }
 }

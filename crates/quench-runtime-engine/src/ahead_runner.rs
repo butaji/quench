@@ -34,6 +34,8 @@ pub(crate) fn view_in_lane<'a>(
     live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     sites: &[FieldSite],
     image: bool,
+    placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
         function,
@@ -44,9 +46,11 @@ pub(crate) fn view_in_lane<'a>(
         live,
         sites,
         crate::compiled::admission::record_plan(vm, kind),
-        vm.programs.reports_on_drop(),
+        vm.programs.js_jit_diagnostics_enabled(),
         vm.execution.proper_tail_calls,
         vm.programs.tiers(),
+        placement,
+        publish,
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution.interprets() {
@@ -69,6 +73,8 @@ pub(crate) fn view_in_lane<'a>(
     _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     _sites: &[FieldSite],
     _image: bool,
+    _placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    _publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     ahead_lane_view(code, constants, vm.programs.tiers())
 }
@@ -104,10 +110,10 @@ fn ahead_lane_view(
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers: vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice(),
         plain_backward_jump_sites: 0,
-        osr_rejections: None,
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
+        allocations: Box::new([]),
         speculative_registers: Box::new([]),
     }
 }
@@ -159,7 +165,9 @@ fn body_records(function: &Function, constants: &[Value]) -> Box<[RecordDraft]> 
 impl Vm {
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn run_ahead_frame(
+    /// # Safety
+    /// The caller holds the entry's view live for this entire frame.
+    pub(crate) unsafe fn run_ahead_frame(
         &mut self,
         code: &ResidualProgram,
         program: ProgramId,
@@ -170,13 +178,11 @@ impl Vm {
         executing: &mut ExecutingProgram,
         inline_calls: bool,
     ) -> usize {
-        // Only the first instruction has an entry (`ahead_lane_view`).
         if pc != 0 {
             return pc;
         }
         // SAFETY: the cursor's view outlives the run.
         let view = unsafe { &*view };
-        let registers = Registers(self.frames[*frame].registers.as_mut_ptr());
         let function = self.frames[*frame].function;
         let entered = self.enter_lane_floor(code, program);
         let start = frame_start(
@@ -190,30 +196,22 @@ impl Vm {
             inline_calls,
             entered.cell,
         );
+        let conditions = start.conditions;
         let mut context = self.context_for_start(start);
-        let ip = self.drive_lane(&mut context, entered, |cx| {
-            enter_first_body(cx, view, registers, function, pc)
+        let ip = self.drive_lane(&mut context, entered, conditions, |cx| {
+            enter_first_body(cx, view, function)
         });
         *frame = context.frame();
         unsafe { ip.offset_from(context.base) as usize }
     }
 }
 
-/// The record a frame's lane run starts at: its image body's entry, memory bound to the frame,
-/// or the view's record at `pc` when the body has no image.
+/// Bind the entry frame's memory and fall back to its first record if no image exists.
 #[cfg(not(feature = "lane"))]
-fn enter_first_body(
-    cx: *mut LaneContext,
-    view: &LaneView,
-    registers: Registers,
-    function: u32,
-    pc: usize,
-) -> Ip {
-    // SAFETY: `cx` is the only access path to the context during the run; `view` has one
-    // record per instruction, so its first is this PC's.
-    unsafe { (*cx).memory = crate::dispatch_fast::frame_memory_view(cx, view, registers) };
-    crate::dispatch_fast::body_calls::enter_frame_body(cx, function)
-        .unwrap_or(unsafe { view.records().add(pc) })
+fn enter_first_body(cx: *mut LaneContext, view: &LaneView, function: u32) -> Ip {
+    // SAFETY: the driver provides exclusive access to the initialized context for this entry.
+    unsafe { (*cx).memory = crate::dispatch_fast::frame_memory_view(cx, view, (*cx).registers) };
+    crate::dispatch_fast::body_calls::enter_frame_body(cx, function).unwrap_or(view.records())
 }
 
 /// The frame's lane start (`run_ahead_frame`): its registers, receiver, view and floor.
@@ -240,9 +238,11 @@ fn frame_start<'a>(
         pending,
         executing,
         inline_calls,
-        script_calls: inline_calls
-            && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-            && frame + 1 == vm.frames.len(),
+        conditions: Admission::script_host_condition(
+            inline_calls
+                && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
+                && frame + 1 == vm.frames.len(),
+        ),
         script_constructs: code
             .function_get(vm.frames[frame].function as usize)
             .is_some_and(|function| {

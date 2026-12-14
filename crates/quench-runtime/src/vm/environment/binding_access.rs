@@ -1,5 +1,6 @@
 //! Vm environment: binding access.
 
+use crate::heap::EnvironmentRead;
 use super::*;
 use crate::bytecode::RootSlotRule;
 use super::super::program_store::RootBindingHint;
@@ -18,14 +19,14 @@ impl Vm {
             scope,
         }) = self.heap.environment(env)
         {
-            let program = &scope.program();
+            let program = &self.heap.scope_view(*scope).program();
             if *function != u32::MAX
                 && let Some(environment_program) = program.and_then(|program| {
                     self.programs
                         .get(super::super::program_store::ProgramId::from_raw(program))
                 })
                 && let Some(slot) = self.own_binding_slot(&environment_program, *function, atom)
-                && slot < slots.len()
+                && slot < self.heap.environment_runs.len(*slots)
             {
                 return Some((env, slot));
             }
@@ -103,7 +104,9 @@ impl Vm {
         if *function != super::super::ROOT_FUNCTION_ID {
             return None;
         }
-        let owner_id = scope
+        let owner_id = self
+            .heap
+            .scope_view(*scope)
             .program()
             .map_or(self.active.program, super::super::ProgramId::from_raw);
         match self.programs.root_binding_hint(owner_id, slot) {
@@ -173,6 +176,7 @@ impl Vm {
             return false;
         };
         debug_assert_eq!(program, self.active.program);
+        let scope = self.heap.scope_view(*scope);
         if !environment_admits_direct_store(p, program, *function, scope, slot)
             && !root_binding_store(&self.programs, program, *function, scope, slot)
         {
@@ -202,6 +206,7 @@ impl Vm {
         else {
             return false;
         };
+        let scope = self.heap.scope_view(*scope);
         environment_admits_every_direct_store(p, &self.programs, program, *function, scope)
     }
 }

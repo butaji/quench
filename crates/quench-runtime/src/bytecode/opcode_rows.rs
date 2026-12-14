@@ -21,6 +21,7 @@ representative! {
     CALL_SPREAD => CallSpread,
     DELETE_ROW => Delete,
     FORWARDED_CALL => CallForwardingArguments,
+    OBJECT_ROW => MakeObject,
     OBJECT_PAIR => MakeObject2,
     OBJECT_LITERAL_ROW => MakeObjectLiteral,
     SUPER_CONST_ARRAY_OBJECT => SuperConstArrayObject2,
@@ -130,6 +131,12 @@ opcodes!($;
     Call => CALL_EFFECT.union(Effects::MAY_ALLOC); layout CallWindowWithEvalFlags; flow Call; class Call; staged Call; traits WASM_LOWERED UNIT_REWRITTEN INLINABLE FRAME_RETURNABLE CALL_LINK PLAIN_CALL CALL_INVOKE ORDINARY_CALL CALLS_POSITIONAL MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Register),
     CallArray => CALL_EFFECT.union(Effects::MAY_ALLOC); layout SingleArgumentCallWindowWithEvalFlags; flow Call; class CallArray; staged Names; traits CALL_LINK ORDINARY_CALL MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Register),
     CallSpread => CALL_EFFECT.union(Effects::MAY_ALLOC); layout SingleArgumentCallWindowWithEvalFlags; flow Call; class CallSpread; staged Names; traits CALL_LINK SPREAD_CALL MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Register),
+    // `a` = the iterator's `next` in register A (state at A+1, control at A+2); `b` results are
+    // written to registers A+4 onward, missing ones nil. Multi-result return of the call machinery.
+    IteratorCall => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; flow Call; class IteratorCall; staged Names; traits MAKES_CALL, @ Register, @ fields(Register, ElementCount, Unused),
+    // Calls `__close(value, err)` for the registers of the window `c` from `b` (`c` registers), in reverse
+    // order, with `err` in register `a` (nil on normal scope exit). Replaces one close call per slot.
+    CloseScope => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class CloseScope; staged Names; step Body; traits MAKES_CALL, @ Register, @ fields(Register, RegisterWindowBase, RegisterCount),
     CallKnown => CALL_EFFECT.union(Effects::MAY_ALLOC); layout CallWindow; flow Call; class CallKnown; staged Call; traits WASM_LOWERED CALL_LINK, @ Returnable, @ fields(ResultRegister, FunctionIndex, Unused),
     CallMethod => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning MethodSiteIndex; flow Call; class CallMethod; staged Call; traits CALL_LINK MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Unused),
     CallThisMethod => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning MethodSiteIndex; flow Call; staged Call; traits THIS_RECEIVER CALL_LINK, @ Returnable, @ fields(ResultRegister, Unused, Unused),
@@ -377,6 +384,14 @@ opcodes!($;
     // Their staged rows are `Operation::Prologue` and `Operation::BodyEntry` (`staged::prologue`).
     TierPrologue => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class TierPrologue; staged Lane; traits LANE_RECORD, @ Register, @ fields(Unused, Unused, Unused),
     BodyEntry => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class BodyEntry; staged Lane; traits LANE_RECORD, @ Register, @ fields(Unused, Unused, Unused),
+    // A counted numeric `for` loop (`staged::counted_loop`): `CountedLoopPrep` (`a` the window base, `imm` the skip target)
+    // prepares the window `a..a+5` (ctrl, lim, step, rem, mode) and jumps past the loop where it runs no iteration;
+    // `CountedLoopStep` (`a` the visible control register, `b` the window base, `imm` the loop head) advances the
+    // counter at the end of the body and jumps back to the head where the loop continues. Both leave at the VM's
+    // exact path where a window operand is no Number or the step is zero. `CountedLoopPrep`'s C flag marks a loop whose
+    // bounds the front end proved small integers (`static_range`): its prepare skips the operand check.
+    CountedLoopPrep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(LoopWindowBase, Unused, BooleanFlag),
+    CountedLoopStep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(WriteRegister, LoopWindowBase, Unused),
 );
 
 const _: () = {

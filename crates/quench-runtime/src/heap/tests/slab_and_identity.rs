@@ -1,7 +1,7 @@
 //! Heap and collector tests: slab and identity.
 
-use crate::heap::mutation::Integrity;
 use super::*;
+use crate::heap::mutation::Integrity;
 
 #[test]
 fn forged_heap_indices_are_rejected_at_the_access_boundary() {
@@ -65,9 +65,9 @@ fn slab_local_free_bitmap_reuses_slots_across_slab_boundaries() {
 fn object_integrity_metadata_survives_collection() {
     let mut heap = Heap::new();
     let object = heap.alloc_object(plain_object());
-    if let Some(data) = heap.object_record_mut(object) {
-        data.mutation().set_integrity(Integrity::Extensible(false));
-        data.mutation().set_integrity(Integrity::Frozen(true));
+    if let Some(mut data) = heap.object_mutation(object) {
+        data.set_integrity(Integrity::Extensible(false));
+        data.set_integrity(Integrity::Frozen(true));
     }
     let garbage = (0..512)
         .map(|_| heap.alloc(Cell::Error("garbage".into())))
@@ -75,7 +75,9 @@ fn object_integrity_metadata_survives_collection() {
     heap.collect([object]);
     assert!(
         heap.object_record(object)
-            .is_some_and(|data| !data.is_extensible() && data.is_frozen())
+            .is_some_and(|data| {
+                !data.is_extensible(&heap.extras_arena) && data.is_frozen(&heap.extras_arena)
+            })
     );
     assert!(garbage.iter().all(|value| !heap.is_live(*value)));
 }

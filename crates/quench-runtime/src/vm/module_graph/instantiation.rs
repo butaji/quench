@@ -83,20 +83,16 @@ impl Vm {
     /// The module environment: its slots, the lexical ones starting uninitialized, is allocated
     /// once and recorded for the program.
     fn alloc_module_environment(&mut self, program: ProgramId, slots: Vec<Value>) -> Value {
+        let scope = self.heap.intern_scope(crate::heap::EnvironmentScope {
+            program: Some(program.raw()),
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: Vec::new().into(),
+            with_objects: Box::default(),
+        });
         let environment = self
             .heap
-            .alloc_environment(
-                Value::NULL,
-                super::ROOT_FUNCTION_ID,
-                slots.into(),
-                crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                    program: Some(program.raw()),
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: Vec::new().into(),
-                    with_objects: Box::default(),
-                }),
-            )
+            .alloc_environment_values(Value::NULL, super::ROOT_FUNCTION_ID, slots.into_iter(), scope)
             .0;
         self.programs.set_module_environment(program, environment);
         environment

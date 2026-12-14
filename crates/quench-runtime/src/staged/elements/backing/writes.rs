@@ -2,12 +2,14 @@
 //! alone, and a length change of an unshared, extensible backing.
 
 use super::*;
+use crate::heap::ELEMENT_RUN_OWNERS_OFFSET;
+use super::super::{element_run, extras_run};
 
 /// The header of the direct object `base`'s indexed store where a present element may be replaced
 /// in place, as `Vm::try_replace_dense_element` requires of an object: not exotic (a mapped
 /// `arguments` mirrors its elements), not frozen, no index-keyed descriptor and no prototype's
-/// dependents (`ElementFacts`, in the extras head), and the backing owned by it alone. Any other
-/// value or object leaves at `miss`.
+/// dependents (`ElementFacts`, in the extras record), and the element run its extras name owned by
+/// it alone (`unshared_header`). Any other value or object leaves at `miss`.
 #[inline(always)]
 pub(crate) fn object_writable_header<S: Stage>(
     stage: &mut S,
@@ -19,7 +21,22 @@ pub(crate) fn object_writable_header<S: Stage>(
         crate::staged::object::direct_object_record(stage, base, object_records, miss)?;
     ordinary_unfrozen_object(stage, record, miss)?;
     let extras = replaceable_extras(stage, record, miss)?;
-    unshared_header(stage, extras, miss)
+    let run = extras_run(stage, extras);
+    let header = element_run(stage, run);
+    unshared_header(stage, header, miss)
+}
+
+/// The header of the element run `header` proved owned by its array alone (`owners` is one).
+#[inline(always)]
+fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> Option<S::Word> {
+    let owners = stage.load_u32(
+        Region::Elements.mutable(),
+        header,
+        ELEMENT_RUN_OWNERS_OFFSET as i32,
+    );
+    let unique = stage.eq_imm(owners, 1u32);
+    stage.guard(unique, miss)?;
+    Some(header)
 }
 
 /// The ordinary and unfrozen proofs of `object_writable_header`: the object is not exotic and its
@@ -42,8 +59,8 @@ fn ordinary_unfrozen_object<S: Stage>(stage: &mut S, record: S::Word, miss: S::M
     stage.guard(unfrozen, miss)
 }
 
-/// The extras of the object at `record`, proved to have extras and no element fact that blocks an
-/// in-place replacement (`replace_blocking_facts`).
+/// The extras record of the object at `record`, proved to have extras and no element fact that
+/// blocks an in-place replacement (`replace_blocking_facts`).
 #[inline(always)]
 fn replaceable_extras<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
@@ -54,7 +71,7 @@ fn replaceable_extras<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -
     );
     let extras = crate::staged::object::has_extras(stage, payload);
     stage.guard(extras, miss)?;
-    let extras = crate::staged::object::extras_pointer(stage, payload);
+    let extras = crate::staged::object::extras_record(stage, payload);
     let facts = stage.load_u8(
         Region::Payload.mutable(),
         extras,
@@ -64,25 +81,6 @@ fn replaceable_extras<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -
     let free = stage.eq_imm(blocked, 0u32);
     stage.guard(free, miss)?;
     Some(extras)
-}
-
-/// The header of the indexed store held by `extras`, proved owned by its array alone.
-#[inline(always)]
-fn unshared_header<S: Stage>(stage: &mut S, extras: S::Word, miss: S::Miss) -> Option<S::Word> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let header = stage.load_u64(
-        Region::Payload.mutable(),
-        extras,
-        (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
-    );
-    let owners = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ARRAY.header_owners_offset as i32,
-    );
-    let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)?;
-    Some(header)
 }
 
 /// `backing` as an in-place replacement needs it: its elements owned by this array alone, the
@@ -123,7 +121,7 @@ fn unbarred_backing<S: Stage>(
     let owners = stage.load_u32(
         Region::Elements.mutable(),
         backing.header,
-        ARRAY.header_owners_offset as i32,
+        ELEMENT_RUN_OWNERS_OFFSET as i32,
     );
     let unique = stage.eq_imm(owners, 1u32);
     stage.guard(unique, miss)?;

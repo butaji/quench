@@ -1,9 +1,9 @@
-//! The `QUENCH_TRACE=js-jit` report, printed as the store drops: the lane bodies' states, the
+//! The `QUENCH_TRACE=js-jit` report, printed before VM teardown: the lane bodies' states, the
 //! lane's miss reports, one JSON stats line per function of the diagnostics map, and the
 //! store's totals.
 use super::*;
 use crate::vm::engine_types::RegionRejection;
-use crate::vm::engine_types::{LaneView, OsrDiagnostics};
+use crate::vm::engine_types::LaneView;
 use crate::vm::specializations::Specializations;
 use std::fmt::Display;
 use std::io::{self, Write};
@@ -317,11 +317,7 @@ fn write_field_cache_sites(out: &mut impl Write, counters: &JsJitCounters) -> io
 }
 
 /// The lists that close one function's stats line, each of its own counters.
-fn write_tables(
-    out: &mut impl Write,
-    counters: &JsJitCounters,
-    osr: &OsrDiagnostics,
-) -> io::Result<()> {
+fn write_tables(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
     write_list(out, "call_sites", &counters.call_sites, write_call_site)?;
     write_field_cache_sites(out, counters)?;
     write_list(
@@ -331,16 +327,6 @@ fn write_tables(
         |out, (opcode, count)| {
             write!(out, "[")?;
             write_json_string(out, crate::bytecode::opcode_name(usize::from(*opcode)))?;
-            write!(out, ",{count}]")
-        },
-    )?;
-    write_list(
-        out,
-        "osr_analysis_rejections",
-        &osr.analysis_rejections,
-        |out, (reason, count)| {
-            write!(out, "[")?;
-            write_json_string(out, rejection_name(*reason))?;
             write!(out, ",{count}]")
         },
     )
@@ -369,23 +355,32 @@ fn report_lane_body(
     }
 }
 
-impl ProgramStore {
-    /// The `QUENCH_TRACE=js-jit` report, printed as the store drops.
-    pub(in crate::vm) fn report_js_jit(&self, specializations: &Specializations) {
-        let Some(diagnostics) = &self.js_jit_diagnostics else {
+impl crate::vm::Vm {
+    /// Both ordinary drop and process exit report while the programs and loop memo are live.
+    pub(in crate::vm) fn report_js_jit(&mut self) {
+        let store = &self.programs;
+        let Some(diagnostics) = &store.js_jit_diagnostics else {
             return;
         };
-        self.report_lane_bodies();
+        let specializations = self.specializations.get_mut();
+        store.report_lane_bodies();
         let mut records: Vec<_> = diagnostics.iter().collect();
         records.sort_unstable_by_key(|(key, _)| **key);
         let stderr = io::stderr();
         let mut stderr = stderr.lock();
         for ((program, function), counters) in records {
-            let _ = self.write_function_stats(&mut stderr, (*program, *function), counters, specializations);
+            let _ = store.write_function_stats(
+                &mut stderr,
+                (*program, *function),
+                counters,
+                specializations,
+            );
         }
-        let _ = self.write_totals(&mut stderr);
+        let _ = store.write_totals(&mut stderr);
     }
+}
 
+impl ProgramStore {
     fn report_lane_bodies(&self) {
         for (program, entry) in self.programs.iter().enumerate() {
             let Some(entry) = entry else { continue };
@@ -441,7 +436,7 @@ impl ProgramStore {
         )?;
         write_counters(out, counters)?;
         write_osr(out, &osr)?;
-        write_tables(out, counters, &osr)?;
+        write_tables(out, counters)?;
         writeln!(
             out,
             ",\"guard_census_kind\":\"bytecode-sites-not-proven-redundancies\"}}"

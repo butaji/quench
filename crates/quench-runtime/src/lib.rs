@@ -100,7 +100,7 @@ pub mod tier_surface;
 pub mod webs;
 mod entry_runtime;
 pub use entry_runtime::{EntryRuntime, Teardown};
-pub use jit_mode::JitMode;
+pub use jit_mode::DepthCap;
 pub mod clock;
 mod const_text;
 #[doc(hidden)]
@@ -112,6 +112,7 @@ mod line_terminators;
 pub mod module_identity;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
 mod number_format;
+pub use number_format::inspect_number;
 /// `Number::toString(number, radix)` text, shared with the AOT image.
 mod number_radix;
 /// Number::toString's layout, shared with the AOT image, and the image's shortest digits, which the VM writes by
@@ -125,6 +126,7 @@ pub mod proc_maps;
 pub mod snapshot;
 #[doc(hidden)]
 pub mod staged;
+pub mod string_patterns;
 pub mod trace;
 #[doc(hidden)]
 pub mod typed_ir;
@@ -200,24 +202,6 @@ pub use api::{
     SourceStackFrame, SynchronousModule, UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType, wrapper_origin,
 };
 
-#[cfg(test)]
-#[doc(hidden)]
-pub mod cross_program_call_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod eval_name_scope_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod host_stack_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod string_parts_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod subset_scope_tests;
-#[cfg(test)]
-#[doc(hidden)]
-pub mod subset_tests;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_host;

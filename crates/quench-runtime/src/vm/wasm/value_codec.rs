@@ -106,11 +106,11 @@ impl Vm {
                 let Some(elements) = self.heap.array_elements(result) else {
                     return Err(JsError::validation("invalid Wasm result bundle".into()));
                 };
-                if elements.len() != types.len() {
+                if elements.len(self.heap.element_arena()) != types.len() {
                     return Err(JsError::validation("Wasm result count mismatch".into()));
                 }
                 elements
-                    .iter()
+                    .iter(self.heap.element_arena())
                     .zip(types)
                     .map(|(value, ty)| self.decode_wasm_value_in(value, *ty, declarations))
                     .collect()
@@ -267,19 +267,15 @@ impl Vm {
         if value.is_null() {
             return nullable;
         }
-        match self.heap.function(value) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program, function),
-                ..
-            }) => self.programs.wasm_signatures(*program).is_some_and(|pool| {
-                pool.defined_type_index(*function).is_some_and(|actual| {
-                    pool.matches_declaration(actual, declarations, index, exact)
+        match self.heap.function(value).map(FunctionRecord::kind) {
+            Some(FunctionKind::User(program, function)) => {
+                self.programs.wasm_signatures(program).is_some_and(|pool| {
+                    pool.defined_type_index(function).is_some_and(|actual| {
+                        pool.matches_declaration(actual, declarations, index, exact)
+                    })
                 })
-            }),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::WasmHost),
-                ..
-            }) => self
+            }
+            Some(FunctionKind::Native(Native::WasmHost)) => self
                 .wasm_callable_signature(value)
                 .is_some_and(|signature| {
                     declarations.matches_implicit_function(index as usize, signature)

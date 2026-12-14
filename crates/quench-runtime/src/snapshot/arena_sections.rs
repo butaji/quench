@@ -21,8 +21,19 @@ pub(crate) struct ArenaSection {
 }
 
 snapshot_enum!(arena_kind: ArenaKind {
+    StringRecords,
+    ObjectRecords,
+    ArrayRecords,
+    FunctionRecords,
+    CollectionRecords,
+    PromiseRecords,
+    IteratorRecords,
+    SymbolRecords,
+    EnvironmentRecords,
+    SmallStringRecords,
     Extras,
     Elements,
+    EnvironmentRuns,
     Strings,
     WideStrings,
     CollectionKeys,
@@ -46,26 +57,24 @@ fn truncated() -> SnapshotError {
 }
 
 impl Writer {
-    /// Writes the table for `arenas`, then each arena's used bytes, each section page-aligned.
+    /// Writes the table for `arenas` and the record `images`, then each section's used bytes, each
+    /// section page-aligned. A record image has no free lists: its live ids follow in the stream.
     pub(crate) fn arena_sections<'h>(
         &mut self,
         arenas: impl Iterator<Item = (ArenaKind, &'h dyn ArenaImage)>,
+        images: &[(ArenaKind, &[u8])],
     ) {
         let arenas: Vec<(ArenaKind, &dyn ArenaImage)> = arenas.collect();
         let page = page_bytes();
         self.u64(page as u64);
-        self.len(arenas.len());
+        self.len(arenas.len() + images.len());
         let mut offset = 0;
         for (kind, arena) in &arenas {
             let (used, free) = arena.used_image();
-            arena_kind::write(self, *kind);
-            self.u64(offset as u64);
-            self.u64(used.len() as u64);
-            self.len(free.len());
-            for list in free {
-                self.u32s(list);
-            }
-            offset += used.len().next_multiple_of(page);
+            offset = self.table_entry(*kind, offset, used.len(), &free, page);
+        }
+        for (kind, used) in images {
+            offset = self.table_entry(*kind, offset, used.len(), &[], page);
         }
         self.pad_to(page);
         for (_, arena) in &arenas {
@@ -73,6 +82,30 @@ impl Writer {
             self.bytes.extend_from_slice(used);
             self.pad_to(page);
         }
+        for (_, used) in images {
+            self.bytes.extend_from_slice(used);
+            self.pad_to(page);
+        }
+    }
+
+    /// Writes one table entry at `offset` from the data start, and returns the offset past its
+    /// page-aligned section.
+    fn table_entry(
+        &mut self,
+        kind: ArenaKind,
+        offset: usize,
+        len: usize,
+        free: &[Vec<u32>],
+        page: usize,
+    ) -> usize {
+        arena_kind::write(self, kind);
+        self.u64(offset as u64);
+        self.u64(len as u64);
+        self.len(free.len());
+        for list in free {
+            self.u32s(list);
+        }
+        offset + len.next_multiple_of(page)
     }
 
     /// Pads with zeroes to a multiple of `multiple` bytes from the snapshot's start.

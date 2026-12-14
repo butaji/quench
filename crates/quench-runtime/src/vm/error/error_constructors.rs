@@ -104,14 +104,14 @@ impl Vm {
         new_target: Value,
     ) -> Option<Value> {
         match self.heap.function(new_target) {
-            Some(
-                record @ FunctionRecord {
-                    kind: FunctionKind::Native(target),
-                    ..
-                },
-            ) if *target == native && self.record_realm(record) == self.realm.globals => None,
-            Some(FunctionRecord { kind, .. })
-                if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
+            Some(record)
+                if record.kind() == FunctionKind::Native(native)
+                    && self.record_realm(record) == self.realm.globals =>
+            {
+                None
+            }
+            Some(record)
+                if record.kind() != FunctionKind::Native(Native::FunctionBoundCall) =>
             {
                 Some(new_target)
             }
@@ -129,7 +129,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let stack_target = stack_target.map(|target| self.heap.root(target));
         let (message, options, suppressed) = self.error_constructor_arguments(native, args);
-        let object = self.heap.alloc_object(Object::error(prototype));
+        let object = self.heap.alloc_error_object(prototype);
         let root = self.heap.root(object);
         let outcome = self.populate_constructed_error(
             program,
@@ -320,7 +320,7 @@ impl Vm {
             .ok_or_else(|| {
                 JsError::validation("AggregateError has no intrinsic prototype".into())
             })?;
-        let value = self.heap.alloc_object(Object::error(prototype));
+        let value = self.heap.alloc_error_object(prototype);
         let root = self.heap.root(value);
         roots.object = Some(root);
         self.define_error_stack_property(program, value)?;

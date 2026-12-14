@@ -77,26 +77,22 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
     let program = Engine::specialize("", "capture-heap-lifetime.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();
-    let (old_env, _) = vm.heap.alloc_environment(
+    let (old_env, old_run) = vm.heap.alloc_environment_values(
         Value::NULL,
         1,
-        vec![Value::number(42.0)].into(),
+        vec![Value::number(42.0)].into_iter(),
         quench_runtime::heap::EnvironmentScopeRef::of_program(0),
     );
     vm.walked_capture_slots(old_env, false, 0).unwrap();
     let epoch = vm.heap.collection_epoch();
-    // Keep an old value view alive outside the discarded heap: an erroneous
-    // cache hit returns 42 deterministically instead of dereferencing freed data.
-    let old_slots = Box::new(quench_runtime::heap::EnvironmentSlots::from(vec![
-        Value::number(42.0),
-    ]));
-    point_capture_walk_at(&mut vm, old_env, &old_slots);
+    // An erroneous cache hit would name the discarded heap's run, which reads 42.
+    point_capture_walk_at(&mut vm, old_env, old_run);
 
     vm.initialize(&program).unwrap();
-    let (new_env, _) = vm.heap.alloc_environment(
+    let (new_env, _) = vm.heap.alloc_environment_values(
         Value::NULL,
         1,
-        vec![Value::number(99.0)].into(),
+        vec![Value::number(99.0)].into_iter(),
         quench_runtime::heap::EnvironmentScopeRef::of_program(0),
     );
     assert_eq!(new_env, old_env, "the new heap reuses the locator");
@@ -105,11 +101,9 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
         epoch,
         "the collection counter also restarts"
     );
-    let (slots, root) = vm.walked_capture_slots(new_env, false, 0).unwrap();
+    let (_, root) = vm.walked_capture_slots(new_env, false, 0).unwrap();
     assert!(root.is_none());
-    // SAFETY: the returned view belongs to either the live environment or the
-    // retained old_slots test value, and neither is mutated during this read.
-    assert_eq!(unsafe { &*slots }.dense_plain(0), Some(Value::number(99.0)));
+    assert_eq!(vm.heap.environment_slot(new_env, 0), Some(Value::number(99.0)));
 }
 
 /// A closure made in a `for (let ...)` initializer keeps the initializer's binding: the first
@@ -336,18 +330,14 @@ fn loop_iterations_release_their_environments_and_eval_programs() {
 }
 
 /// Points the capture walk cached for `old_env` at `old_slots`, a view the discarded heap owned.
-fn point_capture_walk_at(
-    vm: &mut Vm,
-    old_env: Value,
-    old_slots: &quench_runtime::heap::EnvironmentSlots,
-) {
+fn point_capture_walk_at(vm: &mut Vm, old_env: Value, old_run: quench_runtime::heap::EnvironmentRun) {
     vm.call
         .capture_walks
         .iter_mut()
         .find(|walk| walk.cache.env == old_env)
         .unwrap()
         .cache
-        .slots = std::ptr::from_ref(old_slots);
+        .slots = Some(old_run);
 }
 
 /// Runs `program` in `mode` and returns the `answer` and `effects` globals it left.

@@ -65,6 +65,18 @@ impl NumberParser {
     }
 }
 
+/// The position `select(n, ...)` starts its values at, over `count` values. `n` is one-based and a
+/// negative `n` counts back from the last value. `None` where Lua raises (`n` resolves below the first
+/// value); past the last value the window is empty.
+pub fn rest_window_start(n: i64, count: usize) -> Option<usize> {
+    let len = i64::try_from(count).ok()?;
+    let resolved = if n < 0 { len + n + 1 } else { n };
+    if resolved < 1 {
+        return None;
+    }
+    Some(usize::try_from(resolved - 1).unwrap_or(count).min(count))
+}
+
 /// A call window ends with the previous call's primary word. A zero-result
 /// call has a placeholder there. All other results follow in a second slice.
 /// No primary register means the intrinsic cannot consume this window.

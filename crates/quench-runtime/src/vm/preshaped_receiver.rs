@@ -146,6 +146,8 @@ pub(super) struct LearnedReceiver {
     template: u32,
     header: InlineObjectHeader,
     slots: u8,
+    /// The receivers sampled this young cycle. A collection restarts it, so it is a sampling
+    /// window over the slack a receiver reserves, not a run count, and it decides no tier.
     samples: u8,
 }
 
@@ -353,7 +355,7 @@ impl Vm {
     /// anything else (no object, as `undefined` after a collection).
     fn receiver_storage_len(&self, receiver: Value) -> Option<usize> {
         let data = self.object_data(receiver)?;
-        if data.properties().is_dictionary() {
+        if data.properties(&self.heap.extras_arena).is_dictionary() {
             return None;
         }
         let shape = data.shape();

@@ -3,52 +3,62 @@
 use super::*;
 
 impl UniqueElements {
+    /// The unique run's values, as a slice of this array's arena run.
+    #[inline(always)]
+    pub(crate) fn values<'a>(&'a self, arena: &'a impl ElementRead) -> &'a [Value] {
+        // SAFETY: a unique run is wide; its first `len` values are initialized.
+        unsafe { std::slice::from_raw_parts(self.0.wide_ptr(arena), self.0.len(arena)) }
+    }
+
+    /// The number of values the unique run holds.
+    #[inline(always)]
+    pub fn len(&self, arena: &ElementArena) -> usize {
+        self.0.len(arena)
+    }
+
     #[inline]
-    pub(super) fn set_others(&mut self, others: u32) {
-        if self.0.capacity() != 0 {
-            // SAFETY: a unique backing with a capacity is this array's own allocation.
-            unsafe { (*self.0.header.as_ptr()).head.others = others };
-        }
+    pub(super) fn set_others(&mut self, arena: &mut ElementArena, others: u32) {
+        self.0.set_others(arena, others);
     }
 
     /// Counts `added` other values in and `removed` out.
     #[inline(always)]
-    pub(super) fn recount(&mut self, added: u32, removed: u32) {
+    pub(super) fn recount(&mut self, arena: &mut ElementArena, added: u32, removed: u32) {
         if added != removed {
-            self.set_others(recounted(self.0.header().others, added, removed));
+            let counted = self.0.others_count(arena);
+            self.set_others(arena, recounted(counted, added, removed));
         }
     }
 
     /// Writes `value` at `index`, below the length.
     #[inline(always)]
-    pub(crate) fn set(&mut self, index: usize, value: Value) {
-        assert!(index < self.0.len(), "array store index out of bounds");
-        self.recount(other(value), other(self[index]));
-        // SAFETY: the index is below the length of this unique backing.
-        unsafe { self.0.values().add(index).write(value) };
+    pub(crate) fn set(&mut self, arena: &mut ElementArena, index: usize, value: Value) {
+        assert!(index < self.0.len(arena), "array store index out of bounds");
+        let old = self.0.read(arena, index);
+        self.recount(arena, other(value), other(old));
+        // SAFETY: the index is below the length of this unique run.
+        unsafe { self.0.wide_ptr_mut(arena).add(index).write(value) };
     }
 
     /// `value` at every index of `range`, counting the others it overwrites. The count of others
-    /// the range holds is known without a scan when the backing counts none, or when the range is
-    /// the whole backing and its count is known; then the range is a plain slice fill. Otherwise
+    /// the range holds is known without a scan when the run counts none, or when the range is
+    /// the whole run and its count is known; then the range is a plain slice fill. Otherwise
     /// one pass counts the others it overwrites and stores `value` over them.
-    pub(crate) fn fill(&mut self, range: std::ops::Range<usize>, value: Value) {
-        assert!(
-            range.start <= range.end && range.end <= self.0.len(),
-            "array fill out of bounds"
-        );
+    pub(crate) fn fill(&mut self, arena: &mut ElementArena, range: std::ops::Range<usize>, value: Value) {
+        let len = self.0.len(arena);
+        assert!(range.start <= range.end && range.end <= len, "array fill out of bounds");
         let added = other(value) * range.len() as u32;
-        let counted = self.0.header().others;
+        let counted = self.0.others_count(arena);
         let known = if counted == 0 {
             Some(0)
-        } else if counted != OTHERS_UNKNOWN && range.start == 0 && range.end == self.0.len() {
+        } else if counted != OTHERS_UNKNOWN && range.start == 0 && range.end == len {
             Some(counted)
         } else {
             None
         };
-        // SAFETY: the range is within the length of this unique backing, which owns its values.
+        // SAFETY: the range is within the length of this unique run, which owns its values.
         let slots = unsafe {
-            std::slice::from_raw_parts_mut(self.0.values().add(range.start), range.len())
+            std::slice::from_raw_parts_mut(self.0.wide_ptr_mut(arena).add(range.start), range.len())
         };
         let removed = match known {
             Some(removed) => {
@@ -64,61 +74,45 @@ impl UniqueElements {
                 removed
             }
         };
-        self.recount(added, removed);
+        self.recount(arena, added, removed);
     }
 
     /// Reverses the values and returns `true`, unless one is a hole (`Value::DELETED`): then nothing
     /// changes and this returns `false`. The count of other values is unchanged. A hole counts as
     /// other, so an exact count of zero proves there is none and the scan is skipped.
     #[inline]
-    pub(crate) fn reverse_unless_holed(&mut self) -> bool {
-        // SAFETY: a unique backing is wide; its first `len` values are initialized.
-        let values = unsafe { std::slice::from_raw_parts_mut(self.0.values(), self.0.len()) };
-        if !self.0.holds_no_hole() && values.iter().any(|value| value.is_deleted()) {
+    pub(crate) fn reverse_unless_holed(&mut self, arena: &mut ElementArena) -> bool {
+        let len = self.0.len(arena);
+        let holds_none = self.0.holds_no_hole(arena);
+        // SAFETY: a unique run is wide; its first `len` values are initialized.
+        let values = unsafe { std::slice::from_raw_parts_mut(self.0.wide_ptr_mut(arena), len) };
+        if !holds_none && values.iter().any(|value| value.is_deleted()) {
             return false;
         }
         values.reverse();
         true
     }
 
-    /// `values` at the indices from `start`.
-    pub(crate) fn copy_from(&mut self, start: usize, values: &[Value]) {
-        assert!(
-            start + values.len() <= self.0.len(),
-            "array copy out of bounds"
-        );
-        self.recount(others(values), others(&self[start..start + values.len()]));
-        // SAFETY: the range is within the length; `values` cannot alias this unique backing.
+    /// `values` at the indices from `start`. `values` is not in this run.
+    pub(crate) fn copy_from(&mut self, arena: &mut ElementArena, start: usize, values: &[Value]) {
+        let len = self.0.len(arena);
+        assert!(start + values.len() <= len, "array copy out of bounds");
+        let removed = others(&self.values(arena)[start..start + values.len()]);
+        self.recount(arena, others(values), removed);
+        // SAFETY: the range is within the length; `values` cannot alias this unique run.
         unsafe {
-            std::ptr::copy_nonoverlapping(values.as_ptr(), self.0.values().add(start), values.len())
+            std::ptr::copy_nonoverlapping(
+                values.as_ptr(),
+                self.0.wide_ptr_mut(arena).add(start),
+                values.len(),
+            )
         };
     }
 
-    /// The first value, for native code that writes the backing and keeps its count of
-    /// other values (`OTHERS_FROM_VALUES`).
+    /// The first value, for native code that writes the run and keeps its count of other
+    /// values (the header's others field).
     #[inline]
-    pub fn as_mut_ptr(&mut self) -> *mut Value {
-        self.0.values()
-    }
-}
-
-impl std::ops::Deref for UniqueElements {
-    type Target = [Value];
-
-    #[inline(always)]
-    fn deref(&self) -> &[Value] {
-        debug_assert!(!self.0.is_encoded());
-        // SAFETY: a unique backing is wide; its first `len` values are initialized.
-        unsafe { std::slice::from_raw_parts(self.0.values(), self.0.len()) }
-    }
-}
-
-impl Extend<Value> for UniqueElements {
-    fn extend<I: IntoIterator<Item = Value>>(&mut self, values: I) {
-        let values = values.into_iter();
-        self.reserve(values.size_hint().0);
-        for value in values {
-            self.push(value);
-        }
+    pub fn as_mut_ptr(&mut self, arena: &mut ElementArena) -> *mut Value {
+        self.0.wide_ptr_mut(arena)
     }
 }

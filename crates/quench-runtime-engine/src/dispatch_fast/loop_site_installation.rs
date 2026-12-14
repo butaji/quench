@@ -84,10 +84,7 @@ pub(super) fn install_loop_sites<'live>(
     (diagnostics, tiers): (bool, &'static Tiers),
     specializations: &std::cell::RefCell<Specializations>,
     records: &mut [RecordDraft],
-) -> (
-    Box<[LoopSite]>,
-    Vec<(crate::compiled::RegionRejection, usize)>,
-) {
+) -> Box<[LoopSite]> {
     // The masks are derived for the first loop site only: a body without a backward jump
     // needs none, and every view under a loop tier had derived them (npm scenarios under
     // --jit: axios -3.6%, playwright -2.5% instructions).
@@ -104,24 +101,18 @@ pub(super) fn install_loop_sites<'live>(
         tiers,
         specializations,
     };
-    let (sites, rejections) = collect_loop_sites(&ctx, &live);
-    let sites = finish_sites(records, sites);
-    (sites, rejections)
+    let sites = collect_loop_sites(&ctx, &live);
+    finish_sites(records, sites)
 }
 
-/// The loop site of each backward jump that the jump row and the fusion rules admit (`site_record`),
-/// with the rejections the region analysis counts where diagnostics run.
+/// The loop site of each backward jump that the jump row and the fusion rules admit (`site_record`).
 fn collect_loop_sites<'live>(
     ctx: &SiteContext<'_>,
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-) -> (
-    Vec<(usize, LoopSite)>,
-    Vec<(crate::compiled::RegionRejection, usize)>,
-) {
+) -> Vec<(usize, LoopSite)> {
     let backward = jump_row::<JUMP>(true).kind();
     let table_entries = branch_table_entry_records(ctx.decoded);
-    let mut rejections = Vec::new();
-    let sites: Vec<(usize, LoopSite)> = (0..ctx.records.len())
+    (0..ctx.records.len())
         .filter(|pc| {
             ctx.records[*pc].kind() == backward
                 && quench_runtime::staged::meaning_facts::is_jump_operation(
@@ -129,9 +120,8 @@ fn collect_loop_sites<'live>(
                 )
                 && !fused_into(ctx.records, &table_entries, *pc)
         })
-        .map(|pc| (pc, site_record(ctx, live, pc, &mut rejections)))
-        .collect();
-    (sites, rejections)
+        .map(|pc| (pc, site_record(ctx, live, pc)))
+        .collect()
 }
 
 fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize) -> bool {
@@ -160,16 +150,14 @@ fn finish_sites(records: &mut [RecordDraft], mut sites: Vec<(usize, LoopSite)>) 
     sites
 }
 
-/// The loop site of the backward jump at `pc` (`install_loop_sites`), counting its rejection in
-/// `rejections` where diagnostics run.
+/// The loop site of the backward jump at `pc` (`install_loop_sites`).
 fn site_record<'live>(
     ctx: &SiteContext<'_>,
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     pc: usize,
-    rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,
 ) -> LoopSite {
     let header = ctx.decoded[pc].jump_target();
-    let analysis = analyze_site(ctx, live, header, pc, rejections);
+    let analysis = analyze_site(ctx, live, header, pc);
     new_loop_site(ctx, pc, header, analysis)
 }
 
@@ -181,7 +169,6 @@ fn analyze_site<'live>(
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     header: u32,
     pc: usize,
-    rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,
 ) -> SiteAnalysis {
     match crate::compiled::analyze_osr_region_detailed(
         ctx.function,
@@ -204,37 +191,9 @@ fn analyze_site<'live>(
             let call_boundary_pcs = vec![failure.pc];
             (false, Some(failure), call_boundary_pcs)
         }
-        Err(failure) => rejected_site(ctx, rejections, failure),
-    }
-}
-
-/// The analysis of a loop the region analysis rejects: it keeps its site, diagnostics or not, as
-/// its function's lane body may run it (`loop_retire_in_lane`), and the site retires to the plain
-/// jump where none does. A diagnostics run counts the rejection and tiers as any other.
-fn rejected_site(
-    ctx: &SiteContext<'_>,
-    rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,
-    failure: quench_runtime::vm::engine_types::RegionAnalysisFailure,
-) -> SiteAnalysis {
-    let reason = failure.reason;
-    if ctx.diagnostics {
-        count_rejection(rejections, reason);
-    }
-    (false, Some(failure), Vec::new())
-}
-
-/// Counts one more rejection of `reason` among the diagnostics' rejections.
-fn count_rejection(
-    rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>,
-    reason: crate::compiled::RegionRejection,
-) {
-    if let Some((_, count)) = rejections
-        .iter_mut()
-        .find(|(existing, _)| *existing == reason)
-    {
-        *count += 1;
-    } else {
-        rejections.push((reason, 1));
+        // A loop the analysis rejects keeps its site, as its function's lane body may run it
+        // (`loop_retire_in_lane`), and retires to the plain jump where none does.
+        Err(failure) => (false, Some(failure), Vec::new()),
     }
 }
 
@@ -276,8 +235,8 @@ fn new_loop_site(
         declines: Default::default(),
         skipped_entries: std::cell::Cell::new(0),
         diagnostics,
-        tiers,
         counters: LoopSiteCounters::default(),
+        tiers,
         tier: std::cell::RefCell::default(),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),

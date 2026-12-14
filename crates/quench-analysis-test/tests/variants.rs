@@ -239,3 +239,6 @@ fn equal_return_values_do_not_hide_a_new_path_without_a_write() {
     assert!(Type::language(ValueType::Undefined).is_subtype(result));
     assert!(Type::immediate(quench_runtime::Value::integer(42)).is_subtype(result));
 }
+
+#[path = "variants/views.rs"]
+mod views;
