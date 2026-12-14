@@ -62,6 +62,7 @@ pub(super) fn assemble(
         realm: inputs.facts.realm,
         relies: &inputs.facts.relies,
         number_held: &inputs.facts.number_held,
+        facts_fresh: &inputs.facts.facts_fresh,
         entry_reads: &inputs.facts.entry_reads,
         proven_args: &inputs.proven_args,
         guards: inputs.facts.guards,

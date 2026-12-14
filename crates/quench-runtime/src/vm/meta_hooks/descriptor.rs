@@ -2,7 +2,7 @@
 
 use super::super::property_key::PropertyKey;
 use super::super::*;
-use super::MetaHook;
+use super::{HookSet, MetaHook};
 use crate::heap::DescriptorHooks;
 use smallvec::SmallVec;
 
@@ -44,9 +44,7 @@ impl Vm {
             .is_some_and(|data| self.is_metatable(data));
         self.mark_descriptor_object(descriptor);
         let hooks = self.descriptor_hooks(descriptor, attached_before);
-        if hooks.has_newindex {
-            self.record_meta_newindex_installed();
-        }
+        self.record_meta_hooks_installed(hooks.hooks);
         self.descriptor_prototype(target, hooks.index_table)
     }
 
@@ -114,14 +112,7 @@ impl Vm {
         }
         let hooks = DescriptorHooks {
             index_table: self.descriptor_index_table(descriptor),
-            has_newindex: self
-                .meta_hook_atom(MetaHook::NewIndex)
-                .and_then(|atom| {
-                    let d = self.object_data(descriptor)?;
-                    let slot = self.shape_slot(d.shape(), atom)?;
-                    self.slot_data_value(d, slot)
-                })
-                .is_some_and(|v| !v.is_undefined()),
+            hooks: self.descriptor_hook_set(descriptor),
         };
         if keep && self.atom.meta_hooks.atoms.is_some() {
             self.heap
@@ -129,6 +120,25 @@ impl Vm {
                 .expect("descriptor checked as object")
                 .set_descriptor_hooks(hooks);
         }
+        hooks
+    }
+
+    /// The hooks `descriptor`'s own slots hold.
+    fn descriptor_hook_set(&self, descriptor: Value) -> HookSet {
+        let Some(data) = self.object_data(descriptor) else {
+            return HookSet::default();
+        };
+        let mut hooks = HookSet::default();
+        self.visit_shape_entries(data.shape(), |key, slot| {
+            if let PropertyKey::String(atom) = key
+                && let Some(hook) = self.meta_hook_of_atom(atom)
+                && self
+                    .slot_data_value(data, slot as usize)
+                    .is_some_and(|value| !value.is_undefined())
+            {
+                hooks = hooks.union(HookSet::of(hook));
+            }
+        });
         hooks
     }
 
@@ -188,18 +198,19 @@ impl Vm {
         {
             return SmallVec::new();
         }
-        self.shape_entries(data.shape())
-            .filter_map(|(key, slot)| match key {
-                PropertyKey::String(atom) => Some((atom, slot)),
-                _ => None,
-            })
-            .filter(|&(atom, slot)| {
-                self.slot_data_value(data, slot as usize)
+        let mut atoms = SmallVec::new();
+        let mut visit = |key: PropertyKey, slot: u32| {
+            if let PropertyKey::String(atom) = key
+                && self
+                    .slot_data_value(data, slot as usize)
                     .is_some_and(Value::is_undefined)
-                    && !self.is_internal_property_name(atom)
-            })
-            .map(|(atom, _)| atom)
-            .collect()
+                && !self.is_internal_property_name(atom)
+            {
+                atoms.push(atom);
+            }
+        };
+        self.visit_shape_entries(data.shape(), &mut visit);
+        atoms
     }
 
     fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {

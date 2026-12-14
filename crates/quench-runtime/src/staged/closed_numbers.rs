@@ -115,6 +115,20 @@ pub fn optional_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     m.raw_select(Staged::WITNESS, present, value, nan)
 }
 
+/// An int32 as the int32-or-absent word: sign-extended, which no absent word is.
+pub fn optional_of_int32<M: MachineScalar>(m: &mut M, int32: M::Word) -> M::Word {
+    m.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), int32)
+}
+
+/// An absent value's word among objects and strings (`absent_bits`: `null`'s or `undefined`'s) as the int32-or-absent
+/// word: `ValueLayout::NULL_INT32` for `null`, `ValueLayout::ABSENT_INT32` for `undefined`.
+pub fn optional_of_absent<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
+    let null = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, absent_bits(Absent::Null));
+    let null_word = m.raw_const(Staged::WITNESS, Lane::I64, ValueLayout::NULL_INT32);
+    let undefined_word = m.raw_const(Staged::WITNESS, Lane::I64, ValueLayout::ABSENT_INT32);
+    m.raw_select(Staged::WITNESS, null, null_word, undefined_word)
+}
+
 /// A binary64 that holds an int32 or NaN for an absent value as the int32-or-absent word: `null`'s NaN
 /// (`ValueLayout::NULL_NUMBER`) as `ValueLayout::NULL_INT32`, any other NaN as `undefined`'s `ValueLayout::ABSENT_INT32`.
 pub fn optional_of_number<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {

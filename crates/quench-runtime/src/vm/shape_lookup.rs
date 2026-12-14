@@ -142,6 +142,17 @@ impl Vm {
         }
         Some(())
     }
+    /// Visits each of `shape`'s live properties with its slot, in no set order: off its chain
+    /// where that holds them all (`walk_shape_adds`), else off its index. Nothing is copied.
+    pub(super) fn visit_shape_entries(&self, shape: u32, mut visit: impl FnMut(PropertyKey, u32)) {
+        if self.walk_shape_adds(shape, &mut visit).is_some() {
+            return;
+        }
+        let index = self.shape_lookup_index(shape);
+        for &(key, slot) in index.entries.iter().filter(|(_, slot)| *slot != VACANT_SLOT) {
+            visit(key, slot);
+        }
+    }
     pub(super) fn shape_lookup_index(&self, shape: u32) -> &ShapeLookupIndex {
         self.shapes[shape as usize]
             .lookup_index

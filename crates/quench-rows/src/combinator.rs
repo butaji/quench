@@ -14,6 +14,9 @@ pub enum Combinator {
     Id,
     /// One staged row.
     Leaf(RowRef),
+    /// A maximal straight-line sequence of at least two staged rows.
+    Run(Vec<RowRef>),
+    /// Sequential composition across a guard, kernel or call boundary.
     /// `first`, then `then`: a miss in `first` leaves before `then` runs.
     Seq(Box<Combinator>, Box<Combinator>),
     /// `row` where `fact` holds: the fact is proven at the edge where it is cheaper than the guard, else checked once.
@@ -36,15 +39,49 @@ impl Combinator {
     pub const fn leaf(row: RowRef) -> Self {
         Combinator::Leaf(row)
     }
-    /// Sequential composition: the documented name is `compose` (a free function below); this is its definition.
-    /// Normalized so `seq` is associative (right-nested) and `Id` is its unit.
-    pub fn seq(first: Combinator, then: Combinator) -> Self {
+    /// Keep adjacent leaves together and associate the remaining boundaries to the right.
+    pub fn seq(first: Self, then: Self) -> Self {
         match (first, then) {
-            (Combinator::Id, row) | (row, Combinator::Id) => row,
-            (Combinator::Seq(a, b), c) => Combinator::seq(*a, Combinator::seq(*b, c)),
-            (a, b) => Combinator::Seq(Box::new(a), Box::new(b)),
+            (Self::Id, row) | (row, Self::Id) => row,
+            (Self::Seq(a, b), c) => Self::seq(*a, Self::seq(*b, c)),
+            (Self::Leaf(a), Self::Leaf(b)) => Self::Run(vec![a, b]),
+            (Self::Run(mut rows), Self::Leaf(row)) => {
+                rows.push(row);
+                Self::Run(rows)
+            }
+            (Self::Leaf(row), Self::Run(mut rows)) => {
+                rows.insert(0, row);
+                Self::Run(rows)
+            }
+            (Self::Run(mut rows), Self::Run(tail)) => {
+                rows.extend(tail);
+                Self::Run(rows)
+            }
+            (a, Self::Seq(mut head, tail)) if a.linear_rows().is_some() && head.linear_rows().is_some() => {
+                *head = Self::seq(a, *head);
+                Self::Seq(head, tail)
+            }
+            (a, b) => Self::Seq(Box::new(a), Box::new(b)),
         }
     }
+
+    /// Borrow a straight-line run without flattening away guards, calls or kernels.
+    pub fn linear_rows(&self) -> Option<&[RowRef]> {
+        match self {
+            Self::Id => Some(&[]),
+            Self::Leaf(row) => Some(core::slice::from_ref(row)),
+            Self::Run(rows) => Some(rows),
+            _ => None,
+        }
+    }
+
+    /// Build a block directly in execution order, without one tree node per instruction.
+    pub fn sequence(mut rows: impl Iterator<Item = RowRef>) -> Self {
+        let Some(first) = rows.next() else { return Self::Id };
+        let Some(second) = rows.next() else { return Self::Leaf(first) };
+        Self::Run([first, second].into_iter().chain(rows).collect())
+    }
+
     pub const fn call(function: FunctionId) -> Self {
         Combinator::Call(function)
     }
@@ -60,6 +97,7 @@ impl Combinator {
         match self {
             Combinator::Id => Cost::ZERO,
             Combinator::Leaf(row) => table.cost(*row),
+            Combinator::Run(rows) => rows.iter().fold(Cost::ZERO, |sum, row| sum + table.cost(*row)),
             Combinator::Seq(a, b) => a.cost(table) + b.cost(table),
             Combinator::Guard { fact, row } => table.guard_cost(*fact) + row.cost(table),
             Combinator::Kernel { trips, body, .. } => body.cost(table).times(*trips),
@@ -73,6 +111,7 @@ impl Combinator {
         match self {
             Combinator::Id => Trace::pure(),
             Combinator::Leaf(row) => Trace::of(Step::Atom(table.effects(*row))),
+            Combinator::Run(rows) => Trace::atoms(rows.iter().map(|row| table.effects(*row))),
             Combinator::Seq(a, b) => a.trace(table).then(b.trace(table)),
             Combinator::Guard { row, .. } => Trace::of(Step::Atom(Effects::MAY_EXIT)).then(row.trace(table)),
             Combinator::Kernel { body, .. } => {
@@ -92,6 +131,7 @@ impl Combinator {
         match self {
             Combinator::Id | Combinator::Call(_) => {}
             Combinator::Leaf(row) => out.push(*row),
+            Combinator::Run(rows) => out.extend_from_slice(rows),
             Combinator::Seq(a, b) => {
                 a.rows(out);
                 b.rows(out);
@@ -125,6 +165,46 @@ mod tests {
     #[test]
     fn compose_is_seq() {
         assert_eq!(compose(leaf(1), leaf(3)), Combinator::seq(leaf(1), leaf(3)));
+    }
+
+    #[test]
+    fn sequences_preserve_order_and_forms() {
+        let rows = [RowRef::new(3, 1), RowRef::new(1, 2), RowRef::new(3, 4)];
+        for end in 0..=rows.len() {
+            let prefix = rows[..end].iter().copied();
+            let expected = prefix.clone().map(Combinator::leaf).fold(Combinator::id(), Combinator::seq);
+            let sequence = Combinator::sequence(prefix);
+            assert_eq!(sequence, expected);
+            assert_eq!(sequence.linear_rows(), Some(&rows[..end]));
+        }
+    }
+
+    #[test]
+    fn linear_runs_stop_at_effect_and_control_boundaries() {
+        let parts = [
+            leaf(1), leaf(2), Combinator::guard(9, leaf(3)), leaf(4),
+            Combinator::call(FunctionId(1)), leaf(5), leaf(6), leaf(7),
+        ];
+        let left = parts.clone().into_iter().fold(Combinator::id(), Combinator::seq);
+        let right = parts.into_iter().rfold(Combinator::id(), |tail, row| Combinator::seq(row, tail));
+        assert_eq!(left, right);
+        assert!(left.linear_rows().is_none());
+        assert_eq!(left.cost(&Table), Cost::ir(40));
+        assert!(left.effects(&Table).contains(Effects::MAY_EXIT | Effects::CONTROL));
+        let mut rows = Vec::new();
+        left.rows(&mut rows);
+        assert_eq!(rows, (1..=7).map(|op| RowRef::new(op, 0)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn long_blocks_have_bounded_traversal_depth() {
+        let rows = (0..=u16::MAX).map(|form| RowRef::new(3, form));
+        let block = Combinator::sequence(rows.clone());
+        assert_eq!(block.cost(&Table), Cost::ir(3 * 65536));
+        assert_eq!(block.effects(&Table), Effects::WRITES_HEAP);
+        let mut out = Vec::new();
+        block.rows(&mut out);
+        assert!(rows.eq(out));
     }
 
     #[test]

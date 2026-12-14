@@ -27,6 +27,9 @@ pub enum RelationProbe {
     PlainIn,
     /// Two strings by their texts (`Vm::string_relation`).
     Strings,
+    /// An equality of two strings by their texts (`Vm::string_equality`): a string converts nothing and has no
+    /// metamethod, so its words or its texts decide any equality.
+    StringEqual,
     /// Two BigInts by their digits (`Vm::bigint_relation`).
     BigInts,
     /// Two primitives whose conversions are pure (`Vm::primitive_comparison`).
@@ -42,7 +45,7 @@ use RelationProbe::*;
 /// `strict_equal` and `value_equal` decide Numbers too, so no Numbers probe runs ahead of them.
 const STRICT: &[RelationProbe] = &[StrictEqual];
 const LOOSE: &[RelationProbe] = &[Numbers, LooseUnconverted, Identity];
-const VALUE_EQUAL: &[RelationProbe] = &[ValueEqual];
+const VALUE_EQUAL: &[RelationProbe] = &[StringEqual, ValueEqual];
 const ORDERING: &[RelationProbe] = &[Numbers, Strings, BigInts, Primitives];
 const INSTANCE: &[RelationProbe] = &[InstanceOf];
 const MEMBERSHIP: &[RelationProbe] = &[PlainIn];

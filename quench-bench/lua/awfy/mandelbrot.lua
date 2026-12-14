@@ -1,5 +1,5 @@
 -- AWFY Mandelbrot (smarr/are-we-fast-yet 715573ac44d5, benchmarks/Lua), bundled with its modules.
-local __modules, __loaded = {}, {}
+local __modules, __loaded = {}, {bit = bit}
 local function require(name)
   local value = __loaded[name]
   if value == nil then
@@ -132,6 +132,8 @@ end
 return mandelbrot
 end
 __modules['mandelbrot-fn-53'] = function()
+-- Parse the 5.3 operators only when this module is requested.
+return assert(load([==[
 --[[
     The module 'bit' is available with:
       * LuaJIT
@@ -203,6 +205,7 @@ local function mandelbrot (size)
 end
 
 return mandelbrot
+]==]))()
 end
 __modules['mandelbrot'] = function()
 -- This benchmark is adapted to match the SOM version.

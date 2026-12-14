@@ -153,6 +153,17 @@ impl LaneView {
             .sum()
     }
 
+    /// The bytecodes one entry runs inside its loops, whether they run in a region or in the
+    /// interpreter: each loop's iteration span times its mean trip count (one iteration before any
+    /// run). A body's entry repays itself on this work (`lane_facts::EntryWork`), as its code runs
+    /// every one of those loops itself.
+    pub(crate) fn entry_loop_work(&self) -> u64 {
+        self.loops
+            .iter()
+            .map(|site| site.span() * site.tier.borrow().mean_trip().unwrap_or(1))
+            .sum()
+    }
+
     /// Warms again a body declined for its length alone, once a caller's compile meets a call to
     /// it: native callers want it whatever its length. Whether it is warming now.
     pub(crate) fn demand_body(&self) -> bool {

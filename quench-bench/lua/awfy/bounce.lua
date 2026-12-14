@@ -1,5 +1,5 @@
 -- AWFY Bounce (smarr/are-we-fast-yet 715573ac44d5, benchmarks/Lua), bundled with its modules.
-local __modules, __loaded = {}, {}
+local __modules, __loaded = {}, {bit = bit}
 local function require(name)
   local value = __loaded[name]
   if value == nil then

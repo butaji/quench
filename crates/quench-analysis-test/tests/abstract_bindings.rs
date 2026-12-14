@@ -92,3 +92,17 @@ fn a_sum_of_a_number_and_undefined_is_a_number() {
     assert!(returned.ty.is_subtype(Type::NUMBER), "f returns {returned:?}");
 }
 
+
+#[test]
+fn an_int32_beside_undefined_keeps_its_int32s() {
+    let returned = solved_from_script("function f(k) { var u = k > 0 ? 3 : undefined; return u; } f(3); f(-1);", "f").returned;
+    let optional = Type::NUMBER.join(Type::language(ValueType::Undefined));
+    assert_eq!(returned.ty, optional, "f returns {returned:?}");
+    assert!(returned.value.reals().int32().is_some(), "f returns {returned:?}");
+}
+
+#[test]
+fn undefined_plus_one_beside_an_int32_may_be_nan() {
+    let returned = solved_from_script("function f(k) { var u = k > 0 ? 3 : undefined; return u + 1; } f(3); f(-1);", "f").returned;
+    assert!(returned.value.reals().nan, "f returns {returned:?}");
+}
