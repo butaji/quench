@@ -110,26 +110,6 @@ impl Vm {
             })
     }
 
-    /// The feedback owners (`SpecializedRegion::site_owner`) of the PCs of `function`'s view, which a body's plan
-    /// subscribes to.
-    fn site_owners(&self, function: u32, pcs: std::ops::RangeInclusive<usize>) -> Box<[u32]> {
-        self.programs
-            .views_in_lane(self.active.program)
-            .and_then(|views| views.get(function as usize))
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .map(|view| {
-                // SAFETY: the view's first record is its own region's, and every PC of the region is one of its records.
-                pcs.map(|pc| unsafe {
-                    quench_runtime::vm::engine_types::SpecializedRegion::site_owner(
-                        view.records.base(),
-                        pc,
-                    )
-                })
-                .collect()
-            })
-            .unwrap_or_default()
-    }
-
     /// The typed array kind each element record in `region`'s header observed (`dispatch_fast::typed_element_kind`).
     fn typed_element_kinds(
         &self,
