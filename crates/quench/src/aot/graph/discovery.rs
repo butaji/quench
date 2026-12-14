@@ -239,11 +239,13 @@ impl Discovery<'_> {
         requests.visit_program(program);
         self.record_global_facts(&mut requests, source_type);
         self.record_dynamic_sites(name, base, &mut requests);
-        let imports: BTreeSet<String> = quench_runtime::Engine::module_requests(program)
-            .into_iter()
-            .map(|request| request.source)
+        let module_requests = quench_runtime::Engine::module_requests(program);
+        let imports: BTreeSet<String> = module_requests
+            .iter()
+            .map(|request| request.source.clone())
             .chain(std::mem::take(&mut requests.literal_imports))
             .collect();
+        self.graph.module_requests.insert(path.clone(), module_requests);
         for (specifier, kind) in std::mem::take(&mut requests.specifiers) {
             record_specifier(
                 &mut self.graph,
