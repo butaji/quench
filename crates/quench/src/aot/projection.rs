@@ -15,6 +15,8 @@ mod homes;
 mod module;
 #[path = "projection/refusal.rs"]
 mod refusal;
+#[path = "projection/statics.rs"]
+mod statics;
 #[path = "projection/tier.rs"]
 mod tier;
 

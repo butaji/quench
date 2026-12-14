@@ -282,7 +282,7 @@ impl<'f> Definer<'_, '_, 'f> {
     /// collector's roots from its first allocation (`frames::quench_sites`).
     fn register_roots(&mut self) {
         let table = code::constant(self.builder, types::I64, 0);
-        let roots = super::module::data_address(self.builder, super::module::ROOTS);
+        let roots = super::module::data_address(self.builder, super::statics::ROOTS);
         self.edge(Edge::Sites, &[table, roots]);
     }
 
