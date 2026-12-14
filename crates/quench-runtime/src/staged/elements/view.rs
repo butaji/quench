@@ -101,14 +101,12 @@ pub(super) fn wide_or_double<S: Stage>(
     length: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word, S::Word)> {
-    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
+    use crate::heap::{DOUBLE_LEN, NARROW_LEN};
     let rejected = stage.and_imm(length, u64::from(NARROW_LEN));
     let unnarrow = stage.eq_imm(rejected, 0u32);
     stage.guard(unnarrow, miss)?;
-    let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
+    let (count, origin) = length_and_origin(stage, length);
     let double = stage.and_imm(length, u64::from(DOUBLE_LEN));
-    let shifted = stage.shr_imm(length, Origin::header_shift());
-    let origin = stage.and_imm(shifted, 1u32);
     Some((count, double, origin))
 }
 
