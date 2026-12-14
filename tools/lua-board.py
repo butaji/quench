@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""lua-board.py QUENCH [--suite lua|awfy] [--quench-mode no-jit|aot] [--iterations 1] [--runs 3] [--benches fib,nbody] [--work DIR] [--extra]
+"""lua-board.py QUENCH [--suite lua|awfy] [--quench-mode no-jit|aot|default] [--iterations 1] [--runs 3] [--benches fib,nbody] [--work DIR] [--extra]
 
-The Lua comparison board. Each bench of the suite runs under Quench (--quench-mode no-jit, or aot: an image that
+In --quench-mode default the rivals are Lua and JIT-enabled LuaJIT for both suites. Both must
+validate. Targets are 2x speed, 0.25x peak RSS and 0.75x startup against the best rival per metric.
+
+The original Lua comparison board. Each bench of the suite runs under Quench (--quench-mode no-jit, or aot: an image that
 `quench compile` made of the bench once, cold), lua5.4 and luajit -joff: the median wall time and peak RSS of RUNS runs,
 each on a fresh copy of the program alone in its own directory, with stdout required to equal the bench's expected text
 on every run. --suite lua (default): quench-bench/lua/NAME.lua against NAME.expected. --suite awfy: quench-bench/lua/awfy/
@@ -30,15 +33,28 @@ AWFY_CPP = {
 }
 QUENCH, LUA, JIT_OFF, CPP = "quench", "lua5.4", "luajit -joff", "C++ -O2"
 JIT, DEFAULT = "luajit (JIT)", "quench default"
-QUENCH_LABELS = {"no-jit": "quench no-jit", "aot": "quench aot"}
+QUENCH_LABELS = {"no-jit": "quench no-jit", "aot": "quench aot", "default": DEFAULT}
 SCORE_TARGET = 1.5
 LUA_RSS_TARGET, LUA_STARTUP_TARGET = 0.5, 1.0
 AWFY_RSS_TARGET, AWFY_STARTUP_TARGET = 0.05, 0.75
-Suite = namedtuple("Suite", "dir rivals columns rss_head rss_target startup_target awfy")
+Suite = namedtuple("Suite", "dir rivals columns rss_head rss_target startup_target awfy score_target", defaults=(SCORE_TARGET,))
 SUITES = {
     "lua": Suite(LUA_DIR, (LUA, JIT_OFF), (LUA, JIT_OFF), "best rival RSS MB", LUA_RSS_TARGET, LUA_STARTUP_TARGET, False),
     "awfy": Suite(AWFY_DIR, (CPP,), (LUA, JIT_OFF, CPP), "C++ -O2 RSS MB", AWFY_RSS_TARGET, AWFY_STARTUP_TARGET, True),
 }
+DEFAULT_RIVALS = (LUA, JIT)
+DEFAULT_SCORE_TARGET, DEFAULT_RSS_TARGET, DEFAULT_STARTUP_TARGET = 2.0, 0.25, 0.75
+
+
+def comparison(a):
+    suite = SUITES[a.suite]
+    if a.quench_mode != "default":
+        return suite
+    return suite._replace(rivals=DEFAULT_RIVALS, columns=DEFAULT_RIVALS, rss_head="best rival RSS MB",
+                          score_target=DEFAULT_SCORE_TARGET, rss_target=DEFAULT_RSS_TARGET,
+                          startup_target=DEFAULT_STARTUP_TARGET)
+
+
 # How to run one engine on one bench. source is copied alone into a fresh directory per run; argv(copy) builds the
 # command; cold gives the run a fresh cache; check(out, status) is None or the FAIL cell; refusal (aot) fails the row.
 Engine = namedtuple("Engine", "source argv cold check refusal", defaults=(None,))
@@ -100,8 +116,9 @@ def compile_aot(quench, script, image):
 
 
 def quench_engine(a, tail, script, expected):
-    if a.quench_mode == "no-jit":
-        return Engine(script, lambda p: [a.quench, "--no-jit", p] + tail, True, exact(expected))
+    if a.quench_mode != "aot":
+        flags = ["--no-jit"] if a.quench_mode == "no-jit" else []
+        return Engine(script, lambda p: [a.quench, *flags, p] + tail, True, exact(expected))
     image = os.path.join(WORK, os.path.basename(script) + ".aot")
     return Engine(image, lambda p: [p] + tail, True, exact(expected), compile_aot(a.quench, script, image))
 
@@ -125,59 +142,70 @@ def build_hello(work):
     return exe
 
 
-def main_engines(a, tail, script, expected, native):
-    """The engines of the main table: Quench, lua5.4, luajit -joff, and the native analogue when there is one."""
+def main_engines(a, tail, script, expected, native, extra=False):
+    """Select the comparison engines before launching any processes."""
     engines = {
         QUENCH: quench_engine(a, tail, script, expected),
         LUA: Engine(script, lambda p: ["lua5.4", p] + tail, False, exact(expected)),
-        JIT_OFF: Engine(script, lambda p: ["luajit", "-joff", p] + tail, False, exact(expected)),
     }
+    if a.quench_mode == "default" or extra:
+        engines[JIT] = Engine(script, lambda p: ["luajit", p] + tail, False, exact(expected))
+    if a.quench_mode != "default":
+        engines[JIT_OFF] = Engine(script, lambda p: ["luajit", "-joff", p] + tail, False, exact(expected))
+    if extra:
+        engines[DEFAULT] = Engine(script, lambda p: [a.quench, p] + tail, True, exact(expected))
     if native is not None:
         engines[CPP] = native
     return engines
-
-
-def extra_engines(a, tail, script, expected):
-    return {
-        JIT: Engine(script, lambda p: ["luajit", p] + tail, False, exact(expected)),
-        DEFAULT: Engine(script, lambda p: [a.quench, p] + tail, True, exact(expected)),
-    }
 
 
 def failed(reason):
     return {"ok": False, "ms": None, "mb": None, "fail": reason}
 
 
-def measure(engine, runs):
+def invocation(engine):
+    program = os.path.join(tempfile.mkdtemp(dir=WORK), os.path.basename(engine.source))
+    shutil.copy(engine.source, program)
+    return engine.argv(program), cold_env() if engine.cold else BB.CLEAN_ENV
+
+
+def measure(engine, runs, startup=False):
     """Median wall ms and peak RSS MB over `runs` runs, each on a fresh copy of the source alone in its own directory.
     fail names the first bad run; a refused engine runs nothing."""
     if engine.refusal:
         return failed(engine.refusal)
-    walls, sizes, fail = [], [], None
+    walls, sizes = [], []
     for _ in range(runs):
-        program = os.path.join(tempfile.mkdtemp(dir=WORK), os.path.basename(engine.source))
-        shutil.copy(engine.source, program)
-        env = cold_env() if engine.cold else BB.CLEAN_ENV
+        argv, env = invocation(engine)
         began = time.perf_counter()
-        out, status, peak = BB.run(engine.argv(program), env)
-        walls.append(time.perf_counter() - began)
+        out, status, peak = BB.run(argv, env)
+        wall = time.perf_counter() - began
+        if reason := engine.check(out, status):
+            return failed(reason)
+        if peak <= 0:
+            return failed("FAIL (peak RSS unavailable)")
+        # The RSS launcher and tracer take longer than a small script. Time a
+        # separate fresh process directly for startup and validate both runs.
+        if startup:
+            argv, env = invocation(engine)
+            began = time.perf_counter()
+            proc = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            wall = time.perf_counter() - began
+            if reason := engine.check(proc.stdout.decode(errors="replace"), proc.returncode):
+                return failed(reason)
+        walls.append(wall)
         sizes.append(peak / KIB_PER_MB)
-        if fail is None:
-            fail = engine.check(out, status)
-    return {"ok": fail is None, "ms": statistics.median(walls) * MS_PER_S, "mb": statistics.median(sizes), "fail": fail}
+    return {"ok": True, "ms": statistics.median(walls) * MS_PER_S, "mb": statistics.median(sizes), "fail": None}
 
 
-def best(results, key):
-    """The smallest `key` over the results that ran correctly, or None."""
-    values = [r[key] for r in results if r["ok"]]
-    return min(values) if values else None
-
-
-def compare(q, rivals):
-    """(best rival ms, lowest rival MB, Quench MB / lowest rival MB); None where Quench or every rival failed."""
-    rival_ms, rival_mb = best(rivals, "ms"), best(rivals, "mb")
-    memory = q["mb"] / rival_mb if q["ok"] and rival_mb is not None else None
-    return rival_ms, rival_mb, memory
+def compare(suite, res):
+    """Compare against the best time and lowest RSS only when all required engines validated."""
+    q = res[QUENCH]
+    rivals = [res[label] for label in suite.rivals]
+    if not all(r["ok"] for r in rivals):
+        return None, None, None
+    rival_mb = min(r["mb"] for r in rivals)
+    return min(r["ms"] for r in rivals), rival_mb, q["mb"] / rival_mb if q["ok"] else None
 
 
 def ratio_cell(ratio, target, higher):
@@ -206,7 +234,7 @@ def ms_cells(res, suite):
 
 
 def table_head(suite, quench_label):
-    head = ["bench", f"{quench_label} ms", *(f"{label} ms" for label in suite.columns), f"score x (>={SCORE_TARGET})",
+    head = ["bench", f"{quench_label} ms", *(f"{label} ms" for label in suite.columns), f"score x (>={suite.score_target})",
             "quench RSS MB", suite.rss_head, f"RSS x (<={suite.rss_target})", "pass"]
     align = ["---"] + ["---:"] * (len(suite.columns) + 1) + ["---", "---:", "---:", "---", "---"]
     return ["| " + " | ".join(head) + " |", "|" + "|".join(align) + "|"]
@@ -214,9 +242,9 @@ def table_head(suite, quench_label):
 
 def bench_row(suite, name, res):
     q = res[QUENCH]
-    rival_ms, rival_mb, memory = compare(q, [res[label] for label in suite.rivals])
+    rival_ms, rival_mb, memory = compare(suite, res)
     speed = rival_ms / q["ms"] if q["ok"] and rival_ms is not None else None
-    score_cell, score_ok = ratio_cell(speed, SCORE_TARGET, True)
+    score_cell, score_ok = ratio_cell(speed, suite.score_target, True)
     rss_cell, rss_ok = ratio_cell(memory, suite.rss_target, False)
     cells = [name, *ms_cells(res, suite), score_cell, shown(q, "mb"), rival_mb_cell(rival_mb), rss_cell,
              verdict(score_ok and rss_ok)]
@@ -225,7 +253,7 @@ def bench_row(suite, name, res):
 
 def startup_row(suite, res):
     q = res[QUENCH]
-    rival_ms, rival_mb, memory = compare(q, [res[label] for label in suite.rivals])
+    rival_ms, rival_mb, memory = compare(suite, res)
     ratio = q["ms"] / rival_ms if q["ok"] and rival_ms is not None else None
     startup_cell, passed = ratio_cell(ratio, suite.startup_target, False)
     cells = ["startup (print hi)", *ms_cells(res, suite), startup_cell, shown(q, "mb"), rival_mb_cell(rival_mb),
@@ -240,10 +268,8 @@ def run_benches(a, suite, names, cpp):
     for name in names:
         script = os.path.join(suite.dir, name + ".lua")
         expected = expected_for(suite, script, a.iterations)
-        native = cpp_engine(name, cpp, a.iterations) if suite.awfy else None
-        engines = main_engines(a, tail, script, expected, native)
-        if a.extra:
-            engines.update(extra_engines(a, tail, script, expected))
+        native = cpp_engine(name, cpp, a.iterations) if CPP in suite.columns else None
+        engines = main_engines(a, tail, script, expected, native, a.extra)
         res = {label: measure(engine, a.runs) for label, engine in engines.items()}
         row, passed, speed = bench_row(suite, name, res)
         rows.append(row)
@@ -260,9 +286,9 @@ def run_startup(a, suite, hello):
     startup = os.path.join(WORK, "startup.lua")
     with open(startup, "w") as f:
         f.write(STARTUP_SOURCE)
-    native = Engine(hello, lambda p: [p], False, exact(STARTUP_EXPECTED)) if suite.awfy else None
+    native = Engine(hello, lambda p: [p], False, exact(STARTUP_EXPECTED)) if CPP in suite.columns else None
     engines = main_engines(a, [], startup, STARTUP_EXPECTED, native)
-    res = {label: measure(engine, a.runs * STARTUP_FACTOR) for label, engine in engines.items()}
+    res = {label: measure(engine, a.runs * STARTUP_FACTOR, startup=True) for label, engine in engines.items()}
     return startup_row(suite, res)
 
 
@@ -273,14 +299,18 @@ def main():
     ap.add_argument("--suite", choices=list(SUITES), default="lua",
                     help="lua: quench-bench/lua; awfy: quench-bench/lua/awfy, with the C++ AWFY port")
     ap.add_argument("--quench-mode", choices=list(QUENCH_LABELS), default="no-jit",
-                    help="no-jit (default), or aot: an image compiled once per bench")
+                    help="no-jit (default), aot, or default for normal tiered execution")
     ap.add_argument("--iterations", type=int, default=1, help="awfy only: the iteration count passed to every script")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--benches", default=None, help="comma-separated NAMEs of the suite (default: all)")
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
     a = ap.parse_args()
-    suite = SUITES[a.suite]
+    if a.extra and a.quench_mode == "default":
+        ap.error("--extra is redundant with --quench-mode default")
+    if a.runs < 1 or a.iterations < 1:
+        ap.error("--runs and --iterations must be positive")
+    suite = comparison(a)
     a.quench = os.path.abspath(a.quench)
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
     os.makedirs(WORK, exist_ok=True)
@@ -291,8 +321,8 @@ def main():
         ap.error("no such bench: " + ", ".join(unknown))
     BB = load_bench_board()
     BB.launcher(WORK)
-    cpp = build_cpp(WORK) if suite.awfy else None
-    hello = build_hello(WORK) if suite.awfy else None
+    cpp = build_cpp(WORK) if CPP in suite.columns else None
+    hello = build_hello(WORK) if CPP in suite.columns else None
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     uname = os.uname()
     header = (f"Quench `{a.quench}` (commit {commit or 'unknown'}); suite {a.suite}, {QUENCH_LABELS[a.quench_mode]}, "
@@ -309,7 +339,7 @@ def main():
 
 
 def board_table(a, suite, total, rows, extra_rows, startup_line, speeds, passes):
-    geo = f"{statistics.geometric_mean(speeds):.2f}x" if speeds else "-"
+    geo = f"{statistics.geometric_mean(speeds):.2f}x" if len(speeds) == total and speeds else "-"
     table = table_head(suite, QUENCH_LABELS[a.quench_mode]) + rows
     table += [startup_line, "", f"**Summary:** {passes}/{total} benches pass, geomean score ratio {geo}"]
     if a.extra:

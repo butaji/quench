@@ -132,16 +132,6 @@ pub struct Stable<T, D: Dependency> {
 }
 
 impl<T, D: Dependency> Stable<T, D> {
-    /// `value` under `dependency` at `generation`, promoted by the fact an edge proved of it.
-    pub fn promote<F: Fact<Subject = T>>(
-        value: Dyn<T>,
-        proof: Proven<'_, F>,
-        dependency: D,
-        generation: Generation,
-    ) -> Self {
-        let _ = proof;
-        Self { value: value.0, dependency, generation }
-    }
     /// A static value is stable under any dependency, still recorded at `generation`.
     pub fn lift(value: Static<T>, dependency: D, generation: Generation) -> Self {
         Self { value: value.0, dependency, generation }
@@ -191,6 +181,21 @@ impl<'edge> Edge<'edge> {
     pub fn scope<R>(body: impl for<'e> FnOnce(&Edge<'e>) -> R) -> R {
         body(&Edge { _scope: PhantomData })
     }
+    /// Promote exactly the subject checked at this edge. The proof can also
+    /// enter a snapshot, but cannot be reused to promote a different value.
+    pub fn promote<F: Fact, D: Dependency>(
+        &self,
+        fact: F,
+        value: Dyn<F::Subject>,
+        dependency: D,
+        generation: Generation,
+    ) -> Result<(Stable<F::Subject, D>, Proven<'edge, F>), Dyn<F::Subject>> {
+        let Some(proof) = self.check(fact, value.get()) else {
+            return Err(value);
+        };
+        Ok((Stable { value: value.0, dependency, generation }, proof))
+    }
+
     /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
     pub fn check<F: Fact>(&self, fact: F, subject: &F::Subject) -> Option<Proven<'edge, F>> {
         fact.holds(subject).then_some(Proven { fact, _edge: PhantomData })
@@ -227,12 +232,13 @@ mod tests {
     fn promotion_needs_an_edge_proof() {
         Edge::scope(|edge| {
             let value = Dyn::new(3.0);
-            let proof = edge.check(Int32, value.get()).expect("3 is an int32");
-            let stable = Stable::promote(value, proof, Dep::owner(7), Generation::INITIAL);
+            let (stable, _) = edge.promote(Int32, value, Dep::owner(7), Generation::INITIAL)
+                .expect("3 is an int32");
             assert_eq!(*stable.get(), 3.0);
             assert_eq!(stable.dependency(), Dep::owner(7));
             assert_eq!(stable.generation(), Generation::INITIAL);
-            assert!(edge.check(Int32, &0.5).is_none());
+            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(7), Generation::INITIAL);
+            assert_eq!(*rejected.err().expect("fraction").get(), 0.5);
         });
     }
 }

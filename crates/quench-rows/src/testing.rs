@@ -4,7 +4,7 @@
 
 use core::convert::Infallible;
 
-use crate::binding::{Dep, Dyn, Edge, Fact, Generation, Stable, Stamp};
+use crate::binding::{Dep, Dyn, Edge, Fact, Generation, Stamp};
 use crate::projection::{Facts, Projection};
 use crate::region::{FunctionId, Program, Region};
 use crate::snapshot::{Proof, Snapshot};
@@ -60,6 +60,9 @@ pub fn relabel(rows: &Combinator) -> Combinator {
     match rows {
         Combinator::Id => Combinator::id(),
         Combinator::Leaf(row) => Combinator::leaf(RowRef::new(row.op.wrapping_add(1), row.form)),
+        Combinator::Run(rows) => Combinator::sequence(
+            rows.iter().map(|row| RowRef::new(row.op.wrapping_add(1), row.form)),
+        ),
         Combinator::Seq(a, b) => Combinator::seq(relabel(a), relabel(b)),
         Combinator::Guard { fact, row } => Combinator::guard(*fact, relabel(row)),
         Combinator::Kernel { trip, trips, body } => Combinator::kernel(*trip, *trips, relabel(body)),
@@ -133,8 +136,7 @@ impl Fact for Even {
 /// A snapshot with one stable value (4, under `dep` at `generation`) and the proof that 4 is even, which is fact 1.
 /// Its stamps are `(dep, generation)` once each.
 pub fn observed(edge: &Edge<'_>, dep: Dep, generation: Generation) -> Snapshot {
-    let proven = edge.check(Even, &4).expect("4 is even");
-    let stable = Stable::promote(Dyn::new(4), proven, dep, generation);
+    let (stable, proven) = edge.promote(Even, Dyn::new(4), dep, generation).expect("4 is even");
     let stamp = Stamp { dependency: dep, generation };
     Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, proven, stamp)])
 }
