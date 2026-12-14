@@ -171,6 +171,7 @@ impl<W, P> Operation<W, P> {
         match self {
             Operation::Prologue { .. } => kind::PROLOGUE,
             Operation::BodyEntry { .. } => kind::BODY_ENTRY,
+            Operation::CountedLoop { .. } => kind::COUNTED_LOOP,
             _ => unreachable!(),
         }
     }
@@ -207,7 +208,7 @@ pub fn step_apart<S: NumericStage, F: NumericFrame<S>>(
         FIELD_GET_HOST FIELD_ADD DELETE INDEX_GET_HOST CALL SPREAD_CALL SUPER_CALL RETURN THROW
         ELEMENT_READ ELEMENT_READ_OPERAND INC_DEC_LOCAL ELEMENT_WRITE LOAD_CAPTURE
         STORE_CAPTURE COMPARE_JUMP WASM_FLOAT WASM_INT WASM_JUMP BRANCH_TABLE WASM_STATE
-        WASM_ACCESS WASM_VECTOR PROLOGUE BODY_ENTRY
+        WASM_ACCESS WASM_VECTOR PROLOGUE BODY_ENTRY COUNTED_LOOP
     );
     kinds[usize::from(operation.kind()) - 1](stage, frame, operation)
 }

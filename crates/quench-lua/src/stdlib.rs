@@ -5,7 +5,6 @@ pub(crate) mod base_load;
 pub(crate) mod base_pcall;
 pub(crate) mod coroutine;
 pub(crate) mod helpers;
-pub(crate) mod helpers_num;
 pub(crate) mod math;
 pub(crate) mod os_io_utf8;
 pub(crate) mod package;

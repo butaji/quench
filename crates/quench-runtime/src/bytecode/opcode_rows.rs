@@ -377,6 +377,13 @@ opcodes!($;
     // Their staged rows are `Operation::Prologue` and `Operation::BodyEntry` (`staged::prologue`).
     TierPrologue => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class TierPrologue; staged Lane; traits LANE_RECORD, @ Register, @ fields(Unused, Unused, Unused),
     BodyEntry => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class BodyEntry; staged Lane; traits LANE_RECORD, @ Register, @ fields(Unused, Unused, Unused),
+    // A counted numeric `for` loop (`staged::counted_loop`): `CountedLoopPrep` (`a` the window base, `imm` the skip target)
+    // prepares the window `a..a+5` (ctrl, lim, step, rem, mode) and jumps past the loop where it runs no iteration;
+    // `CountedLoopStep` (`a` the visible control register, `b` the window base, `imm` the loop head) advances the
+    // counter at the end of the body and jumps back to the head where the loop continues. Both leave at the VM's
+    // exact path where a window operand is no Number or the step is zero.
+    CountedLoopPrep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(Register, Unused, Unused),
+    CountedLoopStep => READ_THROW.union(Effects::CONTROL); layout Scalar; meaning JumpTarget; flow ConditionalJump; class CountedLoop; staged CountedLoop; step Body; traits ACTIVATION_FREE FRAME_ONLY LIFETIME_SAFE ROW_ONLY CONDITIONAL_JUMP READS_VALUES, @ Register, @ fields(WriteRegister, Register, Unused),
 );
 
 const _: () = {

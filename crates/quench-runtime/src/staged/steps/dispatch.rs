@@ -69,6 +69,7 @@ pub(super) const GUARD_KINDS: &[u16] = &[
 const ROUTED_GROUPS: &[&[u16]] = &[
     &[
         super::op_kind::JUMP,
+        super::op_kind::COUNTED_LOOP,
         super::op_kind::JUMP_IF,
         super::op_kind::THROW,
         super::op_kind::NUMBER,
@@ -95,6 +96,16 @@ pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             KIND,
             &[super::op_kind::JUMP],
             Step::Control(frame.jump(stage))
+        ),
+        Operation::CountedLoop {
+            phase,
+            register,
+            window,
+            ..
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::COUNTED_LOOP],
+            super::counted_loop::step(stage, frame, phase, register, window)
         ),
         Operation::JumpIf {
             register,

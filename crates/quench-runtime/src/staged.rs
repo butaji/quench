@@ -326,6 +326,7 @@ pub(crate) mod wasm_access;
 pub mod wasm_float;
 pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
+pub(crate) mod counted_loop;
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
 pub use wasm_state::step_instance_binding_of;

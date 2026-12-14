@@ -1,0 +1,321 @@
+//! The counted numeric `for` loop as two staged rows (`Operation::CountedLoop`, `Op::CountedLoopPrep` and
+//! `Op::CountedLoopStep`), the one definition of Lua 5.4's numeric `for` preparation and step over `Stage`.
+//!
+//! The window holds five Lua numbers from its base: the counter, the limit, the step, the remaining count and the
+//! mode. A loop of two integers counts its iterations (`MODE_REM`: the count excludes the first iteration); a loop
+//! of any other numbers compares its counter with the limit in the direction of the step (`MODE_ASC`, `MODE_DESC`).
+//! A NaN operand runs the body once (`MODE_REM` with a zero count), as Lua's preparation does. Each window operand is
+//! read as a Number (`NumericFrame::number_operand`), so a string or any other value leaves the row to the VM's
+//! exact path, which raises Lua's errors; so does a zero step, and so does a magnitude past `EXACT_LIMIT`, where the
+//! float arithmetic below is not the integer arithmetic Lua performs.
+
+use super::math::FloatUnary;
+use super::value::is_int;
+use super::{Domain, NumericFrame, NumericStage, Step};
+use crate::bytecode::{Operand, Register};
+#[cfg(not(stencil_build))]
+use crate::bytecode::{Op, WideInstruction};
+use crate::vm::operations::{NumberArithmetic, NumberRelation};
+
+/// Which half of the loop a row is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LoopPhase {
+    /// `CountedLoopPrep`: prepares the window and skips the loop where it runs no iteration.
+    Prep,
+    /// `CountedLoopStep`: advances the counter at the end of the body and continues at the head.
+    Step,
+}
+
+/// The mode of a loop that runs no iteration: the window's mode register holds this where the loop skips.
+pub const MODE_SKIP: f64 = 0.0;
+/// The mode of an ascending loop: the body runs while the counter is at most the limit.
+pub const MODE_ASC: f64 = 1.0;
+/// The mode of a descending loop: the body runs while the counter is at least the limit.
+pub const MODE_DESC: f64 = -1.0;
+/// The mode of a counted loop: the body runs while the remaining count is nonnegative.
+pub const MODE_REM: f64 = 2.0;
+
+/// The magnitude past which the window's operands leave the row: below it, the integers are exact in binary64
+/// and the floor of their quotient is the integer quotient, which is the count Lua computes (`2^52`).
+const EXACT_LIMIT: f64 = 4_503_599_627_370_496.0;
+
+/// The window of a counted loop: its base register, the counter at offset 0.
+#[derive(Clone, Copy)]
+struct Window(Register);
+
+impl Window {
+    const fn counter(self) -> Register {
+        self.0
+    }
+    const fn limit(self) -> Register {
+        self.0 + 1
+    }
+    const fn step(self) -> Register {
+        self.0 + 2
+    }
+    const fn remaining(self) -> Register {
+        self.0 + 3
+    }
+    const fn mode(self) -> Register {
+        self.0 + 4
+    }
+}
+
+#[cfg(not(stencil_build))]
+impl<W, P> super::Operation<W, P> {
+    /// The counted-loop operation `instruction` denotes: `CountedLoopPrep` (window `a`, target `imm`) or
+    /// `CountedLoopStep` (visible register `a`, window `b`, head `imm`).
+    #[inline(always)]
+    pub(crate) fn decode_counted_loop(instruction: WideInstruction) -> Option<Self> {
+        Some(match instruction.op() {
+            Op::CountedLoopPrep => Self::CountedLoop {
+                phase: LoopPhase::Prep,
+                register: instruction.a(),
+                window: instruction.a(),
+                target: instruction.imm(),
+            },
+            Op::CountedLoopStep => Self::CountedLoop {
+                phase: LoopPhase::Step,
+                register: instruction.a(),
+                window: instruction.b(),
+                target: instruction.imm(),
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// The counted loop row `phase` runs over the window at `window`, defining the visible register `register` where
+/// it steps. Its edge is the frame's (`branch`): the skip of `Prep`, the head of `Step`, both the instruction's target.
+#[inline(always)]
+pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    phase: LoopPhase,
+    register: Register,
+    window: Register,
+) -> Step<S::Word, F::Control> {
+    let window = Window(window);
+    match phase {
+        LoopPhase::Prep => prepare(stage, frame, window),
+        LoopPhase::Step => advance(stage, frame, register, window),
+    }
+}
+
+/// The Number `register` holds, read at the frame's `miss` edge; `None` where it is no Number.
+#[inline(always)]
+fn number<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    miss: S::Miss,
+    register: Register,
+) -> Option<S::Word> {
+    frame
+        .number_operand(stage, Operand::register(register), miss)
+        .map(super::Float64::word)
+}
+
+/// Whether the counter and step of the window are both integers, which Lua runs as a counted loop.
+#[inline(always)]
+fn integer_loop<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    window: Window,
+) -> S::Cond {
+    let counter = frame.tagged(stage, window.counter());
+    let step = frame.tagged(stage, window.step());
+    let counter_is_int = is_int(stage, counter);
+    let step_is_int = is_int(stage, step);
+    stage.both(counter_is_int, step_is_int)
+}
+
+/// The Lua number `word` as its `Value` bits: an integer where the loop is counted, else a float.
+#[inline(always)]
+fn boxed<S: NumericStage>(stage: &mut S, counted: S::Cond, word: S::Word) -> S::Word {
+    let integer = stage.box_number(super::Float64::of_row(word));
+    let float = stage.box_float(super::Float64::of_row(word));
+    stage.select(counted, integer, float)
+}
+
+/// Leaves the row where the step is zero or an operand's magnitude passes `EXACT_LIMIT`: those are the VM's.
+#[inline(always)]
+fn exact_operands<S: NumericStage>(
+    stage: &mut S,
+    miss: S::Miss,
+    operands: [S::Word; 3],
+) -> Option<()> {
+    let zero = stage.f64_constant(0.0);
+    let limit = stage.f64_constant(EXACT_LIMIT);
+    let [counter, bound, step] = operands;
+    let step_is_zero = stage.float_eq(step, zero);
+    stage.guard_false(step_is_zero, miss)?;
+    for word in [counter, bound, step] {
+        let magnitude = stage.float_unary(FloatUnary::Abs, word);
+        let beyond = stage.relation(NumberRelation::GreaterThan, Domain::Float64, magnitude, limit);
+        stage.guard_false(beyond, miss)?;
+    }
+    Some(())
+}
+
+/// Whether the loop runs no iteration: the counter starts past the limit in the direction of the step. A NaN
+/// operand never skips (the comparisons are false), which is Lua's rule.
+#[inline(always)]
+fn skips<S: NumericStage>(
+    stage: &mut S,
+    [counter, bound, _step]: [S::Word; 3],
+    step_positive: S::Cond,
+) -> S::Cond {
+    let past = stage.relation(NumberRelation::GreaterThan, Domain::Float64, counter, bound);
+    let before = stage.relation(NumberRelation::LessThan, Domain::Float64, counter, bound);
+    let forward = stage.both(step_positive, past);
+    let backward_step = stage.not(step_positive);
+    let backward = stage.both(backward_step, before);
+    stage.either(forward, backward)
+}
+
+/// The mode a prepared loop takes: a counted loop, or a NaN operand (one iteration), `MODE_REM`; else the
+/// direction of the step.
+#[inline(always)]
+fn mode_word<S: NumericStage>(
+    stage: &mut S,
+    counted: S::Cond,
+    not_a_number: S::Cond,
+    step_positive: S::Cond,
+    skip: S::Cond,
+) -> S::Word {
+    let remaining = stage.f64_constant(MODE_REM);
+    let ascending = stage.f64_constant(MODE_ASC);
+    let descending = stage.f64_constant(MODE_DESC);
+    let skipped = stage.f64_constant(MODE_SKIP);
+    let direction = stage.select(step_positive, ascending, descending);
+    let once = stage.either(counted, not_a_number);
+    let running = stage.select(once, remaining, direction);
+    stage.select(skip, skipped, running)
+}
+
+/// The count of a counted loop: the floor of the distance to the limit over the step's magnitude, which is the
+/// number of iterations after the first. Zero for any other loop.
+#[inline(always)]
+fn remaining_count<S: NumericStage>(
+    stage: &mut S,
+    counted: S::Cond,
+    [counter, bound, step]: [S::Word; 3],
+    step_positive: S::Cond,
+) -> S::Word {
+    let zero = stage.f64_constant(0.0);
+    let forward = stage.float_arithmetic(NumberArithmetic::Subtract, bound, counter);
+    let backward = stage.float_arithmetic(NumberArithmetic::Subtract, counter, bound);
+    let distance = stage.select(step_positive, forward, backward);
+    let magnitude = stage.float_unary(FloatUnary::Abs, step);
+    let quotient = stage.float_arithmetic(NumberArithmetic::Divide, distance, magnitude);
+    let floor = stage.float_unary(FloatUnary::Floor, quotient);
+    stage.select(counted, floor, zero)
+}
+
+/// `CountedLoopPrep`: the window's counter, mode and count from its counter, limit and step. The edge goes to the
+/// skip target where the loop runs no iteration.
+#[inline(always)]
+fn prepare<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    window: Window,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let (Some(counter), Some(bound), Some(step)) = (
+        number(stage, frame, miss, window.counter()),
+        number(stage, frame, miss, window.limit()),
+        number(stage, frame, miss, window.step()),
+    ) else {
+        return Step::Unresolved;
+    };
+    let operands = [counter, bound, step];
+    if exact_operands(stage, miss, operands).is_none() {
+        return Step::Unresolved;
+    }
+    let counted = integer_loop(stage, frame, window);
+    let zero = stage.f64_constant(0.0);
+    let step_positive = stage.relation(NumberRelation::GreaterThan, Domain::Float64, step, zero);
+    let not_a_number = any_not_a_number(stage, operands);
+    let skip = skips(stage, operands, step_positive);
+    let mode = mode_word(stage, counted, not_a_number, step_positive, skip);
+    let not_nan = stage.not(not_a_number);
+    let counting = stage.both(counted, not_nan);
+    let remaining = remaining_count(stage, counting, operands, step_positive);
+    let fact = frame.number_fact();
+    let counter_bits = boxed(stage, counted, counter);
+    frame.write(stage, window.counter(), counter_bits, fact);
+    let remaining_bits = boxed(stage, counted, remaining);
+    frame.write(stage, window.remaining(), remaining_bits, fact);
+    let mode_bits = boxed(stage, counted, mode);
+    frame.write(stage, window.mode(), mode_bits, fact);
+    Step::Control(frame.branch(stage, skip))
+}
+
+/// Whether any operand is NaN: a binary64 word is not equal to itself exactly then.
+#[inline(always)]
+fn any_not_a_number<S: NumericStage>(stage: &mut S, [counter, bound, step]: [S::Word; 3]) -> S::Cond {
+    let counter_nan = stage.float_eq(counter, counter);
+    let bound_nan = stage.float_eq(bound, bound);
+    let step_nan = stage.float_eq(step, step);
+    let not_counter = stage.not(counter_nan);
+    let not_bound = stage.not(bound_nan);
+    let not_step = stage.not(step_nan);
+    let either_counter = stage.either(not_counter, not_bound);
+    stage.either(either_counter, not_step)
+}
+
+/// `CountedLoopStep`: advances the window's counter by its step and its count by one, defines the visible
+/// register with the new counter, and continues at the head where the loop runs on.
+#[inline(always)]
+fn advance<S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    register: Register,
+    window: Window,
+) -> Step<S::Word, F::Control> {
+    let miss = frame.miss();
+    let (Some(counter), Some(bound), Some(step), Some(remaining), Some(mode)) = (
+        number(stage, frame, miss, window.counter()),
+        number(stage, frame, miss, window.limit()),
+        number(stage, frame, miss, window.step()),
+        number(stage, frame, miss, window.remaining()),
+        number(stage, frame, miss, window.mode()),
+    ) else {
+        return Step::Unresolved;
+    };
+    let one = stage.f64_constant(1.0);
+    let next = stage.float_arithmetic(NumberArithmetic::Add, counter, step);
+    let left = stage.float_arithmetic(NumberArithmetic::Subtract, remaining, one);
+    let cont = continues(stage, [next, bound, left], mode);
+    let counted = stage.f64_constant(MODE_REM);
+    let is_counted = stage.float_eq(mode, counted);
+    let next_bits = boxed(stage, is_counted, next);
+    let left_bits = boxed(stage, is_counted, left);
+    let fact = frame.number_fact();
+    frame.write(stage, window.counter(), next_bits, fact);
+    frame.write(stage, window.remaining(), left_bits, fact);
+    frame.write(stage, register, next_bits, fact);
+    Step::Control(frame.branch(stage, cont))
+}
+
+/// Whether the loop continues after the step: its count is nonnegative in a counted loop, the counter is within
+/// the limit in the loop's direction otherwise.
+#[inline(always)]
+fn continues<S: NumericStage>(stage: &mut S, [next, bound, left]: [S::Word; 3], mode: S::Word) -> S::Cond {
+    let zero = stage.f64_constant(0.0);
+    let ascending_constant = stage.f64_constant(MODE_ASC);
+    let counted_constant = stage.f64_constant(MODE_REM);
+    let is_counted = stage.float_eq(mode, counted_constant);
+    let is_ascending = stage.float_eq(mode, ascending_constant);
+    let counting = stage.relation(NumberRelation::GreaterEqual, Domain::Float64, left, zero);
+    let up = stage.relation(NumberRelation::LessEqual, Domain::Float64, next, bound);
+    let down = stage.relation(NumberRelation::GreaterEqual, Domain::Float64, next, bound);
+    let not_ascending = stage.not(is_ascending);
+    let ascent = stage.both(is_ascending, up);
+    let descent = stage.both(not_ascending, down);
+    let order = stage.either(ascent, descent);
+    let counted_cont = stage.both(is_counted, counting);
+    let not_counted = stage.not(is_counted);
+    let ordered = stage.both(not_counted, order);
+    stage.either(counted_cont, ordered)
+}

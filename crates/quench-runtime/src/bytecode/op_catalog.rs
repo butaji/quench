@@ -164,6 +164,7 @@ pub enum Class {
     WasmSegmentDrop,
     TierPrologue,
     BodyEntry,
+    CountedLoop,
 }
 
 /// The decoder of an opcode's staged operation (`Operation::decode`): the one column that
@@ -177,6 +178,8 @@ pub enum Decoder {
     Local,
     /// A value step the words decide (`Binary`, `ToPropertyKey`, `JumpBinaryFalse`).
     Generic,
+    /// A counted numeric `for` loop's preparation or step over its window (`staged::counted_loop`).
+    CountedLoop,
     /// A value, `this` or capture operation.
     Value,
     /// A named field read, a named field store or `delete`.
