@@ -263,7 +263,7 @@ fn osr_site_diagnostics(
         admitted: site.is_admitted(),
         deferred_call,
         tier_threshold_reached: site.is_hot(),
-        lane_backedge_count: site.counters.lane_backedge_count.get(),
+        lane_backedge_count: site.lane_backedges(),
         analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
         compile_attempts: site.counters.compile_attempts.get(),
         compile_successes: site.counters.compile_successes.get(),
