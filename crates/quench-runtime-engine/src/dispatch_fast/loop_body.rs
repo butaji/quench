@@ -4,7 +4,6 @@
 use super::*;
 #[cfg(feature = "jit")]
 use crate::compiled::LaneBodyStart;
-use crate::compiled::tier_policy::PERCENT;
 use crate::compiled::{LaneBodyOutcome, LaneExit};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -18,14 +17,10 @@ pub(crate) use quench_runtime::vm::engine_types::LoopBody;
 mod offer;
 pub(crate) use offer::offer_body;
 
-use crate::compiled::tier_policy::{
-    LOOP_BODY_ATTEMPTS, LOOP_BODY_KEEP_SHARE, LOOP_BODY_REOPTIMIZE,
-};
 #[quench_macros::ext(LoopBodyOps1)]
 impl LoopBody {
     pub(crate) const IDLE: Self = Self::Idle {
         stuck: LaneLeaves::NONE,
-        attempts: 0,
     };
 
     /// A new loop site's body: none is planned while loop bodies are off
@@ -38,95 +33,24 @@ impl LoopBody {
         }
     }
 
-    /// Records that a run left at `exit`: taken often, where they are few, the leaves are the
-    /// next body's feedback (a failed entry contract drops the contract), until the bodies
-    /// run out.
-    #[cold]
-    fn note_leave(&mut self, exit: LaneExit) {
-        let Self::Ready { leaves, exits, .. } = self else {
-            return;
-        };
-        *leaves = leaves.with(exit);
-        *exits += 1;
-        if *exits < LOOP_BODY_REOPTIMIZE {
-            return;
-        }
-        self.reoptimize();
-    }
-
-    /// The next state of a ready body whose runs left inside its loop `LOOP_BODY_REOPTIMIZE` times
-    /// (`note_leave`): it is kept while its runs complete, or planned again over the leaves.
-    fn reoptimize(&mut self) {
-        let Self::Ready {
-            runs,
-            exits,
-            leaves,
-            stuck,
-            attempts,
-            ..
-        } = self
-        else {
-            return;
-        };
-        let next = stuck.union(*leaves);
-        // Leaves only where the bodies before it left, those places already generic, would
-        // plan the same body again: it stays while most of its runs complete, and its loop
-        // has no body otherwise.
-        if next == *stuck && next != LaneLeaves::Scattered {
-            if u64::from(*exits) * PERCENT > u64::from(*runs) * LOOP_BODY_KEEP_SHARE {
-                *self = Self::Declined;
-            } else {
-                (*exits, *leaves) = (0, LaneLeaves::NONE);
-            }
-            return;
-        }
-        *self = if *attempts + 1 >= LOOP_BODY_ATTEMPTS || next == LaneLeaves::Scattered {
-            Self::Declined
-        } else {
-            Self::Idle {
-                stuck: next,
-                attempts: *attempts + 1,
-            }
-        };
-    }
-
     /// The body to run, if it is ready.
     fn ready(&mut self) -> Option<std::rc::Rc<crate::compiled::LaneMethod>> {
-        match self {
-            Self::Ready {
-                method,
-                runs,
-                stuck,
-                attempts,
-                ..
-            } => {
-                let ready = method.lease();
-                *runs = runs.saturating_add(1);
-                if ready.is_none() {
-                    *self = Self::Idle {
-                        stuck: *stuck,
-                        attempts: *attempts,
-                    };
-                }
-                ready
-            }
-            _ => None,
+        let Self::Ready { method, stuck, .. } = self else {
+            return None;
+        };
+        let ready = method.lease();
+        if ready.is_none() {
+            *self = Self::Idle { stuck: *stuck };
         }
+        ready
     }
 
-    /// The state after the work for the body (`outcome`), which `stuck` and `attempts` planned.
-    fn after(outcome: LaneBodyOutcome, stuck: LaneLeaves, attempts: u8) -> Self {
+    /// The state after the work for the body (`outcome`), which `stuck` planned.
+    fn after(outcome: LaneBodyOutcome, stuck: LaneLeaves) -> Self {
         match outcome {
-            LaneBodyOutcome::Published(method) => Self::Ready {
-                method,
-                runs: 0,
-                exits: 0,
-                leaves: LaneLeaves::NONE,
-                stuck,
-                attempts,
-            },
+            LaneBodyOutcome::Published(method) => Self::Ready { method, stuck },
             // A loop entry's body is a u-jit one: where b-jit would serve the function better, its own entries stitch it (`specialize_in_lane`).
-            LaneBodyOutcome::Base => Self::Idle { stuck, attempts },
+            LaneBodyOutcome::Base => Self::Idle { stuck },
             LaneBodyOutcome::Declined | LaneBodyOutcome::Short => Self::Declined,
         }
     }
@@ -168,7 +92,7 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let mut body = site.body.borrow_mut();
-    let Some((stuck, attempts)) = take_planning_state(&mut body) else {
+    let Some(stuck) = take_planning_state(&mut body) else {
         return;
     };
     let function = site.function;
@@ -182,11 +106,11 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
         return;
     }
     if waits_for_first_plan(vm, site) {
-        *body = LoopBody::Idle { stuck, attempts };
+        *body = LoopBody::Idle { stuck };
         return;
     }
     let outcome = planned_body_outcome(cx, own, site, stuck);
-    *body = LoopBody::after(outcome, stuck, attempts);
+    *body = LoopBody::after(outcome, stuck);
     if matches!(*body, LoopBody::Ready { .. }) {
         raise_tier_up(vm, site);
     }
@@ -194,10 +118,10 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
 
 /// The planning state of an `Idle` body, taken out to be planned. A settled body stays as it is.
 #[cfg(feature = "jit")]
-fn take_planning_state(body: &mut LoopBody) -> Option<(LaneLeaves, u8)> {
+fn take_planning_state(body: &mut LoopBody) -> Option<LaneLeaves> {
     match std::mem::replace(body, LoopBody::Declined) {
         // The idle body's waiting is counted at its header dispatch: here its wait is over.
-        LoopBody::Idle { stuck, attempts } => Some((stuck, attempts)),
+        LoopBody::Idle { stuck } => Some(stuck),
         settled => {
             *body = settled;
             None
@@ -255,7 +179,7 @@ fn body_due(vm: &Vm, site: &LoopSite) -> u64 {
         .unwrap_or_else(|| {
             crate::compiled::lane_facts::unplanned_ir(&vm.programs.tiers().loops, site.span())
         });
-    crate::compiled::loop_model::body_taken(vm.programs.tiers(), site.span(), ir, true)
+    crate::compiled::loop_model::body_taken(vm.programs.tiers(), ir)
 }
 
 /// The header dispatch rule, at a loop's backward jump and at its held header: a `Ready` body
@@ -317,9 +241,6 @@ fn run_loop_body(
         exit
     };
     let (resumed, _) = body_left_in_lane(cx, r, own, &method, resume);
-    if resume.inside(site.header..=site.backedge) {
-        site.body.borrow_mut().note_leave(exit);
-    }
     drop(method);
     if site.diagnostics {
         count_body_run(site);
@@ -374,6 +295,7 @@ fn run_body_method(
         receiver,
         captures,
         cx.cast(),
+        None,
     );
     unsafe { (*cx).callee_warming = false };
     exit

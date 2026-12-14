@@ -262,5 +262,6 @@ impl From<super::osr_loop::RegionRejection> for Refusal {
 /// whole by the Wasm tier's Cranelift specializer.
 #[inline]
 pub fn wasm_stencils_only() -> bool {
-    quench_runtime::JitMode::process() == quench_runtime::JitMode::BaseOnly
+    let cap = quench_runtime::jit_mode::process();
+    cap.allows(quench_rows::Depth::Stencil) && !cap.allows(quench_rows::Depth::Full)
 }

@@ -46,9 +46,9 @@ fn body_on_jit_routes(
     looped: Option<(u64, u64)>,
 ) -> bool {
     let jit = crate::jit_routes::jit().map(|routes| routes.lane);
-    let specialize = |work: crate::compiled::LaneBodyStart| {
+    let specialize = || {
         jit.map_or(crate::compiled::LaneBodyOutcome::Declined, |jit| {
-            jit(cx, own, function, parameters, work)
+            jit(cx, own, function, parameters)
         })
     };
     let published = own.entry_published();
@@ -117,13 +117,12 @@ pub(crate) fn jit_lane_body(
     own: &LaneView,
     function: u32,
     parameters: &[Value],
-    work: crate::compiled::LaneBodyStart<'_>,
 ) -> crate::compiled::LaneBodyOutcome {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
-    vm.base_body_work(code, function, work.generic, parameters, own, &direct)
+    vm.base_body_work(code, function, parameters, own, &direct)
 }
 
 /// The direct callees of `function`'s body, which its lane body calls by their compiled entries (`jit_lane_body`).

@@ -148,7 +148,7 @@ use crate::compiled::tier_entry_api::*;
 use crate::compiled_unit_tests::compiled_base_body_tests::{run_after, run_both, run_in};
 use crate::compiled::base_region::fast_rows;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
-use quench_runtime::JitMode;
+use quench_runtime::DepthCap;
 use quench_runtime::bytecode::Op as Opcode;
 
 /// A read of a binding in its temporal dead zone, and an assignment that is no initialization, leave a fast row
@@ -387,7 +387,7 @@ fn an_environment_binding_in_its_dead_zone_raises_as_the_interpreter_does() {
          }
          let t = 0; for (let k = 0; k < 300; k++) t = (t + dead(k % 4)) | 0;
          print(t); print(dead(3));";
-    for mode in [JitMode::BaseOnly, JitMode::UltraOnly] {
+    for mode in [DepthCap::B_JIT, DepthCap::U_JIT] {
         let (interpreted, compiled, [runs, _]) = run_in(mode, source);
         assert_eq!(interpreted, compiled, "{mode:?}");
         assert!(runs > 0, "{mode:?}: no body ran");
@@ -401,7 +401,7 @@ fn new_of_a_constructor_that_captures_variables_runs_as_a_body() {
          class Box { constructor(n) { let v = n; this.get = () => v; for (let i = 0; i < n; i++) v = v + 1; this.v = v; } }
          let t = 0; for (let k = 0; k < 300; k++) { const a = new Counter(k % 5); const b = new Box(k % 4); t = (t + a.bump() + a.start + b.get() + b.v) | 0; }
          print(t); print(new Counter(3).bump()); print(new Box(2).get());";
-    for mode in [JitMode::BaseOnly, JitMode::UltraOnly] {
+    for mode in [DepthCap::B_JIT, DepthCap::U_JIT] {
         let (interpreted, compiled, [runs, _]) = run_in(mode, source);
         assert_eq!(interpreted, compiled, "{mode:?}");
         assert!(runs > 100, "{mode:?}: the bodies ran {runs} times");
@@ -466,7 +466,7 @@ fn global_lexical_bindings_are_read_and_written_live_by_rows() {
     let ops = [Opcode::LoadName, Opcode::StoreName];
     let before = ops.map(fast_rows);
     let (interpreted, compiled, [runs, returns]) = run_after(
-        JitMode::BaseOnly,
+        DepthCap::B_JIT,
         &[("let counter = 0; let limit = 5;", "declarations.js")],
         "function bump(i) { counter = (counter + i) | 0; return counter + limit; }
          function absent() { return missing; }

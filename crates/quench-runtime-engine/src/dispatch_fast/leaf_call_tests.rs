@@ -241,7 +241,7 @@ fn assert_interpreter_output(source: &str, expected: &[&str]) {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));
     let program = quench_runtime::Engine::specialize(source, "forward.js").unwrap();
-    quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::Interp, || {
+    quench_runtime::jit_mode::with_mode(quench_runtime::DepthCap::NO_JIT, || {
         quench_runtime::test_support::execute(&mut vm, &program)
     })
     .unwrap();

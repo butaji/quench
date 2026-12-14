@@ -439,10 +439,8 @@ pub(super) fn native_call_value_in_lane(
     }
     // A generator's `next` resumes it as an activation, which makes no frame of the caller's
     // (one-frame-one-call.md, frame switches).
-    if let Some((registers, start)) =
-        generator_windows::resume_called_generator(cx, r, ip, i, native)
-    {
-        return Err(Resumed::At(registers, start, Carried::script(cx)));
+    if let Some(resumed) = generator_windows::resume_called_generator(cx, r, ip, i, native) {
+        return Err(resumed);
     }
     Ok(native_value_in_lane(
         cx,

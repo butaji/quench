@@ -51,7 +51,8 @@ script_handler! {
         {
             // The link now proves the plain form (`PLAIN_LINK`): this callee's entry activates
             // plainly and its window takes `argc`, facts fixed for the callee in this generation.
-            i.call_link.set(i.call_link.get() | PLAIN_LINK);
+            // SAFETY: `ip` is this call record of the running region.
+            unsafe { prove_plain_link(cx, ip, i) };
             requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
             // SAFETY: the record's window of `r` holds its values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };

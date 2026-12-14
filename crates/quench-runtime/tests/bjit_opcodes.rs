@@ -7,7 +7,7 @@
 //! `typeof`, `instanceof` and `in`, block scopes, control flow, generators and
 //! late type flips that make compiled code leave through its guards.
 
-use quench_runtime::{Engine, ExecutionMode, JitMode, Runtime, SystemHost};
+use quench_runtime::{Engine, ExecutionMode, DepthCap, Runtime, SystemHost};
 #[path = "bjit_opcodes/opcode_families.rs"]
 mod opcode_families;
 use opcode_families::*;
@@ -61,7 +61,7 @@ fn run(source: &str, mode: ExecutionMode) -> String {
 
 #[test]
 fn every_opcode_family_ends_in_b_jit_as_the_interpreter_does() {
-    JitMode::BaseOnly.set_process_mode();
+    quench_runtime::jit_mode::set_process(DepthCap::B_JIT);
     let mut divergent = Vec::new();
     for (family, body) in FAMILIES {
         let source = program(body);

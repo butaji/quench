@@ -172,6 +172,7 @@ impl Vm {
             self.realm.globals
         };
         let result = self.call_root(program, root, this);
+        crate::vm::cost_facts::note_startup();
         self.finish_main_module(program, &result)?;
         if drain_jobs {
             let jobs = self.drain_jobs(program);

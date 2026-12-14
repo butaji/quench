@@ -31,7 +31,7 @@ use crate::compiled_unit_tests::compiled_osr_compile_tests::osr_run;
 #[test]
 fn a_replaced_prototype_method_is_called_after_the_region_was_built() {
     let (output, _) =
-        quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::BaseOnly, || {
+        quench_runtime::jit_mode::with_mode(quench_runtime::DepthCap::B_JIT, || {
             osr_run(
                 "function Proto() {}
          Proto.prototype.m = function (x) { return x + 1; };

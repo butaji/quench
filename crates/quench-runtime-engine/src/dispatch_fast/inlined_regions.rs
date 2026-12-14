@@ -31,7 +31,6 @@ pub(super) fn region_left_in_lane(
 pub(super) fn inlined_continuation_in_lane(
     cx: *mut LaneContext,
     r: Registers,
-    site: &LoopSite,
     (region, code): (
         &crate::compiled::LoopRegion,
         &crate::compiled::CompiledOsrRegion,
@@ -41,13 +40,6 @@ pub(super) fn inlined_continuation_in_lane(
     if region.inlining.is_some() {
         return LoopContinuation::Inlined { frame, pc };
     }
-    // The exit is feedback as a top-level one is: the callee's instruction widens in the next plan, and is counted.
-    let call = code.calls.inlined[frame];
-    site.tier.borrow_mut().left_at(
-        site.tiers,
-        crate::compiled::base_region::inlined_exit_key(call.call, pc),
-        false,
-    );
     // SAFETY: the context's records are the activation's, which the region ran on.
     let base = unsafe { (*cx).base };
     let (registers, resume, carried) =

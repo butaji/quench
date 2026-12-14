@@ -249,25 +249,6 @@ pub(super) fn install_entry_in_lane(
     );
 }
 
-/// The activation of a suspended frame (`generator_windows`) enters its window at `registers`,
-/// a register file of its own that no lane stack holds, at the record of `pc`, where the frame
-/// resumes: the context made the callee's.
-///
-/// # Safety
-/// `registers` holds the callee's registers, which nothing else writes while it runs, and `pc`
-/// is a record of its view.
-#[inline(always)]
-pub(super) unsafe fn enter_suspended_in_lane(
-    cx: *mut LaneContext,
-    entry: &PreparedEntry,
-    registers: *mut Value,
-    pc: usize,
-) -> Ip {
-    install_entry_in_lane(cx, entry, registers);
-    // SAFETY: the program store keeps a derived view alive with its program.
-    unsafe { (*entry.view).records().add(pc) }
-}
-
 /// Counts a leave of a lane body at a place its body had not named before on the field sites of
 /// the instruction there (`Vm::note_field_leave`): a place counts once per body.
 pub(super) fn note_leave_in_lane(

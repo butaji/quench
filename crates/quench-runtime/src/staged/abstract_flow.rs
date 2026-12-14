@@ -9,6 +9,7 @@ use super::abstract_calls::realize;
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_program::Calls;
+use super::exits::Exits;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
@@ -39,6 +40,8 @@ pub struct Solved {
     /// Entry facts for each reachable instruction.
     pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
+    /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
+    pub exits: Exits,
     pub count: Count,
 }
 
@@ -107,6 +110,7 @@ impl<'code> Body<'code> {
             entries: dataflow::solve(&mut flow),
             before: flow.before,
             returned: flow.returned,
+            exits: Exits::of(flow.returned, flow.thrown),
             count: flow.count,
         }
     }
@@ -147,6 +151,8 @@ struct Flow<'a> {
     edges: Vec<usize>,
     sent: Vec<AbstractFrame>,
     returned: Slot,
+    /// What the function throws out of itself: the values raised where no handler of their block catches them.
+    thrown: Slot,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -178,6 +184,7 @@ impl<'a> Flow<'a> {
             edges: Vec::new(),
             sent: Vec::new(),
             returned: Slot::UNSET,
+            thrown: Slot::UNSET,
             count: Count::Pending,
             masks,
             open: None,
@@ -205,6 +212,7 @@ impl<'a> Flow<'a> {
                 self.before[pc] = Some(Snapshot::from(&*frame));
             }
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
+            self.escapes(block, frame, control);
             self.literal_filled(frame, pc, end);
             // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
             // row that may miss defines what the VM's general operation does there.
@@ -216,7 +224,9 @@ impl<'a> Flow<'a> {
             if missed && !speculated {
                 self.missed_int(frame, pc);
             }
+            let call = matches!(frame.effect, Some(Effect::Call(..)));
             self.realize_effect(pc, frame);
+            self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
                 return Some(AbstractControl::Raise(self.code[pc].result_register()));
             }

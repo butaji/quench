@@ -42,7 +42,7 @@ use crate::compiled::base_region::webs::*;
 use crate::compiled_ext_traits::*;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::tier_events::{Event, TierEvents};
-use quench_runtime::{Engine, ExecutionMode, JitMode};
+use quench_runtime::{Engine, ExecutionMode, DepthCap};
 
 /// What a program printed in the interpreter and as BaseJIT loop regions (`--b-jit`), the runs of
 /// lane-ABI regions the second made (all, and what they did: `Event::OsrLent` and its kin).
@@ -67,7 +67,7 @@ fn run_regions(source: &str) -> Regions {
     };
     let (interpreted, _) = printed(ExecutionMode::Interpreted);
     let (compiled, kinds) =
-        quench_runtime::jit_mode::with_mode(JitMode::BaseOnly, || printed(ExecutionMode::Compiled));
+        quench_runtime::jit_mode::with_mode(DepthCap::B_JIT, || printed(ExecutionMode::Compiled));
     Regions {
         interpreted,
         compiled,

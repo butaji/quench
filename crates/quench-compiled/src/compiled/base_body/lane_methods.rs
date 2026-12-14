@@ -72,6 +72,7 @@ fn base_lane_method(
         invalidation,
         _code: Some(memory),
         entry,
+        resumes: body.resumes,
         recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&body.frames), body.scratch),
         fault_poll: base_fault_poll(&direct),
         names_shapes: body.names_shapes || !direct.is_empty(),
@@ -219,10 +220,24 @@ impl Vm {
         function: u32,
     ) -> Option<InlineBody> {
         self.same_realm_user_target(callee)?;
+        let body = program.function_get(function as usize)?;
+        // The callee's feedback as its own region reads it (`region_operand_specializations`), and the owners of its sites.
+        let pcs = 0..=body.instructions().count().saturating_sub(1);
+        let feedback = Feedback {
+            kinds: crate::compiled::lane_interface::region_operand_specializations(
+                self,
+                self.active.program,
+                function,
+                pcs.clone(),
+            )
+            .into(),
+            sites: self.site_owners(function, pcs),
+        };
         InlineBody::of(
-            program.function_get(function as usize)?,
+            body,
             program.shared_register_root_masks(function),
             self.programs.constants(self.active.program),
+            feedback,
         )
     }
 
@@ -396,7 +411,6 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         function: u32,
-        generic: &[LaneExit],
         parameters: &[Value],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
@@ -404,11 +418,11 @@ impl Vm {
         // An execution-only build (no `jit`) stitches no stencil body.
         #[cfg(not(feature = "jit"))]
         {
-            let _ = (program, function, generic, parameters, caller, direct);
+            let _ = (program, function, parameters, caller, direct);
             return LaneBodyOutcome::Declined;
         }
         #[cfg(feature = "jit")]
-        self.base_body_work_compiled(program, function, generic, parameters, caller, direct)
+        self.base_body_work_compiled(program, function, parameters, caller, direct)
     }
 
     #[cfg(feature = "jit")]
@@ -416,7 +430,6 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         function: u32,
-        generic: &[LaneExit],
         parameters: &[Value],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
@@ -433,7 +446,7 @@ impl Vm {
             return LaneBodyOutcome::Declined;
         };
         let Ok(built) =
-            self.build_folded_body(program, &inputs, (function, body.registers), generic)
+            self.build_folded_body(program, &inputs, (function, body.registers))
         else {
             return LaneBodyOutcome::Declined;
         };

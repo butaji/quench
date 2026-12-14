@@ -265,6 +265,32 @@ pub(crate) mod space {
     pub(crate) const PROTOTYPE_VALUE: Space = Space(11);
     /// Code whose prototype chain names no subject: one owner (`prototype_values`).
     pub(crate) const PROTOTYPE_LAYOUT: Space = Space(12);
+    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
+    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
+    pub(crate) const SITE_FEEDBACK: Space = Space(13);
+    /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
+    /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
+    pub(crate) const FIELD_CACHE: Space = Space(14);
+}
+
+/// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.
+pub fn retire_site_feedback(site: u32) {
+    retire(space::SITE_FEEDBACK, site);
+}
+
+/// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
+pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::SITE_FEEDBACK, site, code)
+}
+
+/// A field cache site's shape set stepped up a rung (`field_cache_steps`): retires the code enrolled on the site.
+pub fn retire_field_cache(site: u32) {
+    retire(space::FIELD_CACHE, site);
+}
+
+/// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).
+pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::FIELD_CACHE, site, code)
 }
 #[cfg(test)]
 mod tests;

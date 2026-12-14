@@ -17,6 +17,7 @@ mod field_add_fills;
 mod field_add_hits;
 #[path = "object/field_cache_invalidation.rs"]
 mod field_cache_invalidation;
+mod field_cache_steps;
 #[path = "object/field_census.rs"]
 mod field_census;
 #[path = "object/field_miss_records.rs"]

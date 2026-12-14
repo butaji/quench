@@ -1,27 +1,17 @@
-//! The tier decision rule for a lane body's compile (`tier-decision-rule-v1`, sections 1, 3, 5):
-//! a compile is admitted where the model's net gain in nanoseconds is positive under the
-//! credible lower bound of the entries to come. The thresholds it replaced are gone; the
-//! numbers it reads are the VM's `Tiers::priors`. The compile and the plan are priced by their work (IR
-//! instructions), not timed: what is compiled then repeats from run to run, under callgrind and
-//! the virtual clock alike (policies follow work, not wall time).
+//! The tier decision rule for a lane body's compile (`tier-decision-rule-v1`): a body moves to a deeper depth
+//! once its runs reach the promotion threshold (`quench_rows::cost::threshold`, deterministic ski rental, see
+//! `cost::next_depth`). The prices are the process's online totals (`vm::cost_facts`), and the per-op costs are
+//! the calibrated table with the compile's wall share set for this machine (`compile_wall_permille`).
 
-use super::tier_policy::{PER_MILLE, Priors, Tiers};
+use super::admission::Tier;
+use super::tier_policy::{Priors, Tiers};
+use quench_rows::cost::{CostKind, CostTable, DependencyClass, PER_MILLE, Prices, Unit, next_depth};
+use quench_rows::depth::{Depth, DepthCap};
+use quench_runtime::vm::cost_facts;
 
-/// What the model knows of one function at a decision point.
-pub struct Observed {
-    /// Bytecodes of straight-line work per entry.
-    pub length: u64,
-    /// Bytecodes per entry inside its loops that the interpreter still runs (trip means times spans).
-    pub loop_work: u64,
-    /// Entries so far.
-    pub entries: u32,
-    /// IR instructions of the planned body.
-    pub ir: usize,
-}
-
-/// The part per thousand of a compile's time that waits on the running program: the prior's
-/// where the process has a second core for the code generator's thread, all of it where it
-/// has one (the compile then takes the program's own time).
+/// The part per thousand of a compile's time that waits on the running program: the table's
+/// `CompileWallShare` where the process has a second core for the code generator's thread, all of it
+/// where it has one (the compile then takes the program's own time).
 const SINGLE_CORE: usize = 1;
 
 pub fn compile_wall_permille(priors: &Priors) -> u64 {
@@ -30,21 +20,23 @@ pub fn compile_wall_permille(priors: &Priors) -> u64 {
         std::thread::available_parallelism().is_ok_and(|cores| cores.get() > SINGLE_CORE)
     });
     if second_core {
-        priors.compile_wall_permille
+        priors.costs.get(CostKind::CompileWallShare)
     } else {
         PER_MILLE
     }
 }
 
-/// What a body of `ir` instructions costs the running program before it runs: its plan
-/// (`plan_ns`, all on the program's thread; 0 once the plan is made) and the wall share of its compile.
-pub fn outlay_ns(
-    ir: usize,
-    plan_ns_per_ir: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> u64 {
-    ir as u64 * (plan_ns_per_ir + compile_ns_per_ir * wall_permille / PER_MILLE)
+/// The table and prices the promotion rule reads on this process, now.
+pub fn pricing(priors: &Priors) -> (CostTable, Prices) {
+    (priors.priced(compile_wall_permille(priors)), cost_facts::prices())
+}
+
+/// The depth a lane body of `tier` runs at: stencils for the b-jit body, full facts for the Cranelift one.
+pub const fn depth_of(tier: Tier) -> Depth {
+    match tier {
+        Tier::Base => Depth::Stencil,
+        Tier::Ahead => Depth::Full,
+    }
 }
 
 /// The future uses of a compile after `count` past ones (Lindy): `count / remaining_divisor`.
@@ -52,37 +44,12 @@ pub fn future_count(priors: &Priors, count: u64) -> u64 {
     count / priors.remaining_divisor
 }
 
-/// The net gain in ns of a compile: `future` uses to come, each saving `saved` ns, less the
-/// `outlay` the compile and its entry cost the program. Exact: no product saturates.
-pub fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
-    i128::from(future) * i128::from(saved) - i128::from(outlay)
-}
-
-/// Whether a body compiled quick moves to an optimizing compile after `observed.entries` entries
-/// in all: the entries to come (`remaining_divisor`) at the optimized body's extra saving per
-/// entry repay its plan and compile.
-pub fn optimizes(tiers: &Tiers, observed: &Observed) -> bool {
-    optimizes_under(&tiers.priors, observed)
-}
-
-fn optimizes_under(priors: &Priors, observed: &Observed) -> bool {
-    repays_over(priors, priors.quick_body_share, observed)
-}
-
-/// Whether an optimizing u-jit compile repays over a body that takes `share` per mille of the
-/// interpreter's time: the entries to come (`remaining_divisor`) at the extra saving repay its plan and compile.
-fn repays_over(priors: &Priors, share: u64, observed: &Observed) -> bool {
-    let work = (observed.length + observed.loop_work) * priors.interpreter_ns;
-    let gain = work * share.saturating_sub(priors.body_share) / PER_MILLE;
-    let outlay = outlay_ns(
-        observed.ir,
-        priors.plan_ns_per_ir,
-        priors.compile_ns_per_ir,
-        compile_wall_permille(priors),
-    );
-    net_gain_ns(
-        future_count(priors, u64::from(observed.entries)),
-        gain,
-        outlay,
-    ) > 0
+/// Whether a body of `ops` ops compiled quick moves to an optimizing compile after `entries` entries in all: the
+/// entries to come (`future_count`) reach the threshold from the stencil depth the quick body stands at to full
+/// facts. A quick body has no depth of its own; it is priced as the depth below the optimizing compile.
+pub fn optimizes(tiers: &Tiers, ops: u64, entries: u32) -> bool {
+    let (table, prices) = pricing(&tiers.priors);
+    let runs = future_count(&tiers.priors, u64::from(entries));
+    let unit = Unit::body(ops, DependencyClass::Shape);
+    next_depth(&table, &prices, unit, Depth::Stencil, runs, DepthCap(Depth::Full)) == Depth::Full
 }

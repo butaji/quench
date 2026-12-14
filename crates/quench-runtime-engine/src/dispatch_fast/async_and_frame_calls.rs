@@ -155,7 +155,7 @@ pub(super) fn enter_script_frame_in_lane(cx: *mut LaneContext, frame: usize) -> 
                 function.dispatch == quench_runtime::bytecode::DispatchClass::General
             });
     }
-    enter_frame_in_lane(cx, frame, vm.frames[frame].pc)
+    super::body_calls::resume_frame_in_lane(cx, frame)
 }
 
 /// The return of the running JavaScript frame with `value` to the caller frame the general

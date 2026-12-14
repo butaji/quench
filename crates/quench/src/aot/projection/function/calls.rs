@@ -1,11 +1,12 @@
 //! The calls a function's rows decode, realized as direct calls of closed functions and as constructions.
 use super::super::module::Edge;
 use super::super::refusal::Missing;
-use super::{Definer, Signature};
+use super::{Definer, Signature, solved};
 use quench_layers::engine::closed::Rep;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::{Effect, Snapshot};
+use quench_runtime::staged::exits::Exits;
 use quench_runtime::staged::{Invocation, Receiver};
 
 impl Definer<'_, '_, '_> {
@@ -23,16 +24,28 @@ impl Definer<'_, '_, '_> {
         let arguments = site
             .arguments
             .registers(&self.module.program.method_arguments);
-        let callee = match before.effect {
-            Some(Effect::Line) => return self.line(arguments, before),
-            Some(Effect::Direct(body)) => body,
+        match before.effect {
+            Some(Effect::Line) => self.line(arguments, before),
+            Some(Effect::Direct(body)) => self.direct(pc, site, body, arguments, before),
             Some(Effect::Clock) => {
                 let value = self.edge(Edge::TimeValue, &[])[0];
-                return self.complete_call(site, None, Some((value, Rep::Float64)), before);
+                self.complete_call(site, None, Some((value, Rep::Float64)), before)
             }
-            Some(Effect::Callee(_)) => return Err(Missing::AmbiguousCallee),
-            _ => return Err(Missing::UnresolvedCallee),
-        };
+            Some(Effect::Callee(_)) => Err(Missing::AmbiguousCallee),
+            _ => Err(Missing::UnresolvedCallee),
+        }
+    }
+
+    /// A direct call of the closed function `callee`, its arguments passed by its signature.
+    fn direct(
+        &mut self,
+        pc: usize,
+        site: Invocation,
+        callee: u32,
+        arguments: impl Iterator<Item = Register> + Clone,
+        before: &Snapshot,
+    ) -> Result<bool, Missing> {
+        let exits = self.lowerable_exits(callee)?;
         let (declared, signature) = self.module.declared[callee as usize]
             .as_ref()
             .ok_or(Missing::CalleeNotReached)?;
@@ -44,8 +57,23 @@ impl Definer<'_, '_, '_> {
         let abi = self.module.abi(signature);
         let reference = super::super::module::import(self.builder, *declared, abi);
         let results = code::call(self.builder, reference, &passed);
+        if exits.normal.is_none() {
+            // The callee never returns normally, so nothing after the call runs.
+            code::unreachable(self.builder);
+            return Ok(false);
+        }
         let result = results.first().copied().zip(signature.returned);
         self.complete_call(site, constructed, result, before)
+    }
+
+    /// The exits of the closed function `callee` a call of it lowers with. A callee that may throw out of itself is
+    /// refused: its throw is exception flow the image does not lower.
+    fn lowerable_exits(&self, callee: u32) -> Result<Exits, Missing> {
+        let exits = solved(self.module, callee)?.exits;
+        match exits.abrupt {
+            Some(_) => Err(Missing::Throw),
+            None => Ok(exits),
+        }
     }
 
     fn complete_call(

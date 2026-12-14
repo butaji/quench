@@ -191,7 +191,7 @@ pub(super) fn body_concluded_in_lane(
     }
     let counts = leave_counts_in_lane(cx, left);
     let (resumed, feedback) = body_left_in_lane(cx, r, own, method, left);
-    // Counted once the leave is resolved: a retirement or reoptimization moves the body.
+    // Noted once the leave is resolved: the place it names is the body's feedback.
     if counts {
         note_body_end_in_lane(cx, own, feedback, |left| {
             note_leave_in_lane(cx, function, left)

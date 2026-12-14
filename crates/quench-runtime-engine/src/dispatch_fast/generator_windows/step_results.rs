@@ -124,14 +124,17 @@ pub(crate) fn delegate_in_place_in_lane(
     if !unsafe { vm(cx) }.steps_as_generator(delegate, method) {
         return None;
     }
-    let (registers, start) = resume_generator_in_lane(
+    resume_generator_in_lane(
         cx,
         r,
         ip,
         delegate,
         method,
         input,
-        (Completion::Delegates, super::lane_frames::SidePayload::None),
-    )?;
-    Some(Resumed::At(registers, start, Carried::script(cx)))
+        (
+            Completion::Delegates,
+            super::lane_frames::SidePayload::None,
+            crate::dispatch_fast::body_calls::Entering::Resumes,
+        ),
+    )
 }

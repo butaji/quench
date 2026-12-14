@@ -282,14 +282,14 @@ impl Vm {
 }
 
 /// Makes `frame` resume at `resume`: its pc and whether that pc is a saved continuation (`Resume`).
+/// The frame holds state only; its target is decided where it is resumed on the lane
+/// (`published_entry::resume_frame_in_lane`).
 pub(crate) fn put_resume(frame: &mut quench_runtime::vm::Frame, resume: Resume) {
-    let is_resume = match resume {
+    frame.pc_is_resume = match resume {
         Resume::After(_) | Resume::At(_) => true,
         Resume::Exit(_) => frame.pc_is_resume,
     };
-    let pc = resume.pc();
-    frame.pc = pc;
-    frame.pc_is_resume = is_resume;
+    frame.pc = resume.pc();
 }
 
 /// The registers of `activation`'s function, and the window that holds them, which nothing writes

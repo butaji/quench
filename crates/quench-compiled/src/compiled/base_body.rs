@@ -7,7 +7,7 @@
 
 use super::admission::{Refusal, refuse};
 use crate::compiled::Refusal as BuildRefusal;
-use super::base_region::callees::{Callees, InlineBody};
+use super::base_region::callees::{Callees, Feedback, InlineBody};
 use super::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use super::base_region::{Known, RealmProof, SymbolSite};
 use super::lane_facts::bind_callees;
@@ -249,15 +249,39 @@ fn make_closure_in_frame(
     super::LANE_CALL_COMPLETED
 }
 
-fn widened(generic: &[LaneExit]) -> Vec<usize> {
-    generic
-        .iter()
-        .filter_map(|exit| match exit {
-            LaneExit::At(pc) => Some(*pc),
-            _ => None,
-        })
-        .collect()
+/// The value step at `call_pc` of the running body (`LaneHelper::ValueStep`: a `Binary`, `Unary` or comparison jump over
+/// registers and constants), made by the VM's operator on their values over the running registers, a frame's or an
+/// activation's (`value_steps::activation_value_step`), as that step answers; `LANE_CALL_MISSED` for any other record.
+pub(super) unsafe extern "C" fn value_step(
+    _vm: u64,
+    _residual: u64,
+    context: u64,
+    call_pc: u64,
+) -> u64 {
+    let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
+    // A comparison jump a pure decision settles runs no guest code and moves nothing, as the general step's first test.
+    // SAFETY: the running lane's context.
+    if let Some(status) =
+        unsafe { crate::compiled::lane_interface::decided_compare_jump(cx, call_pc) }
+    {
+        return status;
+    }
+    let status = crate::compiled::lane_interface::in_innermost_frame(cx, || {
+        // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
+        let body = crate::compiled::lane_interface::running_body_in_lane(cx);
+        let record = body.widened(body.code[call_pc as usize]);
+        // SAFETY: the running lane's context, and `record` the record at `call_pc`.
+        unsafe { crate::compiled::lane_interface::activation_value_step(cx, call_pc, record) }
+            .unwrap_or(super::LANE_CALL_MISSED)
+    });
+    // SAFETY: the running lane's; the operator may have run guest code, which allocates.
+    unsafe {
+        crate::compiled::lane_interface::refresh_body_bases(context);
+        crate::compiled::lane_interface::refresh_region_bases_of(context)
+    };
+    status
 }
+
 pub mod lane_methods;
 pub use lane_methods::{CompiledBaseBodyVm, LaneMethodOps2, LaneMethodOps3};
 

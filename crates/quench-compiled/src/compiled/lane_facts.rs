@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::compiled::tier_policy::PRIOR_BYTECODES;
-use quench_rows::cost::pick;
+use quench_rows::cost::{DependencyClass, Unit, repays_entry};
+use quench_rows::depth::Depth;
 
 /// Whether `code` jumps backward: it has a loop, whose iterations repay any entry.
 pub fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) -> bool {
@@ -13,7 +14,7 @@ pub fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) -> bool {
     })
 }
 
-/// The work one entry of a body runs, which repays the entry's cost (`Priors::body_entry_ns`), a few
+/// The work one entry of a body runs, which repays the entry's cost (`CostKind::BodyEntry`), a few
 /// hundred instructions the lane's own run of a short leaf never pays: the bytecodes its loops run
 /// per entry, a call its code makes natively, or length. Each tier reads it off what it has of the
 /// body (the bytecode before a plan, the planned unit, the placed body, and the lane's measured
@@ -60,17 +61,17 @@ impl LoopWork {
 }
 
 impl EntryWork {
-    /// Whether the work repays an entry of `tier`'s body: the tier is the cheapest of the interpreter's
-    /// run of the work and its own (`Priors::interpreted_cost`, `Priors::compiled_cost`, `cost::pick`). A
-    /// native call, or every compile admitted (`Tiers::admits_all`), leaves no interpreted run to
-    /// weigh, so the tier is the only candidate. Unmeasured loops saturate the work: the tier wins.
+    /// Whether one entry of `tier`'s body repays its entry: the ops it runs per entry (its length and its loops'
+    /// bytecodes) save more Ir going from the interpreter to the tier's depth than `BodyEntry` costs
+    /// (`cost::repays_entry`). A native call, or every compile admitted (`Tiers::admits_all`), forces the tier.
+    /// Unmeasured loops saturate the ops: the tier wins.
     pub fn amortizes(self, tiers: &Tiers, tier: crate::compiled::admission::Tier) -> bool {
-        let work = (self.length as u64).saturating_add(self.loop_work.bytecodes());
-        let compiled = tiers.priors.compiled_cost(tier, work);
-        let both = [tiers.priors.interpreted_cost(work), compiled];
-        let forced = self.calls || tiers.admits_all;
-        let candidates = if forced { &both[1..] } else { &both[..] };
-        pick(candidates) == compiled.tier
+        if self.calls || tiers.admits_all {
+            return true;
+        }
+        let ops = (self.length as u64).saturating_add(self.loop_work.bytecodes());
+        let unit = Unit::body(ops, DependencyClass::Shape);
+        repays_entry(&tiers.priors.costs, unit, Depth::Zero, super::tier_model::depth_of(tier))
     }
 }
 
@@ -102,23 +103,8 @@ fn calls_itself(direct: &[DirectCallee], function: u32) -> bool {
 
 /// Whether `caller`'s body, compiled quick from a plan of `ir` instructions, moves to an
 /// optimizing compile now that it has run `entries` times (`tier_model::optimizes`).
-pub fn optimizes_quick_body(
-    tiers: &Tiers,
-    caller: &crate::compiled::lane_interface::LaneView,
-    length: u64,
-    entries: u32,
-    ir: usize,
-    memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
-) -> bool {
-    super::tier_model::optimizes(
-        tiers,
-        &super::tier_model::Observed {
-            length,
-            loop_work: crate::compiled::lane_interface::lane_view_loop_work(caller, memo),
-            entries,
-            ir,
-        },
-    )
+pub fn optimizes_quick_body(tiers: &Tiers, length: u64, entries: u32) -> bool {
+    super::tier_model::optimizes(tiers, length, entries)
 }
 
 /// The calls a plan keeps are its caller's facts and the demand for their callees' bodies: a

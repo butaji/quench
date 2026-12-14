@@ -100,7 +100,7 @@ pub mod tier_surface;
 pub mod webs;
 mod entry_runtime;
 pub use entry_runtime::{EntryRuntime, Teardown};
-pub use jit_mode::JitMode;
+pub use jit_mode::DepthCap;
 pub mod clock;
 mod const_text;
 #[doc(hidden)]

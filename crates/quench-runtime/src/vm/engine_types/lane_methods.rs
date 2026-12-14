@@ -84,6 +84,9 @@ pub struct LaneMethod {
     /// Its code, none for a body the system linker placed in the executable (`of_linked_base`).
     pub _code: Option<CodeMemory>,
     pub entry: BodyEntry,
+    /// Where its code re-enters at each PC a control may enter (`base_region::resume`): the stub of each PC with a
+    /// row of its own, by code offset from `_code`. Empty for a body whose code has no stubs (Cranelift code).
+    pub resumes: ResumeTable,
     /// Where its scalar entry lies in the same code (`lane_region::scalar`), which a native call
     /// that proves its numeric arguments calls by the entry cell's `scalar` word.
     pub scalar: Option<usize>,
@@ -177,6 +180,8 @@ pub struct LaneTier {
 pub struct LaneDependencies {
     pub slots: Vec<crate::code_dependencies::SlotDependency>,
     pub departure_shapes: Vec<u32>,
+    /// The field cache sites whose shape sets the loads read (`NativeFieldLoad::cache`): a step of one retires the code.
+    pub field_caches: Vec<u32>,
     /// The direct callees' bodies, whose entries the code calls: a change of a Stable fact one of
     /// them folded retires it, and so the code that would still enter it.
     pub callees: Vec<Rc<LaneMethod>>,
@@ -185,9 +190,8 @@ pub struct LaneDependencies {
 /// A lane view's frameless body (`LaneView::tier_lane`). Shape compaction
 /// moves a body that names shape IDs back to `Unspecialized`.
 pub enum LaneBody {
-    /// Counting its entries toward specialization; `recompiles` bodies before it left too
-    /// often for their feedback (`LaneView::note_lane_body_end`), the last of them, where
-    /// `stuck`, at those few leaves only.
+    /// Counting its entries toward specialization; `recompiles` bodies before it were retired
+    /// for their feedback, and `stuck` the places their leaves named, which it plans generically.
     Unspecialized {
         entries: u32,
         recompiles: u8,
@@ -200,9 +204,7 @@ pub enum LaneBody {
     Specialized {
         method: std::rc::Rc<PublishedLaneMethod>,
         tier_prologue: *const (),
-        /// Its leaves' places (`LaneLeaves`); the counts of its leaves and completed runs since
-        /// it specialized live in its entry cell (`EntryCell::evidence`), toward
-        /// `TIERS.lane_body.reoptimize_exits` and `TIERS.lane_body.reoptimize_share`.
+        /// Its leaves' places (`LaneLeaves`), the feedback its next body plans around.
         leaves_at: std::cell::Cell<LaneLeaves>,
         /// Whether a run of it completed, natively called ones included.
         completed: std::cell::Cell<bool>,

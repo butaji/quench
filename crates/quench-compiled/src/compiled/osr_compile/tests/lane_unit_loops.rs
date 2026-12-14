@@ -67,7 +67,7 @@ fn an_inlined_call_loop_runs_through_the_lane_unit() {
 #[test]
 fn a_call_in_a_loop_region_runs_as_a_call_row() {
     let (output, osr) = quench_runtime::jit_mode::with_mode(
-        quench_runtime::JitMode::BaseOnly,
+        quench_runtime::DepthCap::B_JIT,
         || {
             osr_run(
         "function bump(n) { return n * 3 + 1; }
@@ -84,7 +84,7 @@ fn a_call_in_a_loop_region_runs_as_a_call_row() {
 #[test]
 fn a_throwing_callee_in_a_loop_region_is_caught_as_in_the_interpreter() {
     let (output, _) = quench_runtime::jit_mode::with_mode(
-        quench_runtime::JitMode::BaseOnly,
+        quench_runtime::DepthCap::B_JIT,
         || {
             osr_run(
         "function pick(n) { if (n === 150000) throw new Error('at ' + n); return n + 1; }
@@ -100,7 +100,7 @@ fn a_throwing_callee_in_a_loop_region_is_caught_as_in_the_interpreter() {
 #[test]
 fn a_callee_that_changes_the_loops_snapshot_is_seen_after_the_call() {
     let (output, _) = quench_runtime::jit_mode::with_mode(
-        quench_runtime::JitMode::BaseOnly,
+        quench_runtime::DepthCap::B_JIT,
         || {
             osr_run(
         "var box = { n: 1 }, xs = [1, 2, 3], shared = 0;

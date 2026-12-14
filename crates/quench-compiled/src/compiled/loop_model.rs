@@ -1,224 +1,91 @@
-//! The tier decision rule for a loop region (`tier-decision-rule-v1`, as `tier_model` has it for
-//! a lane body). Each OSR decision builds the costs of the loop's candidates and asks `cost::pick`
-//! which runs the work cheapest: the interpreter, against the region's b-jit code (or, for a loop
-//! body, its u-jit code over the tier below it).
-//!
-//! The costs come from the priors alone (`Priors::interpreted_cost`, `Priors::compiled_cost`): the
-//! interpreter runs a span's bytecodes at `interpreter_ns` each, the region's code at
-//! `base_body_share` of that, and each entry into the region costs `region_entry_ns`. The compile
-//! costs the learned nanoseconds per IR instruction (`tier_model`) over the `ir_per_bytecode` of the
-//! span, at the wall share of its time, and is paid once, with the entry that enters the compiled loop.
-//! The iterations to come are `taken / remaining_divisor` (Lindy), where a compile is irreversible.
+//! The tier decision rule for a loop region. A region's code is promoted from the interpreter to stencils once its
+//! entries reach `cost::threshold` (ski rental, `cost::next_depth`), priced per entry: an entry runs the span's ops
+//! `trips` times and pays `RegionEntry`. The prices are the process's (`tier_model::pricing`); the per-op costs are the
+//! calibrated table. The span is the region's ops, so the thresholds depend on it.
 
-use super::tier_model::compile_wall_permille;
-use super::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
-use crate::compiled::admission::Tier;
-use quench_rows::cost::{TierCost, pick};
+use super::tier_model::pricing;
+use super::tier_policy::{Loops, Priors, Tiers};
+use crate::compiled::admission::{Tier, tier_runs};
+use quench_rows::cost::{DependencyClass, Unit, repays_entry, threshold};
+use quench_rows::depth::Depth;
+use quench_runtime::vm::tier_policy::ASSUMED_LOOP_TRIP;
 
-/// The interpreter's and the region's costs of `work` bytecodes run `runs` times: the region pays
-/// `entry` each run and `compile` once. The interpreter is listed first, so a tie stays interpreted.
-fn region_costs(priors: &Priors, work: u64, runs: u64, entry: u64, compile: u64) -> [TierCost; 2] {
-    [
-        TierCost {
-            runs,
-            ..priors.interpreted_cost(work)
-        },
-        TierCost {
-            entry,
-            compile,
-            runs,
-            ..priors.compiled_cost(Tier::Base, work)
-        },
-    ]
+/// The depth a loop region's code runs at: the stencil stage (b-jit).
+const REGION_DEPTH: Depth = Depth::Stencil;
+
+/// The entries a region of `span` ops, each running `trips` iterations, must run before its compile pays: the
+/// threshold from the interpreter to its depth.
+fn region_threshold(priors: &Priors, span: u64, trips: u64) -> u64 {
+    let (table, prices) = pricing(priors);
+    threshold(&table, &prices, Unit::region(span, trips), Depth::Zero, REGION_DEPTH)
 }
 
-/// The same candidates with the region listed first, so a tie keeps an entered region.
-fn kept_costs(priors: &Priors, work: u64, runs: u64, entry: u64, compile: u64) -> [TierCost; 2] {
-    let [interpreted, region] = region_costs(priors, work, runs, entry, compile);
-    [region, interpreted]
-}
-
-/// Whether the second of `costs` is the cheapest (`cost::pick`): a tie goes to the first.
-fn second_wins(costs: &[TierCost; 2]) -> bool {
-    pick(costs) == costs[1].tier
-}
-
-/// Whether the first of `costs` is the cheapest (`cost::pick`): a tie goes to it.
-fn first_wins(costs: &[TierCost; 2]) -> bool {
-    pick(costs) == costs[0].tier
-}
-
-/// The smallest `x` in `lo..=hi` where `holds`, which once true stays true; `hi` where none does.
-fn first_admitted(mut lo: u64, mut hi: u64, holds: impl Fn(u64) -> bool) -> u64 {
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if holds(mid) {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo
-}
-
-/// What compiling a loop `span` bytecodes long costs the running program, plus the one entry the
-/// compiled loop is entered by, in ns: `ir_per_bytecode` IR instructions a bytecode, at the learned
-/// nanoseconds per IR instruction and the compile's wall share.
-fn outlay_ns(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> u64 {
-    priors.region_entry_ns
-        + span * loops.ir_per_bytecode * compile_ns_per_ir * wall_permille / PER_MILLE
-}
-
-/// The fewest backward jumps after which the region's compile pays, and never fewer than the
-/// warm-up: its call sites have linked and its entry facts are observed.
+/// The fewest backward jumps after which the region's compile pays, and never fewer than the warm-up. The entries
+/// are priced at `ASSUMED_LOOP_TRIP` iterations each, a backward jump is one iteration, and a run is
+/// `remaining_divisor` entries' worth of future uses (Lindy).
 #[quench_macros::test_visible]
-fn required_taken(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    compile_ns_per_ir: u64,
-    wall_permille: u64,
-) -> u32 {
-    let outlay = outlay_ns(priors, loops, span, compile_ns_per_ir, wall_permille);
-    let pays = |taken: u64| {
-        let runs = taken / priors.remaining_divisor;
-        second_wins(&region_costs(priors, span, runs, 0, outlay))
-    };
-    let taken = first_admitted(0, u64::from(u32::MAX), pays);
+fn required_taken(priors: &Priors, loops: &Loops, span: u64) -> u32 {
+    let entries = region_threshold(priors, span, ASSUMED_LOOP_TRIP);
+    let taken = entries
+        .saturating_mul(ASSUMED_LOOP_TRIP)
+        .saturating_mul(priors.remaining_divisor);
     u32::try_from(taken)
         .unwrap_or(u32::MAX)
         .max(loops.warmup_taken)
 }
 
-/// The backward jumps a loop `span` bytecodes long takes in the interpreter before its compile
-/// pays, at the compile cost of the priors; under `tier-stress` the warm-up alone.
+/// The backward jumps a loop of `span` ops takes in the interpreter before its compile pays; under `tier-stress`
+/// the warm-up alone.
 pub fn admission_taken(tiers: &Tiers, span: u64) -> u32 {
     if tiers.admits_all {
         return tiers.loops.warmup_taken;
     }
-    required_taken(
-        &tiers.priors,
-        &tiers.loops,
-        span,
-        tiers.priors.compile_ns_per_ir,
-        compile_wall_permille(&tiers.priors),
-    )
+    required_taken(&tiers.priors, &tiers.loops, span)
 }
 
-/// Whether a site whose native entries number `entries` and whose iterations number `iterations`
-/// keeps entering its region: the entries cost no more than the iterations they ran save, the
-/// prior's `prior_runs` entries credited as repaid.
+/// Whether a site whose native entries number `entries` and whose iterations number `iterations` keeps its region:
+/// at its mean trip (`iterations / entries`), its entries reach the region's threshold.
 #[quench_macros::test_visible]
-fn keeps_entering(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    entries: u64,
-    iterations: u64,
-) -> bool {
-    let entry = entry_ns(priors);
-    let credit = loops.prior_runs.saturating_mul(entry);
-    let entered = entries.saturating_mul(entry).saturating_sub(credit);
-    first_wins(&kept_costs(
-        priors,
-        iterations.saturating_mul(span),
-        1,
-        0,
-        entered,
-    ))
+fn keeps_entering(priors: &Priors, span: u64, entries: u64, iterations: u64) -> bool {
+    let trips = iterations.checked_div(entries).unwrap_or(0);
+    entries >= region_threshold(priors, span, trips)
 }
 
-/// The further entries the loop's native code repays after `entries` and `iterations`, or `None`
-/// where the entries already cost more. Iterations only add, so until the entries pass this count
-/// the site keeps entering.
+/// Whether a site keeps entering its region at `entries` and `iterations`. Every entry is a run, so a kept site stays
+/// kept whatever entries follow: the entries it repays are unbounded (`u64::MAX`); a site not yet kept is `None`.
 pub fn repaid_entries(tiers: &Tiers, span: u64, entries: u64, iterations: u64) -> Option<u64> {
-    let keeps = |more: u64| {
-        keeps_entering(
-            &tiers.priors,
-            &tiers.loops,
-            span,
-            entries.saturating_add(more),
-            iterations,
-        )
-    };
-    keeps(0).then(|| first_admitted(1, u64::from(u32::MAX), |more| !keeps(more)) - 1)
+    keeps_entering(&tiers.priors, span, entries, iterations).then_some(u64::MAX)
 }
 
-/// What entering a loop region and leaving it costs, in ns: the prior's `region_entry_ns`. A tier decision is a
-/// function of the program and the priors alone, so every run of a program decides the same.
-pub fn entry_ns(priors: &Priors) -> u64 {
-    priors.region_entry_ns
-}
-
-/// Whether a loop `span` bytecodes long whose runs take `trip` iterations each repays a region's entry within one
-/// run: the run's interpreted cost against the region's entry and its run.
+/// Whether one entry of a loop of `span` ops repays its `RegionEntry` when its runs take `trip` iterations each:
+/// the Ir the trips save exceed the entry's cost.
 pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {
-    let priors = &tiers.priors;
-    first_wins(&kept_costs(
-        priors,
-        trip.saturating_mul(span),
-        1,
-        entry_ns(priors),
-        0,
-    ))
+    repays_entry(&tiers.priors.costs, Unit::region(span, trip), Depth::Zero, REGION_DEPTH)
 }
 
-/// The iterations after which a loop body whose iterations work through `work` bytecodes pays its
-/// `outlay` over the tier below it, `below_base` where that tier is the b-jit region and the
-/// interpreter otherwise (`Vm::start_lane_method`). The iterations to come are `taken / remaining_divisor`.
+/// The iterations after which a loop body of `ops` ops pays its compile over the tier below it: the b-jit region
+/// where the default mode runs one, the interpreter otherwise (`Vm::start_lane_method`). Its runs are its
+/// iterations, each entering the body once.
 #[quench_macros::test_visible]
-fn body_required_taken(priors: &Priors, work: u64, outlay: u64, below_base: bool) -> u64 {
+fn body_required_taken(priors: &Priors, below_base: bool, ops: u64) -> u64 {
     let below = if below_base {
-        priors.compiled_cost(Tier::Base, work)
+        Depth::Stencil
     } else {
-        priors.interpreted_cost(work)
+        Depth::Zero
     };
-    // The body's entries are not charged per iteration: its outlay is charged whole, as a region's is.
-    let ahead = TierCost {
-        entry: 0,
-        compile: outlay,
-        ..priors.compiled_cost(Tier::Ahead, work)
-    };
-    let pays = |taken: u64| {
-        let runs = taken / priors.remaining_divisor;
-        second_wins(&[TierCost { runs, ..below }, TierCost { runs, ..ahead }])
-    };
-    first_admitted(0, u64::from(u32::MAX), pays)
+    let (table, prices) = pricing(priors);
+    let unit = Unit::body(ops, DependencyClass::Callee);
+    threshold(&table, &prices, unit, below, Depth::Full).saturating_mul(priors.remaining_divisor)
 }
 
-/// The bytecodes one iteration of a loop body of `ir` instructions works through: the body
-/// inlines the loop's calls, so an iteration does the work of its instructions
-/// (`ir_per_bytecode` each), and of the loop's span at least.
-#[quench_macros::test_visible]
-fn body_work(loops: &Loops, span: u64, ir: usize) -> u64 {
-    span.max(
-        ir as u64
-            / super::lane_facts::measured_ir_per_bytecode(loops, super::lane_facts::Lowers::Body),
-    )
-}
-
-/// `body_required_taken` at the costs of `tiers`; under `tier-stress` none.
-pub fn body_taken(tiers: &Tiers, span: u64, ir: usize, unplanned: bool) -> u64 {
+/// `body_required_taken` for a loop body of `ir` IR instructions at the costs of `tiers`; under `tier-stress` none.
+pub fn body_taken(tiers: &Tiers, ir: usize) -> u64 {
     if tiers.admits_all {
         return 0;
     }
-    let priors = &tiers.priors;
-    let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
-    // The compile charged whole against what an iteration saves over the tier below: the b-jit
-    // region where the default mode runs one, the interpreter otherwise (TOD-2194).
-    let outlay = priors.region_entry_ns
-        + super::tier_model::outlay_ns(ir, plan, priors.compile_ns_per_ir, PER_MILLE);
-    let below = crate::compiled::admission::tier_runs(&[Tier::Base]);
     body_required_taken(
-        priors,
-        body_work(&tiers.loops, span, ir),
-        outlay,
-        below,
+        &tiers.priors,
+        tier_runs(&[Tier::Base]),
+        u64::try_from(ir).unwrap_or(u64::MAX),
     )
 }
