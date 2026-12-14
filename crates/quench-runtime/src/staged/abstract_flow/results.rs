@@ -120,9 +120,35 @@ impl Flow<'_> {
         }
     }
 
-    /// Under nullish-or-false truth every number, including zero, is
-    /// present. Both successors must discard the original value.
+    /// A declaration overwrites the dead-zone marker before any observer
+    /// if its initializer only moves registers or loads constants. Keep the
+    /// initializing store itself, including its captured cell and all uses.
+    fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
+        let Some((program, ..)) = self.program.as_ref() else { return false };
+        if !program.function(source as usize).handlers.is_empty() || self.code[pc].returns_from_frame() {
+            return false;
+        }
+        for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
+            if self.blocks.leaders.contains(at) || row.returns_from_frame() {
+                return false;
+            }
+            match Operation::<(), ()>::decode(row, self.context) {
+                Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
+                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     fn observed(&mut self, pc: usize, frame: &mut AbstractFrame, effect: Option<Effect>) -> Option<Effect> {
+        if let Some(Effect::Open(slot)) = effect
+            && self.overwritten_open(frame.at.0, pc, slot)
+        {
+            return Some(Effect::Virtual);
+        }
+        // Under nullish-or-false truth every number is present. Both
+        // successors must discard the original numeric payload.
         let Some(Effect::Recognize { callee, .. }) = effect else { return effect };
         let result = self.code[pc].result_register();
         if !self.presence_only(frame.at.0, pc, result) {
@@ -155,18 +181,62 @@ impl Flow<'_> {
         let Some((program, _, calls)) = self.program.as_ref() else {
             return true;
         };
-        let body = match self.before[pc].as_ref().and_then(|row| row.effect) {
-            Some(Effect::Abrupt) => return false,
-            Some(Effect::Direct(body)) => body,
-            Some(Effect::Callee(slot)) => {
-                let Some(body) = super::super::abstract_program::closure(&self.stage.borrow(), slot)
-                else { return true };
-                body
-            }
-            _ => return true,
-        };
+        if matches!(self.effect_at(pc), Some(Effect::Abrupt)) {
+            return false;
+        }
+        let Some(body) = self.callee_body(pc) else { return true };
         let function = program.function(calls.source(body) as usize);
         function.is_async || function.is_generator || calls.resume(body, frame)
+    }
+
+    /// The effect the row at `pc` proved. Only a program's solve records effects (`before`).
+    fn effect_at(&self, pc: usize) -> Option<Effect> {
+        self.before.get(pc)?.as_ref()?.effect
+    }
+
+    /// The body the call at `pc` enters: its `Direct` body, or the one closure its `Callee` names.
+    fn callee_body(&self, pc: usize) -> Option<u32> {
+        match self.effect_at(pc)? {
+            Effect::Direct(body) => Some(body),
+            Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
+            _ => None,
+        }
+    }
+
+    /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
+    /// A call the solve does not resolve to one body (a native, a polymorphic or unknown callee, an open world's
+    /// callee) may throw any word; a proven line writes none.
+    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
+        if !call || matches!(self.effect_at(pc), Some(Effect::Line)) {
+            return;
+        }
+        let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
+            (Some((_, _, calls)), Some(body)) => calls.abrupt[body as usize],
+            _ => Slot::ANY,
+        };
+        self.escape(block, thrown);
+    }
+
+    /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
+    /// row always raises (`Effect::Abrupt`).
+    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
+        if let Some(AbstractControl::Raise(register)) = control {
+            self.escape(block, frame.slot(register));
+        }
+        if matches!(frame.effect, Some(Effect::Abrupt)) {
+            self.escape(block, Slot::ANY);
+        }
+    }
+
+    /// Joins `thrown` into what this function throws out of itself, unless a handler of `block` catches it.
+    fn escape(&mut self, block: usize, thrown: Slot) {
+        let caught = self.blocks.targets[block]
+            .iter()
+            .zip(&self.blocks.kinds[block])
+            .any(|(_, kind)| *kind == ControlEdge::Handler);
+        if !caught {
+            self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
+        }
     }
 
     #[cold]

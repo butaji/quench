@@ -5,6 +5,7 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
+use crate::heap::element_arena::ElementRun;
 
 mod indexed_store;
 
@@ -255,8 +256,8 @@ impl ArrayObject {
     #[inline(always)]
     pub(crate) fn owns_nothing(&self) -> bool {
         self.is_inline_elements()
-            || self.object.payload == super::array_elements::empty_header_word()
-            || self.object.payload == super::array_elements::empty_one_based_header_word()
+            || self.object.payload == super::array_elements::empty_run_word()
+            || self.object.payload == super::array_elements::empty_one_based_run_word()
     }
 
     /// Releases what a dead array owns, its backing's owner and its extras record, as its

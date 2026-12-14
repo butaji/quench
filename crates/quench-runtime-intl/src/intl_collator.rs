@@ -447,7 +447,7 @@ impl Vm {
 
     fn collator_string_slot(&self, object: Value, key: &str) -> Option<String> {
         self.collator_value_slot(object, key)
-            .and_then(|value| self.heap_reads().string(value).map(ToString::to_string))
+            .and_then(|value| self.heap_reads().string(value).map(|string| string.to_string()))
     }
 
     fn collator_bool_slot(&self, object: Value, key: &str) -> bool {

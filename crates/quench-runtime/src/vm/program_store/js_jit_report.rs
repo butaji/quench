@@ -1,4 +1,4 @@
-//! The `QUENCH_TRACE=js-jit` report, printed as the store drops: the lane bodies' states, the
+//! The `QUENCH_TRACE=js-jit` report, printed before VM teardown: the lane bodies' states, the
 //! lane's miss reports, one JSON stats line per function of the diagnostics map, and the
 //! store's totals.
 use super::*;
@@ -369,23 +369,32 @@ fn report_lane_body(
     }
 }
 
-impl ProgramStore {
-    /// The `QUENCH_TRACE=js-jit` report, printed as the store drops.
-    pub(in crate::vm) fn report_js_jit(&self, specializations: &Specializations) {
-        let Some(diagnostics) = &self.js_jit_diagnostics else {
+impl crate::vm::Vm {
+    /// Both ordinary drop and process exit report while the programs and loop memo are live.
+    pub(in crate::vm) fn report_js_jit(&mut self) {
+        let store = &self.programs;
+        let Some(diagnostics) = &store.js_jit_diagnostics else {
             return;
         };
-        self.report_lane_bodies();
+        let specializations = self.specializations.get_mut();
+        store.report_lane_bodies();
         let mut records: Vec<_> = diagnostics.iter().collect();
         records.sort_unstable_by_key(|(key, _)| **key);
         let stderr = io::stderr();
         let mut stderr = stderr.lock();
         for ((program, function), counters) in records {
-            let _ = self.write_function_stats(&mut stderr, (*program, *function), counters, specializations);
+            let _ = store.write_function_stats(
+                &mut stderr,
+                (*program, *function),
+                counters,
+                specializations,
+            );
         }
-        let _ = self.write_totals(&mut stderr);
+        let _ = store.write_totals(&mut stderr);
     }
+}
 
+impl ProgramStore {
     fn report_lane_bodies(&self) {
         for (program, entry) in self.programs.iter().enumerate() {
             let Some(entry) = entry else { continue };

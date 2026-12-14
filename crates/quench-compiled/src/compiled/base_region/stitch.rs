@@ -15,6 +15,7 @@
 //! resumes the interpreter there, so a jump out of a region is a jump to a row like any other.
 
 use super::call_plan::inline::{InlineSite, Proof};
+use super::callees::Feedback;
 use super::*;
 use quench_runtime::tier_surface::GlobalFact;
 
@@ -63,6 +64,8 @@ pub struct Stitched {
     pub frames: Vec<InlinedCall>,
     /// The copies a leave inside each frame runs first (`InlineSite::copies`), by frame.
     pub copies: Vec<Vec<(Register, Register)>>,
+    /// The feedback of each frame's callee (`InlineSite::feedback`), by frame: the kinds its rows read and its sites.
+    pub feedback: Vec<Feedback>,
     /// The Stable facts the sites fold: the code is subscribed to each.
     pub facts: Vec<GlobalFact>,
     /// The first row of each caller PC of the span that has rows (PC, row): where the interpreter's resume at the PC
@@ -238,6 +241,7 @@ impl Stitched {
             live: Live::new(tops.fold(usize::from(registers), usize::max)),
             frames: Vec::new(),
             copies: Vec::new(),
+            feedback: Vec::new(),
             facts: Vec::new(),
             entries: (region.header..)
                 .zip(starts)
@@ -291,6 +295,7 @@ impl Stitched {
         let frame = self.frames.len();
         self.frames.push(site.frame);
         self.copies.push(site.copies);
+        self.feedback.push(site.feedback);
         if let Some(proof) = self.site_proof(site.proof, held) {
             self.push(proof, Origin::Caller(pc), callers(region, pc, registers));
         }

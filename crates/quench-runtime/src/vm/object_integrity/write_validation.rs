@@ -25,7 +25,7 @@ impl Vm {
                 .is_some_and(|symbol| self.is_host_private_symbol(symbol))
             && self
                 .object_data(object)
-                .is_some_and(|object| !object.is_extensible(&self.heap.extras_arena))
+                .is_some_and(|object| !object.is_extensible(self.heap.extras_arena()))
         {
             return Err(JsError(
                 "cannot add property to non-extensible object".into(),

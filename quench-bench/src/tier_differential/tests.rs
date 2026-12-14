@@ -5,6 +5,7 @@ fn outcome(code: i32, stdout: &str) -> Outcome {
         code: Some(code),
         stdout: stdout.into(),
         stderr: String::new(),
+        declared_refusal: false,
         engaged: None,
     }
 }

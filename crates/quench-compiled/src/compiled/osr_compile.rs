@@ -135,7 +135,6 @@ pub struct LoopCompile<'a> {
         &lane_unit::Unit,
         GlobalTable,
     ) -> quench_runtime::vm::global_facts::GlobalReads,
-    pub widened: &'a [usize],
     pub stores: bool,
     pub calls: RegionCalls,
 }

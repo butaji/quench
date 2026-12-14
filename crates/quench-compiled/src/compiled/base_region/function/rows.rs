@@ -2,6 +2,7 @@
 //! compare-and-jump rows (`expanded`), the facts those rows decode by (`decode_facts`), and the caller's rows collected
 //! from the planned calls and the rest (`parts`).
 
+use super::super::callees::Feedback;
 use super::*;
 
 /// The method call `instruction` at `pc` as a `Method` chain, its callee read into the scratch register past the
@@ -267,8 +268,9 @@ pub fn cover(
     })
 }
 
-/// The rows whose int32 speculation failed: those of the caller's instructions at the `widened` PCs,
-/// and of the inlined callees' at the `widened` keys (`inlined_exit_key`).
+/// The rows whose int32 speculation failed, by row index `k` (the origin's position, which `repr::row_widened`
+/// tests): those of the caller's instructions at the `widened` PCs, and of the inlined callees' at the `widened`
+/// keys (`inlined_exit_key`).
 pub fn widened_rows(
     origins: &[Origin],
     frames: &[InlinedCall],
@@ -288,12 +290,13 @@ pub fn widened_rows(
         .collect()
 }
 
-/// What each row's site saw of its operands: the caller's instructions' (`kinds`, from the region's
-/// header), none for the rows of an inlined callee.
+/// What each row's site saw of its operands: the caller's instructions' (`specializations`, from the region's
+/// header), and an inlined callee's (`frames`, by frame, which the stitch keeps with each frame's feedback).
 pub fn row_kinds(
     region: &LoopRegion,
     origins: &[Origin],
     specializations: &[quench_rows::specialization::Specialization],
+    frames: &[Feedback],
 ) -> Vec<Option<OperandKinds>> {
     origins
         .iter()
@@ -301,7 +304,10 @@ pub fn row_kinds(
             Origin::Caller(pc) => specializations
                 .get((*pc - region.header) as usize)
                 .map(OperandKinds::of_specialization),
-            Origin::Inlined { .. } => None,
+            Origin::Inlined { frame, pc } => frames[*frame]
+                .kinds
+                .get(*pc as usize)
+                .map(OperandKinds::of_specialization),
         })
         .collect()
 }

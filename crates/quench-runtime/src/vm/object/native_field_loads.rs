@@ -14,33 +14,15 @@ impl Vm {
         receiver: Option<Value>,
     ) -> Option<crate::vm::engine_types::NativeFieldLoad> {
         let cache = self.field_cache_entry(site);
-        if cache.holder != NO_FIELD_HOLDER || cache.receiver == NO_FIELD_RECEIVER {
+        if cache.holder != NO_FIELD_HOLDER {
             return None;
         }
-        let storage_len = self.shapes.get(cache.receiver as usize)?.storage_len();
-        if usize::from(cache.slot) >= storage_len {
-            return None;
-        }
-        let specialization = self.field_shape_specialization(site, cache.receiver)?;
-        let ty = self.native_slot_rep(cache.receiver, None, cache.slot);
-        let storage = receiver
+        let mut load = self.native_field_entry(site, cache)?;
+        load.storage = receiver
             .and_then(|receiver| self.heap.object_record(receiver))
             .filter(|object| object.exact_shape() == cache.receiver)
             .and_then(Object::plain_property_storage);
-        Some(crate::vm::engine_types::NativeFieldLoad {
-            specialization,
-            holder: None,
-            slot: cache.slot,
-            storage_len,
-            storage,
-            ty,
-            slot_layout: self.heap.slot_layout(cache.receiver, usize::from(cache.slot)),
-            inherited: None,
-            function_shape: false,
-            formed: Self::entry_layout_id(cache),
-            holder_id: None,
-            absent: false,
-        })
+        Some(load)
     }
 
     /// Every holderless exact shape and slot the site's caches prove, for generated code to
@@ -136,6 +118,7 @@ impl Vm {
                 slot,
                 value,
                 specialization,
+                self.field_cache_index(site) as u32,
             ));
         }
         loads
@@ -168,9 +151,11 @@ impl Vm {
         slot: u16,
         value: Value,
         specialization: Specialization,
+        site_cache: u32,
     ) -> crate::vm::engine_types::NativeFieldLoad {
         crate::vm::engine_types::NativeFieldLoad {
             specialization,
+            cache: site_cache,
             holder: Some(holder.exact_shape()),
             slot,
             storage_len: usize::from(slot) + 1,
@@ -263,38 +248,27 @@ impl Vm {
             return None;
         }
         let holder = (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder);
-        let storage_len = self
-            .shapes
-            .get(holder.unwrap_or(entry.receiver) as usize)?
-            .storage_len();
+        let owner = holder.unwrap_or(entry.receiver);
+        let storage_len = self.shapes.get(owner as usize)?.storage_len();
         if usize::from(entry.slot) >= storage_len {
             return None;
         }
         let specialization = self.field_shape_specialization(site, entry.receiver)?;
-        let ty = self.native_slot_rep(entry.receiver, holder, entry.slot);
-        // The entry's layout id (`FieldCache::holder_id`) is the holder's for a holder read, which
-        // the plan checks names the holder's shape before a read guards by it, and the receiver's
-        // for an own read (`formed`).
-        let (holder_id, formed) = if holder.is_some() {
-            (Self::entry_layout_id(entry), None)
-        } else {
-            (None, Self::entry_layout_id(entry))
-        };
+        let observed = self.heap.slot_facts(owner, usize::from(entry.slot));
+        let layout = Self::entry_layout_id(entry);
         Some(crate::vm::engine_types::NativeFieldLoad {
             specialization,
+            cache: self.field_cache_index(site) as u32,
             holder,
             slot: entry.slot,
             storage_len,
             storage: None,
-            ty,
-            slot_layout: holder
-                .is_none()
-                .then(|| self.heap.slot_layout(entry.receiver, usize::from(entry.slot)))
-                .flatten(),
+            ty: observed.ty(),
+            slot_layout: if holder.is_none() { observed.layout() } else { None },
             inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.slot)),
             function_shape: false,
-            formed,
-            holder_id,
+            formed: layout.filter(|_| holder.is_none()),
+            holder_id: layout.filter(|_| holder.is_some()),
             absent: false,
         })
     }
@@ -307,18 +281,6 @@ impl Vm {
             Dep::shape(shape),
             (SiteFact::Shape(shape), Observed::Shape(shape)),
         )
-    }
-
-    /// The type of `slot` of the shape that holds it (`holder`, else the receiver's). Generated code
-    /// reads the slot under a dependency on its type (`NativeFieldLoad::slot_dependency`).
-    fn native_slot_rep(
-        &self,
-        receiver: u32,
-        holder: Option<u32>,
-        slot: u16,
-    ) -> crate::typed_ir::Type {
-        self.heap
-            .slot_type(holder.unwrap_or(receiver), usize::from(slot))
     }
 
     /// The type `slot` of `shape` holds where a reader may take its words as tagged values, which

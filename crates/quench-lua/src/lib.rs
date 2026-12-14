@@ -8,7 +8,7 @@ pub mod lexer;
 pub mod parser;
 pub mod stdlib;
 
-use quench_runtime::{EntryRuntime, ExecutionMode, JitMode, Runtime, Teardown};
+use quench_runtime::{DepthCap, EntryRuntime, ExecutionMode, MemoryPolicy, Runtime, Teardown, jit_mode};
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -26,26 +26,28 @@ pub fn file_chunk_name(path: &str) -> String {
 
 const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
 
-/// A Lua run's heap pacing: memory-first, which collects young objects every sixty-fourth of a
-/// live set. Against throughput pacing (AWFY harness, --no-jit, x86_64 4 vCPU, 2026-12-12, max
-/// RSS MB / wall s): Storage 13.2 / 0.15 -> 7.4 / 0.13, CD 13.4 / 0.87 -> 8.0 / 0.91, List 7.9 /
-/// 1.37 -> 5.5 / 1.36, Bounce 9.6 / 0.65 -> 6.0 / 0.65, Json 10.5 / 0.33 -> 8.6 / 0.36, Havlak
-/// 42.3 / 8.4 -> 28.7 / 9.9, Richards 6.2 / 2.5 unchanged. A Lua run keeps the system allocator
-/// and its trim threshold, the allocator side of the same policy (`quench::allocator_policy`).
-const LUA_MEMORY_POLICY: quench_runtime::MemoryPolicy = quench_runtime::MemoryPolicy::MemoryFirst;
+/// Memory-first disables both function and loop compilation in the shared
+/// runtime. Keep its tighter heap pacing for interpreter-only execution.
+fn memory_policy(mode: ExecutionMode) -> MemoryPolicy {
+    if mode == ExecutionMode::Compiled {
+        MemoryPolicy::Throughput
+    } else {
+        MemoryPolicy::MemoryFirst
+    }
+}
 
 /// Compiles and executes a Lua chunk in a bare `quench-runtime` VM realm.
 pub fn execute_bytes(
     input: &[u8],
     source_name: &str,
     script_args: Vec<String>,
-    mode: JitMode,
+    mode: DepthCap,
 ) -> Result<(), String> {
     execute_chunk(
         input,
         source_name,
         script_args,
-        mode.install_process_mode(),
+        jit_mode::install(mode),
         Teardown::Free,
     )
 }
@@ -59,7 +61,7 @@ fn execute_chunk(
 ) -> Result<(), String> {
     let program = compiler::compile_chunk(input, source_name)?;
     let host = stdlib::LuaHost::new(source_name, script_args);
-    let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, LUA_MEMORY_POLICY, teardown);
+    let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, memory_policy(mode), teardown);
     runtime
         .execute_bare(&program)
         .map_err(|err| format!("{err}"))
@@ -71,7 +73,7 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     };
-    let mode = mode.install_process_mode();
+    let mode = jit_mode::install(mode);
     let entry = remaining.split_first();
     let script_args = entry.map_or(&[][..], |(_, tail)| tail);
     for (index, code) in evals.iter().enumerate() {
@@ -123,7 +125,7 @@ fn read_source_bytes(path: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Borrow source and arguments until a chunk actually needs an owned host.
-type CliArgs<'a> = (JitMode, Vec<&'a str>, &'a [String]);
+type CliArgs<'a> = (DepthCap, Vec<&'a str>, &'a [String]);
 
 fn parse_cli_args(mut args: &[String]) -> Result<Option<CliArgs<'_>>, String> {
     let mut mode = None;
@@ -136,8 +138,8 @@ fn parse_cli_args(mut args: &[String]) -> Result<Option<CliArgs<'_>>, String> {
                 break;
             }
             "-" => break,
-            flag if JitMode::is_flag(flag) => {
-                JitMode::select(&mut mode, flag)?;
+            flag if jit_mode::is_flag(flag) => {
+                jit_mode::select(&mut mode, flag)?;
                 rest
             }
             "-e" => {

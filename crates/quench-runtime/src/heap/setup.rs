@@ -258,7 +258,7 @@ impl Heap {
         }
         let Some(unwatched) = self
             .prototype_object_mut(prototype)
-            .map(|(object, extras)| object.watched_subject(extras).is_none())
+            .map(|(object, extras, _)| object.watched_subject(extras).is_none())
         else {
             return;
         };
@@ -266,12 +266,12 @@ impl Heap {
         // prototypes watch nothing) takes one, which its extras keep.
         let watch = unwatched.then(|| self.dependencies.watch());
         let subject = watch.as_ref().and_then(dependencies::Watch::subject);
-        let (object, extras) = self
+        let (object, extras, elements) = self
             .prototype_object_mut(prototype)
             .expect("the prototype just read");
-        object.mutation(extras).mark_as_prototype();
+        object.mutation(extras, elements).mark_as_prototype();
         if let Some(watch) = watch {
-            object.watch_as(extras, watch);
+            object.watch_as(extras, elements, watch);
         }
         if let Some(subject) = subject {
             self.prototypes.push((prototype, subject));
@@ -285,27 +285,21 @@ impl Heap {
     pub(super) fn prototype_object_mut(
         &mut self,
         prototype: Value,
-    ) -> Option<(&mut Object, &mut ExtrasArena)> {
+    ) -> Option<(&mut Object, &mut ExtrasArena, &mut ElementArena)> {
         // A flag, not an edge: no write barrier for record prototypes.
         match prototype.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             Some(record_id) => {
                 let object = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
                 // A prototype takes extras (`Object::mark_as_prototype`), which hold wide runs.
-                access::widen_narrow_run(
-                    object,
-                    &mut self.properties,
-                    &mut self.extras_arena,
-                    &mut self.element_arena,
-                );
-                Some((object, &mut self.extras_arena))
+                access::widen_narrow_run(object, &mut self.properties, &mut self.extras_arena, &mut self.element_arena);
+                Some((object, &mut self.extras_arena, &mut self.element_arena))
             }
             // A cell's object (a function marked as a constructor's dependency) widens as well.
             None => {
-                let (object, properties, extras, elements) =
-                    self.object_arenas_mut(prototype)?;
+                let (object, properties, extras, elements) = self.object_arenas_mut(prototype)?;
                 access::widen_narrow_run(object, properties, extras, elements);
-                Some((object, extras))
+                Some((object, extras, elements))
             }
         }
     }

@@ -244,7 +244,7 @@ pub mod kind {
 /// `step` where the caller knows the operation's variant `KIND` (`kind`) at compile time: every other arm is
 /// unresolved in a `const` test, which rustc drops before code generation, so a stencil row instantiates only its
 /// own arm. `kind::ANY` is `step`.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_of<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

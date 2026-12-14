@@ -110,6 +110,7 @@ fn lane_method_of(code: LaneCode, facts: LaneMethodFacts) -> LaneMethod {
         invalidation: facts.invalidation,
         _code: Some(code.memory),
         entry: code.entry,
+        resumes: Default::default(),
         scalar: code.scalar,
         proven: code.proven,
         rows: None,

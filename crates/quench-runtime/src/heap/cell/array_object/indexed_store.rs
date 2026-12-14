@@ -84,17 +84,17 @@ impl Object {
     #[inline(always)]
     pub(crate) fn holds_index_keys(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> bool {
         self.element_len_where(self.is_array(), extras, arena) != 0
-            || self.sparse().is_some()
-            || self.has_indexed_descriptors()
+            || self.sparse(extras).is_some()
+            || self.has_indexed_descriptors(extras)
     }
 
     /// Whether its index keys are its indexed store's (`elements`, `sparse`): every object but a
     /// String wrapper, a module namespace and a deferred one, whose indices are their own.
     #[inline(always)]
-    pub(crate) fn owns_indexed_store(&self) -> bool {
-        self.boxed_primitive().is_none()
-            && !self.is_module_namespace()
-            && self.deferred_module().is_none()
+    pub(crate) fn owns_indexed_store(&self, extras: &ExtrasArena) -> bool {
+        self.boxed_primitive(extras).is_none()
+            && !self.is_module_namespace(extras)
+            && self.deferred_module(extras).is_none()
     }
 
     /// The index keys an object's dense elements leave out, where it has any.

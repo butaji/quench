@@ -39,7 +39,7 @@ impl Vm {
         if self
             .heap
             .object_record(value)
-            .is_some_and(Object::has_error_data)
+            .is_some_and(|object| object.has_error_data(self.heap.extras_arena()))
         {
             return self.error_detail(value);
         }

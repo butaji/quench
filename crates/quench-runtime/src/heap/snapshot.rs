@@ -44,7 +44,7 @@ impl Heap {
                 None => writer.bool(false),
                 Some(cell) => {
                     writer.bool(true);
-                    cell.write_snapshot(writer, &self.extras_arena)?;
+                    cell.write_snapshot(writer, &self.extras_arena, &self.element_arena)?;
                 }
             }
         }
@@ -176,7 +176,7 @@ impl Heap {
     /// Restores one slot: its cell, and the marks and free bitmap that name it.
     fn read_slot(heap: &mut Self, reader: &mut Reader<'_>, index: usize) -> SnapshotResult<()> {
         let cell = if reader.bool()? {
-            Some(Cell::read_snapshot(reader)?)
+            Some(Cell::read_snapshot(reader, &mut heap.extras_arena, &mut heap.element_arena)?)
         } else {
             None
         };
@@ -254,10 +254,10 @@ impl Heap {
         for prototype in prototypes {
             let watch = self.dependencies.watch();
             let subject = watch.subject().expect("a new watch names its subject");
-            let (object, extras) = self
+            let (object, extras, elements) = self
                 .prototype_object_mut(prototype)
                 .expect("a restored prototype");
-            object.watch_as(extras, watch);
+            object.watch_as(extras, elements, watch);
             known.push((prototype, subject));
         }
         self.prototypes = known;

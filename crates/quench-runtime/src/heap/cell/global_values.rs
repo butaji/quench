@@ -21,6 +21,7 @@
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
 use crate::code_dependencies::{self as deps, DependentCode, space};
+use crate::heap::element_arena::ElementArena;
 use crate::heap::extras_arena::ExtrasArena;
 use std::rc::Rc;
 
@@ -296,7 +297,7 @@ fn note_new_write(table: u32, cell: GlobalCell, mutable: &mut Vec<u64>) {
 
 impl super::Object {
     /// This global object's table (`global_values`), made on first use.
-    pub(crate) fn global_values_table(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena,) -> u32 {
+    pub(crate) fn global_values_table(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) -> u32 {
         self.mark_element_fact(extras, elements, super::ElementFacts::OBSERVED_VALUES);
         self.rare_mut(extras, elements)
             .global_values

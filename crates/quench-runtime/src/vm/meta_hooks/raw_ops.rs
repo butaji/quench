@@ -215,7 +215,7 @@ impl Vm {
         let needs_map = !value.is_undefined()
             || self
                 .object_data(target)
-                .is_some_and(Object::has_value_keys);
+                .is_some_and(|object| object.has_value_keys(self.heap.extras_arena()));
         if needs_map && let Some(mut edge) = self.heap.object_mutation(target) {
             edge.set_value_key(norm, key, value);
         }
@@ -298,7 +298,7 @@ impl Vm {
         if let Some((atom, val)) = self.next_live_shape_entry(target, shape, start) {
             return Some((self.atom_string(atom), val));
         }
-        self.object_data(target).and_then(Object::value_key_first)
+        self.object_data(target).and_then(|object| object.value_key_first(self.heap.extras_arena()))
     }
 
     fn next_live_shape_entry(
@@ -359,7 +359,7 @@ impl Vm {
             return Some(rest);
         }
         (self.atom.meta_hooks.last_deleted_named == Some((target, atom)))
-            .then(|| self.object_data(target).and_then(Object::value_key_first))
+            .then(|| self.object_data(target).and_then(|object| object.value_key_first(self.heap.extras_arena())))
     }
 
     fn next_after_deleted_shape_atom(
@@ -384,7 +384,7 @@ impl Vm {
                             return Some(Some((self.atom_string(next_atom), val)));
                         }
                     }
-                    return Some(self.object_data(target).and_then(Object::value_key_first));
+                    return Some(self.object_data(target).and_then(|object| object.value_key_first(self.heap.extras_arena())));
                 }
                 ShapeTransition::Add {
                     key: PropertyKey::String(next_atom),

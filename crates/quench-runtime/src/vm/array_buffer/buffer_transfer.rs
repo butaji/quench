@@ -28,7 +28,7 @@ impl Vm {
         }
         if self
             .object_data(buffer)
-            .is_some_and(Object::is_structured_transfer_forbidden)
+            .is_some_and(|object| object.is_structured_transfer_forbidden(self.heap.extras_arena()))
         {
             return Err(self.type_error(
                 p,
@@ -276,7 +276,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         if self
             .object_data(this)
-            .is_some_and(Object::is_structured_transfer_forbidden)
+            .is_some_and(|object| object.is_structured_transfer_forbidden(self.heap.extras_arena()))
         {
             return Err(self.type_error(
                 p,

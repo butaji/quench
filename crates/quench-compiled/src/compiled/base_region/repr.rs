@@ -243,25 +243,32 @@ fn arithmetic_repr(
     }
 }
 
-/// Whether the row at `pc` is widened: named by a leave, recorded as declining its int32 step
-/// (`kinds`, its site's, where it is a caller instruction), or a loaded value among widened ones.
+/// Whether a site's feedback declines its int32 step: its kinds are not those its class speculates.
+fn declines(kinds: Option<&OperandKinds>) -> bool {
+    kinds.is_some_and(|kinds| !selected(kinds.class()).speculates())
+}
+
+/// Whether row `k` is widened: its index is among `widened` (the rows whose int32 speculation failed, by
+/// `widened_rows`), recorded as declining its int32 step (`kinds`, its site's), or a loaded value among widened ones.
 fn row_widened(
     widened: &[usize],
-    pc: usize,
+    k: usize,
     with_loads: bool,
     kinds: Option<&OperandKinds>,
 ) -> bool {
-    with_loads
-        || widened.contains(&pc)
-        || kinds.is_some_and(|kinds| !selected(kinds.class()).speculates())
+    with_loads || widened.contains(&k) || declines(kinds)
 }
 
-/// Whether a loaded value (a heap row) is among the widened PCs.
-fn loads_widened(decoded: &[Decoded], header: u32, widened: &[usize]) -> bool {
-    decoded
-        .iter()
-        .enumerate()
-        .any(|(k, row)| row.heap.is_some() && widened.contains(&(header as usize + k)))
+/// Whether a loaded value (a heap row) is widened: its index is among `widened` rows, or its site's feedback declines.
+fn loads_widened(
+    decoded: &[Decoded],
+    widened: &[usize],
+    kinds: &[Option<OperandKinds>],
+) -> bool {
+    decoded.iter().enumerate().any(|(k, row)| {
+        row.heap.is_some()
+            && (widened.contains(&k) || declines(kinds.get(k).and_then(Option::as_ref)))
+    })
 }
 
 /// Where a web starts: unseen where the region is not entered with it, else the narrowest representation
@@ -292,10 +299,9 @@ pub fn representations(
     seen: &[Type],
     webs: &Webs,
 ) -> Reprs {
-    let header = span.header;
     // One loaded value that left for its int32 speculation widens every loaded value at once: the
     // next compile need not discover them one leave at a time.
-    let loads_widened = loads_widened(decoded, header, widened);
+    let loads_widened = loads_widened(decoded, widened, kinds);
     let entered = webs.entry_live(span);
     let mut reprs: Reprs = webs
         .orig
@@ -310,7 +316,7 @@ pub fn representations(
             let moved = settle_row(
                 span,
                 webs,
-                (widened, kinds, header, loads_widened),
+                (widened, kinds, loads_widened),
                 k,
                 row,
                 &mut reprs,
@@ -326,12 +332,13 @@ pub fn representations(
 fn settle_row(
     span: &Span,
     webs: &Webs,
-    (widened, kinds, header, loads_widened): (&[usize], &[Option<OperandKinds>], u32, bool),
+    (widened, kinds, loads_widened): (&[usize], &[Option<OperandKinds>], bool),
     k: usize,
     row: &Decoded,
     reprs: &mut Reprs,
 ) -> bool {
-    let also_moved = settle_also(row, reprs);
+    let site = kinds.get(k).and_then(Option::as_ref);
+    let also_moved = settle_also(row, reprs) | settle_stored(row, site, reprs);
     let Some(dst) = row.dst else {
         return also_moved;
     };
@@ -339,7 +346,6 @@ fn settle_row(
         .number_registers()
         .contains(&webs.orig[usize::from(dst)])
         || row.global.is_some_and(Access::numeric);
-    let site = kinds.get(k).and_then(Option::as_ref);
     let result = if concat_site(row, site) {
         Some(Representation::Tagged)
     } else {
@@ -348,7 +354,7 @@ fn settle_row(
             reprs,
             row_widened(
                 widened,
-                header as usize + k,
+                k,
                 loads_widened && row.heap.is_some(),
                 site,
             ),
@@ -371,6 +377,23 @@ fn settle_also(row: &Decoded, reprs: &mut Reprs) -> bool {
         return false;
     };
     reprs[usize::from(also)] = Some(Representation::Tagged);
+    true
+}
+
+/// Raises a field store's value to a tagged word where the store's site declines (`declines`): the store writes that
+/// word into the object's slot, so a producer that speculates an unboxed form only to box it at the store keeps the
+/// tagged one. Whether it was raised is the change.
+fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut Reprs) -> bool {
+    let Some(Source::Register(value)) = row
+        .a
+        .filter(|_| matches!(row.heap, Some(Heap::SiteStore | Heap::ThisStore)))
+    else {
+        return false;
+    };
+    if !declines(site) || reprs[usize::from(value)] >= Some(Representation::Tagged) {
+        return false;
+    }
+    reprs[usize::from(value)] = Some(Representation::Tagged);
     true
 }
 

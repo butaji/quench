@@ -90,8 +90,8 @@ pub(crate) const STRING_WIDE_UNIT_BYTES: u64 = size_of::<u16>() as u64;
 /// its payload and the interpreter in its call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
-pub(crate) struct StringBases<W> {
-    pub(crate) records: W,
-    pub(crate) latin1: W,
-    pub(crate) wide: W,
+pub struct StringBases<W> {
+    pub records: W,
+    pub latin1: W,
+    pub wide: W,
 }

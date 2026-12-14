@@ -169,7 +169,7 @@ impl Vm {
                 if self
                     .heap
                     .array_elements(this)
-                    .is_some_and(|elements| elements.len() == length) =>
+                    .is_some_and(|elements| elements.len(self.heap.element_arena()) == length) =>
             {
                 self.hole_array(length)
             }

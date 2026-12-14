@@ -1,0 +1,96 @@
+use super::*;
+
+/// The seeds at one core (`CompileWallShare` a whole compile), no invalidations, λ at its prior, μ at 1.
+fn seeds() -> (CostTable, Prices) {
+    let table = CALIBRATED.with(CostKind::CompileWallShare, PER_MILLE);
+    let prices = Prices {
+        lambda_milli: 43 * PER_MILLE,
+        mu_milli: PER_MILLE,
+        p_permille: [0; DependencyClass::COUNT],
+    };
+    (table, prices)
+}
+
+#[test]
+fn a_body_pays_its_entry_from_its_saving() {
+    // Zero->Stencil per op: e_0 - e_1 = 40 - 20 = 20 Ir saved; compile + bytes = 48000 + 43 x 1024 = 92032 Ir.
+    // n = 100: saving = 20 x 100 - 1320 = 680; R = 92032 x 100 / 680 = 13534.1, rounded up.
+    let (table, prices) = seeds();
+    let body = |ops| Unit::body(ops, DependencyClass::Shape);
+    assert_eq!(threshold(&table, &prices, body(100), Depth::Zero, Depth::Stencil), 13535);
+    // n = 66: 20 x 66 = 1320 is exactly the entry, so nothing is saved; n = 65 saves less than its entry.
+    assert_eq!(threshold(&table, &prices, body(66), Depth::Zero, Depth::Stencil), u64::MAX);
+    assert_eq!(threshold(&table, &prices, body(65), Depth::Zero, Depth::Stencil), u64::MAX);
+}
+
+#[test]
+fn the_full_depth_threshold_is_the_formula_at_the_seeds() {
+    // Stencil->Full per op: 20 - 12 = 8 Ir saved; compile + bytes = 64000 + 43 x 1024 = 108032 Ir.
+    // n = 1000: saving = 8 x 1000 - 1320 = 6680; R = 108032 x 1000 / 6680 = 16172.5, rounded up.
+    // Zero->Full per op: 40 - 12 = 28 Ir saved; n = 100: saving = 28 x 100 - 1320 = 1480; R = 108032 x 100 / 1480
+    // = 7299.5, rounded up.
+    let (table, prices) = seeds();
+    let body = |ops| Unit::body(ops, DependencyClass::Shape);
+    assert_eq!(threshold(&table, &prices, body(1000), Depth::Stencil, Depth::Full), 16173);
+    assert_eq!(threshold(&table, &prices, body(100), Depth::Zero, Depth::Full), 7300);
+    assert_eq!(threshold(&table, &prices, body(100), Depth::Full, Depth::Zero), 0);
+}
+
+#[test]
+fn a_region_pays_its_entry_from_its_trips() {
+    // Zero->Stencil, n = 10: one trip saves 20 x 10 = 200 < RegionEntry 560, so the region never pays; eight trips
+    // save 20 x 10 x 8 - 560 = 1040 per entry: R = 92032 x 10 / 1040 = 884.9, rounded up.
+    let (table, prices) = seeds();
+    assert_eq!(threshold(&table, &prices, Unit::region(10, 1), Depth::Zero, Depth::Stencil), u64::MAX);
+    assert_eq!(threshold(&table, &prices, Unit::region(10, 8), Depth::Zero, Depth::Stencil), 885);
+}
+
+#[test]
+fn the_seeds_skip_the_stencil_when_the_full_depth_is_allowed() {
+    // 2 x 13535 >= 7300: a body with 7300 entries goes straight to full facts (n = 100).
+    let (table, prices) = seeds();
+    let unit = Unit::body(100, DependencyClass::Shape);
+    let next = |runs, cap| next_depth(&table, &prices, unit, Depth::Zero, runs, cap);
+    assert_eq!(next(7299, DepthCap(Depth::Full)), Depth::Zero);
+    assert_eq!(next(7300, DepthCap(Depth::Full)), Depth::Full);
+}
+
+#[test]
+fn a_cap_below_full_keeps_the_stencil_step() {
+    let (table, prices) = seeds();
+    let unit = Unit::body(100, DependencyClass::Shape);
+    let next = |runs| next_depth(&table, &prices, unit, Depth::Zero, runs, DepthCap::B_JIT);
+    assert_eq!(next(13534), Depth::Zero);
+    assert_eq!(next(13535), Depth::Stencil);
+}
+
+#[test]
+fn a_stencil_moves_to_full_at_its_own_threshold() {
+    let (table, prices) = seeds();
+    let unit = Unit::body(1000, DependencyClass::Shape);
+    let next = |runs| next_depth(&table, &prices, unit, Depth::Stencil, runs, DepthCap::DEFAULT);
+    assert_eq!(next(16172), Depth::Stencil);
+    assert_eq!(next(16173), Depth::Full);
+}
+
+#[test]
+fn invalidations_of_a_class_raise_its_threshold() {
+    // p = 1 on Feedback: (1+1) x 48000 + 43 x 1024 = 140032 Ir per op; R = 140032 x 100 / 680 = 20592.9, rounded up.
+    // A Shape unit keeps p = 0 and its 13535.
+    let (table, prices) = seeds();
+    let feedback = Prices { p_permille: [PER_MILLE, 0, 0], ..prices };
+    let unit = Unit::body(100, DependencyClass::Feedback);
+    assert_eq!(threshold(&table, &prices, unit, Depth::Zero, Depth::Stencil), 13535);
+    assert_eq!(threshold(&table, &feedback, unit, Depth::Zero, Depth::Stencil), 20593);
+    let shaped = Unit::body(100, DependencyClass::Shape);
+    assert_eq!(threshold(&table, &feedback, shaped, Depth::Zero, Depth::Stencil), 13535);
+}
+
+#[test]
+fn a_startup_multiplier_delays_the_promotion() {
+    // mu = 2: the cost doubles, 2 x 92032 x 100 / 680 = 27068.2, rounded up.
+    let (table, prices) = seeds();
+    let unit = Unit::body(100, DependencyClass::Shape);
+    let startup = Prices { mu_milli: 2 * PER_MILLE, ..prices };
+    assert_eq!(threshold(&table, &startup, unit, Depth::Zero, Depth::Stencil), 27069);
+}

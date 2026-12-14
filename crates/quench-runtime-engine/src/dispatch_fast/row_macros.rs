@@ -184,8 +184,7 @@ macro_rules! returning_operator_row_of {
 }
 
 /// The arithmetic operators the lane decides per operator (`returning_operator_miss`):
-/// `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with `all`, the array of every operator's
-/// `$pick!`.
+/// `$pick!(OPERATOR)` for the selected arithmetic operator, otherwise `None`.
 macro_rules! arithmetic_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::{
@@ -201,9 +200,6 @@ macro_rules! arithmetic_operators {
             BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR,
             BINARY_OP_INT64_XOR)
     }};
-    (all $pick:ident) => {
-        arithmetic_operators!(@with arithmetic_all ($pick))
-    };
     ($operator:expr, $pick:ident) => {
         arithmetic_operators!(@with arithmetic_match ($operator, $pick))
     };
@@ -211,7 +207,7 @@ macro_rules! arithmetic_operators {
 
 /// The relational operators a returning constant-right `Binary` decides per operator
 /// (`returning_operator_row`, its Number relation): `$pick!(OPERATOR)` of `$operator`'s, else
-/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is
+/// `None`. Their miss is
 /// `returning_relation_miss` (`returning_operator_miss_of`).
 macro_rules! relation_operators {
     (@with $form:ident ($($args:tt)*)) => {{
@@ -227,9 +223,6 @@ macro_rules! relation_operators {
         $form!($($args)*; EQUALITY, INEQUALITY, STRICT_EQUALITY, STRICT_INEQUALITY, LESS_THAN, LESS_EQUAL, GREATER_THAN,
             GREATER_EQUAL)
     }};
-    (all $pick:ident) => {
-        relation_operators!(@with arithmetic_all ($pick))
-    };
     ($operator:expr, $pick:ident) => {
         relation_operators!(@with arithmetic_match ($operator, $pick))
     };
@@ -244,60 +237,42 @@ macro_rules! arithmetic_match {
     };
 }
 
+/// One declaration orders both the ordinary return kinds and every leaf's replacement rows.
+/// Expand both operator families into the same array so its length is inferred from the rows.
 #[cfg(feature = "lane")]
-macro_rules! arithmetic_all {
-    ($pick:ident; $($op:ident),*) => {
-        [$($pick!($op)),*]
+macro_rules! leaf_return_rows {
+    ($leaf:expr) => {
+        arithmetic_operators!(@with leaf_return_rows (@arithmetic $leaf))
     };
-}
-
-/// The records a leaf's return forms, per leaf form, for `specialize_leaf_returns`.
-#[cfg(feature = "lane")]
-macro_rules! forms {
-    ($leaf:expr) => {{
-        // A constant right operand's record keeps its operator in the operand (`specialize_returning_operator`),
-        // so its operator's row decodes it; a register right operand is a `returning_row`.
-        macro_rules! pick {
-            ($op:expr) => {
-                [
-                    (returning_operator_row_of!($op, NOT_LEAF, true), returning_operator_row_of!($op, $leaf, true)),
-                    (returning_operator_row_of!($op, NOT_LEAF, false), returning_operator_row_of!($op, $leaf, false)),
-                ]
-            };
-        }
-        let returns = [
-            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, NOT_LEAF)),
-                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf))),
-            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, NOT_LEAF)),
-                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf))),
-            (returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf)),
-            (lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF), lane_row!(row_returning_field_first::<{ $leaf }>; $leaf)),
-            (lane_row!(row_returning_field_miss::<NOT_LEAF>; NOT_LEAF), lane_row!(row_returning_field_miss::<{ $leaf }>; $leaf)),
-            (lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)),
-                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf }))),
-            (lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF)),
-                lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf }))),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, $leaf)),
-            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, NOT_LEAF),
-                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, $leaf)),
-        ];
-        returns.into_iter().chain(arithmetic_operators!(all pick).into_iter().flatten())
-            .chain(relation_operators!(all pick).into_iter().flatten()).collect::<Vec<(LaneRow, LaneRow)>>()
-    }};
+    (@arithmetic $leaf:expr; $($arithmetic:ident),*) => {
+        relation_operators!(@with leaf_return_rows (@rows $leaf; $($arithmetic),*))
+    };
+    (@rows $leaf:expr; $($arithmetic:ident),*; $($relation:ident),*) => {
+        [
+            return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf)),
+            return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf)),
+            returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, $leaf),
+            returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf),
+            lane_row!(row_returning_field_first::<{ $leaf }>; $leaf),
+            lane_row!(row_returning_field_miss::<{ $leaf }>; $leaf),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf })),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf })),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, $leaf),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, $leaf),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, $leaf),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, $leaf),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, $leaf),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, $leaf),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, $leaf),
+            returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, $leaf),
+            $(
+                returning_operator_row_of!($arithmetic, $leaf, true),
+                returning_operator_row_of!($arithmetic, $leaf, false),
+            )*
+            $(
+                returning_operator_row_of!($relation, $leaf, true),
+                returning_operator_row_of!($relation, $leaf, false),
+            )*
+        ]
+    };
 }

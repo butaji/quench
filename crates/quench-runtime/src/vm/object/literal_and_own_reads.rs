@@ -225,7 +225,9 @@ impl Vm {
         site: usize,
     ) -> crate::heap::InlineObjectHeader {
         let shape = self.literal_shape(&program.object_sites[site].atoms);
-        let header = crate::heap::InlineObjectHeader::of_run(self.proto.object, shape);
+        let (extras, elements) = self.heap.arenas_mut();
+        let header =
+            crate::heap::InlineObjectHeader::of_run(self.proto.object, shape, extras, elements);
         if self.specialized && program.specialized {
             let cache_site = self.object_cache_index(site);
             self.shape.object.set(cache_site, header);

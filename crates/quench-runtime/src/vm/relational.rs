@@ -42,7 +42,7 @@ impl Vm {
         }
         if p.key_rule == crate::bytecode::KeyRule::TypedValue || self.atom.meta_hooks.atoms.is_some() {
             if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
-                return Some(Ok(operator.matches(l.order(r))));
+                return Some(Ok(operator.matches(l.order(&r))));
             }
             if let Some(result) = self.try_relational_meta_hook(p, operator, left, right) {
                 return Some(result);
@@ -62,7 +62,7 @@ impl Vm {
         right: Value,
     ) -> Result<bool, JsError> {
         if let (Some(left), Some(right)) = (self.heap.string(left), self.heap.string(right)) {
-            return Ok(operator.matches(left.order(right)));
+            return Ok(operator.matches(left.order(&right)));
         }
         if let Some(ordering) = compare_bigint_string(&self.heap, left, right) {
             return Ok(ordering.is_some_and(|ordering| operator.matches(ordering)));
@@ -169,7 +169,7 @@ impl Vm {
         if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
             return None;
         }
-        let name = self.heap.string(key).cloned()?;
+        let name = self.heap.string(key)?;
         match Self::typed_array_index_key(name.host_string()) {
             super::object_descriptors::TypedArrayIndexKey::Index(index) => Some(
                 self.typed_array_length(object)
@@ -234,7 +234,7 @@ impl Vm {
         if let Some(atom) = key_atom
             && self
                 .object_data(current)
-                .is_some_and(Object::is_module_namespace)
+                .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             self.evaluate_deferred_namespace_for_key(
                 p,
@@ -269,7 +269,7 @@ impl Vm {
         if self
             .atom_class(atom)
             .contains(super::object::AtomClass::ARRAY_INDEX)
-            || self.heap.ordinary_object(object)?.is_arguments_object(&self.heap.extras_arena)
+            || self.heap.ordinary_object(object)?.is_arguments_object(self.heap.extras_arena())
         {
             return None;
         }
@@ -354,13 +354,13 @@ impl Vm {
         let mut current = object;
         loop {
             let data = self.heap.ordinary_object(current)?;
-            if data.is_module_namespace(&self.heap.extras_arena) || self.heap.object_deferred_module(current).is_some() {
+            if data.is_module_namespace(self.heap.extras_arena()) || self.heap.object_deferred_module(current).is_some() {
                 return None;
             }
             if self.property_shape_slot(data.shape(), property).is_some() {
                 return Some(true);
             }
-            if data.has_side_descriptors(&self.heap.extras_arena) && self.descriptors.contains_key(&(current, property)) {
+            if data.has_side_descriptors(self.heap.extras_arena()) && self.descriptors.contains_key(&(current, property)) {
                 return None;
             }
             current = data.proto();
@@ -377,7 +377,7 @@ impl Vm {
     pub(super) fn proved_has(&mut self, object: Value, key: PropertyKey) -> Option<bool> {
         use super::symbol_load_proof::SymbolLoadAnswer;
         let data = self.heap.ordinary_object(object)?;
-        let (layout, side) = (data.layout_id(), data.has_side_descriptors(&self.heap.extras_arena));
+        let (layout, side) = (data.layout_id(), data.has_side_descriptors(self.heap.extras_arena()));
         match self.proof.symbol_load.answer(layout, key) {
             Some(SymbolLoadAnswer::Own(_)) => Some(true),
             Some(SymbolLoadAnswer::Absent) if !side => Some(false),

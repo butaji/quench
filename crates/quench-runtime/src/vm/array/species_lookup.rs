@@ -110,7 +110,7 @@ impl Vm {
         let Some(array) = self.heap.array(source) else {
             return false;
         };
-        if array.is_arguments_object(&self.heap.extras_arena) || array.has_side_descriptors(&self.heap.extras_arena) || array.proto() != prototype
+        if array.is_arguments_object(self.heap.extras_arena()) || array.has_side_descriptors(self.heap.extras_arena()) || array.proto() != prototype
         {
             return false;
         }

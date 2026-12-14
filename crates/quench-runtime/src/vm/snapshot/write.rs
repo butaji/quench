@@ -92,7 +92,7 @@ impl Vm {
             .snap(writer)?;
         startup_intrinsics.write_snapshot(writer)?;
         writer.bool(scope.with_entered);
-        programs.write_snapshot(writer)?;
+        programs.write_snapshot(writer, self.heap.element_arena())?;
         Ok(())
     }
 

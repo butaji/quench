@@ -9,7 +9,9 @@ use super::DependentCode;
 use quench_rows::lifecycle::{self, AffectedFrames, Change};
 use quench_rows::memo::Memo;
 use quench_rows::registry::{FrameId, Registry};
+use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};
+use crate::vm::cost_facts;
 use std::rc::{Rc, Weak};
 
 /// A published code object's id in the table: allocated once, at its first subscribe, and kept by the code. Addresses
@@ -51,13 +53,15 @@ impl CodeReaders {
     }
 
     /// Subscribes `code` to `owner` of `space`, once: a code already a reader of the owner is not subscribed again. A
-    /// reader whose code is gone is released here, so its slot is reused.
+    /// reader whose code is gone is reclaimed at the next sweep or invalidation.
     pub fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
         let dependency = Dep::owner(space, owner);
-        self.release_dead(dependency);
         let reader = (self.id_of(code), dependency);
         if self.readers.contains(&reader) {
             return true;
+        }
+        if self.registry.sweep_due(dependency) {
+            self.release_dead(dependency);
         }
         let stamp = Stamp { dependency, generation: self.registry.generation(dependency) };
         match lifecycle::publish(Rc::downgrade(code), &[stamp], &mut self.registry) {
@@ -152,7 +156,36 @@ pub(crate) fn subscribe(space: Space, owner: u32, code: &Rc<dyn DependentCode>) 
 /// A change of `owner` of `space` on this thread: retires its readers, whether any were.
 #[inline(always)]
 pub(crate) fn retire(space: Space, owner: u32) -> bool {
-    retire_codes(readers(|table| table.retire(space, owner)))
+    let codes = readers(|table| table.retire(space, owner));
+    if !codes.is_empty() {
+        cost_facts::count_invalidation(class_of(space));
+    }
+    retire_codes(codes)
+}
+
+/// The class of the dependencies of each owner space, by its number (the `space` consts): a shape, slot, layout or
+/// field cache step is `Shape`, a site's feedback `Feedback`, the rest `Callee`.
+const SPACE_CLASSES: [DependencyClass; 15] = [
+    DependencyClass::Callee,
+    DependencyClass::Shape,
+    DependencyClass::Callee,
+    DependencyClass::Shape,
+    DependencyClass::Shape,
+    DependencyClass::Callee,
+    DependencyClass::Callee,
+    DependencyClass::Callee,
+    DependencyClass::Shape,
+    DependencyClass::Callee,
+    DependencyClass::Callee,
+    DependencyClass::Callee,
+    DependencyClass::Shape,
+    DependencyClass::Feedback,
+    DependencyClass::Shape,
+];
+
+/// The class of `space`'s dependencies: `Callee` for a space the table does not name.
+fn class_of(space: Space) -> DependencyClass {
+    SPACE_CLASSES.get(usize::from(space.0)).copied().unwrap_or(DependencyClass::Callee)
 }
 
 /// Retires every reader of `space` on this thread: a holder that dies or resets calls this for its own space. Once

@@ -66,6 +66,8 @@ pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = operation("co_wrap_call");
 pub(crate) const GMATCH_NEXT_ID: HostFunctionId = operation("str_gmatch_next");
 pub(crate) const RET_TAIL_ID: HostFunctionId = operation("__qlua_ret_tail");
 pub(super) const UTF8_NEXT_ID: HostFunctionId = operation("utf8_next");
+pub(super) const MIN_ID: HostFunctionId = operation("math_min");
+pub(super) const MAX_ID: HostFunctionId = operation("math_max");
 pub const TONUMBER_ID: HostFunctionId = operation("tonumber");
 pub const ERROR_ID: HostFunctionId = operation("error");
 pub const PRINT_ID: HostFunctionId = operation("print");
@@ -93,6 +95,14 @@ const LIBRARIES: &[(&str, Members, Option<Initialize>)] = &[
     ("os", entries::OS, None),
     ("utf8", entries::UTF8, None),
 ];
+
+pub(super) fn global_methods(visit: &mut quench_runtime::staged::host_rows::MethodVisitor<'_>) {
+    for &(table, members, _) in LIBRARIES {
+        for &(key, id) in members {
+            visit(table, key, id);
+        }
+    }
+}
 
 pub(super) fn library_names() -> Vec<&'static str> {
     LIBRARIES.iter().map(|&(name, ..)| name).collect()

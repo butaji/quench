@@ -150,7 +150,7 @@ impl Vm {
             self.materialize_watched_lazy_member(p, target, PropertyKey::symbol(key))?;
             return Ok(ControlFlow::Continue(PropertyKey::symbol(key)));
         }
-        let Some(key) = self.heap.string(key).cloned() else {
+        let Some(key) = self.heap.string(key) else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };
         let atom = self.intern_js_atom(&key);
@@ -170,7 +170,7 @@ impl Vm {
             && self.heap.array(target).is_some()
             && !self
                 .object_data(target)
-                .is_some_and(Object::is_arguments_object)
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return Some(Value::FALSE);
         }

@@ -92,7 +92,9 @@ impl JsString {
         }
     }
 
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+    pub(crate) fn read_snapshot(
+        reader: &mut Reader<'_>,
+    ) -> SnapshotResult<Self> {
         Ok(match reader.u8()? {
             0 => {
                 let bytes = reader.bytes()?;

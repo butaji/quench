@@ -61,28 +61,15 @@ impl EntryCell {
         self.counters.set(0)
     }
 
-    /// Adds `runs` to one half (`shift` 0: leaves, `half_bits`: completions), saturating.
-    #[inline]
-    fn add_half(&self, shift: u32, runs: u64) -> u64 {
-        let word = self.counters.get();
-        let half = ((word >> shift) & EVIDENCE.half_mask())
-            .saturating_add(runs)
-            .min(EVIDENCE.half_mask());
-        self.counters
-            .set(word & !(EVIDENCE.half_mask() << shift) | half << shift);
-        half
-    }
-
-    /// Counts a leave; returns the leaves so far.
-    pub fn note_leave(&self) -> u64 {
-        self.add_half(0, 1)
-    }
-
-    /// Counts `runs` completions (a handler's run end counts one, a native caller's credit many);
-    /// returns the completions so far.
+    /// Counts `runs` completions (a handler's run end counts one, a native caller's credit many),
+    /// saturating; returns the completions so far.
     #[inline]
     pub fn note_completions(&self, runs: u64) -> u64 {
-        self.add_half(EVIDENCE.half_bits, runs)
+        let completions = ((self.counters.get() >> EVIDENCE.half_bits) & EVIDENCE.half_mask())
+            .saturating_add(runs)
+            .min(EVIDENCE.half_mask());
+        self.counters.set(completions << EVIDENCE.half_bits);
+        completions
     }
 }
 

@@ -194,7 +194,7 @@ impl Heap {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_set(object, slot, value);
         };
-        let referent = self.stored_referent(value);
+        let referent = self.record_stored_referent(record_id, slot, value);
         let Self {
             object_records,
             properties,
@@ -222,7 +222,7 @@ impl Heap {
     #[inline]
     pub(super) fn prototype_flagged(&self, prototype: Value) -> bool {
         self.object(prototype)
-            .is_none_or(Object::was_used_as_prototype)
+            .is_none_or(|object| object.was_used_as_prototype(&self.extras_arena))
     }
 
     /// The record of `object`, an ordinary object's only allocation, charged as one allocation

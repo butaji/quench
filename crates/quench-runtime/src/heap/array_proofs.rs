@@ -295,6 +295,9 @@ impl Heap {
     }
 }
 
+/// The object a proof subject names, with the extras and element arenas its elements read.
+type ProofSubject<'a> = (&'a mut Object, &'a mut ExtrasArena, &'a mut ElementArena, bool);
+
 /// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one,
 /// which keeps no backing to read.
 fn widen_for_proof(

@@ -124,7 +124,6 @@ pub use object_proto::ProtoLink;
 use object_proto::overflow_link;
 use object_proto::windowed;
 pub use object_record::ArrayObject;
-use object_record::DisplacedInline;
 use object_record::EMPTY_POSITION;
 pub(crate) use object_record::ExactStorage;
 pub use object_record::InlineObjectHeader;

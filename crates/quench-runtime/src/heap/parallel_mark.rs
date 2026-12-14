@@ -35,12 +35,14 @@ use super::{
     FunctionRecord, GcTraceKind, Heap, IteratorHelper, IteratorRecord, MarkBits, Object,
     PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
-    PromiseCell, PromiseRareTable, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord,
+    PromiseCell, PromiseRareTable, PushedProtos, SlotArena, SmallParts, StringRecord, SymbolData,
+    WasmGcRecord,
     mark_bits, mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use super::extras_arena::{ExtrasRead, ExtrasReader};
+use super::string_parts::StringParts;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};

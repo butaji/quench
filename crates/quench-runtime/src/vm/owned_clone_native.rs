@@ -395,7 +395,7 @@ impl Vm {
             _ => return Err(self.type_error(p, "Unknown owned Error kind".into())),
         };
         let proto = self.intrinsic_builtin_prototype(native);
-        Ok(self.heap.alloc_object(Object::error(proto)))
+        Ok(self.heap.alloc_error_object(proto))
     }
 
     pub(crate) fn embedding_clone_collection_insert(

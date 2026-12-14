@@ -35,6 +35,7 @@ use super::super::super::tier_policy::Stitch;
 use super::super::decode::{
     Decoded, Numbers, Source, numeric_row, register_of, site_read_row, site_store_row,
 };
+use super::super::callees::Feedback;
 use super::{CallShape, Choice, DirectFacts, choose};
 use quench_bjit::numeric::Kind;
 use quench_runtime::bytecode::unfold;
@@ -62,6 +63,8 @@ pub struct Callee<'f> {
     pub live: &'f RegisterMasks,
     /// The Stable fact the callee register's by-name read took: the global cell holding `identity`.
     pub stable: Option<GlobalFact>,
+    /// The callee's feedback (`Feedback`), which its rows carry as the site's own.
+    pub feedback: &'f Feedback,
     /// The address and length of the closure's own capture slots (its environment's dense run), which
     /// the site's proof fixes with `identity`: a depth-0 capture read is a read of one slot's address.
     pub captures: (usize, usize),
@@ -169,6 +172,8 @@ pub struct InlineSite {
     /// The call as the method's inlined frame, which a leave inside the callee recovers
     /// (`Vm::body_inlined_activation_in_lane`).
     pub frame: InlinedCall,
+    /// The callee's feedback (`Feedback`), by its PC, which the stitch keeps for the frame.
+    pub feedback: Feedback,
 }
 
 /// The first reason `callee` does not inline at `shape`: the call site's, then the callee's own, then its opcodes'.
@@ -388,6 +393,7 @@ impl InlineSite {
             top: context.top + u32::from(callee.registers),
             copies,
             frame: frame(shape, callee, base),
+            feedback: callee.feedback.clone(),
         })
     }
 }

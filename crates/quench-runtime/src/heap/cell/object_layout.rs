@@ -6,15 +6,6 @@
 
 use super::*;
 
-thread_local! {
-    /// The shapes whose objects changed layout without a change of shape (`Object::note_layout_unstable`),
-    /// on this thread. A bit is only ever set: a set bit makes `Heap::slot_layout` answer `None` for a
-    /// referent of that shape, which is always safe, while clearing one heap's bits on its reset would
-    /// unset another heap's shape on the same thread.
-    static LAYOUT_UNSTABLE: std::cell::RefCell<crate::bitset::BitSet> =
-        std::cell::RefCell::default();
-}
-
 impl Object {
     /// The record's two stored words, `(payload, layout)`, as they are written. A fresh empty
     /// object's pair depends only on its prototype, so generated allocation copies it
@@ -85,14 +76,6 @@ impl Object {
         // `with_property_storage` of empty inline storage, written out as `with_inline_values`
         // does: one header word, one intern.
         let object = Self::with_inline_values(proto, 0, &[]).expect("undefined is narrow");
-        debug_assert!({
-            let slow = std::mem::ManuallyDrop::new(Self::with_property_storage(
-                proto,
-                ValueVec::inline_property_storage(0),
-                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-            ));
-            slow.layout == object.layout && { slow.payload } == { object.payload }
-        });
         object
     }
 
@@ -192,29 +175,6 @@ impl Object {
         if self.was_used_as_prototype(extras) {
             self.note_watched_layout_change(extras);
         }
-    }
-
-    /// A change of this object's layout that keeps its shape (a prototype link, integrity, storage
-    /// form, constant mark, extras), made once the object is published: the readers of its shape
-    /// retire, as a shape departure retires them, because a reader relying on a layout
-    /// (`Referent::Layout`) holds that shape's dependency. Construction notifies nothing.
-    #[inline(always)]
-    pub(in crate::heap) fn note_shape_layout_change(&self) {
-        crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, self.shape());
-        Self::note_layout_unstable(self.shape());
-    }
-
-    /// Records that objects of `shape` changed layout without changing shape, so a slot whose referent
-    /// names that shape no longer names its layout (`Heap::slot_layout`). Set, never cleared (`LAYOUT_UNSTABLE`).
-    pub(crate) fn note_layout_unstable(shape: u32) {
-        LAYOUT_UNSTABLE.with(|set| {
-            set.borrow_mut().insert_growing(shape as usize);
-        });
-    }
-
-    /// Whether objects of `shape` have changed layout without a change of shape (`note_layout_unstable`).
-    pub(crate) fn layout_unstable(shape: u32) -> bool {
-        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape as usize))
     }
 
     #[inline(never)]
@@ -333,7 +293,7 @@ impl Object {
             self.set_header(meta, (auxiliary & !crate::value_vec::STORAGE_FORM) | form);
         } else {
             self.set_header(flags | (start & VALUE_VEC_INTEGRITY_BITS), auxiliary);
-            self.set_storage_position(extras, position);
+            self.set_storage_position(extras, elements, position);
             if properties.is_narrow() {
                 // Only a plain object's values take a narrow run: its payload is the position.
                 debug_assert!(!self.has_extras() && self.meta() & OBJECT_ARRAY == 0);

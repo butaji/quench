@@ -37,6 +37,8 @@ pub struct Dependencies {
 }
 
 impl Dependencies {
+    const MIN_CAPACITY: usize = 8;
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -46,8 +48,8 @@ impl Dependencies {
         self.slots[frame.0 as usize].live
     }
 
-    fn current(&self, mention: Mention) -> bool {
-        let slot = self.slots[mention.frame.0 as usize];
+    fn current(slots: &[Slot], mention: Mention) -> bool {
+        let slot = slots[mention.frame.0 as usize];
         slot.live && slot.epoch == mention.epoch
     }
 
@@ -56,7 +58,7 @@ impl Dependencies {
         self.list(dependency)
             .into_iter()
             .flatten()
-            .filter(|mention| self.current(**mention))
+            .filter(|mention| Self::current(&self.slots, **mention))
             .map(|mention| mention.frame)
     }
 
@@ -64,6 +66,14 @@ impl Dependencies {
     #[inline(always)]
     pub fn rests(&self, dependency: Dep) -> bool {
         self.list(dependency).is_some_and(|frames| !frames.is_empty())
+    }
+
+    /// Before enrolling a new reader, reclaim dropped consumers eagerly on small lists
+    /// and at compaction boundaries on large lists. Changes always retire immediately.
+    pub fn sweep_due(&self, dependency: Dep) -> bool {
+        self.list(dependency).is_some_and(|list| {
+            !list.is_empty() && (list.capacity() < Self::MIN_CAPACITY || list.len() == list.capacity())
+        })
     }
 
     /// Every dependency some frame rests on.
@@ -126,17 +136,18 @@ impl Dependencies {
         Mention { frame, epoch: slot.epoch }
     }
 
-    /// Adds `mention` to a dependency's list, first dropping the stale mentions when the list doubles, so a list
-    /// holds at most twice its live frames.
+    /// Compact only full buffers. Leave room for at least half a buffer of insertions before the next
+    /// scan, even when just one reader churns among many stable readers.
     fn mention(&mut self, (space, index): (usize, usize), mention: Mention) {
-        let list = core::mem::take(&mut self.spaces[space].resting[index]);
-        let mut list = if list.len() >= 8 && list.len().is_power_of_two() {
-            list.into_iter().filter(|old| self.current(*old)).collect()
-        } else {
-            list
-        };
+        let list = &mut self.spaces[space].resting[index];
+        let capacity = list.capacity();
+        if capacity >= Self::MIN_CAPACITY && list.len() == capacity {
+            list.retain(|old| Self::current(&self.slots, *old));
+            if list.len() > capacity / 2 {
+                list.reserve(list.len());
+            }
+        }
         list.push(mention);
-        self.spaces[space].resting[index] = list;
     }
 }
 
@@ -169,7 +180,7 @@ impl Registry for Dependencies {
         let (space, index) = self.grow(dependency);
         let mut retired = Vec::new();
         for mention in core::mem::take(&mut self.spaces[space].resting[index]) {
-            if self.current(mention) {
+            if Self::current(&self.slots, mention) {
                 self.release(mention.frame);
                 retired.push(mention.frame);
             }

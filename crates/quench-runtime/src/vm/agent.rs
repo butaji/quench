@@ -78,7 +78,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let method = self.active_native_env().and_then(|env| {
             let elements = self.heap.array_elements(env)?;
-            elements.first().and_then(|value| value.as_number())
+            elements.first(self.heap.element_arena()).and_then(|value| value.as_number())
         });
         match method.and_then(AgentMethod::from_index) {
             Some(AgentMethod::Start) => self.agent_start(p, args),

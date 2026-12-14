@@ -269,7 +269,7 @@ impl Vm {
             let Some(value) = self.heap.string(value) else {
                 unreachable!("replacement captures are strings or undefined");
             };
-            output.append(value);
+            output.append(&value);
         }
         cursor + consumed + 1
     }

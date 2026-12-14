@@ -109,13 +109,3 @@ fn step_arith_typeof_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
         _ => excluded_arm!(KIND, ARITH_OUTSIDE_KINDS, Step::Unresolved),
     }
 }
-
-/// `step_arith_of` for any operation.
-#[inline(always)]
-pub fn step_arith<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_arith_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}

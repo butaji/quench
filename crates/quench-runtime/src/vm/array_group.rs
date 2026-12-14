@@ -11,7 +11,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(this) else {
             return Err(JsError("array group receiver is not array".into()));
         };
-        let length = self.heap.sparse_length(this).unwrap_or(elements.len());
+        let length = self.heap.sparse_length(this).unwrap_or(elements.len(self.heap.element_arena()));
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !self.is_function(callback) {
             return Err(JsError("array group callback is not callable".into()));

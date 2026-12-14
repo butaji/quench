@@ -148,7 +148,7 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
 pub(super) fn bodies_match_interpreter(source: &str, tier: Tier, names: &[&str]) -> Vec<BodyRuns> {
     let wrapped = format!("(function(){{{source}}})();");
     assert_tier_agrees(&wrapped, tier, Expect::ENGAGED);
-    quench_runtime::jit_mode::with_mode(tier.jit_mode(), || body_runs(&wrapped, names))
+    quench_runtime::jit_mode::with_mode(tier.cap(), || body_runs(&wrapped, names))
 }
 
 /// A compiled callee's throw reaches the compiled caller's catch through the native call:

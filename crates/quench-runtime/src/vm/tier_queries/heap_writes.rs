@@ -99,6 +99,13 @@ impl Vm {
         self.heap.intern_scope(scope)
     }
 
+    /// A new array of record `object` holding a copy of `values` in a run of the element arena
+    /// (`Heap::alloc_new_array`).
+    #[inline(always)]
+    pub fn allocate_new_array(&mut self, object: crate::heap::Object, values: impl AsRef<[Value]>) -> Value {
+        let elements = crate::heap::ArrayElements::from_slice(&mut self.heap.element_arena, values.as_ref());
+        self.heap.alloc_new_array(object, elements)
+    }
     /// A new environment and the header address of its slots' storage (`Heap::alloc_environment`).
     #[inline(always)]
     pub fn allocate_environment(

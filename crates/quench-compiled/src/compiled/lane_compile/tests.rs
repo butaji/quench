@@ -187,8 +187,10 @@ fn lane_dependencies_retire_at_holder_departures_only() {
                 shape: 1,
                 slot: 0,
                 ty: Type::INT32,
+                layout: None,
             }],
             departure_shapes: if holder { vec![1] } else { Vec::new() },
+            field_caches: Vec::new(),
             callees: Vec::new(),
         };
         let code: Rc<dyn DependentCode> = Rc::new(PublishedCode::new(()));

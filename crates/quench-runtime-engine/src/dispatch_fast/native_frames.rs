@@ -363,8 +363,6 @@ fn leave_native_records(
             let prefix = &*slot;
             (prefix.callee, prefix.body, prefix.window)
         };
-        // The leave inside the callee's body counts on its cell's word, which no handler entry notes.
-        unsafe { &*(*callee).target.view }.note_native_leave();
         note_native_this(vm, callee, window);
         unsafe { (*slot).callee = std::ptr::null() };
         // Its skipped constructor, its descriptor's until now, rides in its side record from
@@ -398,7 +396,6 @@ fn advance_native_headers(
         let side_at = unsafe { (*stack.sides.get()).len() } - 1 - above;
         let side = unsafe { &mut (&mut *stack.sides.get())[side_at] };
         let desc = unsafe { &*(stack.native_table[index] as *const crate::compiled::DirectCallee) };
-        unsafe { &*desc.target.view }.note_native_leave();
         advanced.push((
             desc as *const DirectCallee,
             stack.body_table[index],

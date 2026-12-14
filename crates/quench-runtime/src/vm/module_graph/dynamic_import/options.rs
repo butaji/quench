@@ -32,7 +32,7 @@ impl Vm {
                 "dynamic import own keys result is not an array".into(),
             ));
         };
-        let keys = elements.to_vec();
+        let keys = elements.to_vec(self.heap.element_arena());
         let mut module_type = None;
         for key in keys {
             if let Some(value) = self.dynamic_import_type_attribute(p, attributes, key)? {

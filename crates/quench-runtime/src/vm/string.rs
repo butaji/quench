@@ -143,7 +143,7 @@ impl Vm {
         if matches!(native, Native::StringAt | Native::StringCodePointAt) {
             return self.string_position_native(p, native, this, args);
         }
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         match native {
@@ -391,7 +391,8 @@ impl Vm {
     #[inline(always)]
     pub fn string_code_point_at_core(&mut self, receiver: Value, index: Value) -> Option<Value> {
         let raw = string_unit_index(index)?;
-        let units = self.heap.string(receiver)?.units();
+        let string = self.heap.string(receiver)?;
+        let units = string.units();
         Some(
             crate::staged::strings::relative_unit(units, raw, false)
                 .and_then(|position| crate::staged::strings::code_point_at(units, position))

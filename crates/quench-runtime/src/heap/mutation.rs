@@ -26,7 +26,8 @@ pub enum Integrity {
     Frozen(bool),
 }
 
-/// A pending write of one object and its extras, which notifies its dependencies when applied.
+/// A pending write of one object, its extras and its elements' arena, which notifies its
+/// dependencies when applied.
 pub struct Mutation<'o> {
     object: &'o mut Object,
     extras: &'o mut ExtrasArena,

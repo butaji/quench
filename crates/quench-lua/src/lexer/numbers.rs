@@ -6,11 +6,11 @@ use crate::ast::Span;
 pub(super) use quench_runtime::staged::host_rows::ParsedNumber as NumLit;
 
 pub(super) const HEX_BASE: u32 = 16;
-const HEX_ALPHA_OFFSET: u8 = 10;
+pub(super) const DECIMAL_BASE: u8 = 10;
 const DIGIT_BITS: u32 = HEX_BASE.ilog2();
 
 pub(crate) fn parse_lua_number_str(text: &str) -> Option<NumLit> {
-    evaluate(super::NUMERAL.scan(text.as_bytes(), None)?)
+    evaluate(text.as_bytes(), None).map(|(value, _)| value)
 }
 
 pub(super) fn scan_number_token(
@@ -19,18 +19,24 @@ pub(super) fn scan_number_token(
     col: &mut u32,
     span: Span,
 ) -> Result<NumLit, String> {
-    let token = super::NUMERAL
-        .scan(&bytes[*pos..], Some(b".."))
-        .ok_or_else(|| bad_num(span))?;
-    let value = evaluate(token).ok_or_else(|| bad_num(span))?;
-    *pos += token.len();
+    let (value, len) = evaluate(&bytes[*pos..], Some(b"..")).ok_or_else(|| bad_num(span))?;
+    *pos += len;
     reject_trailing_ident(bytes, *pos, span)?;
-    *col += token.len() as u32;
+    *col += len as u32;
     Ok(value)
 }
 
 /// The grammar has validated all digits, signs, points and exponents.
-fn evaluate(bytes: &[u8]) -> Option<NumLit> {
+fn evaluate(bytes: &[u8], delimiter: Option<&[u8]>) -> Option<(NumLit, usize)> {
+    let (token, integer) = super::grammar::numeral(bytes, delimiter)?;
+    let value = match integer {
+        Some(n) => NumLit::Int(n),
+        None => floating(token)?,
+    };
+    Some((value, token.len()))
+}
+
+fn floating(bytes: &[u8]) -> Option<NumLit> {
     let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     let text = std::str::from_utf8(bytes).ok()?;
     let unsigned = &text[sign..];
@@ -40,22 +46,12 @@ fn evaluate(bytes: &[u8]) -> Option<NumLit> {
     {
         return Some(hex_number(hex, bytes[0] == b'-'));
     }
-    if let Ok(value) = text.parse::<i64>() {
-        return Some(NumLit::Int(value));
-    }
     text.parse().ok().map(NumLit::Float)
 }
 
 fn hex_number(hex: &str, negative: bool) -> NumLit {
     let (significand, exponent) = hex.split_once(['p', 'P']).unzip();
     let fraction = significand.unwrap_or(hex).split_once('.');
-    if fraction.is_none() && exponent.is_none() {
-        // Lua accumulates hexadecimal integers modulo the unsigned word size.
-        let raw = hex
-            .bytes()
-            .fold(0i64, |n, b| (n << DIGIT_BITS) | i64::from(hex_nibble(b)));
-        return NumLit::Int(if negative { raw.wrapping_neg() } else { raw });
-    }
     let (whole, fraction) = fraction.unwrap_or((significand.unwrap_or(hex), ""));
     let power = exponent.map_or(0, |s| {
         s.parse().unwrap_or_else(|_| {
@@ -118,8 +114,8 @@ fn scaled(bits: u64, power: i64) -> f64 {
 pub(super) fn hex_nibble(b: u8) -> u8 {
     match b {
         b'0'..=b'9' => b - b'0',
-        b'a'..=b'f' => b - b'a' + HEX_ALPHA_OFFSET,
-        _ => b - b'A' + HEX_ALPHA_OFFSET,
+        b'a'..=b'f' => b - b'a' + DECIMAL_BASE,
+        _ => b - b'A' + DECIMAL_BASE,
     }
 }
 

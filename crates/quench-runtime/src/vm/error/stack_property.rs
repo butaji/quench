@@ -13,7 +13,7 @@ impl Vm {
         program: &ResidualProgram,
         receiver: Value,
     ) -> Result<Value, JsError> {
-        let records = match self.object_data(receiver).and_then(Object::stack_data) {
+        let records = match self.object_data(receiver).and_then(|object| object.stack_data(self.heap.extras_arena())) {
             Some(StackData::Formatted(value)) => return Ok(*value),
             Some(StackData::Captured { records, .. }) => records.clone(),
             _ => return Ok(Value::UNDEFINED),

@@ -5,25 +5,27 @@
 use super::super::element_arena::ElementArena;
 use super::super::extras_arena::{ExtrasArena, ExtrasRecord};
 use super::super::{
-    DescriptorHooks, ElementFacts, Heap, NormalizedKey, Object, ObjectBrand, RareExtras,
-    StackData, StructuredSerialization,
+    DescriptorHooks, Heap, NormalizedKey, Object, StackData, StructuredSerialization,
 };
 use super::widen_narrow_run;
 use crate::bitset::BitSet;
 use crate::bytecode::Atom;
 use crate::host::ModuleSource;
+use crate::heap::element_arena::ElementArena;
 use crate::value::Value;
 use crate::vm::program_store::ProgramId;
 
 impl Heap {
-    /// The extras record of the object `value`, where it has one.
-    pub(crate) fn object_extras(&self, value: Value) -> Option<&ExtrasRecord> {
-        self.object(value)?.extras(&self.extras_arena)
+
+    /// The extras arena the objects' extras records live in.
+    #[inline(always)]
+    pub fn extras_arena(&self) -> &ExtrasArena {
+        &self.extras_arena
     }
 
-    /// The extras arena, for an object that is not yet in the heap (its extras are taken here).
-    pub(crate) fn extras_arena_mut(&mut self) -> &mut ExtrasArena {
-        &mut self.extras_arena
+    /// Both arenas a header or record is built in, for one write to each.
+    pub(crate) fn arenas_mut(&mut self) -> (&mut ExtrasArena, &mut ElementArena) {
+        (&mut self.extras_arena, &mut self.element_arena)
     }
 
     /// The extras arena's record base (`staged::Table::ExtrasRecords`).
@@ -100,12 +102,6 @@ impl Heap {
         })
     }
 
-    /// Whether the object `value` may never be transferred (`forbid_object_structured_transfer`).
-    pub(crate) fn object_structured_transfer_forbidden(&self, value: Value) -> bool {
-        self.object(value)
-            .is_some_and(|object| object.is_structured_transfer_forbidden(&self.extras_arena))
-    }
-
     /// The module source a deferred module object holds until it is evaluated.
     pub(crate) fn object_deferred_module(&self, value: Value) -> Option<&ModuleSource> {
         self.object(value)?.deferred_module(&self.extras_arena)
@@ -134,11 +130,6 @@ impl Heap {
         self.object(value)?.value_key_get(&self.extras_arena, norm)
     }
 
-    /// The first live value-keyed property of the object `value`, as (key, value).
-    pub(crate) fn object_value_key_first(&self, value: Value) -> Option<(Value, Value)> {
-        self.object(value)?.value_key_first(&self.extras_arena)
-    }
-
     /// The value-keyed property after `norm` of the object `value`. `None` where the object has
     /// no value-keyed table at all (`value_key_next` answers `Err`).
     pub(crate) fn object_value_key_next(
@@ -159,25 +150,9 @@ impl Heap {
         self.object(value)?.window_depth(&self.extras_arena)
     }
 
-    /// What has been recorded about the object's properties (`Object::element_facts`).
-    pub(crate) fn object_element_facts(&self, value: Value) -> ElementFacts {
-        self.object(value)
-            .map_or(ElementFacts(0), |object| object.element_facts(&self.extras_arena))
-    }
-
     /// The external address of a host object (`Object::external_address`).
     pub(crate) fn object_external_address(&self, value: Value) -> Option<usize> {
         self.object(value)?.external_address(&self.extras_arena)
-    }
-
-    /// The hooks a metatable's first attachment derived (`Object::descriptor_hooks`).
-    pub(crate) fn object_descriptor_hooks(&self, value: Value) -> Option<DescriptorHooks> {
-        self.object(value)?.descriptor_hooks(&self.extras_arena)
-    }
-
-    /// The creation realm of a function that is not in the main realm.
-    pub(crate) fn object_function_realm_override(&self, value: Value) -> Option<Value> {
-        self.object(value)?.function_realm_override(&self.extras_arena)
     }
 
     /// Whether the prototype `value` has its lookup state ready (`Object::prototype_lookup_ready`).

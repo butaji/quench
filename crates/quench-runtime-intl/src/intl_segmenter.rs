@@ -229,11 +229,10 @@ impl Vm {
     ) -> Result<(Value, Value, Value), JsError> {
         // The private state tuple owns [segmenter, input, boundaries]; public
         // Segments and cursors share it without retaining one another.
-        let Some(elements) = self.heap_reads().array_elements(data) else {
+        let Some(held_values) = self.heap_reads().array_values(data) else {
             return Err(self.type_error(p, "incompatible Segments receiver".into()));
         };
-        let held_values = elements.as_slice();
-        let [segmenter, input, boundaries] = &*held_values else {
+        let [segmenter, input, boundaries] = held_values.as_slice() else {
             return Err(self.type_error(p, "incompatible Segments receiver".into()));
         };
         Ok((*segmenter, *input, *boundaries))
@@ -249,12 +248,12 @@ impl Vm {
         if index >= text.units().len() {
             return None;
         }
-        let elements = self.heap_reads().array_values_cow(boundaries)?;
-        let end = elements
+        let boundary_values = self.heap_reads().array_values_cow(boundaries)?;
+        let end = boundary_values
             .partition_point(|boundary| boundary.as_number().unwrap_or(0.0) <= index as f64);
         let (start, end) = end
             .checked_sub(1)
-            .and_then(|start| elements.get(start).zip(elements.get(end)))?;
+            .and_then(|start| boundary_values.get(start).zip(boundary_values.get(end)))?;
         let start = start.as_number().unwrap_or(0.0) as usize;
         let end = end.as_number().unwrap_or(0.0) as usize;
         let units = text.units().get_range(start..end)?;

@@ -49,7 +49,7 @@ impl Vm {
                 PropertyKey::Symbol(_) | PropertyKey::Private(..) => None,
             })
             .collect::<Vec<_>>();
-        if data.is_module_namespace(&self.heap.extras_arena) {
+        if data.is_module_namespace(self.heap.extras_arena()) {
             entries.sort_by(|(left, _), (right, _)| {
                 self.atom_value(*left).order(&self.atom_value(*right))
             });
@@ -123,7 +123,7 @@ impl Vm {
         let host_private = key
             .symbol_value()
             .is_some_and(|symbol| self.is_host_private_symbol(symbol));
-        host_private || self.object_data(target).is_some_and(Object::is_extensible)
+        host_private || self.object_data(target).is_some_and(|object| object.is_extensible(self.heap.extras_arena()))
     }
 
     /// Reconfigures the name of a configurable function `target` when its key is redefined

@@ -51,7 +51,7 @@ impl Vm {
         let _stack = self.enter_stack()?;
         if self
             .object_data(value)
-            .is_some_and(Object::is_arguments_object)
+            .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return Err(self.uncloneable_with(program, hooks, value));
         }
@@ -72,10 +72,11 @@ impl Vm {
             if self.heap.object_structured_serialization(value) != crate::heap::StructuredSerialization::Ordinary {
                 return self.wire_host_object(program, serializer, hooks, value);
             }
-            if object.has_error_data(&self.heap.extras_arena) {
+            let object = self.heap.object(value).expect("an object record is an object");
+            if object.has_error_data(self.heap.extras_arena()) {
                 return self.wire_error(program, serializer, hooks, value);
             }
-            if object.is_module_namespace(&self.heap.extras_arena) || self.is_promise(value) {
+            if object.is_module_namespace(self.heap.extras_arena()) || self.is_promise(value) {
                 return Err(self.uncloneable_with(program, hooks, value));
             }
             if let Some((_, inner)) = self.boxed_primitive_data(value) {
@@ -272,7 +273,7 @@ impl Vm {
         let mut outcome = Ok(());
         for key_root in keys {
             let key = self.heap.root_value(*key_root).unwrap();
-            let Some(name) = self.heap.string(key).cloned() else {
+            let Some(name) = self.heap.string(key) else {
                 continue;
             };
             let atom = self.intern_js_atom(&name);
@@ -383,7 +384,7 @@ impl Vm {
         let length = self.own_array_length(array).unwrap_or_default();
         let dense = self.heap.sparse_length(array).is_none()
             && self.heap.array_elements(array).is_some_and(|elements| {
-                elements.len() == length && elements.iter().all(|element| !element.is_deleted())
+                elements.len(self.heap.element_arena()) == length && elements.iter(self.heap.element_arena()).all(|element| !element.is_deleted())
             })
             && (0..length).all(|index| self.array_descriptor(array, index).is_none());
         if !dense {
@@ -410,9 +411,9 @@ impl Vm {
     /// A numeric array holding any non-Smi has double elements: all of its numbers write as doubles.
     fn dense_elements_are_doubles(&self, array: Value) -> bool {
         self.heap.array_elements(array).is_some_and(|elements| {
-            elements.iter().all(|element| element.as_number().is_some())
+            elements.iter(self.heap.element_arena()).all(|element| element.as_number().is_some())
                 && elements
-                    .iter()
+                    .iter(self.heap.element_arena())
                     .any(|element| element.as_number().and_then(smi).is_none())
         })
     }
@@ -461,7 +462,7 @@ impl Vm {
         let element = self
             .heap
             .array_elements(array)
-            .and_then(|elements| elements.get(index))
+            .and_then(|elements| elements.get(self.heap.element_arena(), index))
             .filter(|element| !element.is_deleted());
         match element {
             None if !self.has_own_array_index(array, index) => {

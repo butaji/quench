@@ -95,11 +95,11 @@ impl Vm {
         let Some(object) = self.heap.array(array) else {
             return false;
         };
-        let dense = object.element_len(&self.heap.extras_arena, &self.heap.element_arena);
-        let plain = object.is_extensible(&self.heap.extras_arena)
-            && !object.is_frozen(&self.heap.extras_arena)
-            && !object.has_indexed_descriptors(&self.heap.extras_arena)
-            && !object.is_arguments_object(&self.heap.extras_arena);
+        let dense = object.element_len(self.heap.extras_arena(), self.heap.element_arena());
+        let plain = object.is_extensible(self.heap.extras_arena())
+            && !object.is_frozen(self.heap.extras_arena())
+            && !object.has_indexed_descriptors(self.heap.extras_arena())
+            && !object.is_arguments_object(self.heap.extras_arena());
         if !plain || !self.chain_from_holds_no_index(Some(object.proto())) {
             return false;
         }
@@ -161,7 +161,7 @@ impl Vm {
             .dense_array_length(this)
             .is_none_or(|length| index >= length)
             || !self.heap.array(this).is_some_and(|object| {
-                !object.is_one_based(&self.heap.extras_arena, &self.heap.element_arena) && object.element_at(index, &self.heap.extras_arena, &self.heap.element_arena).is_some_and(Value::is_deleted)
+                !object.is_one_based(self.heap.extras_arena(), self.heap.element_arena()) && object.element_at(index, self.heap.extras_arena(), self.heap.element_arena()).is_some_and(Value::is_deleted)
             })
             || !self.inherited_index_unclaimed(this, index)
         {
@@ -188,7 +188,7 @@ impl Vm {
         if self.heap.array(object).is_some()
             && !self
                 .object_data(object)
-                .is_some_and(Object::is_arguments_object)
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             if self
                 .property_attributes(object, PropertyKey::string(atom))

@@ -233,7 +233,7 @@ pub(super) fn planned_receiver_in_lane(
             kind: ConstructPlanKind::Forwarding,
             ..EMPTY_CONSTRUCT_PLAN
         }
-        .finish();
+        .finish(vm);
         vm.lane_stack.construct_plans.install(index, plan);
         watch_construct_plan(vm, index, &[callee, prototype]);
     }

@@ -62,3 +62,32 @@ pub fn put(map: &FrameMap, read: impl Fn(Home) -> Option<Value>, registers: &mut
         }
     }
 }
+
+/// Where a leave's frame continues: `spec(p, facts)` for its entry pc. `Residual` is the published
+/// code for the facts now valid; `Unspecialized` is `spec(p, ∅)`, the interpreter, which is the
+/// target only when no specialized residual is valid. Law 1, `spec(f, a)(b) = f(a, b)`: both name
+/// the same result for the same frame, so a leave may be recovered into either.
+///
+/// `Code` is the published handle the engine holds (the quench-compiled types are not visible here).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target<Code> {
+    /// The published residual code for the current facts, entered at the leave's pc.
+    Residual(Code),
+    /// `spec(p, ∅)`: the interpreter runs the leave's pc.
+    Unspecialized,
+}
+
+/// Transfers a leave at `pc` to `target` (lens recovery, law 1). A residual enters at `pc` through
+/// `enter`, which is total: `target` names a residual only where its entry is valid for the facts
+/// it was built over. The interpreter runs `pc` through `interpret`.
+pub fn transfer<Code, Left>(
+    target: Target<Code>,
+    pc: usize,
+    enter: impl FnOnce(Code, usize) -> Left,
+    interpret: impl FnOnce(usize) -> Left,
+) -> Left {
+    match target {
+        Target::Residual(code) => enter(code, pc),
+        Target::Unspecialized => interpret(pc),
+    }
+}

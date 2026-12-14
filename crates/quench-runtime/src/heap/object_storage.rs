@@ -21,7 +21,7 @@ impl Heap {
         properties: ValueVec,
         inline: [Value; INLINE_PROPERTY_COUNT],
     ) -> Object {
-        Object::with_property_storage(proto, properties, inline, &mut self.extras_arena)
+        Object::with_property_storage(proto, properties, inline, &mut self.extras_arena, &mut self.element_arena)
     }
 
     /// Inline into the literal-pair paths (`Vm::object_pair`): as a call, its frame cost ~21
@@ -40,8 +40,14 @@ impl Heap {
         // Values the inline slots cannot hold take a run of the smallest class, as a planned
         // receiver's do (`alloc_object_from_run_header`).
         let padded = [first, second, Value::UNDEFINED, Value::UNDEFINED];
+        let header = InlineObjectHeader::of_run(
+            proto,
+            shape,
+            &mut self.extras_arena,
+            &mut self.element_arena,
+        );
         self.alloc_object_from_run_header(
-            InlineObjectHeader::of_run(proto, shape),
+            header,
             proto,
             &padded,
             INLINE_PROPERTY_COUNT,
@@ -124,7 +130,7 @@ impl Heap {
             .object(owner)
             .expect("property owner is an object")
             .is_array();
-        let referents = self.stored_referents(values);
+        let referents = self.stored_referents(shape, values);
         self.properties.note_shape_values(shape, values, &referents);
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {

@@ -71,7 +71,7 @@ impl Vm {
         let Some(elements) = self.heap.array_elements(this) else {
             return Err(JsError("modern array method receiver is not array".into()));
         };
-        let length = self.heap.sparse_length(this).unwrap_or(elements.len());
+        let length = self.heap.sparse_length(this).unwrap_or(elements.len(&self.heap.element_arena));
         Ok((0..length).map(move |index| self.array_value_at(this, index)))
     }
 
@@ -103,10 +103,7 @@ impl Vm {
         values: Vec<Value>,
         prototype: Value,
     ) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            values,
-        )
+        self.heap.alloc_literal_array_from_parts(prototype, &[values.as_slice()])
     }
 
     fn array_to_string_native(
@@ -178,10 +175,7 @@ impl Vm {
             return Err(self.range_error(p, "invalid array length".into()));
         }
         let prototype = self.array_prototype_for_realm(self.realm.globals);
-        let array = self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            Vec::new(),
-        );
+        let array = self.heap.alloc_literal_array_from_parts(prototype, &[]);
         self.heap.sparse_set_length(array, length);
         Ok(array)
     }

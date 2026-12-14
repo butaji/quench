@@ -1,6 +1,7 @@
 //! Heap access: object record lookup.
 
 use super::*;
+use crate::heap::ElementArena;
 
 impl Heap {
     /// Return live JavaScript objects whose internal prototype chain contains `prototype`.
@@ -235,12 +236,12 @@ impl Heap {
                 &mut self.element_arena,
             ));
         }
-        self.record_object_and_arena(reference)
+        self.record_object_arenas(reference)
     }
 
     /// The object of a record reference with the property arena: the record tables and the
     /// arena are disjoint fields, so both borrows may coexist.
-    fn record_object_and_arena(
+    fn record_object_arenas(
         &mut self,
         reference: HeapReference,
     ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena, &mut ElementArena)> {
@@ -294,7 +295,7 @@ impl Heap {
     /// Records the depth of the window that an `arguments` object's element writes find their
     /// parameter at (`Object::set_window_depth`).
     pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
-        if let Some((object, _, extras)) = self.widened_object_and_arena(arguments) {
+        if let Some((object, _, extras, _)) = self.widened_object_and_arena(arguments) {
             object.set_window_depth(extras, depth);
         }
     }

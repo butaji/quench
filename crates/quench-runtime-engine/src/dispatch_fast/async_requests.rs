@@ -38,8 +38,15 @@ pub(crate) fn async_generator_next_in_lane(
         .first()
         .copied()
         .unwrap_or(Value::UNDEFINED);
-    let (registers, start) = resume_request_in_lane(cx, r, ip, i, generator, sent)?;
-    Some(Resumed::At(registers, start, Carried::script(cx)))
+    resume_request_in_lane(
+        cx,
+        r,
+        ip,
+        i,
+        generator,
+        sent,
+        super::body_calls::Entering::Resumes,
+    )
 }
 
 /// `throw` of an async generator suspended at a `yield` of its own (`Vm::throws_in_place`),
@@ -65,7 +72,15 @@ pub(crate) fn async_generator_throw_in_lane(
         .first()
         .copied()
         .unwrap_or(Value::UNDEFINED);
-    resume_request_in_lane(cx, r, ip, i, generator, Value::UNDEFINED)?;
+    resume_request_in_lane(
+        cx,
+        r,
+        ip,
+        i,
+        generator,
+        Value::UNDEFINED,
+        super::body_calls::Entering::Raises,
+    )?;
     // The error raises at the `yield` the frame suspended at, the record before its resume point.
     let suspended = pc.saturating_sub(1);
     vm.lane
@@ -90,7 +105,8 @@ fn resume_request_in_lane(
     i: &LaneInstruction,
     generator: Value,
     sent: Value,
-) -> Option<(Registers, Ip)> {
+    entering: super::body_calls::Entering,
+) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let promise = vm.promise_object().ok()?;
     note_allocation(vm);
@@ -104,7 +120,11 @@ fn resume_request_in_lane(
         generator,
         r.get(i.b),
         sent,
-        (Completion::AsyncRequest, SidePayload::Settles(Some(root))),
+        (
+            Completion::AsyncRequest,
+            SidePayload::Settles(Some(root)),
+            entering,
+        ),
     );
     if resumed.is_none() {
         vm.drop_root(root);

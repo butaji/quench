@@ -35,6 +35,9 @@ pub struct BodyRun<'a> {
     /// cell entry knows its callee's (`enter_cell_body_in_lane`). `None`: the binding resolves them
     /// from the lane context (`dispatch_fast::body_locals`).
     pub locals: Option<crate::compiled::lane_types::BodyLocals>,
+    /// The code offset of the resume stub a frame's entry re-enters the body at (`LaneMethod::resumes`):
+    /// `None` enters the body's first record.
+    pub resume: Option<usize>,
 }
 
 impl LaneStackEntry {
@@ -54,6 +57,7 @@ impl LaneStackStorage {
         dispatch.head.plain_depth = self.plain_depth;
         dispatch.head.plain_depth_limit = self.plain_depth_limit;
         dispatch.head.activation_count = self.activation_count;
+        dispatch.head.activation_limit = self.activation_limit.as_ptr().expose_provenance();
         dispatch.head.body_table = self.body_table;
         dispatch.head.body_top = self.body_top;
         dispatch.head.native_table = self.native_table;
@@ -115,6 +119,54 @@ fn shadow_frames(run: &BodyRun) -> usize {
     }
 }
 
+/// The entry `run` makes: the body's entry, or for a resume stub (`BodyRun::resume`) the resume thunk
+/// (`ResumeTable::thunk`), which takes the stub's address as its captures word and writes no header word.
+/// A stub's run therefore writes the captures word into the window's header itself, as `bind_captures` does
+/// for a region.
+///
+/// # Safety
+/// `run.registers` is the live window the run executes in, and `run.method` a placed body's when it resumes.
+unsafe fn body_descriptor(run: &BodyRun, captures: u64) -> EntryDescriptor {
+    let receiver = run.receiver.to_bits();
+    let registers = run.registers.cast_const().cast();
+    let Some(stub) = run.resume else {
+        return EntryDescriptor {
+            kind: EntryKind::Body,
+            receiver,
+            captures,
+            registers,
+            entry: run.method.entry,
+        };
+    };
+    let base = run
+        .method
+        ._code
+        .as_ref()
+        .expect("a resume stub belongs to a placed body")
+        .pointer();
+    // SAFETY: the thunk is a routine of the body's code, of the lane body ABI.
+    let entry = unsafe {
+        std::mem::transmute::<*mut u8, quench_runtime::vm::engine_types::BodyEntry>(
+            base.add(run.method.resumes.thunk()),
+        )
+    };
+    // SAFETY: as the caller promises; the stub's rows read the header's captures word.
+    unsafe {
+        crate::compiled::lane_words::set_frame_word(
+            run.registers,
+            quench_runtime::staged::frame::CONTEXT_BODY,
+            captures,
+        )
+    };
+    EntryDescriptor {
+        kind: EntryKind::Body,
+        receiver,
+        captures: base as u64 + stub as u64,
+        registers,
+        entry,
+    }
+}
+
 /// Binds the activation's locals of `run` into `dispatch` (`dispatch_fast::body_locals`).
 ///
 /// # Safety
@@ -156,13 +208,7 @@ impl Vm {
         // Every body takes the captures word as the entry's word; a stencil body's entry writes it to its
         // window's header (`entry_body`). The activation's receiver is in the header already (an arrow's
         // lexical one included), which the entry's receiver word is not.
-        let descriptor = EntryDescriptor {
-            kind: EntryKind::Body,
-            receiver: run.receiver.to_bits(),
-            captures,
-            registers: run.registers.cast_const().cast(),
-            entry: run.method.entry,
-        };
+        let descriptor = unsafe { body_descriptor(run, captures) };
         // SAFETY: the body was compiled for this function, never allocates or collects, and
         // reads only the registers, constants and heap bases bound above.
         let returned = unsafe { self.call_body(run, &descriptor, context) };
@@ -211,11 +257,6 @@ impl Vm {
             }
             let vm = self as *mut Self;
             (*dispatch).bind_lane_storage(vm);
-            // The addresses a body entry's room reads at every use (`lane_room_in_lane`): the lane's activation
-            // limit and the running lane context's script-call flag.
-            (*dispatch).head.activation_limit = (&raw const self.lane_stack.activation_limit).expose_provenance();
-            let cx = run.lane_context as *mut quench_runtime::vm::engine_types::LaneContext;
-            (*dispatch).head.script_calls = (&raw mut (*cx).script_calls).expose_provenance();
             // A run's direct calls push their callees' windows and frames onto the lane stack's own
             // tops, which the dispatch points at: the shadow frames of `shadow_frames`.
             let entry = crate::compiled::lane_interface::stack_entry_in_lane(self, shadow_frames(run));
@@ -243,7 +284,7 @@ impl Vm {
             let bound = LaneRun {
                 vm: std::ptr::from_ref(self).addr(),
                 program_id: run.program,
-                lane_context: run.lane_context.addr(),
+                lane_context: run.lane_context.expose_provenance(),
                 residual: std::ptr::from_ref(run.residual).addr(),
                 stores_specialized: usize::from(self.specialized && run.residual.specialized),
                 stack: self.lane_stack.values.top_word().addr(),

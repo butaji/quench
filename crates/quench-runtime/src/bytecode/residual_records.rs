@@ -178,13 +178,13 @@ impl ResidualProgram {
 
     /// The record of a lazily lowered Wasm function, or `None` for a function that is not one.
     pub(super) fn wasm_lazy_record(&self, index: usize) -> Option<Function> {
-        #[cfg(feature = "jit")]
+        #[cfg(feature = "lane")]
         if let Some(lazy) = &self.wasm_lazy {
             let function = lazy.lower(index, &self.constants);
             function.decoded.prime_loop(&function.code, &function.wide);
             return Some(function);
         }
-        #[cfg(not(feature = "jit"))]
+        #[cfg(not(feature = "lane"))]
         if self.wasm_lazy.is_some() {
             panic!(
                 "native Wasm function {index} of {} was not lowered before linking",
@@ -280,22 +280,15 @@ impl ResidualProgram {
         entry.unlowered().then(|| binary::decode_deferred_function(records, index)?.ok())?
     }
 
-    /// A record with no archived bytes: compiled again from the source, which only a build
-    /// with `jit` carries.
+    /// The interpreter can reconstruct a missing record from the retained source.
     pub(super) fn recompile_record(&self, index: usize) -> Function {
-        #[cfg(not(feature = "jit"))]
+        #[cfg(not(feature = "lane"))]
         panic!(
             "native function {index} of {} has no archived record and this build compiles no source",
             self.source_name
         );
-        #[cfg(feature = "jit")]
+        #[cfg(feature = "lane")]
         {
-            if !crate::DYNAMIC_EXECUTION_ENABLED {
-                panic!(
-                    "native function {index} of {} has no archived record",
-                    self.source_name
-                );
-            }
             crate::compile::replay::recompile(self, index as u32)
                 .unwrap_or_else(|error| {
                     panic!(

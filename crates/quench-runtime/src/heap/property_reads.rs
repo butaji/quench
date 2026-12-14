@@ -5,13 +5,13 @@ use super::*;
 impl Heap {
     #[inline]
     pub(crate) fn sparse_get(&self, object: Value, index: usize) -> Option<Value> {
-        self.object(object)?.sparse()?.values.get(&index).copied()
+        self.object(object)?.sparse(&self.extras_arena)?.values.get(&index).copied()
     }
     /// The length an object's sparse elements give it, if it has any: one past their highest
     /// index, or an array's length past its dense part.
     #[inline(always)]
     pub(crate) fn sparse_length(&self, object: Value) -> Option<usize> {
-        self.object(object)?.sparse().map(|sparse| sparse.length)
+        self.object(object)?.sparse(&self.extras_arena).map(|sparse| sparse.length)
     }
     /// The write barrier for an edge stored outside `owner`'s own storage (sparse elements,
     /// owner-attached VM tables): `owner` is logged as if it had been written.
@@ -67,7 +67,7 @@ impl Heap {
             .properties(&self.extras_arena)
             .has_inline_property_storage()
         {
-            true if slot < INLINE_PROPERTY_COUNT => object.inline_property(slot),
+            true if slot < INLINE_PROPERTY_COUNT => object.inline_property(&self.extras_arena, slot),
             true => None,
             false => self
                 .properties
@@ -87,7 +87,7 @@ impl Heap {
             // SAFETY: the caller proves that the property slot exists.
             return Some(unsafe { self.properties.get_flat_at(start, slot) });
         }
-        if let Some(value) = object.inline_property(slot) {
+        if let Some(value) = object.inline_property(&self.extras_arena, slot) {
             Some(value)
         } else {
             // SAFETY: the caller proves that the property slot exists.
@@ -188,7 +188,7 @@ impl Heap {
     }
     #[inline(always)]
     pub(crate) unsafe fn property_get_unchecked(&self, object: &Object, slot: usize) -> Value {
-        if let Some(value) = object.inline_property(slot) {
+        if let Some(value) = object.inline_property(&self.extras_arena, slot) {
             value
         } else {
             // SAFETY: the caller proves that the property slot exists.

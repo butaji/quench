@@ -5,14 +5,6 @@ use super::super::{body_calls, lane_body_stats, regexp_calls};
 use super::*;
 use quench_runtime::staged::call_complete::concrete_write_call_result;
 
-/// The native `callee` is, where it is one.
-fn callee_native(vm: &Vm, callee: Value) -> Option<Native> {
-    match vm.function_record(callee).map(FunctionRecord::kind) {
-        Some(FunctionKind::Native(native)) => Some(native),
-        _ => None,
-    }
-}
-
 /// The value a native call answers in place (`Vm::in_place_native_value`), else its steady RegExp
 /// method call (`steady_regexp_in_lane`).
 fn native_value_in_place(

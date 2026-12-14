@@ -223,7 +223,7 @@ impl Vm {
             return l.partial_cmp(&r);
         }
         if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
-            return Some(l.order(r));
+            return Some(l.order(&r));
         }
         None
     }

@@ -5,7 +5,9 @@
 //! names. Closed projection separates calls by a proven static argument. The
 //! context-insensitive view joins the same transfers into one summary per source.
 
+mod readers;
 mod scalarize;
+pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
@@ -15,7 +17,6 @@ use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
-use std::collections::HashMap;
 
 use crate::typed_ir::Type;
 
@@ -71,64 +72,14 @@ impl Argument {
 /// strings. Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
 
-/// Track a whole site as one dependency. An unknown key can alias every
-/// field, and a named read can observe an earlier unknown-key write.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Location {
-    Activation(u32),
-    Object(super::abstract_stage::Site),
-    Binding(super::abstract_bindings::Binding),
-}
-
-/// Each read subscribes the current solve, even when the cell is still
-/// empty. Growth consumes the subscription. The next solve renews it
-/// only if the read remains reachable.
-#[derive(Default)]
-pub(super) struct Readers {
-    current: Option<usize>,
-    by_location: HashMap<Location, BitSet>,
-    pending: BitSet,
-}
-
-impl Abstract {
-    pub(super) fn watch(&mut self, location: Location) {
-        if let Some(index) = self.readers.current {
-            self.readers
-                .by_location
-                .entry(location)
-                .or_default()
-                .insert_growing(index);
-        }
-    }
-
-    pub(super) fn changed(&mut self, location: Location) {
-        if self.readers.current.is_none() {
-            self.mark_grown();
-        } else if let Some(readers) = self.readers.by_location.remove(&location) {
-            self.readers.pending.union_with(&readers);
-        }
-    }
-
-    /// Escape, re-entry and raw heap writes still invalidate all summaries.
-    fn schedule(&mut self, dirty: &mut BitSet, solved: &[Option<Solved>]) {
-        dirty.union_with(&self.readers.pending);
-        self.readers.pending.clear();
-        if self.grew() {
-            for (index, done) in solved.iter().enumerate() {
-                if done.is_some() {
-                    dirty.insert(index);
-                }
-            }
-        }
-    }
-}
-
 /// What the program solve knows of each function: the frame its calls enter it with, what it
 /// returns, the functions that call it, and whether it must be solved again.
 #[derive(Default)]
 pub struct Calls {
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
+    /// What each function throws out of itself (`Solved::exits`): what a call of it throws out of its caller.
+    pub(super) abrupt: Vec<Slot>,
     pub(super) counts: Vec<Count>,
     /// Program-wide cells initialized on every normal exit. None until a return is reachable.
     normal: Vec<Option<Vec<Stored>>>,
@@ -154,6 +105,7 @@ impl Calls {
         Self {
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
+            abrupt: vec![Slot::UNSET; functions],
             counts: vec![Count::Pending; functions],
             normal: vec![None; functions],
             rounds: crate::dataflow::Widening::default(),
@@ -214,6 +166,7 @@ impl Calls {
         self.origins.push(source);
         self.entries.push(None);
         self.returned.push(Slot::UNSET);
+        self.abrupt.push(Slot::UNSET);
         self.counts.push(Count::Pending);
         self.normal.push(None);
         self.callers.push(Vec::new());
@@ -297,6 +250,21 @@ impl Calls {
         self.wake_callers(index);
     }
 
+    /// Joins what function `index` throws out of itself into `abrupt`; its callers run again where that grew.
+    #[cold]
+    fn throws(&mut self, stage: &mut Abstract, index: usize, thrown: Option<Slot>) {
+        let before = self.abrupt[index];
+        let mut joined = before.join(stage, thrown.unwrap_or(Slot::UNSET));
+        if joined == before {
+            return;
+        }
+        if self.rounds.visit(index) {
+            joined = joined.widened(before);
+        }
+        self.abrupt[index] = joined;
+        self.wake_callers(index);
+    }
+
     /// Every new path can only remove guarantees. Activation-local and
     /// captured slots can denote different instances back in the caller.
     #[cold]
@@ -307,9 +275,7 @@ impl Calls {
                 self.normal[index] = Some(Stored::shared(&frame.stored).collect());
             }
             Some(cells) => {
-                let before = cells.len();
-                cells.retain(|cell| frame.stored.contains(cell));
-                if cells.len() == before {
+                if !Stored::intersect(cells, &frame.stored) {
                     return;
                 }
             }
@@ -321,7 +287,7 @@ impl Calls {
     /// still determines each cell's value, including writes through aliases.
     pub(super) fn resume(&self, body: u32, frame: &mut AbstractFrame) -> bool {
         let Some(cells) = &self.normal[body as usize] else { return false };
-        for &cell in cells {
+        for &cell in Stored::unchecked_suffix(cells, &frame.stored) {
             frame.remember(cell);
         }
         true
@@ -389,7 +355,7 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
             Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
             Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
             | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
-            | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
+            | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
             | Effect::Environment { .. } | Effect::Field { .. } => true,
         })
 }
@@ -424,9 +390,10 @@ fn propagate(
             stage,
             context,
             (source, entry),
-            Some((program, index as u32, &mut calls)),
+            (program, index as u32, &mut calls),
         );
         calls.returns(stage, index, &function);
+        calls.throws(stage, index, function.exits.abrupt);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
         enter_released(stage, program, &mut calls);
@@ -451,3 +418,6 @@ fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut C
         calls.pass_extras(stage, program, released, &anything);
     }
 }
+
+#[cfg(test)]
+mod dependencies;

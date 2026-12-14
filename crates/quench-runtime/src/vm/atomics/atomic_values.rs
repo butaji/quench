@@ -156,10 +156,10 @@ impl Vm {
         old: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let old_number = match self.heap.get(old) {
-            Some(Cell::BigInt(old_number)) => old_number.to_num(),
-            _ => return Err(self.type_error(p, "Atomics BigInt element is invalid".into())),
+        let Some(Cell::BigInt(old_number)) = self.heap.get(old) else {
+            return Err(self.type_error(p, "Atomics BigInt element is invalid".into()));
         };
+        let old_number = old_number.to_num();
         let (first, replacement) = self.atomic_bigint_operands(p, native, args)?;
         self.atomic_array_kind(p, view)?;
         self.atomic_require_writable(p, view)?;

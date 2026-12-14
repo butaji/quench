@@ -12,6 +12,7 @@ pub mod lazy_table;
 #[cfg(feature = "native-execution")]
 pub mod native_operands;
 pub mod pinned;
+pub mod cost_facts;
 pub mod tier_policy;
 pub mod tier_queries;
 use builtin_table::{BuiltinFamilies, BuiltinTable};
@@ -379,11 +380,9 @@ pub(crate) use module_state::ModuleState;
 mod reuse_slots;
 pub(crate) use reuse_slots::ReuseSlots;
 
-/// The `QUENCH_TRACE=js-jit` report reads the memo of loop regions, which the VM owns beside its programs, so
-/// it prints here as the VM drops, before its fields do.
 impl Drop for Vm {
     fn drop(&mut self) {
-        self.programs.report_js_jit(&self.specializations.borrow());
+        self.report_js_jit();
     }
 }
 

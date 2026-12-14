@@ -72,7 +72,7 @@ impl HeapMemoryComposition {
 pub(super) struct LiveCensus {
     composition: HeapMemoryComposition,
     cell_variant_counts: BTreeMap<&'static str, usize>,
-    array_identities: HashSet<*const ()>,
+    array_identities: HashSet<u32>,
     string_identities: HashSet<*const ()>,
     buffer_identities: HashSet<*const ()>,
 }
@@ -126,8 +126,8 @@ impl LiveCensus {
 
     fn count_object_header(&mut self, heap: &Heap, object: &Object) {
         self.composition.sparse_array_sidecar_bytes +=
-            object.sparse().map_or(0, SparseElements::allocated_bytes);
-        let width = heap.properties.len(object.properties(&heap.extras_arena));
+            object.sparse(heap.extras_arena()).map_or(0, SparseElements::allocated_bytes);
+        let width = heap.properties.len(object.properties(heap.extras_arena()));
         self.composition.object_headers += 1;
         self.composition.embedded_object_headers += 1;
         add_at_width(
@@ -135,9 +135,8 @@ impl LiveCensus {
             width,
             1,
         );
-        if !object.properties(&heap.extras_arena).has_inline_property_storage() {
-            let (used, capacity) =
-                heap.properties.vector_stats(object.properties(&heap.extras_arena));
+        if !object.properties(heap.extras_arena()).has_inline_property_storage() {
+            let (used, capacity) = heap.properties.vector_stats(object.properties(heap.extras_arena()));
             let composition = &mut self.composition;
             composition.live_property_used_values += used;
             composition.live_property_capacity_values += capacity;
@@ -200,16 +199,14 @@ impl LiveCensus {
     }
 
     fn count_array_storage(&mut self, heap: &Heap, array: &ArrayObject, payload: usize) {
-        let Some(elements) = array.elements_if_backed(&heap.extras_arena) else {
+        let Some(elements) = array.elements_if_backed(heap.extras_arena()) else {
             self.composition.other_cell_payload_bytes += payload;
             return;
         };
-        let arena = &heap.element_arena;
-        let values = arena.value_bytes(elements.run());
-        let element_bytes = values.len();
+        let element_bytes = heap.element_arena().value_bytes(elements.run()).len();
         self.composition.other_cell_payload_bytes += payload.saturating_sub(element_bytes);
-        let allocated_bytes = elements.allocated_bytes(arena);
-        if allocated_bytes != 0 && self.array_identities.insert(values.as_ptr().cast()) {
+        let allocated_bytes = elements.allocated_bytes(heap.element_arena());
+        if allocated_bytes != 0 && self.array_identities.insert(elements.run().raw()) {
             let composition = &mut self.composition;
             composition.dense_array_elements_bytes += element_bytes;
             composition.dense_array_headers_bytes += allocated_bytes - element_bytes;
@@ -278,12 +275,12 @@ fn live_payload_bytes(
     string: Option<&JsString>,
 ) -> usize {
     if flags.object {
-        object_record.map_or(0, |object| object.allocated_extra_bytes(&heap.extras_arena))
+        object_record.map_or(0, |object| object.allocated_extra_bytes(heap.extras_arena()))
     } else if let Some(array) = array {
-        array.allocated_extra_bytes(&heap.extras_arena)
-            + array.elements_if_backed(&heap.extras_arena).map_or(0, |elements| {
-                elements.capacity(&heap.element_arena) * size_of::<Value>()
-            })
+        array.allocated_extra_bytes(heap.extras_arena())
+            + array
+                .elements_if_backed(heap.extras_arena())
+                .map_or(0, |elements| elements.capacity(heap.element_arena()) * size_of::<Value>())
     } else if let Some(bytes) = record_payload_bytes(heap, identity, flags) {
         bytes
     } else if let Some(string) = string {
@@ -298,10 +295,10 @@ fn live_payload_bytes(
 fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Option<usize> {
     let bytes = if flags.function {
         heap.function(identity)
-            .map_or(0, |function| function.object.allocated_extra_bytes(&heap.extras_arena))
+            .map_or(0, |function| function.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.promise {
         heap.promise(identity)
-            .map_or(0, |promise| promise.object.allocated_extra_bytes(&heap.extras_arena))
+            .map_or(0, |promise| promise.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.wasm_gc {
         heap.wasm_gc(identity)
             .map_or(0, WasmGcRecord::allocated_bytes)
@@ -310,11 +307,10 @@ fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Op
             .map_or(0, SymbolData::description_units)
     } else if flags.iterator {
         heap.iterator(identity)
-            .map_or(0, |iterator| iterator.object.allocated_extra_bytes(&heap.extras_arena))
+            .map_or(0, |iterator| iterator.object.allocated_extra_bytes(heap.extras_arena()))
     } else if flags.collection {
         heap.collection(identity).map_or(0, |collection| {
-            collection.object.allocated_extra_bytes(&heap.extras_arena)
-                + collection.entries.payload_bytes()
+            collection.object.allocated_extra_bytes(heap.extras_arena()) + collection.entries.payload_bytes()
         })
     } else {
         return None;

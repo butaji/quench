@@ -10,7 +10,7 @@ impl Vm {
         let Some(text) = self.heap.string(key) else {
             return key;
         };
-        if !may_name_index(text) {
+        if !may_name_index(&text) {
             return key;
         }
         super::object_static::array_index(text.host_string())

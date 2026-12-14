@@ -13,7 +13,7 @@ use super::Concrete;
 use super::numeric::NumericStage;
 use super::region::Region;
 use crate::Value;
-use crate::heap::ArrayElements;
+use crate::heap::{ArrayElements, ElementArena};
 
 /// Bytes in a narrow element word, the stride of a narrow backing's walk.
 const NARROW_ELEMENT_BYTES: u32 = 4;
@@ -231,11 +231,12 @@ fn examined_index<S: NumericStage>(
 /// The base address, element stride, words to match and hole word that `scan_forward` walks `elements` with.
 fn scan_layout<'a>(
     elements: &ArrayElements,
+    arena: &ElementArena,
     needle: &'a Needle,
     key: &'a Option<[u64; 1]>,
     holed: bool,
 ) -> (u64, u32, &'a [u64], Option<u64>) {
-    match elements.narrow_words() {
+    match elements.narrow_words(arena) {
         Some(narrow) => {
             let words: &[u64] = match key {
                 Some(key) => &key[..],
@@ -249,10 +250,10 @@ fn scan_layout<'a>(
             )
         }
         None => {
-            let base = match elements.wide_values() {
+            let base = match elements.wide_values(arena) {
                 Some(values) => values.as_ptr() as u64,
                 None => elements
-                    .double_values()
+                    .double_values(arena)
                     .map_or(0, |doubles| doubles.as_ptr() as u64),
             };
             (
@@ -269,12 +270,17 @@ fn scan_layout<'a>(
 /// `scan_dense` on `Concrete` over the backing's own words. A narrow backing compares its narrow key; a wide or
 /// double backing compares its words, which hold each element's exact bits: a double element equal to a
 /// Number's value has the bits of that Number's word (the needle's words hold them, `-0` and `+0` both).
-fn scan_forward(elements: &ArrayElements, range: Range<usize>, needle: &Needle) -> Option<usize> {
+fn scan_forward(
+    elements: &ArrayElements,
+    arena: &ElementArena,
+    range: Range<usize>,
+    needle: &Needle,
+) -> Option<usize> {
     let mut stage = Concrete::new(std::ptr::null());
     let key = needle.narrow.map(|key| [u64::from(key)]);
     // A backing with no hole (`holds_no_hole`) has no hole word for the walk to stop on.
-    let holed = !elements.holds_no_hole();
-    let (base, step, words, hole) = scan_layout(elements, needle, &key, holed);
+    let holed = !elements.holds_no_hole(arena);
+    let (base, step, words, hole) = scan_layout(elements, arena, needle, &key, holed);
     let (from, to) = (range.start as u64, range.end as u64);
     let found = scan_needle(&mut stage, (base, step, hole), (from, to), words);
     (found != range.end as u64).then(|| found as usize - range.start)
@@ -369,6 +375,7 @@ pub(crate) fn resume_at(range: &Range<usize>, reverse: bool) -> Search {
 /// `content` compares elements by content for a `Content` needle. Nothing here runs guest code.
 pub(crate) fn search(
     elements: &ArrayElements,
+    arena: &ElementArena,
     mut range: Range<usize>,
     reverse: bool,
     needle: &Needle,
@@ -376,15 +383,15 @@ pub(crate) fn search(
     mut settle: impl FnMut(usize, bool) -> Option<Search>,
 ) -> Search {
     // Indices past the vector are the generic algorithm's.
-    if range.end > elements.len() && !range.is_empty() {
+    if range.end > elements.len(arena) && !range.is_empty() {
         return resume_at(&range, reverse);
     }
     while !range.is_empty() {
-        let Some(offset) = position_in(elements, range.clone(), reverse, needle, &content) else {
+        let Some(offset) = position_in(elements, arena, range.clone(), reverse, needle, &content) else {
             break;
         };
         let index = range.start + offset;
-        let hole = elements.get(index).is_some_and(Value::is_deleted);
+        let hole = elements.get(arena, index).is_some_and(Value::is_deleted);
         if let Some(settled) = settle(index, hole) {
             return settled;
         }
@@ -401,23 +408,24 @@ pub(crate) fn search(
 /// is a hole, read from the backing's own form.
 fn position_in(
     elements: &ArrayElements,
+    arena: &ElementArena,
     range: Range<usize>,
     reverse: bool,
     needle: &Needle,
     content: &impl Fn(Value) -> bool,
 ) -> Option<usize> {
     if !reverse && needle.is_word_kind() {
-        return scan_forward(elements, range, needle);
+        return scan_forward(elements, arena, range, needle);
     }
     if let Some(words) = elements
-        .narrow_words()
+        .narrow_words(arena)
         .filter(|_| !matches!(needle.kind, Kind::Content))
     {
         return find_narrow(&words[range], reverse, needle.narrow);
     }
-    match elements.wide_values() {
+    match elements.wide_values(arena) {
         Some(values) => position_of(values[range].iter().copied(), reverse, needle, content),
-        None => position_of(elements.range(range), reverse, needle, content),
+        None => position_of(elements.range(arena, range), reverse, needle, content),
     }
 }
 

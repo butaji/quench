@@ -52,10 +52,10 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
-        let elements = object.elements_if_backed(&self.heap.extras_arena)?;
-        let length = elements.len(&self.heap.element_arena);
-        let room = elements.capacity(&self.heap.element_arena);
-        if !object.holds_ordinary_elements(&self.heap.extras_arena)
+        let elements = object.elements_if_backed(self.heap.extras_arena())?;
+        let length = elements.len(self.heap.element_arena());
+        let room = elements.capacity(self.heap.element_arena());
+        if !object.holds_ordinary_elements(self.heap.extras_arena())
             || length >= MAX_ARRAY_LENGTH
             || !self.link_chain_holds_no_index(object.proto_link())
         {
@@ -153,7 +153,7 @@ impl Vm {
         let Some(array) = self.heap.array(this) else {
             return false;
         };
-        let one_based = array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena);
+        let one_based = array.is_one_based(self.heap.extras_arena(), self.heap.element_arena());
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -197,7 +197,7 @@ impl Vm {
         if index >= MAX_ARRAY_LENGTH {
             return false;
         }
-        let one_based = self.heap.array(array).is_some_and(|object| object.is_one_based(&self.heap.extras_arena, &self.heap.element_arena));
+        let one_based = self.heap.array(array).is_some_and(|object| object.is_one_based(self.heap.extras_arena(), self.heap.element_arena()));
         let stored = if one_based && value.is_undefined() { Value::DELETED } else { value };
         if let Some(done) = self.try_define_inline_literal(array, index, stored) {
             return done;
@@ -221,10 +221,10 @@ impl Vm {
         {
             return Some(true);
         }
-        let Some(object) = self.heap.array_mut(array) else {
+        if self.heap.array_mut(array).is_none() {
             return Some(false);
-        };
-        object.materialize_inline_elements();
+        }
+        self.heap.materialize_inline_array_elements(array);
         None
     }
 

@@ -7,7 +7,7 @@ use super::super::spans::concrete_span;
 use super::*;
 use crate::Value;
 use crate::staged::string_layout::StringBases;
-use crate::vm::wtf16::{JsString, Units};
+use crate::vm::wtf16::Units;
 
 /// The shift of a pair's high unit in the packed word `push_code_point_units` reads.
 const HIGH_UNIT_SHIFT: u64 = 16;

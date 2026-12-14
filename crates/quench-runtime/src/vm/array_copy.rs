@@ -268,14 +268,14 @@ impl Vm {
         let Some(length) = self
             .heap
             .array(source)
-            .and_then(|object| object.elements_if_backed(&self.heap.extras_arena).map(|elements| elements.len(&self.heap.element_arena)))
+            .and_then(|object| object.elements_if_backed(self.heap.extras_arena()).map(|elements| elements.len(self.heap.element_arena())))
         else {
             return false;
         };
         if self.present_dense_elements(source, 0..length).is_none() {
             return false;
         }
-        let elements = self
+        let values = self
             .heap
             .retained_array_elements(source)
             .expect("matched an array above");

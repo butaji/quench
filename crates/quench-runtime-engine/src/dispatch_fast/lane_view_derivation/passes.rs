@@ -210,6 +210,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.facts.constants,
                 live_masks(self.facts.live),
                 self.facts.resolves_names,
+                !self.spec.loops.is_empty(),
                 self.facts.plan.speculates,
                 publish,
             )

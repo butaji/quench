@@ -93,6 +93,9 @@ pub struct StableFacts {
     /// Whether it takes every activation's `this` as a direct object under the lane's `this` trust
     /// (`Vm::this_trust`): retiring the trust retires it (`heap::subscribe_this_trust`).
     pub this_trust: bool,
+    /// The feedback owners of the PCs whose operand feedback it read (`Vm::region_operand_specializations`): a site
+    /// gaining a bit retires it (`code_dependencies::subscribe_site_feedback`).
+    pub sites: Box<[u32]>,
 }
 
 /// A loop analysis failure attributed to the function PC whose requirement blocked it.

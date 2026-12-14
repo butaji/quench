@@ -75,7 +75,7 @@ impl Vm {
         receiver: &Object,
     ) -> Option<ShapeAccessors> {
         let holder = if cache.holder == OWN_ACCESSOR {
-            (!receiver.has_side_descriptors(&self.heap.extras_arena)).then_some(receiver)?
+            (!receiver.has_side_descriptors(self.heap.extras_arena())).then_some(receiver)?
         } else {
             self.heap.ordinary_object(cache.holder)?
         };

@@ -152,7 +152,7 @@ impl Vm {
         let data = self.heap.object(object)?;
         let properties = data.properties(&self.heap.extras_arena);
         // A prototype's or a read global's stores move what code holds (`Object::note_value_write`).
-        if properties.is_dictionary() || data.observes_value_writes() {
+        if properties.is_dictionary() || data.observes_value_writes(&self.heap.extras_arena) {
             return None;
         }
         let cache = self.field_cache_entry(site);

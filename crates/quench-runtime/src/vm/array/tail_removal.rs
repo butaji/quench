@@ -14,7 +14,7 @@ impl Vm {
         let records = self.heap.array_record_base()?;
         // A shorter array falsifies the proofs a prototype's elements and the running lane's
         // storage proofs hold, so they retire before the removal.
-        object.announce_shrinking();
+        object.announce_shrinking(self.heap.extras_arena());
         match crate::staged::builtins::concrete_array_pop(records, this) {
             Some(popped) => Some(popped),
             None => self.array_pop_slow(this),
@@ -34,7 +34,7 @@ impl Vm {
         if self
             .heap
             .array(this)?
-            .element_at(last, &self.heap.extras_arena, &self.heap.element_arena)
+            .element_at(last, self.heap.extras_arena(), self.heap.element_arena())
             .is_some_and(Value::is_deleted)
         {
             return None;

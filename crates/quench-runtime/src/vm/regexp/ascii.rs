@@ -25,10 +25,8 @@ impl AsciiReplace {
         ranges: &mut smallvec::SmallVec<[Range<usize>; 8]>,
     ) -> Option<Self> {
         use crate::vm::wtf16::Units::Ascii;
-        let Some(Ascii(literal)) = heap
-            .string(replacement)?
-            .existing_flat()
-            .map(|flat| flat.view())
+        let string = heap.string(replacement)?;
+        let Some(Ascii(literal)) = string.existing_flat().map(|flat| flat.view())
         else {
             return None;
         };

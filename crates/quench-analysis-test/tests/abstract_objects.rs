@@ -220,20 +220,25 @@ fn named_effects_keep_the_receiver_only_on_the_accessing_row() {
     assert!(solved.entries.iter().flatten().all(|entry| entry.effect.is_none()));
 }
 
+/// The unversioned solve points directly at the source body.
+fn assert_method_target(source: &str, solved: &quench_runtime::staged::abstract_flow::Solved) {
+    use quench_runtime::staged::abstract_frame::Effect;
+    let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
+    let expected = common::named(&program, "answer");
+    let mut calls = solved.before.iter().flatten().filter_map(|frame| match frame.effect {
+        Some(Effect::Direct(target)) => Some(target as usize),
+        _ => None,
+    });
+    assert_eq!(calls.next(), Some(expected));
+    assert_eq!(calls.next(), None);
+}
+
 #[test]
 fn a_method_keeps_the_function_the_row_resolved() {
-    use quench_runtime::staged::abstract_frame::Effect;
-    use quench_runtime::{ValueType, typed_ir::Type};
-    let solved = common::solved(
-        "function step(){ var x = { f: function(){ return 4; } }; return x.f(); }",
-        "step",
-    );
-    let callee = solved.before.iter().flatten().find_map(|frame| match frame.effect {
-        Some(Effect::Callee(value)) => Some(value),
-        _ => None,
-    }).expect("the method call must retain its target");
-    assert!(callee.ty.is_subtype(Type::language(ValueType::Function)));
-    assert_ne!(callee.ty, Type::NEVER);
+    let source = "function step(){ var x = { f: function answer(){ return 4; } }; return x.f(); }";
+    let solved = common::solved(source, "step");
+    assert_method_target(source, &solved);
+    returns_number(solved, "step", 4);
 }
 
 #[test]
@@ -337,16 +342,10 @@ fn a_missing_key_among_several_reads_keeps_the_missing_case() {
 
 #[test]
 fn a_method_stored_on_an_empty_record_is_a_definite_callee() {
-    use quench_runtime::staged::abstract_frame::Effect;
-    use quench_runtime::{ValueType, typed_ir::Type};
-    let source = "var table = {  }; table.answer = function () { return 7; };
+    let source = "var table = {}; table.answer = function answer() { return 7; };
                   function read() { return table.answer(); } read();";
     let solved = solved_from_script(source, "read");
-    let target = solved.before.iter().flatten().find_map(|frame| match frame.effect {
-        Some(Effect::Callee(target)) => Some(target),
-        _ => None,
-    }).unwrap();
-    assert_eq!(target.ty, Type::language(ValueType::Function));
+    assert_method_target(source, &solved);
     returns_number(solved, "read", 7);
 }
 

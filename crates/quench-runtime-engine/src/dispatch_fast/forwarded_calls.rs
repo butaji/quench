@@ -49,7 +49,7 @@ pub(super) fn remember_bound_call_in_lane(vm: &mut Vm, callee: Value) {
     let list = if vm
         .heap_reads()
         .array_elements(list)
-        .is_some_and(|elements| !elements.is_empty())
+        .is_some_and(|elements| !elements.is_empty(vm.heap_reads().element_arena()))
     {
         list
     } else {
@@ -114,7 +114,7 @@ fn remembered_bound_call_in_lane(
     match vm.lane_stack.callees.bound_call {
         Some((bound, target, this, list)) if bound == r.get(i.b) && !list.is_undefined() => {
             vm.heap_reads().array_elements(list).map(|elements| {
-                let bound = elements.as_slice();
+                let bound = elements.values_cow(vm.heap_reads().element_arena());
                 let mut args = smallvec::SmallVec::<[Value; INLINE_ARGUMENTS]>::with_capacity(
                     bound.len() + window.len(),
                 );
@@ -410,10 +410,8 @@ pub(super) fn native_call_value_in_lane(
     }
     // A generator's `next` resumes it as an activation, which makes no frame of the caller's
     // (one-frame-one-call.md, frame switches).
-    if let Some((registers, start)) =
-        generator_windows::resume_called_generator(cx, r, ip, i, native)
-    {
-        return Err(Resumed::At(registers, start, Carried::script(cx)));
+    if let Some(resumed) = generator_windows::resume_called_generator(cx, r, ip, i, native) {
+        return Err(resumed);
     }
     Ok(native_value_in_lane(
         cx,

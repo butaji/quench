@@ -106,11 +106,11 @@ impl Vm {
                 let Some(elements) = self.heap.array_elements(result) else {
                     return Err(JsError::validation("invalid Wasm result bundle".into()));
                 };
-                if elements.len() != types.len() {
+                if elements.len(self.heap.element_arena()) != types.len() {
                     return Err(JsError::validation("Wasm result count mismatch".into()));
                 }
                 elements
-                    .iter()
+                    .iter(self.heap.element_arena())
                     .zip(types)
                     .map(|(value, ty)| self.decode_wasm_value_in(value, *ty, declarations))
                     .collect()

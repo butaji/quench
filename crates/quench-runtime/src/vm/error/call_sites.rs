@@ -158,7 +158,7 @@ impl Vm {
         native: Native,
         receiver: Value,
     ) -> Result<Value, JsError> {
-        let record = match self.object_data(receiver).and_then(Object::stack_data) {
+        let record = match self.object_data(receiver).and_then(|object| object.stack_data(self.heap.extras_arena())) {
             Some(StackData::CallSite(record)) => record.clone(),
             _ => return Err(self.incompatible_call_site_receiver(program, native, receiver)),
         };

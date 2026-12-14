@@ -1,5 +1,4 @@
-//! The per-row `step` entries (`RowStep`): each runs the part of `step` one row kind can reach, with
-//! a `_for_any` form for the whole of `step`.
+//! Operation families shared by runtime rows and stencils. The const kind selects the reachable arms.
 use super::calls::return_step;
 use super::dispatch::{keyed_step_of, raise_step};
 use super::locals::local_step_of;
@@ -132,16 +131,6 @@ fn step_value_rest_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `step_flow_of` for any operation.
-#[inline(always)]
-pub fn step_flow<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_flow_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// `step` of a local row (`RowStep::Local`).
 #[inline(always)]
 pub(crate) fn step_local_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -150,16 +139,6 @@ pub(crate) fn step_local_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     local_step_of::<KIND, _, _>(stage, frame, operation)
-}
-
-/// `step_local_of` for any operation.
-#[inline(always)]
-pub fn step_local<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_local_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// `step` of a numeric row (`RowStep::Number`).
@@ -179,26 +158,6 @@ pub fn step_number_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     }
 }
 
-/// `step_number_of` for any operation.
-#[inline(always)]
-pub fn step_number<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_number_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
-/// `step_value_of` for any operation.
-#[inline(always)]
-pub fn step_value<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_value_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// `step` of a names row (`RowStep::Names`).
 #[inline(always)]
 pub(crate) fn step_names_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -207,16 +166,6 @@ pub(crate) fn step_names_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     super::names::step_of::<KIND, _, _>(stage, frame, operation)
-}
-
-/// `step_names_of` for any operation.
-#[inline(always)]
-pub fn step_names<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_names_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 /// `step` of a property row (`RowStep::Property`).
@@ -229,16 +178,6 @@ pub(crate) fn step_property_of<const KIND: u16, S: NumericStage, F: NumericFrame
     super::property::property_step_of::<KIND, _, _>(stage, frame, operation)
 }
 
-/// `step_property_of` for any operation.
-#[inline(always)]
-pub fn step_property<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_property_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// `step` of a keyed row (`RowStep::Keyed`).
 #[inline(always)]
 pub(crate) fn step_keyed_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -249,27 +188,6 @@ pub(crate) fn step_keyed_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     keyed_step_of::<KIND, _, _>(stage, frame, operation)
 }
 
-/// `step_keyed_of` for any operation.
-#[inline(always)]
-pub fn step_keyed<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_keyed_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
-/// `step_keyed` of an element row (`Decoder::Element`): the element capability (`ElementFrame`) alone, which a
-/// frame holding no host steps answers.
-#[inline(always)]
-pub fn step_element<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    super::element_rows::step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
 /// `step` of a generic row (`RowStep::Generic`).
 #[inline(always)]
 pub(crate) fn step_generic_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -278,52 +196,4 @@ pub(crate) fn step_generic_of<const KIND: u16, S: NumericStage, F: NumericFrame<
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     super::generic::step_of::<KIND, _, _>(stage, frame, operation)
-}
-
-/// `step_generic_of` for any operation.
-#[inline(always)]
-pub fn step_generic<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_generic_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
-}
-
-#[cfg(not(stencil_build))]
-/// `step` of a Wasm i32 jump row (`RowStep::WasmJump`).
-#[inline(always)]
-pub(crate) fn step_wasm_jump_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::WasmJump(jump) => admitted_arm!(
-            KIND,
-            &[super::op_kind::WASM_JUMP],
-            super::wasm_jump::step(stage, frame, jump)
-        ),
-        Operation::BranchTable(table) => admitted_arm!(
-            KIND,
-            &[super::op_kind::BRANCH_TABLE],
-            super::wasm_jump::branch_table(stage, frame, table)
-        ),
-        _ => excluded_arm!(
-            KIND,
-            &[super::op_kind::WASM_JUMP, super::op_kind::BRANCH_TABLE],
-            Step::Unresolved
-        ),
-    }
-}
-
-/// `step_wasm_jump_of` for any operation.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-pub fn step_wasm_jump<S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    step_wasm_jump_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }

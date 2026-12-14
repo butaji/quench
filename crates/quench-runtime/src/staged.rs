@@ -35,6 +35,8 @@ pub mod wasm_table_rules;
 pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
+#[cfg(not(stencil_build))]
+pub mod exits;
 mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]
@@ -95,7 +97,7 @@ pub(crate) mod environment_run_layout;
 pub(crate) mod property_buffer;
 pub mod record_heads;
 /// The string record and its text's layout, shared with the stencils (`stencils/layout.rs`).
-pub(crate) mod string_layout;
+pub mod string_layout;
 /// The typed-array kinds, one file for the runtime and the stencils (`heap/cell/typed_array_catalog.rs`).
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(feature = "test-support")]

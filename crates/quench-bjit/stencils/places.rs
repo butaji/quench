@@ -19,7 +19,7 @@ pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
 use crate::staged::{
     Concrete, Constant, Float64, Frame, GlobalFrame, Int32, ArithFrame, NumericFrame, NumericStage, Stage,
-    Step, string_length, value,
+    Step, strings, value,
 };
 use crate::typed_ir::{Representation, Type};
 use crate::words::*;
@@ -250,7 +250,7 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 fn string_truthy(s: &S, word: u64) -> Option<bool> {
     let mut stage = stage();
     let bases = string_bases(payload(s));
-    let string = string_length::flat_string(&mut stage, bases, word, ())?;
+    let string = strings::flat_string(&mut stage, bases, word, ())?;
     Some(string.length != 0)
 }
 

@@ -415,7 +415,7 @@ impl Vm {
 
     pub(super) fn hidden_string(&self, object: Value, key: &str) -> Option<String> {
         let value = self.hidden_value(object, key)?;
-        self.heap_reads().string(value).map(ToString::to_string)
+        self.heap_reads().string(value).map(|string| string.to_string())
     }
 }
 

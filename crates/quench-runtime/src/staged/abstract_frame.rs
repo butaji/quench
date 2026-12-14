@@ -245,9 +245,7 @@ impl AbstractFrame {
         let mut grew = this != self.this;
         self.this = this;
         // A binding is stored on every path here only where it is on each joined one.
-        let before = self.stored.len();
-        self.stored.retain(|binding| other.stored.contains(binding));
-        grew |= self.stored.len() != before;
+        grew |= super::abstract_bindings::Stored::intersect(&mut self.stored, &other.stored);
         grew |= self.copies.intersect(&other.copies);
         grew |= self.slots.join(stage, &other.slots, widen);
         grew

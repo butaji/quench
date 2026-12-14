@@ -2,8 +2,26 @@
 
 use super::*;
 
-impl Traits {
-    pub(crate) const NONE: Self = Self(0, 0);
+/// Every primitive trait owns exactly one bit. Only derived sets may share bits.
+macro_rules! primitive_traits {
+    ($( $(#[$doc:meta])* $vis:vis const $name:ident: Self = $value:expr; )*) => {
+        impl Traits {
+            $( $(#[$doc])* $vis const $name: Self = $value; )*
+        }
+        const _: Traits = {
+            let mut used = Traits::NONE;
+            $(
+                let bit = Traits::$name;
+                assert!(bit.0.count_ones() + bit.1.count_ones() == 1, stringify!($name));
+                assert!(!used.has(bit), concat!("duplicate opcode trait bit for ", stringify!($name)));
+                used = used.union(bit);
+            )*
+            used
+        };
+    };
+}
+
+primitive_traits! {
     /// The op that checks its register A holds the private member its immediate atom names. Tagged: `CheckPrivate`.
     pub(crate) const PRIVATE_BRAND_CHECK: Self = Self(0, 1 << 52);
     /// The op that tests whether its receiver already holds the constant fields its defines give. Tagged: `ConstantFieldsHeld`.
@@ -337,17 +355,6 @@ impl Traits {
     /// runs the row and nothing else.
     pub(crate) const ROW_ONLY: Self = Self(0, 1 << 5);
 
-    /// A named field store (`SetField`, `SetFieldStrict`, `SetThisField`, `SetThisFieldStrict`): its receiver is
-    /// field B's register, or the frame's `this` with `FIELD_STORE_THIS`; a rejected write throws with
-    /// `FIELD_STORE_STRICT`. Names for the store roles the rows carry, not traits of their own.
-    pub(crate) const FIELD_STORE: Self = Self::SLOPPY_STORE.union(Self::STRICT_STORE);
-    pub(crate) const FIELD_STORE_THIS: Self = Self::THIS_FIELD_STORE;
-    /// A write of a named own field of an object: a field store (to `this` or field B's register), or a literal's or
-    /// instance's field definition (`FIELD_DEFINE`, to field B's register).
-    pub const OWN_FIELD_WRITE: Self = Self::FIELD_STORE.union(Self::FIELD_DEFINE);
-    /// A conditional branch on register A's truthiness, of either polarity (`JUMPS_ON_TRUE` names which).
-    pub const TRUTHINESS_JUMP: Self = Self::JUMPS_ON_FALSE.union(Self::JUMPS_ON_TRUE);
-    pub(crate) const FIELD_STORE_STRICT: Self = Self::STRICT_STORE;
     /// A binary operation whose arithmetic operator the operand's `binary_operator` names (`Binary`,
     /// `NumericAdd`, `NumericMultiply`).
     pub(crate) const ARITHMETIC_BINARY: Self = Self(0, 1 << 6);
@@ -392,7 +399,23 @@ impl Traits {
     pub(crate) const LANE_RECORD: Self = Self(0, 1 << 23);
     /// An op whose packed register pair (its immediate) it writes, as well as reads: `YieldStar`, which
     /// resumes its delegate's state and `next` method into the pair. Tagged: `YieldStar`.
-    pub(crate) const DEFINES_REGISTER_PAIR: Self = Self(0, 1 << 24);
+    pub(crate) const DEFINES_REGISTER_PAIR: Self = Self(0, 1 << 55);
+}
+
+impl Traits {
+    pub(crate) const NONE: Self = Self(0, 0);
+
+    /// A named field store (`SetField`, `SetFieldStrict`, `SetThisField`, `SetThisFieldStrict`): its receiver is
+    /// field B's register, or the frame's `this` with `FIELD_STORE_THIS`; a rejected write throws with
+    /// `FIELD_STORE_STRICT`. Names for the store roles the rows carry, not traits of their own.
+    pub(crate) const FIELD_STORE: Self = Self::SLOPPY_STORE.union(Self::STRICT_STORE);
+    pub(crate) const FIELD_STORE_THIS: Self = Self::THIS_FIELD_STORE;
+    /// A write of a named own field of an object: a field store (to `this` or field B's register), or a literal's or
+    /// instance's field definition (`FIELD_DEFINE`, to field B's register).
+    pub const OWN_FIELD_WRITE: Self = Self::FIELD_STORE.union(Self::FIELD_DEFINE);
+    /// A conditional branch on register A's truthiness, of either polarity (`JUMPS_ON_TRUE` names which).
+    pub const TRUTHINESS_JUMP: Self = Self::JUMPS_ON_FALSE.union(Self::JUMPS_ON_TRUE);
+    pub(crate) const FIELD_STORE_STRICT: Self = Self::STRICT_STORE;
 
     #[inline]
     pub const fn has(self, other: Self) -> bool {

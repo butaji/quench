@@ -6,6 +6,7 @@ use crate::bytecode::Atom;
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use super::extras_arena::ExtrasArena;
+use super::element_arena::ElementArena;
 use std::collections::HashSet;
 
 mod array_element_access;

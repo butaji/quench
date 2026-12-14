@@ -117,7 +117,7 @@ impl Vm {
             B::External => self
                 .heap
                 .object(value)
-                .and_then(Object::external_address)
+                .and_then(|object| object.external_address(self.heap.extras_arena()))
                 .is_some(),
             B::Date => matches!(cell, Some(Cell::Date { .. })),
             B::RegExp => matches!(cell, Some(Cell::RegExp { .. })),
@@ -135,13 +135,13 @@ impl Vm {
         match brand {
             B::ArgumentsObject => self
                 .object_data(value)
-                .is_some_and(Object::is_arguments_object),
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena())),
             B::ModuleNamespaceObject => {
                 value.direct_object_index().is_some()
                     && self
                         .heap
                         .object(value)
-                        .is_some_and(Object::is_module_namespace)
+                        .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
             }
             _ => self
                 .boxed_primitive_data(value)

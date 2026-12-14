@@ -159,6 +159,7 @@ pub enum Place {
 }
 
 /// Where a region's code can be re-entered: the resume thunk and, sorted by PC, each stub.
+#[derive(Default)]
 pub struct ResumeTable {
     pub thunk: u32,
     pub pcs: Box<[u32]>,
@@ -329,12 +330,12 @@ impl OsrFacts {
     }
 }
 
-/// The halves of a cell's counters word.
+/// The completions half of a cell's counters word.
 pub const EVIDENCE: Evidence = Evidence {
     half_bits: u32::BITS,
 };
 
-/// The layout of the counters word: `half_bits` wide leaves, then completions.
+/// The layout of the counters word: the completions above `half_bits`.
 pub struct Evidence {
     pub half_bits: u32,
 }

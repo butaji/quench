@@ -1,6 +1,7 @@
 //! Property adds: the appends that move an object to its next shape.
 
 use super::*;
+use super::property_writes::joined_referent;
 
 impl Heap {
     /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).
@@ -45,14 +46,15 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
-        let referent = self.stored_referent(value);
         let Self {
             slots,
             properties,
+            object_records,
             extras_arena: extras,
             element_arena: elements,
             ..
         } = &mut *self;
+        let referent = joined_referent(object_records, properties, shape, slot, value);
         let Some(data) = slots
             .get_mut(index)
             .and_then(|slot| slot.cell.as_mut())
@@ -81,14 +83,15 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
-        let referent = self.stored_referent(value);
         let Self {
             array_records,
+            object_records,
             properties,
             extras_arena: extras,
             element_arena: elements,
             ..
         } = &mut *self;
+        let referent = joined_referent(object_records, properties, shape, slot, value);
         // SAFETY: an array reference names a live record; the borrow passes the barrier
         // `value` needs.
         let data = unsafe { array_records.get_live_mut_storing(id, value) };
@@ -104,8 +107,9 @@ impl Heap {
     /// is disjoint from the owner.
     #[inline(always)]
     pub fn property_add(&mut self, object: Value, value: Value, shape: u32) {
-        let referent = self.stored_referent(value);
-        let _slot = if let Some(record_id) = object.direct_object_index() {
+        let slot = self.storage_len(object);
+        let referent = self.stored_referent_at(shape, slot, value);
+        if let Some(record_id) = object.direct_object_index() {
             let Self {
                 object_records,
                 properties,
@@ -155,7 +159,7 @@ impl Heap {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_add(object, value, shape);
         };
-        let referent = self.stored_referent(value);
+        let referent = self.stored_referent_at(shape, slot, value);
         let Self {
             object_records,
             properties,
@@ -198,7 +202,7 @@ impl Heap {
         value: Value,
         shape: u32,
     ) -> bool {
-        let referent = self.stored_referent(value);
+        let referent = self.stored_referent_at(shape, slot, value);
         self.append_unlogged(record_id, value, |data, properties, extras| {
             data.append_plain(properties, extras, slot, value, shape, referent);
             true

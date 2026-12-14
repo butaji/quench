@@ -22,44 +22,57 @@ pub enum Outcome {
     Refused(String),
 }
 
+/// A program's text and the extension its file carries (`js`, `cjs`, `lua`), which selects how a tier loads it.
+#[derive(Clone, Copy, Debug)]
+pub struct Source<'a> {
+    pub text: &'a str,
+    pub extension: &'a str,
+}
+
 /// A run of a program under one tier. The interpreter is the oracle; every other tier is compared against it.
 pub trait Run {
     /// The projection of the staged rows this run is.
     const TIER: Tier;
-    /// Runs `program` and observes it.
-    fn run(&self, program: &str) -> Observation;
+    /// Runs `source` and observes it.
+    fn run(&self, source: Source<'_>) -> Observation;
 }
 
 /// The dyn-compatible face of `Run`, so tiers of different types can share one list.
 pub trait RunDyn {
     /// The tier this run is.
     fn tier(&self) -> Tier;
-    /// Runs `program` and observes it.
-    fn run_dyn(&self, program: &str) -> Observation;
+    /// Runs `source` and observes it.
+    fn run_dyn(&self, source: Source<'_>) -> Observation;
 }
 
 impl<R: Run> RunDyn for R {
     fn tier(&self) -> Tier {
         R::TIER
     }
-    fn run_dyn(&self, program: &str) -> Observation {
-        self.run(program)
+    fn run_dyn(&self, source: Source<'_>) -> Observation {
+        self.run(source)
     }
 }
 
-/// The tiers whose observation of `program` differs from the oracle's, each with what it observed. An AOT refusal is
-/// no difference: refusals are tracked by the Jones census, so only AOT's refusals are skipped.
-pub fn differ<I: Run>(oracle: &I, tiers: &[&dyn RunDyn], program: &str) -> Vec<(Tier, Observation)> {
-    let expected = oracle.run(program);
+/// The tiers whose observation of `source` differs from the oracle's, each with what it observed. A decline is no
+/// difference (see `declined`).
+pub fn differ<I: Run>(oracle: &I, tiers: &[&dyn RunDyn], source: Source<'_>) -> Vec<(Tier, Observation)> {
+    let expected = oracle.run(source);
     tiers
         .iter()
         .filter_map(|run| {
-            let actual = run.run_dyn(program);
-            let census_refusal =
-                run.tier() == Tier::Aot && matches!(actual.outcome, Outcome::Refused(_));
-            (actual != expected && !census_refusal).then(|| (run.tier(), actual))
+            let actual = run.run_dyn(source);
+            (actual != expected && !declined(run.tier(), &actual)).then(|| (run.tier(), actual))
         })
         .collect()
+}
+
+/// A decline is agreement only for AOT and the default mode: they may refuse a program, and the Jones census counts
+/// those refusals. A refusal ran nothing, so it must carry no output; any other observation is a disagreement.
+fn declined(tier: Tier, actual: &Observation) -> bool {
+    matches!(tier, Tier::Aot | Tier::Default)
+        && matches!(actual.outcome, Outcome::Refused(_))
+        && actual.output.is_empty()
 }
 
 /// A minimal program, by delta debugging (ddmin) over its lines, that still satisfies `still_differs`. A program the

@@ -125,14 +125,14 @@ impl Vm {
         await_result: bool,
     ) -> Result<(), JsError> {
         let entries = self.stack_entries(stack)?;
-        let entry = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            vec![
+        let entry = self.heap.alloc_literal_array_from_parts(
+            self.proto.array,
+            &[&[
                 callback,
                 value,
                 Value::integer(mode),
                 Value::boolean(await_result),
-            ],
+            ]],
         );
         let Some(elements) = self.heap.array_elements(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
@@ -196,10 +196,12 @@ impl Vm {
         stack: Value,
         mut completion: Option<Value>,
     ) -> Result<Value, JsError> {
-        let Some(values) = self.take_stack_resources(stack)? else {
+        let Some(taken) = self.take_stack_resources(stack)? else {
             return completed_disposal(completion);
         };
-        for entry in values.iter().rev() {
+        let values = taken.to_vec(&self.heap.element_arena);
+        taken.release(&mut self.heap.element_arena);
+        for entry in values.into_iter().rev() {
             let Some(entry) = self.disposal_entry(entry) else {
                 continue;
             };

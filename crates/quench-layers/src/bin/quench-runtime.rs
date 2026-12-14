@@ -75,11 +75,11 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mut first = args.next().ok_or(USAGE)?;
     // A leading JIT mode flag (`--no-jit`, `--b-jit`, ...) selects the process's tiers, as quench-node's does.
-    if quench_runtime::JitMode::is_flag(&first) {
+    if quench_runtime::jit_mode::is_flag(&first) {
         let mut chosen = None;
-        quench_runtime::JitMode::select(&mut chosen, &first)?;
+        quench_runtime::jit_mode::select(&mut chosen, &first)?;
         if let Some(mode) = chosen {
-            mode.set_process_mode();
+            quench_runtime::jit_mode::set_process(mode);
         }
         first = args.next().ok_or(USAGE)?;
     }

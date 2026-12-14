@@ -312,13 +312,13 @@ impl Vm {
     /// The observed type of the global object's slot `slot` in shape `receiver`, with the code
     /// dependency on it where that type is one code folds under (`None` for any value or none).
     fn observed_slot_type(&self, receiver: u32, slot: u16) -> (Type, Option<SlotDependency>) {
-        let ty = self.heap.slot_type(receiver, usize::from(slot));
-        let layout = self.heap.slot_layout(receiver, usize::from(slot));
+        let observed = self.heap.slot_facts(receiver, usize::from(slot));
+        let ty = observed.ty();
         let dependency = (ty != Type::ANY && ty != Type::NEVER).then_some(SlotDependency {
             shape: receiver,
             slot,
             ty,
-            layout,
+            layout: observed.layout(),
         });
         (ty, dependency)
     }
@@ -389,7 +389,7 @@ impl Vm {
     fn active_global_values(&self) -> Option<u32> {
         self.heap
             .object(self.realm.globals)
-            .and_then(crate::heap::Object::global_values)
+            .and_then(|object| object.global_values(self.heap.extras_arena()))
     }
 
     /// A compiled Script's global declaration instantiation: its lexical names may not

@@ -21,9 +21,9 @@ impl Heap {
         // doubles: a promotion comes at most twice as late, and a write stays O(1) amortized.
         let dense = self.indexed_elements(object);
         let dense_enough = sparse_count.is_power_of_two()
-            && fills(dense.map_or(0, |dense| dense.len()))
+            && fills(dense.map_or(0, |dense| dense.len(&self.element_arena)))
             && fills(dense.map_or(0, |dense| {
-                dense.iter().filter(|value| !value.is_deleted()).count()
+                dense.iter(&self.element_arena).filter(|value| !value.is_deleted()).count()
             }));
         if length <= MAX_DENSE_ARRAY_HOLE_LENGTH || dense_enough {
             self.materialize_sparse(object, length);
@@ -32,7 +32,7 @@ impl Heap {
     /// An array's length past its dense part, which its sparse part records.
     pub(crate) fn sparse_set_length(&mut self, array: Value, length: usize) {
         self.note_prototype_elements(array);
-        let Some(dense_length) = self.array(array).map(ArrayObject::element_len) else {
+        let Some(dense_length) = self.array(array).map(|array| array.element_len(&self.extras_arena, &self.element_arena)) else {
             return;
         };
         let sparse_length = self.sparse_length(array);

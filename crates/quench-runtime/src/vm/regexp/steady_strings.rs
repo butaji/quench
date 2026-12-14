@@ -228,7 +228,7 @@ impl Vm {
         arguments: &[Value],
     ) -> Option<Result<Value, JsError>> {
         let [_, replacement] = replace_arguments(arguments)?;
-        if has_substitution(self.heap.string(replacement)?) {
+        if has_substitution(&self.heap.string(replacement)?) {
             return None;
         }
         self.steady_string_replace_built(p, native, this, arguments, ReplaceResult::Length)

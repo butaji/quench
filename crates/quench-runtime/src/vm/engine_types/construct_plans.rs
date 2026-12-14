@@ -205,6 +205,9 @@ pub struct NativeFieldLoad {
     /// The receiver shape the site's cache proved, as the cache site's specialization (`SiteFact::Shape`), resting on
     /// that shape (`Dep::shape`).
     pub specialization: Specialization,
+    /// The field cache site the load reads, by its owner (`Vm::field_cache_index`): a step of its shape set retires the
+    /// code enrolled on it (`code_dependencies::subscribe_field_cache`).
+    pub cache: u32,
     /// The exact shape of the receiver's prototype, an object record, that holds the slot;
     /// `None` for the receiver's own (`FieldCache::holder`).
     pub holder: Option<u32>,

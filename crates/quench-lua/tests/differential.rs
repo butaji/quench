@@ -15,7 +15,7 @@ fn run_bin(bin: &str, args: &[&str]) -> Output {
 /// Check the default invocation as well as every explicit mode against the same oracle.
 fn assert_matches_lua(case_name: &str, script: &str) {
     let ref_out = run_bin(LUA_ORACLE, &["-e", script]);
-    let modes = quench_runtime::JitMode::FLAGGED.map(|(_, flag)| flag);
+    let modes = quench_runtime::jit_mode::FLAGGED.map(|(_, flag)| flag);
     for flag in std::iter::once("default").chain(modes) {
         let args = [flag, "-e", script];
         let test_out = run_bin(QUENCH_LUA, &args[usize::from(flag == "default")..]);

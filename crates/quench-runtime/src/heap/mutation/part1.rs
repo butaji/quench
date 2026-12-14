@@ -71,6 +71,7 @@ impl Mutation<'_> {
         value: Value,
     ) -> bool {
         let extras = &mut *self.extras;
+        let elements = &mut *self.elements;
         let data = &mut *self.object;
         if data.has_indexed_descriptors(extras)
             || data.is_frozen(extras)
@@ -78,7 +79,6 @@ impl Mutation<'_> {
         {
             return false;
         }
-        let elements = &mut *self.elements;
         let (slot, stored) = if ARRAY && data.is_one_based_array(extras, elements) {
             let Some(slot) = index.checked_sub(1) else {
                 return false;

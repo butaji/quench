@@ -1,6 +1,22 @@
 use super::*;
 
+/// The immutable property installed on each constructor and prototype.
+pub(crate) fn element_width(kind: TypedArrayKind) -> (&'static str, Value) {
+    ("BYTES_PER_ELEMENT", Value::number(kind.width() as f64))
+}
+
 impl Vm {
+    pub(super) fn install_element_width(
+        &mut self,
+        program: &ResidualProgram,
+        kind: TypedArrayKind,
+        pair: (Value, Value),
+    ) -> Result<(), JsError> {
+        let (name, width) = element_width(kind);
+        self.set_named_constant(program, pair.0, name, width)?;
+        self.set_named_constant(program, pair.1, name, width)
+    }
+
     pub(super) fn install_typed_array_constructors_for_realm(
         &mut self,
         program: &ResidualProgram,
@@ -81,9 +97,7 @@ impl Vm {
                 global,
             )?;
         }
-        let width = Value::number(kind.width() as f64);
-        self.set_named_constant(program, constructor, "BYTES_PER_ELEMENT", width)?;
-        self.set_named_constant(program, prototype, "BYTES_PER_ELEMENT", width)
+        self.install_element_width(program, kind, pair)
     }
 
     pub(super) fn install_typed_array_kind(
@@ -114,9 +128,7 @@ impl Vm {
         self.set_constructor_prototype_attributes(constructor);
         self.set_builtin_value_named(proto, "constructor", constructor)?;
         self.set_builtin_function_name(constructor, name)?;
-        let width = Value::number(kind.width() as f64);
-        self.set_named_constant(program, constructor, "BYTES_PER_ELEMENT", width)?;
-        self.set_named_constant(program, proto, "BYTES_PER_ELEMENT", width)?;
+        self.install_element_width(program, kind, (constructor, proto))?;
         self.global(program, name, constructor)
     }
 }

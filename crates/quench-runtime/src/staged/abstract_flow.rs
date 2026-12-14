@@ -7,8 +7,9 @@
 
 use super::abstract_calls::realize;
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
-use super::int32_facts::Int32Facts;
+use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_program::Calls;
+use super::exits::Exits;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
@@ -36,15 +37,19 @@ pub struct Solved {
     /// The same block boundaries used to propagate the facts.
     pub leaders: crate::bitset::BitSet,
     pub entries: Vec<Option<AbstractFrame>>,
-    /// Reachability and int32 proofs at the fixpoint.
-    pub int32: Int32Facts,
-    /// Entry facts for each reachable instruction. Open solves omit these.
+    /// Entry facts for each reachable instruction.
     pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
+    /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
+    pub exits: Exits,
     pub count: Count,
-    /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
-    /// solve derived through them holds until the interpreter retires the speculation.
-    pub speculated: Vec<u32>,
+}
+
+/// The interpreter retains just the proofs it can fold into its records.
+pub(super) struct Open {
+    pub int32: Int32Facts,
+    pub speculated: bool,
+    demand: Demand,
 }
 
 /// Function data independent of the incoming frame and shared store.
@@ -68,6 +73,25 @@ impl<'code> Body<'code> {
         Self { code, blocks, constants, masks: LiveMasks::new() }
     }
 
+    #[cold]
+    pub(super) fn solve_open(
+        &self,
+        stage: &mut Abstract,
+        context: DecodeContext<'_>,
+        entry: (u32, AbstractFrame),
+        demand: Demand,
+    ) -> Open {
+        let mut open = Open {
+            int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
+            speculated: false,
+            demand,
+        };
+        let mut flow = Flow::new(self, context, stage, entry);
+        flow.open = Some(&mut open);
+        dataflow::solve(&mut flow);
+        open
+    }
+
     /// Re-run the rows with fresh propagation state on each visit.
     #[cold]
     pub(super) fn solve(
@@ -75,32 +99,19 @@ impl<'code> Body<'code> {
         stage: &mut Abstract,
         context: DecodeContext<'_>,
         (index, entry): (u32, AbstractFrame),
-        program: Option<(&ResidualProgram, u32, &mut Calls)>,
+        program: (&ResidualProgram, u32, &mut Calls),
     ) -> Solved {
-        stage.allocation_prefix(index, &self.blocks);
-        let entry = AbstractFrame {
-            constants: self.constants.clone(),
-            at: (index, 0),
-            ..entry
-        };
-        let mut flow = Flow::new(self, context, stage, entry);
-        if program.is_some() {
-            flow.before = vec![None; self.code.len()];
-            flow.program = program;
-        }
-        let entries = dataflow::solve(&mut flow);
-        let mut speculated = flow.speculated;
-        speculated.sort_unstable();
-        speculated.dedup();
+        let mut flow = Flow::new(self, context, stage, (index, entry));
+        flow.before = vec![None; self.code.len()];
+        flow.program = Some(program);
         Solved {
             source: index,
             leaders: self.blocks.leaders.clone(),
-            entries,
-            int32: flow.int32,
+            entries: dataflow::solve(&mut flow),
             before: flow.before,
             returned: flow.returned,
+            exits: Exits::of(flow.returned, flow.thrown),
             count: flow.count,
-            speculated,
         }
     }
 }
@@ -140,14 +151,14 @@ struct Flow<'a> {
     edges: Vec<usize>,
     sent: Vec<AbstractFrame>,
     returned: Slot,
+    /// What the function throws out of itself: the values raised where no handler of their block catches them.
+    thrown: Slot,
     count: Count,
     masks: &'a LiveMasks,
-    int32: Int32Facts,
+    open: Option<&'a mut Open>,
     before: Vec<Option<Snapshot>>,
     /// The program, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
-    /// The instructions whose rows took a Stable fact (`Solved::speculated`).
-    speculated: Vec<u32>,
 }
 
 impl<'a> Flow<'a> {
@@ -156,25 +167,29 @@ impl<'a> Flow<'a> {
         body: &'a Body<'_>,
         context: DecodeContext<'a>,
         stage: &'a mut Abstract,
-        entry: AbstractFrame,
+        (index, entry): (u32, AbstractFrame),
     ) -> Self {
         let Body { code, blocks, masks, .. } = body;
-        let int32 = Int32Facts::new(code.len(), entry.slots.len());
+        stage.allocation_prefix(index, blocks);
         Self {
             code,
             context,
             blocks,
             stage: RefCell::new(stage),
-            entry,
+            entry: AbstractFrame {
+                constants: body.constants.clone(),
+                at: (index, 0),
+                ..entry
+            },
             edges: Vec::new(),
             sent: Vec::new(),
             returned: Slot::UNSET,
+            thrown: Slot::UNSET,
             count: Count::Pending,
             masks,
-            int32,
+            open: None,
             before: Vec::new(),
             program: None,
-            speculated: Vec::new(),
         }
     }
 
@@ -191,22 +206,27 @@ impl<'a> Flow<'a> {
             self.stage.get_mut().take_pending();
             self.stage.get_mut().missed();
             frame.at.1 = pc as u32;
-            self.int32.record(pc, frame);
-            if let Some(before) = self.before.get_mut(pc) {
-                *before = Some(Snapshot::from(&*frame));
+            if let Some(open) = &mut self.open {
+                open.int32.record(pc, frame, open.demand, self.code[pc]);
+            } else {
+                self.before[pc] = Some(Snapshot::from(&*frame));
             }
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
+            self.escapes(block, frame, control);
             self.literal_filled(frame, pc, end);
             // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
             // row that may miss defines what the VM's general operation does there.
             let speculated = self.stage.get_mut().speculated();
             let missed = self.stage.get_mut().missed();
-            if speculated {
-                self.speculated.push(pc as u32);
-            } else if missed {
+            if let Some(open) = &mut self.open {
+                open.speculated |= speculated;
+            }
+            if missed && !speculated {
                 self.missed_int(frame, pc);
             }
+            let call = matches!(frame.effect, Some(Effect::Call(..)));
             self.realize_effect(pc, frame);
+            self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
                 return Some(AbstractControl::Raise(self.code[pc].result_register()));
             }

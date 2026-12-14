@@ -1,8 +1,21 @@
 //! Heap access: array element access.
 
 use super::*;
+use crate::heap::ElementArena;
 
 impl Heap {
+    /// The arena every array's element run lives in: the reads of `ArrayElements` take it.
+    #[inline(always)]
+    pub fn element_arena(&self) -> &ElementArena {
+        &self.element_arena
+    }
+
+    /// The element arena for a write: `ArrayElements::set` and `remove` take it mutably.
+    #[inline(always)]
+    pub(crate) fn element_arena_mut(&mut self) -> &mut ElementArena {
+        &mut self.element_arena
+    }
+
     /// `record_array_mut` for a store of `stored` into the array's elements.
     #[inline(always)]
     pub(crate) fn record_array_store_mut(
@@ -113,6 +126,12 @@ impl Heap {
             .and_then(|array| array.elements_if_backed(&self.extras_arena))
     }
 
+    /// The values of the array `value`, copied out of its elements.
+    pub fn array_values(&self, value: Value) -> Option<Vec<Value>> {
+        let elements = self.array_elements(value)?;
+        Some(elements.to_vec(&self.element_arena))
+    }
+
     /// The dense indexed store of any object (`Object::elements`), an array record's tested
     /// first. Returns `None` for inline-element arrays (`payload` is inline values, not a pointer).
     #[inline(always)]
@@ -198,6 +217,55 @@ impl Heap {
         true
     }
 
+    /// The array `value` for a store of `stored` the write barrier passes without logging
+    /// (`record_array_store_mut_unlogged`), with the arenas its elements change in.
+    pub(crate) fn unlogged_array_mut(
+        &mut self,
+        value: Value,
+        stored: Value,
+    ) -> Option<(&mut ArrayObject, &mut ExtrasArena, &mut ElementArena)> {
+        let record_id = value.direct_array_index()?;
+        if self.array_records.store_logs(record_id, stored) {
+            return None;
+        }
+        let Self {
+            array_records,
+            extras_arena,
+            element_arena,
+            ..
+        } = self;
+        // SAFETY: direct-array Values name live records; `&mut self` is exclusive; the store
+        // logs nothing.
+        let array = unsafe { array_records.get_live_mut_unbarriered(record_id) };
+        Some((array, extras_arena, element_arena))
+    }
+
+    /// The elements of the array `value` for a store the write barrier passes unlogged
+    /// (`unlogged_array_mut`), with the element arena they live in.
+    pub(crate) fn unlogged_array_elements_mut(
+        &mut self,
+        value: Value,
+        stored: Value,
+    ) -> Option<(&mut super::super::ArrayElements, &mut ElementArena)> {
+        let (array, extras, arena) = self.unlogged_array_mut(value, stored)?;
+        Some((array.elements_mut(extras, arena), arena))
+    }
+
+    /// Moves the inline elements of the array `value` into an element run (`materialize_inline_elements`).
+    pub(crate) fn materialize_inline_array_elements(&mut self, value: Value) -> Option<()> {
+        let record_id = value.direct_array_index()?;
+        let Self {
+            array_records,
+            element_arena,
+            ..
+        } = self;
+        // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
+        let array = unsafe { array_records.get_live_mut(record_id) };
+        array.materialize_inline_elements(element_arena);
+        Some(())
+    }
+
+
     /// Grows the elements `array` owns through `grow`, charging what their capacity grew
     /// toward the next collection (`charge_payload_growth`) at the weight `alloc` gives a
     /// cell's own payload. A live array's element storage grows only through here, so a loop
@@ -252,8 +320,6 @@ impl Heap {
         let Some(record_id) = array.direct_array_index() else {
             return false;
         };
-        // SAFETY: direct-array Values name live records; `&mut self` is exclusive; a Number
-        // writes no reference.
         let extras = &mut self.extras_arena;
         let arena = &mut self.element_arena;
         // SAFETY: direct-array Values name live records; `&mut self` is exclusive; a Number

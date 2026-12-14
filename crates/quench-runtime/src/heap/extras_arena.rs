@@ -10,9 +10,8 @@ use crate::value_vec::INLINE_PROPERTY_COUNT;
 
 /// An object's extras head as a side arena record: the fields of `ObjectExtrasHead` in the same
 /// order, with the element backing as an id and the rare extras as an index into `RareTable`.
-#[derive(Clone, Copy)]
 #[repr(C)]
-pub(crate) struct ExtrasRecord {
+pub struct ExtrasRecord {
     /// The object's inline property values, undefined until the object moves its own in.
     pub(crate) inline_properties: [Value; INLINE_PROPERTY_COUNT],
     /// An array's storage position.
@@ -32,7 +31,7 @@ pub(crate) struct ExtrasRecord {
 unsafe impl Relocatable for ExtrasRecord {}
 
 impl ExtrasRecord {
-    /// A record with undefined inline values (as `DisplacedInline`) and no elements or rare extras.
+    /// A record with undefined inline values and no elements or rare extras.
     pub(crate) const EMPTY: Self = Self {
         inline_properties: [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         arena_start: 0,
@@ -100,7 +99,7 @@ impl RareTable {
 }
 
 /// Object extras records (`records`, the arena a snapshot maps) and their rare extras (`rare`).
-pub(crate) struct ExtrasArena {
+pub struct ExtrasArena {
     pub(super) records: SideArena<ExtrasRecord>,
     rare: RareTable,
 }
@@ -149,6 +148,9 @@ impl ExtrasRead for ExtrasReader<'_> {
         (index != NO_PART).then(|| self.rare.get(index))
     }
 }
+// SAFETY: as `ElementArena`: the parallel mark and sweep read the records and rare extras, and
+// allocation and release change them only on the collector's thread outside those phases.
+unsafe impl Sync for ExtrasArena {}
 
 impl Default for ExtrasArena {
     /// The arena reserves address space only, as the heap's other tables do; the system refusing
@@ -216,21 +218,6 @@ impl ExtrasArena {
         let index = self.record(id).rare;
         self.rare.release(index);
         self.records.release(id, 1);
-    }
-
-    /// A copy of the record and of its rare extras, as a new record that owns its own rare slot.
-    /// The caller owns the copy's `elements` run: this arena does not count its owners.
-    pub(crate) fn duplicate(&mut self, id: ArenaId<ExtrasRecord>) -> Option<ArenaId<ExtrasRecord>> {
-        let copy_id = self.alloc()?;
-        let mut record = *self.record(id);
-        record.rare = NO_PART;
-        if let Some(rare) = self.rare(id).cloned() {
-            let index = self.rare.take()?;
-            *self.rare.get_mut(index) = rare;
-            record.rare = index;
-        }
-        *self.record_mut(copy_id) = record;
-        Some(copy_id)
     }
 
     /// The rare slots, first to last, slot 0 included, for a snapshot's rare section.

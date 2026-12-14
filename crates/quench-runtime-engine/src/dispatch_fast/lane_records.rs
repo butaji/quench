@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::dispatch_fast::rewrite;
+use quench_runtime::code_dependencies::retire_site_feedback;
+use quench_runtime::vm::engine_types::SpecializedRegion;
 
 pub(super) const NOT_LEAF: LeafForm = quench_runtime::staged::call_leaf::NOT_LEAF;
 
@@ -29,6 +31,26 @@ pub(super) const PLAIN_LINK: u16 = 1 << 15;
 const _: () = assert!(
     SCRIPT_CALL_TARGETS[0] < PLAIN_LINK as usize && SCRIPT_CALL_TARGETS[1] < PLAIN_LINK as usize
 );
+
+/// Proves the plain form of the call record at `ip` (`PLAIN_LINK`). Setting the bit is a step of the site's callee
+/// lattice (law 2): the code that read the site's call record retires, through the record's feedback owner
+/// (`SpecializedRegion::site_owner`, the owner `Body::sites` enrolls by). A link that already has the bit steps nothing.
+///
+/// # Safety
+/// `ip` is a call record of the running region.
+#[inline(always)]
+pub(super) unsafe fn prove_plain_link(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) {
+    if i.call_link.get() & PLAIN_LINK != 0 {
+        return;
+    }
+    i.call_link.set(i.call_link.get() | PLAIN_LINK);
+    // SAFETY: the record belongs to the running region, whose first record is `base`.
+    let owner = unsafe {
+        let base = (*cx).base;
+        SpecializedRegion::site_owner(base, ip.offset_from_unsigned(base))
+    };
+    retire_site_feedback(owner);
+}
 
 const _: () = assert!(std::mem::size_of::<LaneInstruction>() == 4 * std::mem::size_of::<u64>());
 
@@ -204,16 +226,26 @@ impl LaneView {
         }
         #[cfg(feature = "lane")]
         {
-            let forms = match form {
-                CONTEXT_LEAF => forms!(CONTEXT_LEAF),
-                CAPTURE_LEAF => forms!(CAPTURE_LEAF),
-                THIS_LEAF => forms!(THIS_LEAF),
-                _ => forms!(PLAIN_LEAF),
+            const ORDINARY: &[LaneRow] = &leaf_return_rows!(NOT_LEAF);
+            const KINDS: [RowKind; ORDINARY.len()] = {
+                let mut kinds = [RowKind::NONE; ORDINARY.len()];
+                let mut i = 0;
+                while i < kinds.len() {
+                    kinds[i] = ORDINARY[i].kind();
+                    i += 1;
+                }
+                kinds
+            };
+            let rows: &'static [LaneRow; KINDS.len()] = match form {
+                CONTEXT_LEAF => const { &leaf_return_rows!(CONTEXT_LEAF) },
+                CAPTURE_LEAF => const { &leaf_return_rows!(CAPTURE_LEAF) },
+                THIS_LEAF => const { &leaf_return_rows!(THIS_LEAF) },
+                _ => const { &leaf_return_rows!(PLAIN_LEAF) },
             };
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
-                if let Some((_, leaf)) = forms.iter().find(|(plain, _)| plain.kind() == kind) {
-                    rewrite::region(&self.records, pc, *leaf, rewrite::Rule::Install);
+                if let Some(index) = KINDS.iter().position(|&plain| plain == kind) {
+                    rewrite::region(&self.records, pc, rows[index], rewrite::Rule::Install);
                 }
             }
         }

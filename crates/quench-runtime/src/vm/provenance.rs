@@ -348,7 +348,7 @@ impl Vm {
             && self
                 .heap
                 .array(object)
-                .is_some_and(|array| !array.is_arguments_object(&self.heap.extras_arena));
+                .is_some_and(|array| !array.is_arguments_object(self.heap.extras_arena()));
         if !array_length {
             self.prepare_function_info_prototypes(object, atom, atom == self.atom.runtime.name);
         }

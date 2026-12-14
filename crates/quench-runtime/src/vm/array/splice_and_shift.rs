@@ -237,11 +237,7 @@ impl Vm {
             && self
                 .heap
                 .array_elements(removed)
-                .is_some_and(|elements| {
-                    elements
-                        .iter(&self.heap.element_arena)
-                        .all(|value| value.is_deleted())
-                });
+                .is_some_and(|elements| elements.iter(self.heap.element_arena()).all(|value| value.is_deleted()));
         if !removed_holds_holes {
             return false;
         }
@@ -249,7 +245,7 @@ impl Vm {
         else {
             return false;
         };
-        let fresh = ArrayElements::from_slice(&mut self.heap.element_arena, &taken);
+        let fresh = ArrayElements::from_slice(self.heap.element_arena_mut(), &taken);
         self.heap.replace_array_elements(removed, fresh)
     }
 
@@ -272,9 +268,7 @@ impl Vm {
         let moved_present = self
             .heap
             .array_elements(this)
-            .is_some_and(|elements| {
-                self.holes_unobserved(this, &elements.values_cow(&self.heap.element_arena)[start..])
-            });
+            .is_some_and(|elements| self.holes_unobserved(this, &elements.values_cow(self.heap.element_arena())[start..]));
         let new_length = (length - delete_count)
             .checked_add(items.len())
             .filter(|length| *length <= MAX_ARRAY_LENGTH)?;
@@ -284,7 +278,7 @@ impl Vm {
         let taken = self
             .heap
             .array_elements(this)?
-            .range(&self.heap.element_arena, start..start + delete_count)
+            .range(self.heap.element_arena(), start..start + delete_count)
             .collect::<Vec<Value>>();
         let (elements, arena) = self.heap.array_elements_and_arena(this)?;
         let elements = super::super::index::mutable_array_elements(elements, arena);

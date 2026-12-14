@@ -214,7 +214,7 @@ impl Vm {
             let entries = self
                 .heap
                 .array_elements(listeners)
-                .map(|elements| elements.to_vec())
+                .map(|elements| elements.to_vec(self.heap.element_arena()))
                 .unwrap_or_default();
             for &[listener, argument] in entries.as_chunks::<LISTENER_PAIR_LEN>().0 {
                 self.with_call_roots([value], |vm| {

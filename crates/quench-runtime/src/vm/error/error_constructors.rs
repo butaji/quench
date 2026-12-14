@@ -129,7 +129,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let stack_target = stack_target.map(|target| self.heap.root(target));
         let (message, options, suppressed) = self.error_constructor_arguments(native, args);
-        let object = self.heap.alloc_object(Object::error(prototype));
+        let object = self.heap.alloc_error_object(prototype);
         let root = self.heap.root(object);
         let outcome = self.populate_constructed_error(
             program,
@@ -320,7 +320,7 @@ impl Vm {
             .ok_or_else(|| {
                 JsError::validation("AggregateError has no intrinsic prototype".into())
             })?;
-        let value = self.heap.alloc_object(Object::error(prototype));
+        let value = self.heap.alloc_error_object(prototype);
         let root = self.heap.root(value);
         roots.object = Some(root);
         self.define_error_stack_property(program, value)?;

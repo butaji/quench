@@ -27,6 +27,12 @@ impl Heap {
         self.alloc_admitted_array(object, prototype)
     }
 
+    /// The error object `proto` names, allocated with its extras (`Object::error`).
+    pub(crate) fn alloc_error_object(&mut self, proto: Value) -> Value {
+        let object = Object::error(proto, &mut self.extras_arena, &mut self.element_arena);
+        self.alloc_object(object)
+    }
+
     /// A new array of `values`, copied into a run of its own, of the object `Object::new(prototype)`.
     #[inline(always)]
     pub fn alloc_array_of(&mut self, prototype: Value, values: &[Value]) -> Value {
@@ -57,6 +63,12 @@ impl Heap {
     pub(crate) fn alloc_fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> Value {
         let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
+    }
+
+    /// `alloc_fresh_array` of `prototype` and a run of the element arena holding `values`.
+    pub(crate) fn alloc_fresh_values(&mut self, prototype: Value, values: &[Value]) -> Value {
+        let elements = ArrayElements::from_slice(&mut self.element_arena, values);
+        self.alloc_fresh_array(prototype, elements)
     }
 
     #[inline]
@@ -96,7 +108,12 @@ impl Heap {
         len: usize,
         element: impl FnMut(usize) -> Value,
     ) -> Value {
-        let elements = ArrayElements::young(&mut self.element_arena, len, element);
+        // A young run is the element arena's; the array record follows before any collection.
+        let elements = if len == 0 {
+            ArrayElements::from_fn(&mut self.element_arena, 0, element)
+        } else {
+            ArrayElements::young(&mut self.element_arena, len, element)
+        };
         let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
     }
@@ -120,7 +137,12 @@ impl Heap {
         prototype: Value,
         parts: &[&[Value]],
     ) -> Value {
-        let elements = ArrayElements::young_from_parts(&mut self.element_arena, parts);
+        let len: usize = parts.iter().map(|part| part.len()).sum();
+        let elements = if len == 0 {
+            ArrayElements::from_parts(&mut self.element_arena, parts)
+        } else {
+            ArrayElements::young_from_parts(&mut self.element_arena, parts)
+        };
         let object = self.fresh_array(prototype, elements);
         self.alloc_admitted_array(object, prototype)
     }

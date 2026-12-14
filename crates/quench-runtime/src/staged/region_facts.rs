@@ -16,11 +16,12 @@
 //! not take it does not: the two solves of one engine, not two analyses.
 
 use super::DecodeContext;
-use super::abstract_flow::{Body, Solved};
-use super::int32_facts::Int32Facts;
+use super::abstract_flow::Body;
+use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
 use super::lifetime::{self, PlacementColumns};
+use crate::bitset::BitSet;
 use crate::bytecode::{Function, WideInstruction};
 use crate::code_dependencies::readers;
 use quench_rows::registry::Registry;
@@ -40,11 +41,9 @@ pub const OPERAND_KINDS: Dep = Dep::global(Global::OperandKinds);
 pub struct RegionFacts {
     /// The solve under no assumption: its facts are Static.
     proved: Int32Facts,
-    /// The generation of `OPERAND_KINDS` when the solve ran: the stamp its Stable facts carry.
-    operand_kinds: Generation,
-    /// The solve that assumes counter steps do not overflow, where it assumed one: the facts it
-    /// adds to `proved` are Stable, and the instructions whose rows took the assumption.
-    assumed: Option<(Int32Facts, Vec<u32>)>,
+    /// The solve assuming no counter overflow, stamped
+    /// with the generation of `OPERAND_KINDS` when the solve ran.
+    assumed: Option<(Int32Facts, Generation)>,
 }
 
 impl RegionFacts {
@@ -70,35 +69,40 @@ impl RegionFacts {
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
         let (solved, columns) = solve(speculate);
         if solved.speculated.is_empty() {
-            return (Self { proved: solved.int32, operand_kinds, assumed: None }, columns);
+            return (Self { proved: solved.int32, assumed: None }, columns);
         }
-        let (proved, columns) = solve(false);
+        let (proved, _) = solve(false);
         let region = Self {
             proved: proved.int32,
-            operand_kinds,
-            assumed: Some((solved.int32, solved.speculated)),
+            assumed: Some((solved.int32, operand_kinds)),
         };
         (region, columns)
     }
 
-    /// The instructions whose rows took the Stable assumption.
-    pub fn speculated(&self) -> &[u32] {
+    /// Whether either solve proved an int32 anywhere in this region.
+    pub fn has_int32(&self) -> bool {
+        !self.proved.is_empty() || self.assumed.as_ref().is_some_and(|(assumed, _)| !assumed.is_empty())
+    }
+
+    /// Registers whose int32 proof depends on operand kinds at any position.
+    /// Include intermediate values that can flow to a later unguarded read.
+    pub fn speculative_registers(&self, permitted: &BitSet) -> Option<BitSet> {
         self.assumed
             .as_ref()
-            .map_or(&[], |(_, speculated)| speculated.as_slice())
+            .map(|(assumed, _)| assumed.additional_registers(&self.proved, permitted))
     }
 
     /// The int32 fact of `register` before the instruction at `pc`, as a value folding may use:
     /// `Stable` on `PROGRAM_TEXT` where the rows prove it, `Stable` on `OPERAND_KINDS` where only
     /// the assumed solve does. `None` is `Dyn`: no solve proves it, or no path reaches `pc` or
-    /// defines the register there.
+    /// defines the register there, or this view did not request it.
     pub fn int32(&self, pc: usize, register: usize) -> Option<Stable<Int32Holds, Dep>> {
         if self.proved.holds(pc, register) {
             return Some(Stable::lift(Static::new(Int32Holds), PROGRAM_TEXT, Generation::INITIAL));
         }
         match &self.assumed {
-            Some((assumed, _)) if assumed.holds(pc, register) => {
-                Some(Stable::lift(Static::new(Int32Holds), OPERAND_KINDS, self.operand_kinds))
+            Some((assumed, generation)) if assumed.holds(pc, register) => {
+                Some(Stable::lift(Static::new(Int32Holds), OPERAND_KINDS, *generation))
             }
             _ => None,
         }
@@ -110,5 +114,45 @@ impl RegionFacts {
             .as_ref()
             .map_or(&self.proved, |(assumed, _)| assumed)
             .reaches(pc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typed_ir::IntRange;
+
+    #[test]
+    fn native_handoff_watches_exactly_the_permitted_stable_registers() {
+        for width in [0, 1, 7, 63, 64, 65, 129] {
+            let instruction = WideInstruction::new(crate::bytecode::Op::Return, 0, 0, 0, 0);
+            let mut proved = Int32Facts::new(9, width);
+            let mut assumed = proved.clone();
+            let mut frame = AbstractFrame::new(width, Slot::ANY);
+            for pc in 0..8 {
+                for (offset, facts) in [(0, &mut proved), (1, &mut assumed)] {
+                    for register in 0..width {
+                        let known = (pc + register) % 3 == 0 || (offset == 1 && register % 2 == 0);
+                        frame.slots[register] = if known {
+                            Slot::of_ints(IntRange { min: 0, max: 1 })
+                        } else {
+                            Slot::ANY
+                        };
+                    }
+                    facts.record(pc, &frame, Demand::Frame, instruction);
+                }
+            }
+            let mut region = RegionFacts { proved, assumed: None };
+            let allowed = BitSet::from_fn(width, |r| r % 5 != 3);
+            assert!(region.speculative_registers(&allowed).is_none());
+            region.assumed = Some((assumed, Generation::INITIAL));
+            assert!(!region.reaches(8));
+            let expected = BitSet::from_fn(width, |r| {
+                allowed.contains(r) && (0..9).any(|pc| {
+                    region.int32(pc, r).is_some_and(|fact| fact.dependency() == OPERAND_KINDS)
+                })
+            });
+            assert_eq!(region.speculative_registers(&allowed).unwrap(), expected);
+        }
     }
 }

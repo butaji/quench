@@ -26,11 +26,12 @@ pub(in crate::dispatch_fast) fn spread_linked_binding_in_lane<'a>(
 ) -> Option<LinkedCall<'a>> {
     let argc = u16::try_from(length).ok()?;
     let elements = unsafe { vm(cx) }.heap_reads().array_elements(list)?;
-    let (passed, valid) = match elements.wide_values() {
+    let arena = unsafe { vm(cx) }.heap_reads().element_arena();
+    let (passed, valid) = match elements.wide_values(arena) {
         Some(values) => (values.as_ptr(), argc),
         None => {
             let mut valid = 0;
-            for (slot, value) in decoded.iter_mut().zip(elements.iter().take(length)) {
+            for (slot, value) in decoded.iter_mut().zip(elements.iter(arena).take(length)) {
                 *slot = value;
                 valid += 1;
             }

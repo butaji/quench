@@ -115,7 +115,7 @@ fn listed_arguments(
     vm.heap_reads()
         .array_elements(list)
         .map_or_else(smallvec::SmallVec::new, |elements| {
-            elements.range(0..length).collect()
+            elements.range(vm.heap_reads().element_arena(), 0..length).collect()
         })
 }
 
@@ -226,7 +226,7 @@ pub(crate) fn spread_native_call_in_lane(
     let args = vm
         .heap_reads()
         .array_elements(list)?
-        .iter()
+        .iter(vm.heap_reads().element_arena())
         .collect::<smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>>();
     let value = native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
     Some(native_complete_in_lane(cx, ip, i, value))
@@ -235,9 +235,7 @@ pub(crate) fn spread_native_call_in_lane(
 /// The native `spread_native_call_in_lane` calls in place: any but a forwarding one or `eval`.
 #[inline(always)]
 fn spread_native_in_lane(vm: &Vm, callee: Value) -> Option<Native> {
-    let FunctionKind::Native(native) = vm.function_record(callee)?.kind() else {
-        return None;
-    };
+    let native = super::native_calls::callee_native(vm, callee)?;
     (!matches!(
         native,
         Native::FunctionCall

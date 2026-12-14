@@ -418,13 +418,6 @@ impl ProgramStore {
     }
 }
 
-impl ProgramStore {
-    /// Whether dropping the store reports something (`QUENCH_TRACE=js-jit`).
-    pub fn reports_on_drop(&self) -> bool {
-        self.js_jit_diagnostics.is_some()
-    }
-}
-
 /// The diagnostics report's ratios are parts per million.
 const PARTS_PER_MILLION: u128 = 1_000_000;
 

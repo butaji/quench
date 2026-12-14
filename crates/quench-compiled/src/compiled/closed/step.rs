@@ -2,7 +2,7 @@
 //! its outcome defines in the caller's homes.
 use super::frame::ClosedFrame;
 use super::*;
-use quench_runtime::bytecode::Decoder;
+use quench_runtime::bytecode::{ControlFlowLayout, Decoder};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
 use std::cell::RefCell;
@@ -54,7 +54,14 @@ fn complete_plans(
     homes: &mut impl Homes,
     instruction: WideInstruction,
 ) -> Result<(), Residue> {
-    if let Some(staged::abstract_frame::Effect::Literal(index)) = homes.snapshot().and_then(|s| s.effect) {
+    use staged::abstract_frame::Effect;
+    let effect = homes.snapshot().and_then(|s| s.effect);
+    if let Some(Effect::Constant(value)) = effect
+        && matches!(instruction.op().staged(), Some(Decoder::Property | Decoder::Element))
+    {
+        plans.host = Some(immediate(builder, value).ok_or(Residue)?);
+    }
+    if let Some(Effect::Literal(index)) = effect {
         let address = homes.string_address(builder, index).ok_or(Residue)?;
         plans.host = Some((address, Rep::Word));
     }
@@ -220,7 +227,7 @@ fn settle(
             }
             Ok(Some(Stepped::Value))
         }
-        staged::Step::Control(flow) => control(builder, plans.successors, flow),
+        staged::Step::Control(flow) => control(builder, plans.successors, instruction.op().control_flow_layout(), flow),
         _ => Err(Residue),
     }
 }
@@ -231,11 +238,19 @@ fn settle(
 fn control(
     builder: &mut Builder<'_>,
     successors: [Option<ir::Block>; 2],
+    layout: ControlFlowLayout,
     flow: Flow,
 ) -> Result<Option<Stepped>, Residue> {
     match flow {
         Flow::Jump => {
-            closed_code::jump(builder, successors[0].ok_or(Residue)?, &[]);
+            // Folding a conditional changes the operation, but the plan
+            // still lists the original fall-through before the taken edge.
+            let taken = match layout {
+                ControlFlowLayout::ConditionalJump => successors[1],
+                ControlFlowLayout::Jump => successors[0],
+                _ => return Err(Residue),
+            };
+            closed_code::jump(builder, taken.ok_or(Residue)?, &[]);
             Ok(Some(Stepped::Realized))
         }
         Flow::Branch(condition) => {

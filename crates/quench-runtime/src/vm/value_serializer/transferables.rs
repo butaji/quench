@@ -16,7 +16,7 @@ impl Vm {
         let source = self.embedding_value(source)?;
         Ok(self
             .object_data(source)
-            .is_some_and(Object::is_structured_transfer_forbidden))
+            .is_some_and(|object| object.is_structured_transfer_forbidden(self.heap.extras_arena())))
     }
 
     pub(crate) fn embedding_mark_uncloneable(&mut self, source: RootId) -> Result<(), JsError> {
@@ -167,7 +167,7 @@ impl Vm {
             let value = self.heap.root_value(root).unwrap();
             if self
                 .object_data(value)
-                .is_some_and(Object::is_structured_transfer_forbidden)
+                .is_some_and(|object| object.is_structured_transfer_forbidden(self.heap.extras_arena()))
                 || matches!(self.heap.get(value), Some(Cell::ArrayBuffer { detached, immutable, bytes, .. })
                     if *detached || *immutable || bytes.is_wasm_view())
             {

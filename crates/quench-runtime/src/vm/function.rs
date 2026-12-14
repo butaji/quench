@@ -174,7 +174,7 @@ impl Vm {
             .filter(|list| !list.is_undefined())
             .and_then(|list| self.heap.array_elements(list))
             .map_or(std::borrow::Cow::Borrowed(&[][..]), |elements| {
-                elements.as_slice()
+                elements.values_cow(&self.heap.element_arena)
             });
         Some((target, receiver, arguments))
     }

@@ -55,6 +55,12 @@ impl Mutation<'_> {
     pub fn elements_mut(&mut self) -> &mut ArrayElements {
         self.object.elements_mut(self.extras, self.elements)
     }
+
+    /// The object's elements for a store, borrowed apart from the element arena they live in.
+    pub fn elements_and_arena(&mut self) -> (&mut ArrayElements, &mut crate::heap::ElementArena) {
+        let elements = self.object.elements_mut(self.extras, self.elements);
+        (elements, &mut *self.elements)
+    }
 }
 
 impl Heap {

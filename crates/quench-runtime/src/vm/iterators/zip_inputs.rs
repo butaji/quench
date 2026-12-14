@@ -156,7 +156,7 @@ impl Vm {
         let keys = self
             .heap
             .array_elements(keys_value)
-            .map_or_else(Vec::new, |elements| elements.to_vec());
+            .map_or_else(Vec::new, |elements| elements.to_vec(self.heap.element_arena()));
         let mut roots = Vec::new();
         let result = self.zip_keyed_collect(p, input, keys, &mut roots);
         let result = match result {

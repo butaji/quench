@@ -146,15 +146,15 @@ pub struct UniqueElements(ArrayElements);
 
 const _: () = assert!(size_of::<ArrayElements>() == size_of::<u32>());
 
-/// The shared empty backing as an `ArrayElements`: what an object without extras that is no
-/// array reads as its indexed store (`Object::elements`).
-static EMPTY_ELEMENTS: ArrayElements = ArrayElements { run: EMPTY_RUN };
-
 impl ArrayElements {
+    /// The shared empty backing, owned by no object: what an object without extras that is no
+    /// array reads as its indexed store (`Object::elements`), and an extras record's none.
+    pub(crate) const EMPTY: Self = Self { run: EMPTY_RUN };
+
     /// The shared empty backing, owned by no object.
     #[inline]
     pub(super) fn empty_ref() -> &'static ArrayElements {
-        &EMPTY_ELEMENTS
+        &Self::EMPTY
     }
 
     /// The run this backing names.

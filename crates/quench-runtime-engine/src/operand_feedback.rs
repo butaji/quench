@@ -4,18 +4,25 @@
 //!
 //! A site is the record of a `Binary` or `JumpBinaryFalse` instruction, and its feedback one byte
 //! of the view's feedback bytes, which lie in front of the records (`SpecializedRegion`): a handler finds
-//! its byte from its record alone, `ip - base` bytes before the first record. A byte is written
+//! its byte from its record alone, `ip - base` bytes before the first record. A site's owner, which
+//! subscribers and retirers name it by, is its byte's index in the thread's numbering (`site_owner`).
+//! A byte is written
 //! only where a step left int32: a quickened handler's miss and the out-of-line handlers that run
 //! past it (`note_operands`), and a Number row that completed a double, an int32 overflow or a
 //! `% 0` itself (`note_unless_int32`, whose int32 path is one tag test). It only ever gains bits,
 //! and a site that stayed int32 holds `OperandKinds::NONE`: all int32, or never run. The interpreter
 //! records it in every mode, JIT tiers or not. Readers combine it with what they sampled
 //! (`Vm::region_operand_specializations`).
+//!
+//! Termination (law 2): a byte climbs the rungs `NONE` < exact (one kind) < small (at most four kinds, the shape-set
+//! bound) < Dyn (every kind), one rung per gain. A gain past a small set goes straight to Dyn (`observe`), so a site
+//! gains at most three times (the lattice height) and retires its readers at most three times.
 
 use super::quickening::OPERAND_FEEDBACK;
 use super::*;
 use oxc_ast::ast::BinaryOperator;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
+use quench_runtime::code_dependencies::retire_site_feedback;
 use quench_runtime::vm::specializations::Specializations;
 
 #[path = "operand_feedback/kinds.rs"]
@@ -30,18 +37,50 @@ pub(crate) fn has_operand_feedback(op: Op) -> bool {
     quench_runtime::staged::meaning::records_operand_feedback(op) || op.compares_and_jumps()
 }
 
+/// The lattice's rungs, by the number of kinds a byte holds: `NONE` (never declined), exact (one kind), small (at most
+/// `SMALL_KINDS`, the shape-set bound), and Dyn (more, which `observe` collapses to every kind). Indexed by `count_ones`.
+const RUNG_BY_KINDS: [usize; u8::BITS as usize + 1] = [0, 1, 2, 2, 2, 3, 3, 3, 3];
+/// The most kinds a byte of each rung may gain to: a gain past it collapses to Dyn. A small set admits none, so it is
+/// the rung's last step, and a site gains at most `RUNGS - 1` times (law 2).
+const ADMITTED_KINDS: [u32; RUNGS] = [SMALL_KINDS, SMALL_KINDS, NO_GAIN, u8::BITS];
+/// The rungs of the lattice: `NONE`, exact, small and Dyn.
+const RUNGS: usize = 4;
+/// The most kinds a small set holds.
+const SMALL_KINDS: u32 = 4;
+/// The kinds a small set admits beyond itself: none, so its next gain is Dyn.
+const NO_GAIN: u32 = 0;
+/// Dyn: every kind, which no gain changes.
+const DYN: OperandKinds = OperandKinds(u8::MAX);
+
 /// The same monotone transition admits declared, arithmetic and element facts.
-/// A site whose classification has settled never inspects another operand.
+/// A site whose classification has settled never inspects another operand. A gain moves the byte up one rung
+/// (`RUNG_BY_KINDS`), or straight to Dyn past a small set (`ADMITTED_KINDS`), and retires the code that read site
+/// `site` (`retire_site_feedback`); a steady site writes nothing. So a site retires at most `RUNGS - 1` times.
 #[inline]
-fn observe(cell: &std::cell::Cell<OperandKinds>, fact: impl FnOnce() -> OperandKinds) {
+fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() -> OperandKinds) {
     let seen = cell.get();
     if seen.settled() {
         return;
     }
-    let next = seen.union(fact());
-    if next != seen {
-        cell.set(next);
+    let joined = seen.union(fact());
+    if joined == seen {
+        return;
     }
+    let rung = RUNG_BY_KINDS[seen.0.count_ones() as usize];
+    let next = if joined.0.count_ones() <= ADMITTED_KINDS[rung] { joined } else { DYN };
+    cell.set(next);
+    retire_site_feedback(site);
+}
+
+/// The feedback owner (`SpecializedRegion::site_owner`) of the record at `ip` in the active region.
+///
+/// # Safety
+/// The active region collects feedback for the row at `ip`.
+#[inline(always)]
+unsafe fn feedback_site(cx: *mut LaneContext, ip: Ip) -> u32 {
+    // SAFETY: the current record belongs to the active region.
+    let base = unsafe { (*cx).base };
+    unsafe { SpecializedRegion::site_owner(base, ip.offset_from_unsigned(base)) }
 }
 
 /// # Safety
@@ -65,7 +104,8 @@ unsafe fn feedback_cell<'a>(cx: *mut LaneContext, ip: Ip) -> &'a std::cell::Cell
 pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) {
     // SAFETY: as the function's own.
     let cell = unsafe { feedback_cell(cx, ip) };
-    observe(cell, || {
+    let site = unsafe { feedback_site(cx, ip) };
+    observe(cell, site, || {
         // SAFETY: the lane owns the VM and the feedback byte is in the region.
         OperandKinds::of_pair(unsafe { vm(cx) }.heap_reads(), left, right)
     });
@@ -74,9 +114,29 @@ pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, ri
 /// Whether opcode `op`'s rows note the operand pair of a step they complete past int32
 /// (`note_unless_int32`): the arithmetic records (`Binary`, `NumericAdd`, `NumericMultiply`), whose
 /// Number rows complete doubles, int32 overflow and `% 0` themselves, so their misses never see them.
-/// The element records' byte holds element kinds instead (`note_element`).
+/// The element records' and the field stores' byte holds element kinds instead (`note_element`).
 pub(crate) const fn notes_number_operands(op: Op) -> bool {
     quench_runtime::staged::meaning::records_number_operands(op)
+}
+
+/// Notes the kind of `value`, an element an element record read or stored, with `element` (`DENSE`, or `TYPED` for a
+/// typed array's record; `NONE` for the value a field store wrote): written only where the byte lacks those kinds, so
+/// a steady site writes nothing.
+///
+/// # Safety
+/// `ip` is a record of the running view that has a feedback byte (`has_operand_feedback`).
+#[inline(always)]
+pub(crate) unsafe fn note_element(cx: *mut LaneContext, ip: Ip, element: OperandKinds, value: Value) {
+    // SAFETY: the lane owns the VM and the feedback byte is in the region.
+    let kinds = OperandKinds::of(unsafe { vm(cx) }.heap_reads(), value).union(element);
+    // SAFETY: as the function's own.
+    let cell = unsafe { feedback_cell(cx, ip) };
+    if cell.get().contains(kinds) {
+        return;
+    }
+    // SAFETY: as the function's own.
+    let site = unsafe { feedback_site(cx, ip) };
+    observe(cell, site, || kinds);
 }
 
 /// The operand pair of an arithmetic or comparison record as `note_unless_int32` reads it, before
@@ -180,21 +240,6 @@ unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value
 
 #[quench_macros::ext(OperandFeedbackVm)]
 impl Vm {
-    /// Notes that the element access at `pc` of frame `f` met `kind`, in the frame function's lane view.
-    pub(crate) fn note_element_kind(&self, f: usize, pc: usize, kind: OperandKinds) {
-        let function = self.frames[f].function as usize;
-        let view = self
-            .programs
-            .made_lane_views(self.active.program)
-            .and_then(|views| views.get(function));
-        if let Some(cell) = view
-            .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .and_then(|view| view.records.operands(pc))
-        {
-            observe(cell, || kind);
-        }
-    }
-
     fn specialized_region(&self, program: ProgramId, function: u32) -> Option<&SpecializedRegion> {
         self.programs
             .views_in_lane(program)
@@ -363,10 +408,13 @@ pub(crate) fn seed_declared_feedback(
             continue;
         }
         // SAFETY: the loop is bounded by the region's feedback column.
-        observe(
-            unsafe { SpecializedRegion::operand_cell(records.base(), pc) },
-            || kinds,
-        );
+        let (cell, site) = unsafe {
+            (
+                SpecializedRegion::operand_cell(records.base(), pc),
+                SpecializedRegion::site_owner(records.base(), pc),
+            )
+        };
+        observe(cell, site, || kinds);
     }
 }
 

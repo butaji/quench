@@ -317,9 +317,9 @@ impl Vm {
 
     /// The `[index, value]` entry an entries step yields.
     fn array_index_entry(&mut self, index: usize, value: Value) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            vec![Value::number(index as f64), value],
+        self.heap.alloc_literal_array_from_parts(
+            self.proto.array,
+            &[&[Value::number(index as f64), value]],
         )
     }
 

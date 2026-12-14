@@ -119,18 +119,18 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     run_selected(scan, input)
 }
 
-/// The status of a script UltraJIT mode runs as its AOT image (`aot::run_image`), when the projection compiles it:
-/// UltraJIT runs a closed script as the u-jit projection of the whole program, before any engine starts; a refused
-/// script runs on the engine. Default mode starts the engine at once, so no default run pays the whole-program solve.
+/// The status of a script the closed-world depth runs as its AOT image (`aot::run_image`), when the projection compiles
+/// it: a script runs as its image only where the cap allows `Depth::Closed`, before any engine starts; a refused
+/// script runs on the engine. No run cap allows it yet: the cost layer chooses that depth per script.
 #[cfg(feature = "native-execution")]
 fn image_status(
     input: &SharedInput,
     interactive: bool,
-    jit_mode: Option<quench_runtime::JitMode>,
+    cap: quench_runtime::DepthCap,
     argv: &[String],
 ) -> Option<ExitCode> {
-    let (Some(quench_runtime::JitMode::UltraOnly), false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) =
-        (jit_mode, interactive, input)
+    let (true, false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) =
+        (cap.allows(quench_rows::Depth::Closed), interactive, input)
     else {
         return None;
     };
@@ -147,11 +147,11 @@ fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, Strin
     let executable = executable_path().map_err(|error| error.to_string())?;
     let mut argv = vec![executable.to_string_lossy().into_owned()];
     argv.append(&mut scan.guest_arguments);
+    let cap = scan.depth_cap.unwrap_or_default();
     #[cfg(feature = "native-execution")]
-    if let Some(status) = image_status(&input, scan.interactive, scan.jit_mode, &argv) {
+    if let Some(status) = image_status(&input, scan.interactive, cap, &argv) {
         return Ok(status);
     }
-    let mode = scan.jit_mode.unwrap_or_default();
-    execute_shared_with_teardown(input, argv, mode.install_process_mode(), Teardown::ProcessExit)
+    execute_shared_with_teardown(input, argv, quench_runtime::jit_mode::install(cap), Teardown::ProcessExit)
         .map(SharedCompletion::exit_code)
 }

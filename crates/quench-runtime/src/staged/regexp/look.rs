@@ -1,15 +1,15 @@
-//! Lookaheads in native code, as `Concrete::look` runs them: the body runs above a mark on
-//! the stack; reaching `LookSucceed` decides a positive lookahead (its choices go, the
-//! restores of its captures stay) or fails a negative one (every entry above the mark is
-//! undone), and a backtrack down to the mark decides the other way.
+//! Lookaheads in native code, as `Concrete::nested_look` runs them: the body runs above a mark on
+//! the stack; reaching `LookSucceed` decides it (`end_look`), and a backtrack down to the mark
+//! fails it (`missed_look`). The decisions are the matcher's; this file is the stack's moves.
 use crate::staged::machine::Staged;
 use super::{Emit, FIRST_OPERAND, FRAME_BYTES, RESTORE, RegexpMachine, Resume, SECOND_OPERAND};
 use crate::staged::machine::{Binary, Lane, Relation};
 use quench_regexp::backtrack::Inst;
+use quench_regexp::backtrack::matcher::{LookStage, NativeLook, end_look, missed_look};
 
 impl<M: RegexpMachine> Emit<'_, M> {
-    /// The variable holding the mark of the lookahead at `look`.
-    fn mark(&mut self, look: u32) -> M::Variable {
+    /// The variable holding the mark of the lookahead keyed `look` (its pc).
+    fn mark_variable(&mut self, look: u32) -> M::Variable {
         if let Some(mark) = self.tables.marks[look as usize] {
             return mark;
         }
@@ -18,8 +18,8 @@ impl<M: RegexpMachine> Emit<'_, M> {
         mark
     }
 
-    /// The lookahead whose body ends at the `LookSucceed` at `pc`.
-    fn look_of(&self, pc: u32) -> (u32, bool) {
+    /// The lookahead whose body ends at the `LookSucceed` at `pc`, and whether it is negative.
+    pub(super) fn look_of(&self, pc: u32) -> (u32, bool) {
         let look = self.tables.looks_ending[pc as usize + 1]
             .expect("a LookSucceed ends a lookahead's body");
         let Inst::Look { negative, .. } = self.plan.insts[look as usize] else {
@@ -28,36 +28,14 @@ impl<M: RegexpMachine> Emit<'_, M> {
         (look, negative)
     }
 
-    /// Pushes the lookahead's mark, with the position the match goes on from, and runs its body.
-    pub(super) fn look(&mut self, pc: u32) {
-        let mark = self.mark(pc);
-        let top = self.top();
-        self.b.define_variable(Staged::WITNESS, mark, top);
-        let position = self.position();
-        let zero = self.constant(0);
-        self.push_resume(Resume::LookFail(pc), position, zero);
-        self.next(pc);
-    }
-
-    /// The body matched.
+    /// The body of the lookahead ending at the `LookSucceed` at `pc` matched.
     pub(super) fn look_succeed(&mut self, pc: u32) {
         let (look, negative) = self.look_of(pc);
-        let mark = self.mark(look);
-        let mark = self.b.read_variable(Staged::WITNESS, mark);
-        let flags = self.flags;
-        let position = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, mark, FIRST_OPERAND);
-        if negative {
-            self.undo_to(mark);
-            self.b.define_variable(Staged::WITNESS, self.top, mark);
-            self.fail();
-            return;
-        }
-        self.keep_restores(mark);
-        self.set_position(position);
         let Inst::Look { end, .. } = self.plan.insts[look as usize] else {
             unreachable!("a lookahead")
         };
-        self.goto(end);
+        let step = end_look(self, look, (negative, end));
+        self.finish_step(step);
     }
 
     /// The backtrack popped the mark: the body found no match.
@@ -65,15 +43,32 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let Inst::Look { negative, end } = self.plan.insts[pc as usize] else {
             unreachable!("a lookahead's mark")
         };
-        if !negative {
-            self.fail();
-            return;
-        }
-        self.set_position(position);
-        self.goto(end);
+        let step = missed_look((negative, end), position);
+        self.finish_step(step);
     }
 
-    /// Pops and undoes every entry above `mark`, down to the mark itself.
+    /// Copies the frame at `from` onto the frame at `to`, and advances `to` past it.
+    fn copy_restore(&mut self, from: M::Variable, to: M::Variable) {
+        let flags = self.flags;
+        let (source, target) = (self.b.read_variable(Staged::WITNESS, from), self.b.read_variable(Staged::WITNESS, to));
+        for offset in [0, FIRST_OPERAND, SECOND_OPERAND] {
+            let word = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, source, offset);
+            self.b
+                .raw_store(Staged::WITNESS, Lane::I64, flags, (word, false), target, offset);
+        }
+        let target = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, target, FRAME_BYTES);
+        self.b.define_variable(Staged::WITNESS, to, target);
+    }
+}
+
+impl<M: RegexpMachine> LookStage for Emit<'_, M> {
+    type Mark = M::Word;
+
+    fn mark(&mut self) -> M::Word {
+        self.top()
+    }
+
+    /// Pops and undoes every entry above `mark`, down to the mark, which leaves the top there.
     fn undo_to(&mut self, mark: M::Word) {
         let (pop, restore, done) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
         let above = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, mark, FRAME_BYTES);
@@ -95,6 +90,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
         self.write_back(frame);
         self.b.goto(Staged::WITNESS, pop, &[]);
         self.b.enter_open(Staged::WITNESS, done);
+        self.b.define_variable(Staged::WITNESS, self.top, mark);
     }
 
     /// Moves the restore entries above `mark` down over it, in order, and drops the rest.
@@ -135,17 +131,26 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let kept = self.b.read_variable(Staged::WITNESS, to);
         self.b.define_variable(Staged::WITNESS, self.top, kept);
     }
+}
 
-    /// Copies the frame at `from` onto the frame at `to`, and advances `to` past it.
-    fn copy_restore(&mut self, from: M::Variable, to: M::Variable) {
+impl<M: RegexpMachine> NativeLook for Emit<'_, M> {
+    fn set_look_mark(&mut self, key: u32, mark: M::Word) {
+        let variable = self.mark_variable(key);
+        self.b.define_variable(Staged::WITNESS, variable, mark);
+    }
+
+    fn look_mark(&mut self, key: u32) -> M::Word {
+        let variable = self.mark_variable(key);
+        self.b.read_variable(Staged::WITNESS, variable)
+    }
+
+    fn push_look_fail(&mut self, pc: u32, position: M::Word) {
+        let zero = self.constant(0);
+        self.push_resume(Resume::LookFail(pc), position, zero);
+    }
+
+    fn look_position(&mut self, mark: M::Word) -> M::Word {
         let flags = self.flags;
-        let (source, target) = (self.b.read_variable(Staged::WITNESS, from), self.b.read_variable(Staged::WITNESS, to));
-        for offset in [0, FIRST_OPERAND, SECOND_OPERAND] {
-            let word = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, source, offset);
-            self.b
-                .raw_store(Staged::WITNESS, Lane::I64, flags, (word, false), target, offset);
-        }
-        let target = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, target, FRAME_BYTES);
-        self.b.define_variable(Staged::WITNESS, to, target);
+        self.b.raw_load(Staged::WITNESS, Lane::I64, flags, mark, FIRST_OPERAND)
     }
 }

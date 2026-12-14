@@ -16,7 +16,7 @@ impl Vm {
         };
         let result = self.heap.alloc_object(Self::empty_object(Value::NULL));
         for (key, value) in keys.into_iter().zip(values) {
-            let key = if let Some(name) = self.heap.string(key).cloned() {
+            let key = if let Some(name) = self.heap.string(key) {
                 PropertyKey::string(self.intern_js_atom(&name))
             } else if self.heap.is_symbol(key) {
                 PropertyKey::symbol(key)

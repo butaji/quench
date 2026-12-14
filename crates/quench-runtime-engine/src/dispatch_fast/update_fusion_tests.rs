@@ -4,7 +4,7 @@
 use super::*;
 use quench_runtime::bytecode::index as opc;
 use quench_runtime::test_host::TestHost;
-use quench_runtime::{Engine, ExecutionMode, JitMode};
+use quench_runtime::{Engine, ExecutionMode, DepthCap};
 
 /// The loop makes a closure each trip, which no region holds: its site is declined, and retires at its
 /// first hot jump.
@@ -27,7 +27,7 @@ fn function_named(program: &ResidualProgram, name: &str) -> usize {
 
 /// `f`'s loop sites, how many of them retired, and the handlers of its updates, after the program ran
 /// under `mode`.
-fn after_run(mode: JitMode) -> (usize, usize, Vec<RowKind>) {
+fn after_run(mode: DepthCap) -> (usize, usize, Vec<RowKind>) {
     let program = Engine::specialize(SOURCE, "update-fusion.js").unwrap();
     let function = function_named(&program, "f");
     let mut vm = quench_runtime::test_support::vm(TestHost::default());
@@ -65,8 +65,8 @@ fn after_run(mode: JitMode) -> (usize, usize, Vec<RowKind>) {
 
 #[test]
 fn a_retired_loop_site_fuses_its_update_as_the_interpreter_does() {
-    let (no_sites, _, interpreted) = after_run(JitMode::Interp);
-    let (sites, retired_sites, retired) = after_run(JitMode::Full);
+    let (no_sites, _, interpreted) = after_run(DepthCap::NO_JIT);
+    let (sites, retired_sites, retired) = after_run(DepthCap::DEFAULT);
     assert!(
         no_sites == 0 && sites > 0,
         "only a jit run installs loop sites: {no_sites} and {sites}"
@@ -128,7 +128,7 @@ fn a_fused_postfix_update_carries_its_result_to_the_next_record() {
         const expected = '4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4';
         for (let call = 0; call < 3; call++) { const got = f(); if (got !== expected) throw new Error(got); }";
     let program = Engine::specialize(source, "postfix-update-accumulator.js").unwrap();
-    for jit in [JitMode::Interp, JitMode::Full] {
+    for jit in [DepthCap::NO_JIT, DepthCap::DEFAULT] {
         for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
             let mut vm = quench_runtime::test_support::vm(TestHost::default());
             vm.set_execution_mode(mode);

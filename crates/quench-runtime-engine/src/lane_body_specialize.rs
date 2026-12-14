@@ -94,7 +94,7 @@ impl LaneView {
         &self,
         entry: LaneRow,
         looped: bool,
-        work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
+        work: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
         memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> bool {
         if self.counted_between_attempts(looped, memo) {
@@ -132,7 +132,7 @@ impl LaneView {
         &self,
         body: &mut LaneBody,
         looped: bool,
-        work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
+        work: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
         memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> Result<BodyAttempt, bool> {
         match std::mem::replace(body, LaneBody::Declined) {
@@ -187,7 +187,7 @@ impl LaneView {
         entries: u32,
         recompiles: u8,
         stuck: LaneLeaves,
-        work: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
+        work: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
     ) -> Result<BodyAttempt, bool> {
         if !self.affords_compile() {
             *body = LaneBody::Unspecialized {
@@ -201,13 +201,9 @@ impl LaneView {
         if !self.attempts_at(entries.saturating_add(1)) {
             crate::compiled::base_region::count(crate::compiled::base_region::Event::BodyRecurrent);
         }
-        // A predecessor's few leaves are the specialization's feedback (`stuck`). Every attempt is priced on its entries
-        // and loop work, a recurrent or looping one too: unpriced, setup functions compiled 8k-30k IR for nothing (TOD-2194).
-        let generic: Vec<_> = stuck.exits().collect();
-        let outcome = work(crate::compiled::LaneBodyStart {
-            generic: &generic,
-            caller: self,
-        });
+        // Every attempt is priced on its entries and loop work, a recurrent or looping one too: unpriced, setup
+        // functions compiled 8k-30k IR for nothing (TOD-2194).
+        let outcome = work();
         Ok((outcome, entries, recompiles, stuck))
     }
 
@@ -329,7 +325,7 @@ impl LaneView {
         &self,
         entry: LaneRow,
         looped: bool,
-        specialize: impl FnOnce(crate::compiled::LaneBodyStart) -> crate::compiled::LaneBodyOutcome,
+        specialize: impl FnOnce() -> crate::compiled::LaneBodyOutcome,
         memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         self.skip_warm_up();

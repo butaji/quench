@@ -3,7 +3,6 @@
 //! skip its key's lookup (`ForInOwnKeys`).
 
 use super::*;
-use crate::heap::ArrayElements;
 use crate::staged::iteration::{
     FOR_IN_CURSOR, FOR_IN_EPOCH, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SHAPE,
     FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next,
@@ -147,7 +146,7 @@ impl Vm {
     fn for_in_state(&mut self, object: Value, keys: Value) -> Value {
         let state = self.for_in_state_record(object, keys);
         // The new loop steps next: it becomes the active one.
-        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements(&self.heap.extras_arena).len()) {
+        if let Some(len) = self.heap.array(keys).map(|keys| keys.elements(self.heap.extras_arena()).len()) {
             self.shape.for_in.active = Some(ActiveForIn {
                 state,
                 object,
@@ -285,7 +284,7 @@ impl Vm {
         let cursor = self
             .heap
             .array(state)?
-            .elements(&self.heap.extras_arena)
+            .elements(self.heap.extras_arena())
             .get(FOR_IN_CURSOR)?
             .as_int()?;
         let cursor = usize::try_from(cursor).ok()?;
@@ -298,7 +297,7 @@ impl Vm {
             if cursor >= active.len {
                 return None;
             }
-            let key = self.heap.array(active.keys)?.elements(&self.heap.extras_arena).get(cursor)?;
+            let key = self.heap.array(active.keys)?.elements(self.heap.extras_arena()).get(cursor)?;
             return Some((active.object, active.keys, key, cursor));
         }
         self.for_in_activate(state, cursor)
@@ -313,9 +312,9 @@ impl Vm {
         state: Value,
         cursor: usize,
     ) -> Option<(Value, Value, Value, usize)> {
-        let elements = self.heap.array(state)?.elements(&self.heap.extras_arena);
+        let elements = self.heap.array(state)?.elements(self.heap.extras_arena());
         let (object, keys) = (elements.get(FOR_IN_OBJECT)?, elements.get(FOR_IN_KEYS)?);
-        let listed = self.heap.array(keys)?.elements(&self.heap.extras_arena);
+        let listed = self.heap.array(keys)?.elements(self.heap.extras_arena());
         let len = listed.len();
         let key = listed.get(cursor)?;
         self.shape.for_in.active = Some(ActiveForIn {
@@ -334,11 +333,11 @@ impl Vm {
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        let Some(array) = self.heap.array_mut(state) else {
+        let Some((array, extras, arena)) = self.heap.unlogged_array_mut(state, next) else {
             return;
         };
-        if !array.replace_in_place(FOR_IN_CURSOR, next) {
-            array.elements_mut().make_mut().set(FOR_IN_CURSOR, next);
+        if !array.replace_in_place(FOR_IN_CURSOR, next, extras, arena) {
+            array.elements_mut(extras, arena).make_mut(arena).set(arena, FOR_IN_CURSOR, next);
         }
     }
 
@@ -357,7 +356,7 @@ impl Vm {
             return false;
         };
         self.object_data(object)
-            .filter(|data| !data.has_side_descriptors(&self.heap.extras_arena))
+            .filter(|data| !data.has_side_descriptors(self.heap.extras_arena()))
             .and_then(|data| listed.keys(data.shape(), self.heap.collection_epoch()))
             == Some(keys)
     }
@@ -367,8 +366,8 @@ impl Vm {
     #[inline(always)]
     fn shape_keyed_object(&self, object: Value) -> Option<&Object> {
         self.heap.ordinary_object(object).filter(|data| {
-            !data.has_side_descriptors(&self.heap.extras_arena)
-                && !data.is_module_namespace(&self.heap.extras_arena)
+            !data.has_side_descriptors(self.heap.extras_arena())
+                && !data.is_module_namespace(self.heap.extras_arena())
                 && self.heap.object_boxed_primitive(object).is_none()
                 && self.heap.object_deferred_module(object).is_none()
         })
@@ -403,7 +402,7 @@ impl Vm {
             .all(|(index, &(walked_object, shape))| {
                 self.object_data(walked_object).is_some_and(|data| {
                     data.shape() == shape
-                        && !data.has_side_descriptors(&self.heap.extras_arena)
+                        && !data.has_side_descriptors(self.heap.extras_arena())
                         && chain
                             .get(index + 1)
                             .is_none_or(|&(next, _)| data.proto() == next)

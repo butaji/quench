@@ -192,6 +192,11 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         }
         use staged::abstract_frame::Effect;
         match self.homes.snapshot().and_then(|row| row.effect) {
+            Some(Effect::Math { call, first, second }) => {
+                let (word, rep) = staged::call_native::math_from_frame(stage, self, call, first, second)?;
+                self.homes.write(stage.builder, site.result, word, rep);
+                return Some(word);
+            }
             Some(Effect::Choice(choice)) => return self.select_literal(stage, site.result, choice),
             Some(Effect::Recognize { source, grammar, .. }) => {
                 let (text, Rep::Word) = self.operand(stage, Operand::register(source))? else {

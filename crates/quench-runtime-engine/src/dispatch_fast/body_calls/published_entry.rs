@@ -39,14 +39,14 @@ pub(crate) fn enter_published_body(
         body_refused_in_lane(vm, own);
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
-    let left = run_entry_body(cx, vm, method, (program, code), r, binds_this);
+    let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, None);
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
 }
 
 /// The body `own` is entered with, or `None` where its view holds none: the cell's body, borrowed (its publication
 /// wrote it there once, and the view pins it while the run lasts, `cell_method`), else one leased from the view
 /// into `leased`. A body a lifecycle edge retired gives its prologue back and warms again.
-fn entry_method<'a>(
+pub(super) fn entry_method<'a>(
     own: &'a LaneView,
     leased: &'a mut Option<std::rc::Rc<crate::compiled::LaneMethod>>,
 ) -> Option<&'a crate::compiled::LaneMethod> {
@@ -88,13 +88,14 @@ fn run_entry_body(
     (program, code): (ProgramId, &ResidualProgram),
     r: Registers,
     binds_this: bool,
+    resume: Option<usize>,
 ) -> crate::compiled::LaneExit {
     let receiver = entry_receiver_in_lane(cx, binds_this);
     // SAFETY: the activation just set the context to its own captures.
     let captures = unsafe { (*cx).registers }.capture();
     // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
     if crate::compiled::body_running_in_lane() {
-        vm.run_nested_lane_method(method, program, code, r.0, receiver, captures, cx.cast())
+        vm.run_nested_lane_method(method, program, code, r.0, receiver, captures, cx.cast(), resume)
     } else {
         vm.run_lane_method(
             method,
@@ -105,8 +106,130 @@ fn run_entry_body(
             receiver,
             captures,
             cx.cast(),
+            resume,
         )
     }
+}
+
+/// The one resume lookup: the live lane body of `function` and the resume stub that re-enters it at `pc`
+/// (`LaneMethod::resumes`), with the view it belongs to. `None` where the interpreter runs `pc`.
+/// Every resume of a suspended activation makes it (`resume_frame_in_lane`).
+pub(crate) fn resume_target_in_lane<'a>(
+    cx: *mut LaneContext,
+    function: u32,
+    pc: usize,
+    leased: &'a mut Option<std::rc::Rc<crate::compiled::LaneMethod>>,
+) -> Option<(&'a LaneView, &'a crate::compiled::LaneMethod, usize)> {
+    // SAFETY: the context's views table lives as long as its program entry.
+    let own = unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    let method = entry_method(own, leased)?;
+    let stub = method
+        .resumes
+        .stub(pc as u32)
+        .filter(|_| method._code.is_some())?;
+    Some((own, method, stub))
+}
+
+/// Continues the materialized frame `frame` at its resume point on the lane. The target is the resume stub of the
+/// function's live lane body at that pc (`resume_target_in_lane`), where the body's frame holds the room it runs in;
+/// else the interpreter record (`enter_frame_in_lane`).
+pub(crate) fn resume_frame_in_lane(cx: *mut LaneContext, frame: usize) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    let function = vm.frames[frame].function;
+    let pc = vm.frames[frame].pc;
+    let mut leased = None;
+    let Some((own, method, stub)) = resume_target_in_lane(cx, function, pc, &mut leased) else {
+        return enter_frame_in_lane(cx, frame, pc);
+    };
+    let (r, ip, _) = frame_state_in_lane(cx, frame, pc);
+    if !stub_admitted_in_lane(cx, method) {
+        return enter_frame_in_lane(cx, frame, pc);
+    }
+    enter_stub_in_lane(cx, own, method, (r, ip), (stub, pc), function)
+}
+
+/// Whether the lane admits a run of the resume stub's body `method` on the activation it holds: its rows reach
+/// the frame's storage and the lane has the room they need (`resume_frame_in_lane`, `enter_suspended_in_lane`).
+fn stub_admitted_in_lane(cx: *mut LaneContext, method: &crate::compiled::LaneMethod) -> bool {
+    frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach())
+        && body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS)
+}
+
+/// How a suspended frame's activation enters (`enter_suspended_in_lane`): at its resume point, running the
+/// resume stub there (`Resumes`), or at the record of its suspension, where an error then raises (`Raises`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Entering {
+    Resumes,
+    Raises,
+}
+
+/// The activation of a suspended frame (`generator_windows`, `JobWindow::enter`), installed on `registers`
+/// (`install_entry_in_lane`) and entered at `pc` of its function: the resume stub of the live lane body there
+/// when `entering` resumes and the stub is admitted, else the interpreter record at `pc`.
+///
+/// # Safety
+/// `registers` holds the callee's registers, which nothing else writes while it runs, and `pc` is a record of
+/// the entry's view.
+pub(crate) unsafe fn enter_suspended_in_lane(
+    cx: *mut LaneContext,
+    entry: &PreparedEntry,
+    registers: *mut Value,
+    pc: usize,
+    entering: Entering,
+) -> Resumed {
+    install_entry_in_lane(cx, entry, registers);
+    // SAFETY: the install made the context's base the entry's view's records.
+    let ip = unsafe { (*cx).base.add(pc) };
+    let r = Registers(registers);
+    let mut leased = None;
+    match resume_target_in_lane(cx, entry.function, pc, &mut leased) {
+        Some((own, method, stub))
+            if entering == Entering::Resumes && stub_admitted_in_lane(cx, method) =>
+        {
+            enter_stub_in_lane(cx, own, method, (r, ip), (stub, pc), entry.function)
+        }
+        _ => Resumed::At(r, ip, Carried::script(cx)),
+    }
+}
+
+/// The record a lane start continues at after `resumed` (`enter_frame_body`, `JobWindow::enter`): the registers and
+/// accumulator it resumed with become the context's, which the lane dispatches from.
+pub(crate) fn resumed_start_in_lane(cx: *mut LaneContext, resumed: Resumed) -> Ip {
+    match resumed {
+        Resumed::Exit(ip) => ip,
+        // SAFETY: the lane dispatches from the context's state (`dispatch_in_lane`).
+        Resumed::At(r, ip, carried) => unsafe {
+            (*cx).registers = r;
+            (*cx).resumed_acc = carried.acc;
+            ip
+        },
+    }
+}
+
+/// Runs `method` from its resume stub at `stub` on the frame's registers `r` (`resume_frame_in_lane`,
+/// `enter_suspended_in_lane`). A guard the stub's rows fail before any record runs leaves at `pc` for the lens,
+/// as a leave of the body does (`body_resume_at_in_lane`).
+fn enter_stub_in_lane(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    method: &crate::compiled::LaneMethod,
+    (r, ip): (Registers, Ip),
+    (stub, pc): (usize, usize),
+    function: u32,
+) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the frame just became the lane's running activation.
+    let (program, code) = unsafe { ((*cx).program, &*(*cx).code) };
+    let binds_this = code
+        .function_get(function as usize)
+        .is_some_and(|body| !body.is_arrow);
+    let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, Some(stub));
+    if matches!(left, crate::compiled::LaneExit::Entry) {
+        return body_resumed_in_lane(cx, ip, body_resume_at_in_lane(cx, r, own, pc));
+    }
+    body_concluded_in_lane(cx, r, ip, own, method, left, function)
 }
 
 /// A root frame's start at its first instruction where the program has an AOT image: the record or exit
@@ -129,22 +252,8 @@ pub(crate) fn enter_frame_body(cx: *mut LaneContext, function: u32) -> Option<Ip
     let binds_this = code
         .function_get(function as usize)
         .is_some_and(|body| !body.is_arrow);
-    Some(
-        match enter_published_body(
-            cx,
-            base,
-            registers,
-            Carried::script(cx),
-            function,
-            binds_this,
-        ) {
-            Resumed::Exit(ip) => ip,
-            // SAFETY: the lane dispatches from the context's state (`dispatch_in_lane`).
-            Resumed::At(r, ip, carried) => unsafe {
-                (*cx).registers = r;
-                (*cx).resumed_acc = carried.acc;
-                ip
-            },
-        },
-    )
+    Some(resumed_start_in_lane(
+        cx,
+        enter_published_body(cx, base, registers, Carried::script(cx), function, binds_this),
+    ))
 }

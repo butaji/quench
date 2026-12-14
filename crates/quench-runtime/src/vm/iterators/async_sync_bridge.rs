@@ -118,8 +118,8 @@ impl Vm {
                 .array_elements(env)
                 .map_or((false, Value::UNDEFINED), |elements| {
                     (
-                        elements.first().is_some_and(|done| self.truthy(done)),
-                        elements.get(1).unwrap_or(Value::UNDEFINED),
+                        elements.first(self.heap.element_arena()).is_some_and(|done| self.truthy(done)),
+                        elements.get(self.heap.element_arena(), 1).unwrap_or(Value::UNDEFINED),
                     )
                 });
         if done && let Some(record) = self.heap.iterator_mut(iterator) {
@@ -140,9 +140,9 @@ impl Vm {
                 .array_elements(env)
                 .map_or((Value::UNDEFINED, false), |elements| {
                     (
-                        elements.get(1).unwrap_or(Value::UNDEFINED),
+                        elements.get(self.heap.element_arena(), 1).unwrap_or(Value::UNDEFINED),
                         elements
-                            .get(ASYNC_FROM_SYNC_CLOSE_SLOT)
+                            .get(self.heap.element_arena(), ASYNC_FROM_SYNC_CLOSE_SLOT)
                             .is_some_and(|close| self.truthy(close)),
                     )
                 });

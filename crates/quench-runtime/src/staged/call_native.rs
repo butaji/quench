@@ -220,6 +220,39 @@ pub fn math_of_operands<S: NumericStage>(
     })
 }
 
+/// Read a proven numeric call through the same operand and result facts as
+/// arithmetic rows. Both analysis and Emit take the result domain from the
+/// interpreter's operation, including its decision about operand count.
+pub fn math_from_frame<S: NumericStage, F: super::ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    call: MathCall,
+    first: Register,
+    second: Option<Register>,
+) -> Option<(S::Word, F::Fact)> {
+    let mut read = |register| {
+        let operand = crate::bytecode::Operand::register(register);
+        let miss = frame.miss();
+        match math_operands(call) {
+            Domain::Int32 => Some(frame.int32_operand(stage, operand, miss)?.word()),
+            Domain::Float64 => Some(frame.number_operand(stage, operand, miss)?.word()),
+        }
+    };
+    let left = read(first)?;
+    let (domain, word) = match second {
+        Some(register) => {
+            let right = read(register)?;
+            math_of_operands(stage, call, &[left, right])?
+        }
+        None => math_of_operands(stage, call, &[left])?,
+    };
+    let fact = match domain {
+        Domain::Int32 => frame.int_fact(),
+        Domain::Float64 => frame.number_fact(),
+    };
+    Some((word, fact))
+}
+
 /// `math_of_operands` as a value word: an int32 result tagged, a binary64 boxed.
 #[inline(always)]
 fn math_value<S: NumericStage>(

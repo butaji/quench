@@ -182,7 +182,7 @@ impl Vm {
     }
 
     /// Whether `source` does not compile as a ShadowRealm script.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn shadow_source_is_invalid(&self, source: &str) -> bool {
         crate::Engine::specialize_eval_with_context(
             source,
@@ -197,8 +197,8 @@ impl Vm {
         .is_err()
     }
 
-    /// An execution-only build (no `jit`) compiles no source at run time.
-    #[cfg(not(feature = "jit"))]
+    /// An execution-only build (no `lane`) compiles no source at run time.
+    #[cfg(not(feature = "lane"))]
     fn shadow_source_is_invalid(&self, _source: &str) -> bool {
         false
     }

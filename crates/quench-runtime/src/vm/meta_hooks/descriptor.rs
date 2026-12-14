@@ -106,7 +106,7 @@ impl Vm {
     fn descriptor_hooks(&mut self, descriptor: Value, keep: bool) -> DescriptorHooks {
         if let Some(hooks) = self
             .object_data(descriptor)
-            .and_then(Object::descriptor_hooks)
+            .and_then(|object| object.descriptor_hooks(self.heap.extras_arena()))
         {
             return hooks;
         }
@@ -175,7 +175,7 @@ impl Vm {
     fn adopt_prototype(&mut self, proto: Value) {
         if !self
             .object_data(proto)
-            .is_some_and(Object::was_used_as_prototype)
+            .is_some_and(|object| object.was_used_as_prototype(self.heap.extras_arena()))
         {
             self.purge_undefined_named_properties(proto);
             self.mark_prototype_shape_atoms(proto);

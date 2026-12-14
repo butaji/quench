@@ -66,7 +66,7 @@ miss_projection! { @raw
 }
 
 /// The activation completed with the value its returning record made (`returning_operator_row` and its miss).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) -> Resumed {
     by_leaf!(
         LEAF,
@@ -324,27 +324,18 @@ script_handler! {
 /// about 14 KB each that a line shift in a widely inlined helper re-codegened. `ANY` for an operator no Number
 /// operation denotes.
 pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
-    use quench_runtime::staged::numeric::kind;
+    use quench_runtime::staged::numeric::{ArithmeticMode, kind};
     use quench_runtime::vm::operations::{
-        BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
         BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR,
         binary_operator as code,
     };
-    macro_rules! arithmetic {
-        ($($operation:ident => $operator:ident, $a:ident, $c:tt, $d:ident, $e:ident, $f:ident;)+) => { false $(|| operator == code::$operator)+ };
-    }
     macro_rules! bitwise {
         ($($operation:ident => $operator:ident, $a:ident, $b:literal;)+) => { false $(|| operator == code::$operator)+ };
     }
     macro_rules! relation {
         ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $a:ident;)+) => { false $($(|| operator == code::$operator)+)+ };
     }
-    if quench_runtime::number_arithmetic_rows!(arithmetic)
-        || matches!(
-            operator,
-            BINARY_OP_EXACT_ADD | BINARY_OP_EXACT_SUB | BINARY_OP_EXACT_MUL | BINARY_OP_FLOAT_DIV
-        )
-    {
+    if ArithmeticMode::from_operator(operator).is_some() {
         kind::ARITHMETIC
     } else if operator == code::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
         kind::REMAINDER
@@ -362,7 +353,7 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
     }
 }
 /// The Number step of a row whose binary operator `OPERATOR` is static: only the arm `binary_number_kind` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_binary_number<
     const OPERATOR: u8,
     S: quench_runtime::staged::NumericStage,

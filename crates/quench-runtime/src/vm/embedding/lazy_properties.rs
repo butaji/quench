@@ -14,7 +14,7 @@ impl Vm {
         let key = self.embedding_value(key)?;
         let listener = self.embedding_value(listener)?;
         // Lazy data properties have string keys.
-        let Some(name) = self.heap.string(key).cloned() else {
+        let Some(name) = self.heap.string(key) else {
             return Ok(None);
         };
         let key = PropertyKey::string(self.intern_js_atom(&name));

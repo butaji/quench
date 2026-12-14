@@ -269,7 +269,7 @@ pub(crate) fn step_char_code_at_of<S: super::super::Stage<Word = u64, Cond = boo
     index: u64,
     miss: S::Miss,
 ) -> Option<u64> {
-    let string = super::super::string_length::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
     let within = stage.ult(index, string.length);
     stage.guard(within, miss)?;
     let wide = string.wide != 0;
@@ -284,7 +284,7 @@ pub(crate) fn step_parse_int_of<S: super::super::Stage<Word = u64, Cond = bool>>
     (strings, base): (StringBases<u64>, u64),
     miss: S::Miss,
 ) -> Option<i32> {
-    let string = super::super::string_length::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
     let wide = string.wide != 0;
     let (parsed, value) =
         super::super::parse_int::decimal_int32_row(stage, wide, string.units, string.length);

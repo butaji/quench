@@ -91,9 +91,13 @@ impl<'a, 'live> FunctionFacts<'a, 'live> {
 impl Specialized {
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub(super) fn speculative_registers(&self) -> Box<[u16]> {
+        // Only a native loop exit can hand back unchecked register writes.
+        if self.loops.is_empty() {
+            return Box::new([]);
+        }
         self.int_kinds
             .as_ref()
-            .map(|kinds| kinds.speculative().collect())
+            .map(int_kinds::IntKinds::speculative)
             .unwrap_or_default()
     }
 }

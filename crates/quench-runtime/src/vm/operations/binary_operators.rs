@@ -3,6 +3,8 @@
 use super::*;
 
 impl Vm {
+    /// Inline numbers need no allocation or guest call. A successful probe lets a
+    /// running activation keep its window and heap bases unchanged.
     /// An arithmetic, bitwise or shift operator applied to two numbers: the integer fast path
     /// when both are integers, otherwise the IEEE 754 result. Any other operand pair, and
     /// every other operator, is left to `binary`. The four arithmetic operators match the
@@ -10,7 +12,7 @@ impl Vm {
     /// The operands are classified only for an operator that takes Numbers; a caller that has
     /// classified its operands already calls `number_binary_classified` instead.
     #[inline(always)]
-    pub fn number_binary(&mut self, op: u32, left: Value, right: Value) -> Option<Value> {
+    pub fn number_binary(&self, op: u32, left: Value, right: Value) -> Option<Value> {
         if op >= BINARY_OP_EXACT_ADD {
             return self.extended_number_binary(op, left, right);
         }
@@ -24,7 +26,7 @@ impl Vm {
     /// right)`, which the caller made once and reuses here rather than classifying them again.
     /// Its result is `number_binary`'s for the same operands.
     #[inline(always)]
-    pub fn number_binary_classified(&mut self, op: u32, pair: NumericPair) -> Option<Value> {
+    pub fn number_binary_classified(&self, op: u32, pair: NumericPair) -> Option<Value> {
         if op >= BINARY_OP_EXACT_ADD {
             return self.extended_number_binary_classified(op, pair);
         }
@@ -36,7 +38,7 @@ impl Vm {
 
     /// `number_binary_classified` for the operators past the four arithmetic ones.
     #[inline(always)]
-    pub(super) fn tabled_number_binary(&mut self, op: u32, pair: NumericPair) -> Option<Value> {
+    pub(super) fn tabled_number_binary(&self, op: u32, pair: NumericPair) -> Option<Value> {
         if !is_numeric_binary_operator(op) {
             return None;
         }

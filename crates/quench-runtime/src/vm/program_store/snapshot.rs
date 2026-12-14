@@ -16,7 +16,11 @@ const FUNCTION_CONSTRUCTOR_ORIGIN_TAG: u8 = 3;
 snapshot_enum!(program_scope: ProgramScope { Own, Global, GlobalVariables, Caller, Enclosed });
 
 impl ProgramStore {
-    pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut Writer,
+        elements: &crate::heap::ElementArena,
+    ) -> SnapshotResult<()> {
         let Self {
             programs,
             global_eval_programs,
@@ -36,7 +40,7 @@ impl ProgramStore {
             match entry {
                 Some(entry) if index != ProgramId::MAIN.index() => {
                     writer.bool(true);
-                    entry.write_snapshot(writer)?;
+                    entry.write_snapshot(writer, elements)?;
                 }
                 _ => writer.bool(false),
             }
@@ -57,12 +61,13 @@ impl ProgramStore {
         reader: &mut Reader<'_>,
         bytes: &crate::KeptBytes,
         atoms: &Rc<crate::bytecode::AtomSequence>,
+        arena: &mut crate::heap::ElementArena,
     ) -> SnapshotResult<Self> {
         let count = reader.len()?;
         let mut programs = Vec::with_capacity(count);
         for _ in 0..count {
             programs.push(if reader.bool()? {
-                Some(Box::new(ProgramEntry::read_snapshot(reader, bytes, atoms)?))
+                Some(Box::new(ProgramEntry::read_snapshot(reader, bytes, atoms, arena)?))
             } else {
                 None
             });
@@ -92,19 +97,23 @@ impl ProgramStore {
 }
 
 impl ProgramEntry {
-    fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
+    fn write_snapshot(
+        &self,
+        writer: &mut Writer,
+        elements: &crate::heap::ElementArena,
+    ) -> SnapshotResult<()> {
         if self.wasm_signatures.is_some()
             || self.residual.kind == crate::bytecode::ProgramKind::Wasm
         {
             return Err(SnapshotError::unsupported("WebAssembly"));
         }
-        self.write_code(writer);
+        self.write_code(writer, elements);
         self.write_bindings(writer)
     }
 
     /// The residual's source and encoding with the sizes a restored entry needs, then the
     /// constant tables.
-    fn write_code(&self, writer: &mut Writer) {
+    fn write_code(&self, writer: &mut Writer, elements: &crate::heap::ElementArena) {
         let residual = &self.residual;
         writer.bool(residual.source.is_some());
         if let Some(source) = &residual.source {
@@ -171,11 +180,12 @@ impl ProgramEntry {
         reader: &mut Reader<'_>,
         bytes: &crate::KeptBytes,
         atoms: &Rc<crate::bytecode::AtomSequence>,
+        arena: &mut crate::heap::ElementArena,
     ) -> SnapshotResult<Self> {
         let (residual, regexp_literal_sites, functions) =
             read_residual_snapshot(reader, bytes, atoms)?;
         let constants = reader.values()?;
-        let (const_arrays, function_sources) = read_code_tables(reader, functions)?;
+        let (const_arrays, function_sources) = read_code_tables(reader, arena, functions)?;
         let module_environment = Snap::unsnap(reader)?;
         let import_meta = Snap::unsnap(reader)?;
         let module_imports = read_module_imports(reader)?;
@@ -397,6 +407,7 @@ fn read_residual_snapshot(
 /// write. A source's function must be one of the `functions` the entry has.
 fn read_code_tables(
     reader: &mut Reader<'_>,
+    _arena: &mut crate::heap::ElementArena,
     functions: usize,
 ) -> SnapshotResult<(Vec<((u32, u32), Value)>, Vec<Option<Value>>)> {
     let const_arrays = read_list(reader, |reader| {

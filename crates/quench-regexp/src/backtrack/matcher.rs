@@ -7,6 +7,11 @@
 //! computed from them) is a stage value.
 use super::insts::{Assertion, FOLDED_WORD_UNITS, LINE_TERMINATORS, WORD_UNITS};
 
+// The lookaround decisions, over the stack operations of `LookStage` and `NativeLook`.
+#[path = "matcher/look.rs"]
+mod look;
+pub use look::{begin_look, body_matched, end_look, missed_look, LookStage, NativeLook};
+
 /// The dynamic accesses the operations make.
 pub trait MatchStage: crate::projection::Sealed {
     /// A position in the subject; `0..=length`.
@@ -42,6 +47,36 @@ pub trait MatchStage: crate::projection::Sealed {
         delta: isize,
         more: impl FnMut(&mut Self, Self::Pos) -> Self::Flag,
     ) -> Self::Pos;
+    /// The run of units from `from`, moved on by `delta` (forward when positive, backward
+    /// otherwise), that pass `test`, up to `bound`: the position where the first unit fails, or
+    /// `bound`. A stage whose subject is bytes may scan the run as one.
+    #[inline(always)]
+    fn scan_units(
+        &mut self,
+        test: Self::Test,
+        from: Self::Pos,
+        delta: isize,
+        bound: Self::Pos,
+    ) -> Self::Pos {
+        if delta > 0 {
+            self.scan_while(from, delta, |stage, index| {
+                let inside = stage.before(index, bound);
+                stage.guarded(inside, |stage| {
+                    let unit = stage.unit_at(index);
+                    stage.passes(unit, test)
+                })
+            })
+        } else {
+            self.scan_while(from, delta, |stage, index| {
+                let inside = stage.before(bound, index);
+                stage.guarded(inside, |stage| {
+                    let before = stage.offset(index, -1);
+                    let unit = stage.unit_at(before);
+                    stage.passes(unit, test)
+                })
+            })
+        }
+    }
     /// A loop of the stage's own over pairs of positions, both moved on one unit at a time from
     /// `pairs` while the first is before `end`: whether `step` holds at every pair.
     fn all_pairs(
@@ -212,27 +247,14 @@ pub fn same_units<S: MatchStage>(
 /// The first position in `from..to` whose unit fails `test`, or `to`: a forward repeat's run.
 #[inline(always)]
 pub fn taken_end<S: MatchStage>(stage: &mut S, test: S::Test, from: S::Pos, to: S::Pos) -> S::Pos {
-    stage.scan_while(from, 1, |stage, index| {
-        let inside = stage.before(index, to);
-        stage.guarded(inside, |stage| {
-            let unit = stage.unit_at(index);
-            stage.passes(unit, test)
-        })
-    })
+    stage.scan_units(test, from, 1, to)
 }
 
 /// The start of the run of units that pass `test` back from `from`, down to at most `to`: a
 /// backward repeat's run.
 #[inline(always)]
 pub fn run_start<S: MatchStage>(stage: &mut S, test: S::Test, from: S::Pos, to: S::Pos) -> S::Pos {
-    stage.scan_while(from, -1, |stage, index| {
-        let inside = stage.before(to, index);
-        stage.guarded(inside, |stage| {
-            let before = stage.offset(index, -1);
-            let unit = stage.unit_at(before);
-            stage.passes(unit, test)
-        })
-    })
+    stage.scan_units(test, from, -1, to)
 }
 
 /// The last unit in `floor..end` that passes `test`, where `end` is above `floor`: its
