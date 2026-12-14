@@ -32,6 +32,8 @@ pub(crate) enum TableKind {
     RecordSpace,
     /// The typed-array view directory (`TypedViewTable`).
     TypedViewDirectory,
+    /// A side arena of records' out-of-line parts (`side_arena::SideArena`).
+    SideArena,
 }
 
 impl TableKind {
@@ -40,6 +42,7 @@ impl TableKind {
         match self {
             Self::RecordSpace => RECORD_SPACE_CAP_BYTES,
             Self::TypedViewDirectory => TYPED_VIEW_DIRECTORY_CAP_BYTES,
+            Self::SideArena => RECORD_SPACE_CAP_BYTES,
         }
     }
 }
