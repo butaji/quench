@@ -5,13 +5,16 @@ use crate::staged::abstract_frame::Effect;
 use crate::staged::abstract_host::HostObject;
 use crate::staged::abstract_word::AbstractWord;
 use crate::staged::host_rows::HostRow;
+use crate::staged::program_set::ProgramSet;
 
 impl AbstractFrame {
+    /// A host call of `callee` made by the body of global function `source`, whose file numbers its rows.
     #[cold]
     pub(in crate::staged) fn host_call(
         &mut self,
         stage: &mut Abstract,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
+        source: u32,
         callee: Slot,
         site: &Invocation,
         args: &[Slot],
@@ -19,6 +22,7 @@ impl AbstractFrame {
         let HostObject::Operation(_, row) = stage.host_value(callee)? else {
             return None;
         };
+        let (program, _) = set.function(source);
         match row {
             HostRow::Extremum(order) => extremum(order, program, site, args),
             HostRow::SetDescriptor { index } => {
@@ -31,7 +35,7 @@ impl AbstractFrame {
             HostRow::ReturnMulti | HostRow::ReturnTrailing => {
                 return_window(stage, program, site, args, (callee, row))
             }
-            HostRow::LiteralChunk => self.chunk(stage, program, args),
+            HostRow::LiteralChunk => self.chunk(stage, set, source, args),
             HostRow::ReturnMultiIfFirstHolds => returned_argument(program, site, args),
             HostRow::ParseNumber(parser) => {
                 stage.parsed_number((callee, parser), site, args, program)
@@ -113,7 +117,8 @@ impl AbstractFrame {
     fn chunk(
         &self,
         stage: &mut Abstract,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
+        source: u32,
         args: &[Slot],
     ) -> Option<(Effect, Slot)> {
         let [arg] = args else { return None };
@@ -123,8 +128,7 @@ impl AbstractFrame {
         let &[index] = stage.string_indices(&arg.value)? else {
             return None;
         };
-        let text = stage.objects.text_of(index)?;
-        let function = crate::staged::host_rows::literal_chunk(program, text)?;
+        let function = crate::staged::host_rows::literal_chunk(set, set.file(source), index)?;
         let position = Position::Chunk(self.at.0, self.at.1, function);
         let site = stage.site_at(position, Allocation::Closure { function });
         stage.closure_created(function, &self.stored);

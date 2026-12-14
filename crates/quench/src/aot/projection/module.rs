@@ -20,7 +20,7 @@ use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program::{solve_modules, solve_set};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::lifetime::{self, AllocationPlan};
-use quench_runtime::staged::program_set::ProgramSet;
+use quench_runtime::staged::program_set::{ProgramSet, TextId};
 use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
 
@@ -198,9 +198,9 @@ impl Unit<'_> {
 
     /// The data index of the string value of global text `text`, declared at its first read; `None` where the text is
     /// no string.
-    pub(super) fn string_data(&self, text: u32) -> Option<u32> {
+    pub(super) fn string_data(&self, text: TextId) -> Option<u32> {
         let contents = self.set.text_of(text)?;
-        Some(self.image.data.borrow_mut().string(text, contents))
+        Some(self.image.data.borrow_mut().string(text.index(), contents))
     }
 }
 

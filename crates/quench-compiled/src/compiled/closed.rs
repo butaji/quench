@@ -76,8 +76,13 @@ pub trait Homes {
         None
     }
 
-    /// Resolve an interned literal to its data address when materializing a word.
-    fn string_address(&self, _builder: &mut Builder<'_>, _index: u32) -> Option<ir::Value> {
+    /// Resolve a string constant's text id to its data address when materializing a word. The caller's
+    /// set names the text, so the id is never an index into one file's pool.
+    fn string_address(
+        &self,
+        _builder: &mut Builder<'_>,
+        _text: quench_runtime::staged::program_set::TextId,
+    ) -> Option<ir::Value> {
         None
     }
 

@@ -9,6 +9,8 @@ pub use grammar::Grammar;
 use super::Stage;
 use super::value::is_direct_string;
 use crate::Value;
+#[cfg(not(stencil_build))]
+use super::program_set::{ProgramSet, TextId};
 
 /// Preserve the integer subtype until the consumer chooses its representation.
 #[derive(Clone, Copy, Debug)]
@@ -202,14 +204,16 @@ pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> 
 
 #[cfg(not(stencil_build))]
 #[cold]
-/// The function `program` compiled for the chunk of literal text `text`: the
-/// closure runtime `load(text)` answers, its `_ENV` the realm's global table.
-pub fn literal_chunk(program: &crate::ResidualProgram, text: &str) -> Option<u32> {
+/// The global function of file `file` compiled for the chunk of literal text `text` (a text id of
+/// `set`): the closure runtime `load(text)` answers, its `_ENV` the realm's global table.
+pub fn literal_chunk(set: &ProgramSet<'_>, file: usize, text: TextId) -> Option<u32> {
+    let text = set.text_of(text)?;
+    let program = set.program(file);
     (0..program.function_count())
         .find(|&index| {
             let function = program.function(index);
             function.parent.is_none()
                 && function.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(text)
         })
-        .map(|index| index as u32)
+        .map(|index| set.global(file, index as u32))
 }

@@ -266,12 +266,11 @@ impl Registers<'_> {
         index: usize,
     ) -> Option<(ir::Value, Rep)> {
         let set = self.module.set;
-        let (program, _) = set.function(self.source);
-        let constant = quench_runtime::staged::Constant::from_pool(program, index)?;
-        if constant.string_index.is_some() {
-            let text = set.text(set.file(self.source), index)?;
+        if let Some(text) = set.text(set.file(self.source), index) {
             return Some((self.string_address(builder, text)?, Rep::Word));
         }
+        let (program, _) = set.function(self.source);
+        let constant = quench_runtime::staged::Constant::from_pool(program, index)?;
         quench_layers::engine::closed::immediate(builder, constant.immediate()?)
     }
 }
@@ -281,8 +280,12 @@ impl Homes for Registers<'_> {
         Some(self.before)
     }
 
-    fn string_address(&self, builder: &mut Builder<'_>, index: u32) -> Option<ir::Value> {
-        Some(super::module::data_address(builder, self.module.string_data(index)?))
+    fn string_address(
+        &self,
+        builder: &mut Builder<'_>,
+        text: quench_runtime::staged::program_set::TextId,
+    ) -> Option<ir::Value> {
+        Some(super::module::data_address(builder, self.module.string_data(text)?))
     }
 
     fn text_contents_equal(&self, builder: &mut Builder<'_>, words: [ir::Value; 2]) -> Option<ir::Value> {

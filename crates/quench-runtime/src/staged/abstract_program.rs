@@ -14,7 +14,7 @@ use super::abstract_bindings::Stored;
 use super::abstract_flow::{Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
-use super::program_set::ProgramSet;
+use super::program_set::{ProgramSet, TextId};
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
 use std::collections::HashMap;
@@ -53,7 +53,7 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Argument {
     position: usize,
-    literal: u32,
+    literal: TextId,
 }
 
 impl Argument {

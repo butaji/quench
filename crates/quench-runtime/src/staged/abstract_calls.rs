@@ -40,7 +40,7 @@ pub(super) fn realize(
     (caller, frame): (u32, &mut AbstractFrame),
     (site, array): (Invocation, Option<Register>),
 ) -> Effect {
-    let (program, _) = set.function(calls.source(caller));
+    let source = calls.source(caller);
     let mut call = Call::at(stage, (caller, frame), &site);
     let passed = match array {
         Some(register) => stage.listed(frame.slot(register)),
@@ -49,7 +49,7 @@ pub(super) fn realize(
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
-        frame.host_call(stage, program, call.callee, &site, &passed.listed)
+        frame.host_call(stage, set, source, call.callee, &site, &passed.listed)
             .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
     }).flatten();
     let (effect, result) = parsed.unwrap_or_else(|| {

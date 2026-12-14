@@ -1,5 +1,6 @@
 //! Effects proved by running one staged row.
 use super::{Operand, Register, Slot};
+use crate::staged::program_set::TextId;
 
 /// The operation a row delegated to the abstract frame. Calls are realized by the
 /// flow driver. Named accesses carry the actual receiver, including local bases.
@@ -35,8 +36,8 @@ pub enum Effect {
     Pack(Option<crate::staged::Arguments>),
     /// The branch direction, after applying the instruction's polarity.
     Branch(bool),
-    /// The ordinary literal pool holds this immutable read.
-    Literal(u32),
+    /// The ordinary literal pool holds this immutable read: the text of the string constant.
+    Literal(TextId),
     Input(crate::staged::abstract_host::Input),
     /// Conversion and formatting of primitives, without user callbacks.
     TextNumber(Operand),
@@ -98,7 +99,7 @@ pub enum Access {
 #[derive(Clone, Copy, Debug)]
 pub struct LiteralChoice {
     pub source: Register,
-    pub literal: u32,
+    pub literal: TextId,
     pub results: [crate::Value; 2],
     pub held: crate::staged::closed_numbers::NumberHeld,
 }

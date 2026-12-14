@@ -1,7 +1,7 @@
 //! The abstract object store. Reads, escape and representation proofs
 //! follow the same cells. A growing cell wakes the site's readers.
 use super::*;
-use crate::staged::program_set::ProgramSet;
+use crate::staged::program_set::{ProgramSet, TextId};
 
 impl Objects {
     /// Unknown-key reads and escape follow just this record's outgoing edges.
@@ -56,13 +56,13 @@ impl Objects {
     }
 
     /// The text of global text id `text`, where the id names a string.
-    pub fn text_of(&self, text: u32) -> Option<&str> {
-        self.texts.get(text as usize)?.as_deref()
+    pub fn text_of(&self, text: TextId) -> Option<&str> {
+        self.texts.get(text.index() as usize)?.as_deref()
     }
 
     /// The atom of the property a string key of global text id `text` names, where the key names one.
-    pub fn string_key(&self, text: u32) -> Option<u32> {
-        self.string_keys.get(text as usize).copied().flatten()
+    pub fn string_key(&self, text: TextId) -> Option<u32> {
+        self.string_keys.get(text.index() as usize).copied().flatten()
     }
 }
 
