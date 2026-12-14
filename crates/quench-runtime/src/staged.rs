@@ -232,6 +232,8 @@ pub mod array_search;
 /// BigInt small-magnitude arithmetic and comparison: one body.
 pub(crate) mod bigint_small;
 pub mod call;
+/// The interpreter's chain helpers as staged rows: requicken, sibling, and the predicates inventory.
+pub mod helpers;
 pub mod call_activation;
 pub mod body_entry;
 pub mod call_body;
