@@ -184,8 +184,7 @@ macro_rules! returning_operator_row_of {
 }
 
 /// The arithmetic operators the lane decides per operator (`returning_operator_miss`):
-/// `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with `all`, the array of every operator's
-/// `$pick!`.
+/// `$pick!(OPERATOR)` for the selected arithmetic operator, otherwise `None`.
 macro_rules! arithmetic_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::{
@@ -201,9 +200,6 @@ macro_rules! arithmetic_operators {
             BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR,
             BINARY_OP_INT64_XOR)
     }};
-    (all $pick:ident) => {
-        arithmetic_operators!(@with arithmetic_all ($pick))
-    };
     ($operator:expr, $pick:ident) => {
         arithmetic_operators!(@with arithmetic_match ($operator, $pick))
     };
@@ -211,7 +207,7 @@ macro_rules! arithmetic_operators {
 
 /// The relational operators a returning constant-right `Binary` decides per operator
 /// (`returning_operator_row`, its Number relation): `$pick!(OPERATOR)` of `$operator`'s, else
-/// `None`; or with `all`, the array of every operator's `$pick!`. Their miss is
+/// `None`. Their miss is
 /// `returning_relation_miss` (`returning_operator_miss_of`).
 macro_rules! relation_operators {
     (@with $form:ident ($($args:tt)*)) => {{
@@ -227,9 +223,6 @@ macro_rules! relation_operators {
         $form!($($args)*; EQUALITY, INEQUALITY, STRICT_EQUALITY, STRICT_INEQUALITY, LESS_THAN, LESS_EQUAL, GREATER_THAN,
             GREATER_EQUAL)
     }};
-    (all $pick:ident) => {
-        relation_operators!(@with arithmetic_all ($pick))
-    };
     ($operator:expr, $pick:ident) => {
         relation_operators!(@with arithmetic_match ($operator, $pick))
     };
@@ -241,12 +234,6 @@ macro_rules! arithmetic_match {
             $($op => Some($pick!($op)),)*
             _ => None,
         }
-    };
-}
-
-macro_rules! arithmetic_all {
-    ($pick:ident; $($op:ident),*) => {
-        [$($pick!($op)),*]
     };
 }
 
