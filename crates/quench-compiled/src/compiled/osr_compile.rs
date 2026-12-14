@@ -104,7 +104,7 @@ impl OsrFacts {
     fn observed(observation: &Observation) -> Self {
         let loads = || observation.native_field_loads.iter().flatten();
         let mut shape_dependencies: Vec<_> = loads()
-            .flat_map(|field| std::iter::once(field.shape).chain(field.holder))
+            .flat_map(|field| field.shape().into_iter().chain(field.holder))
             .collect();
         shape_dependencies.sort_unstable();
         shape_dependencies.dedup();

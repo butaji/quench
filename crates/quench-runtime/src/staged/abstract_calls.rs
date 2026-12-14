@@ -297,7 +297,11 @@ fn native_effect(
     if all(Native::answers_time_value) && stage.time_value(receiver) {
         return Some(number);
     }
-    all(Native::takes_element).then(|| stage.element_of(receiver))
+    // A native that takes an element out (`pop`, `shift`) shrinks its receiver.
+    all(Native::takes_element).then(|| {
+        stage.holed(receiver);
+        stage.element_of(receiver)
+    })
 }
 
 /// A call the solve cannot resolve: its callee, receiver and arguments are handed to code it does

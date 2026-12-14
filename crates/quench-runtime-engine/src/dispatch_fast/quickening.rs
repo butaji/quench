@@ -1,14 +1,14 @@
 //! Quickening: the interpreter's online projection (`Concrete`) of a site's `Specialization`. A site's edge
-//! observes a fact (`observe_at`, the shared `quench_rows::specialization::observe` over the VM's one registry);
+//! observes a fact (`Specializations::observe`, the shared `quench_rows::specialization::observe` over the VM's one
+//! registry);
 //! the form it quickens to is the memo's entry for `guard(fact, leaf)` (`Specializations::install`), which
 //! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened`).
 //! Every quickened-form choice (operator forms, field-site forms) goes through `SiteEdge::quicken`.
 
 use quench_rows::lifecycle::specialize;
 use quench_rows::projection::Facts;
-use quench_rows::region::Instr;
-use quench_rows::specialization::{Observed, SiteFact, Specialization, observe};
-use quench_rows::{Combinator, Dep, Dependencies, Edge, FunctionId, Global, Program, Projection, Region, RowRef, Tier};
+use quench_rows::specialization::{Observed, SiteFact, Specialization};
+use quench_rows::{Combinator, Dep, Global, Program, Projection, Region, RowRef, Tier};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
 use quench_runtime::vm::specializations::Specializations;
 use std::cell::RefCell;
@@ -36,18 +36,6 @@ quench_runtime::projection!(Quickening => Concrete);
 /// No listed form is that combinator, or its fact is not the one the edge proved.
 pub(super) struct NoForm;
 
-/// The specialization of the site at `pc` of `function` to `fact`, where what it saw (`seen`) has it, resting on
-/// `dependency`, stamped from `registry`.
-pub(crate) fn observe_at(
-    registry: &Dependencies,
-    (function, pc): (u32, usize),
-    dependency: Dep,
-    (fact, seen): (SiteFact, Observed),
-) -> Option<Specialization> {
-    let site = Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? };
-    Edge::scope(|edge| observe(edge, registry, site, dependency, fact, &seen))
-}
-
 /// The edge where a function's sites are observed and quickened: the VM's specializations stamp what they prove and
 /// install the rows they quicken to, each borrowed for one observation or install.
 #[derive(Clone, Copy)]
@@ -63,7 +51,8 @@ impl<'s> SiteEdge<'s> {
 
     /// The specialization of the site at `pc` to `fact`, where what it saw (`seen`) has it, resting on `dependency`.
     pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
-        observe_at(self.specializations.borrow().registry(), (self.function, pc), dependency, (fact, seen))
+        let site = quench_runtime::vm::specializations::instr_site(self.function, pc)?;
+        self.specializations.borrow().observe(site, dependency, (fact, seen))
     }
 
     /// The form of `forms` that `specialization` quickens opcode `op` to: the memo's entry for

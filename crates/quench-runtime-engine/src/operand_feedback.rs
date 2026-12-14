@@ -12,11 +12,11 @@
 //! records it in every mode, JIT tiers or not. Readers combine it with what they sampled
 //! (`Vm::region_operand_specializations`).
 
+use super::quickening::OPERAND_FEEDBACK;
 use super::*;
-use super::quickening::{OPERAND_FEEDBACK, observe_at};
-use quench_rows::Dependencies;
 use oxc_ast::ast::BinaryOperator;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
+use quench_runtime::vm::specializations::Specializations;
 
 #[path = "operand_feedback/kinds.rs"]
 mod kinds;
@@ -136,7 +136,11 @@ pub(crate) unsafe fn note_unless_int32(
 pub(crate) unsafe fn form_noted(cx: *mut LaneContext, ip: Ip, any: bool) -> bool {
     // SAFETY: the caller's contract.
     let kinds = unsafe { feedback_cell(cx, ip) }.get();
-    if any { kinds.settled() } else { kinds.class() == OperandClass::Number }
+    if any {
+        kinds.settled()
+    } else {
+        kinds.class() == OperandClass::Number
+    }
 }
 
 /// Whether the record's byte already holds the kinds of two operands their words decide
@@ -209,26 +213,29 @@ impl Vm {
     ) -> Vec<Specialization> {
         let region = self.specialized_region(program, function);
         let specializations = self.specializations().borrow();
-        pcs.map(|pc| operand_specialization(specializations.registry(), function, region, pc)).collect()
+        pcs.map(|pc| operand_specialization(&specializations, function, region, pc))
+            .collect()
     }
 }
 
 /// The specialization of the site at `pc` to the kinds its feedback byte holds, resting on the feedback
 /// (`OPERAND_FEEDBACK`): the fact names what the byte holds, and the byte's own bits are what the edge saw.
 fn operand_specialization(
-    registry: &Dependencies,
+    specializations: &Specializations,
     function: u32,
     region: Option<&SpecializedRegion>,
     pc: usize,
 ) -> Specialization {
     let kinds = u16::from(region_kinds(region, pc).0);
-    observe_at(
-        registry,
-        (function, pc),
-        OPERAND_FEEDBACK,
-        (SiteFact::Operands(kinds), Observed::Operands(kinds)),
-    )
-    .expect("a region's pc and operand kinds fit a site fact")
+    let site = quench_runtime::vm::specializations::instr_site(function, pc)
+        .expect("a region's pc fits a site");
+    specializations
+        .observe(
+            site,
+            OPERAND_FEEDBACK,
+            (SiteFact::Operands(kinds), Observed::Operands(kinds)),
+        )
+        .expect("a region's pc and operand kinds fit a site fact")
 }
 
 fn region_kinds(region: Option<&SpecializedRegion>, pc: usize) -> OperandKinds {
