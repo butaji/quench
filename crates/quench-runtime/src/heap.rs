@@ -203,6 +203,9 @@ mod image_pages;
 pub(crate) use image_pages::ImagePages;
 // The arenas' users (object extras, element backings, strings, collections) join in later changes.
 #[allow(dead_code)]
+mod extras_arena;
+use extras_arena::ExtrasArena;
+#[allow(dead_code)]
 mod side_arena;
 pub(crate) use side_arena::{ArenaImage, ArenaKind};
 mod native_layout;

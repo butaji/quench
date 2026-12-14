@@ -101,7 +101,7 @@ pub(crate) use iterator_cells::IteratorZipMode;
 pub(crate) use object_extras::DescriptorHooks;
 use object_extras::ObjectExtras;
 use object_extras::PrototypeLookupState;
-use object_extras::RareExtras;
+pub(crate) use object_extras::RareExtras;
 pub(crate) use object_extras::StructuredSerialization;
 use object_proto::ARRAY_PROTO_WINDOW;
 use object_proto::COLLECTION_PROTO_WINDOW;

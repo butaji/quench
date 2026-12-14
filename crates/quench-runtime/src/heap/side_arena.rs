@@ -202,10 +202,11 @@ impl Heap {
     /// Every side arena of the heap, with its kind, for the snapshot writer. Each arena that
     /// joins adds its entry to this list and to `side_arenas_mut`.
     pub(crate) fn side_arenas(&self) -> impl Iterator<Item = (ArenaKind, &dyn ArenaImage)> {
-        let arenas: [(ArenaKind, &dyn ArenaImage); 3] = [
+        let arenas: [(ArenaKind, &dyn ArenaImage); 4] = [
             (ArenaKind::Strings, &self.string_arenas.latin1),
             (ArenaKind::WideStrings, &self.string_arenas.wide),
             (ArenaKind::Elements, &self.element_arena.words),
+            (ArenaKind::Extras, &self.extras_arena.records),
         ];
         arenas.into_iter()
     }
@@ -214,10 +215,11 @@ impl Heap {
     pub(crate) fn side_arenas_mut(
         &mut self,
     ) -> impl Iterator<Item = (ArenaKind, &mut dyn ArenaImage)> {
-        let arenas: [(ArenaKind, &mut dyn ArenaImage); 3] = [
+        let arenas: [(ArenaKind, &mut dyn ArenaImage); 4] = [
             (ArenaKind::Strings, &mut self.string_arenas.latin1),
             (ArenaKind::WideStrings, &mut self.string_arenas.wide),
             (ArenaKind::Elements, &mut self.element_arena.words),
+            (ArenaKind::Extras, &mut self.extras_arena.records),
         ];
         arenas.into_iter()
     }

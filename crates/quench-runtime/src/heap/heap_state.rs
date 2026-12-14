@@ -8,6 +8,8 @@ use super::element_arena::ElementArena;
 pub struct Heap {
     pub(super) slots: SlotArena,
     pub(super) object_records: ObjectRecordSpace,
+    /// Object extras records and their rare extras.
+    pub(super) extras_arena: ExtrasArena,
     pub(super) array_records: ArrayRecordSpace,
     pub(super) function_records: FunctionRecordSpace,
     pub(super) promise_records: PromiseRecordSpace,
