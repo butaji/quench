@@ -185,7 +185,7 @@ pub(crate) fn host_identity() -> HostRecord {
         process_metrics_backend: if cfg!(target_os = "macos") {
             "macOS /usr/bin/time -l".into()
         } else if cfg!(target_os = "linux") {
-            "Linux wait4 rusage".into()
+            "Linux wait4 rusage (pidfd with polling fallback)".into()
         } else {
             "Unix wait4 rusage".into()
         },

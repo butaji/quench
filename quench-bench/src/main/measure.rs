@@ -184,7 +184,6 @@ pub(crate) struct ProcessUsage {
     pub(crate) involuntary_context_switches: u64,
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
 /// Reaps the child if it has exited, without blocking; interrupted calls retry.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn poll_reaped(pid: libc::pid_t) -> std::io::Result<Option<(i32, libc::rusage)>> {
@@ -206,6 +205,31 @@ fn poll_reaped(pid: libc::pid_t) -> std::io::Result<Option<(i32, libc::rusage)>>
     }
 }
 
+/// Wake on exit instead of rounding short runs up to the next polling interval.
+/// This does not reap the child. If pidfds are unavailable or poll is interrupted,
+/// the wait4 loop still owns the original deadline, status and resource counters.
+#[cfg(target_os = "linux")]
+fn await_exit(pid: libc::pid_t, timeout_ms: u64) {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    // SAFETY: pidfd_open takes a process ID and zero flags, with no pointers.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0u32) };
+    if fd < 0 {
+        return;
+    }
+    // SAFETY: a successful pidfd_open returns a new descriptor owned by this caller.
+    let child = unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) };
+    let mut event = libc::pollfd {
+        fd: child.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let timeout = libc::c_int::try_from(timeout_ms).unwrap_or(libc::c_int::MAX);
+    // SAFETY: one live pollfd, and its descriptor stays open throughout the wait.
+    unsafe { libc::poll(&mut event, 1, timeout) };
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn wait_child(
     child_id: u32,
     timeout_ms: u64,
@@ -219,6 +243,8 @@ pub(crate) fn wait_child(
         )
     })?;
     let started = Instant::now();
+    #[cfg(target_os = "linux")]
+    await_exit(pid, timeout_ms);
     let mut timed_out = false;
     let mut sent_term_at = None;
     loop {
