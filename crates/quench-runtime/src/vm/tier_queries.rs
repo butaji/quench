@@ -43,6 +43,12 @@ impl Vm {
     pub fn heap_reads(&self) -> HeapReads<'_> {
         HeapReads(&self.heap)
     }
+
+    /// The VM's specializations (`Specializations`): its sites' registry and its quickened rows, which an edge
+    /// borrows for one observation or install.
+    pub fn specializations(&self) -> &std::cell::RefCell<super::specializations::Specializations> {
+        &self.specializations
+    }
 }
 
 /// The heap writes a tier makes, each the heap's own tracked mutation.

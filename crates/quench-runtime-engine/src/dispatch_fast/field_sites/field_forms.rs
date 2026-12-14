@@ -69,7 +69,7 @@ pub(super) const fn plain_field_row(op: u16) -> LaneRow {
 /// The field form the storage form `site` of `op` quickens to where `at` saw it, resting on `dependency`
 /// (`quicken_site`): `guard(site, leaf(op))`.
 pub(super) fn project_site(
-    at: FieldSite<'_>,
+    at: FieldSite,
     op: u16,
     site: u8,
     dependency: Dep,
@@ -78,6 +78,6 @@ pub(super) fn project_site(
 }
 
 /// The field form of a site whose fact a picker proved listed (`project_site`).
-pub(super) fn field_form(at: FieldSite<'_>, op: u16, site: u8, dependency: Dep) -> LaneRow {
+pub(super) fn field_form(at: FieldSite, op: u16, site: u8, dependency: Dep) -> LaneRow {
     project_site(at, op, site, dependency).expect("a field form of FIELD_FORMS")
 }

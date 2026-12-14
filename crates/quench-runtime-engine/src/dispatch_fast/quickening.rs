@@ -1,14 +1,17 @@
 //! Quickening: the interpreter's online projection (`Concrete`) of a site's `Specialization`. A site's edge
-//! observes a fact (`SiteEdge::observe`, the shared `quench_rows::specialization::observe` over the heap's one
-//! registry); the form it quickens to is the row whose image is `guard(fact, leaf)` (`RowKind::quickened`).
-//! Every quickened-form choice (operator forms, field-site forms) goes through `quicken`; no picker names a row.
+//! observes a fact (`observe_at`, the shared `quench_rows::specialization::observe` over the VM's one registry);
+//! the form it quickens to is the memo's entry for `guard(fact, leaf)` (`Specializations::install`), which
+//! `specialize` builds from this projection: the row whose image is that combinator (`RowKind::quickened`).
+//! Every quickened-form choice (operator forms, field-site forms) goes through `SiteEdge::quicken`.
 
+use quench_rows::lifecycle::specialize;
 use quench_rows::projection::Facts;
 use quench_rows::region::Instr;
 use quench_rows::specialization::{Observed, SiteFact, Specialization, observe};
-use quench_rows::{Combinator, Dep, Edge, FunctionId, Program, Projection, Region, RowRef, Tier};
+use quench_rows::{Combinator, Dep, Dependencies, Edge, FunctionId, Program, Projection, Region, RowRef, Tier};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
-use quench_runtime::vm::tier_queries::HeapReads;
+use quench_runtime::vm::specializations::Specializations;
+use std::cell::RefCell;
 
 /// What a fact read from the program text rests on: it never changes.
 pub(super) const PROGRAM_TEXT: Dep = Dep::new(0);
@@ -33,31 +36,50 @@ quench_runtime::projection!(Quickening => Concrete);
 /// No listed form is that combinator, or its fact is not the one the edge proved.
 pub(super) struct NoForm;
 
-/// The edge where a function's sites are observed: the heap's registry stamps what they prove.
-#[derive(Clone, Copy)]
-pub(crate) struct SiteEdge<'heap> {
-    reads: HeapReads<'heap>,
-    function: FunctionId,
+/// The specialization of the site at `pc` of `function` to `fact`, where what it saw (`seen`) has it, resting on
+/// `dependency`, stamped from `registry`.
+pub(crate) fn observe_at(
+    registry: &Dependencies,
+    (function, pc): (u32, usize),
+    dependency: Dep,
+    (fact, seen): (SiteFact, Observed),
+) -> Option<Specialization> {
+    let site = Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? };
+    Edge::scope(|edge| observe(edge, registry, site, dependency, fact, &seen))
 }
 
-impl<'heap> SiteEdge<'heap> {
-    pub(crate) fn new(reads: HeapReads<'heap>, function: u32) -> Self {
-        Self { reads, function: FunctionId(function) }
+/// The edge where a function's sites are observed and quickened: the VM's specializations stamp what they prove and
+/// install the rows they quicken to, each borrowed for one observation or install.
+#[derive(Clone, Copy)]
+pub(super) struct SiteEdge<'s> {
+    specializations: &'s RefCell<Specializations>,
+    function: u32,
+}
+
+impl<'s> SiteEdge<'s> {
+    pub(super) fn new(specializations: &'s RefCell<Specializations>, function: u32) -> Self {
+        Self { specializations, function }
     }
 
     /// The specialization of the site at `pc` to `fact`, where what it saw (`seen`) has it, resting on `dependency`.
-    pub(crate) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
-        let site = Instr { function: self.function, pc: u32::try_from(pc).ok()? };
-        Edge::scope(|edge| observe(edge, self.reads.specializations(), site, dependency, fact, &seen))
+    pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
+        observe_at(self.specializations.borrow().registry(), (self.function, pc), dependency, (fact, seen))
     }
-}
 
-/// The facts a specialization proves: its own, by id.
-struct Proved<'s>(&'s Specialization);
-
-impl Facts for Proved<'_> {
-    fn holds(&self, fact: u32) -> bool {
-        self.0.proof().fact() == fact
+    /// The form of `forms` that `specialization` quickens opcode `op` to: the memo's entry for
+    /// `guard(fact, leaf(op, acc, operand))` at accumulator field `acc` and leaf operand byte `operand` (an operator,
+    /// or `NO_OPERATOR`).
+    pub(super) fn quicken(
+        self,
+        forms: &'static [LaneRow],
+        (op, acc, operand): (u16, u8, u8),
+        specialization: &Specialization,
+    ) -> Option<LaneRow> {
+        let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
+        let request = Combinator::guard(specialization.proof().fact(), Combinator::leaf(leaf));
+        self.specializations.borrow_mut().install(specialization, request.clone(), |snapshot| {
+            specialize(&request, snapshot, &mut Quickening { forms })
+        })
     }
 }
 
@@ -95,38 +117,24 @@ impl Projection for Quickening {
     }
 }
 
-/// The form of `forms` that `specialization` quickens opcode `op` to: `guard(fact, leaf(op, acc, operand))` at
-/// accumulator field `acc` and leaf operand byte `operand` (an operator, or `NO_OPERATOR`).
-pub(super) fn quicken(
-    forms: &'static [LaneRow],
-    (op, acc, operand): (u16, u8, u8),
-    specialization: &Specialization,
-) -> Option<LaneRow> {
-    let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
-    let request = Combinator::guard(specialization.proof().fact(), Combinator::leaf(leaf));
-    Quickening { forms }.project(&request, &Proved(specialization)).ok()
-}
-
 /// A field site's picker edge: the edge its record's function is observed at, and the record's pc.
 #[derive(Clone, Copy)]
-pub(super) struct FieldSite<'heap> {
-    edge: SiteEdge<'heap>,
+pub(super) struct FieldSite {
+    cx: *mut LaneContext,
     pc: usize,
 }
 
 /// The field site of the record at `ip` of the running lane's function (`cx`): its pc from the view's first record.
-pub(super) fn field_site_at<'heap>(cx: *mut LaneContext, ip: Ip) -> FieldSite<'heap> {
-    // SAFETY: the context's VM outlives the lane run, and `ip` is a record of the view `base` begins
-    // (the running lane's: a row reads `base` before any native run moves it).
-    let (reads, pc) = unsafe { ((*(*cx).vm).heap_reads(), ip.offset_from_unsigned((*cx).base)) };
-    let edge = SiteEdge::new(reads, super::running_function_in_lane(cx));
-    FieldSite { edge, pc }
+pub(super) fn field_site_at(cx: *mut LaneContext, ip: Ip) -> FieldSite {
+    // SAFETY: `ip` is a record of the view `base` begins (the running lane's: a row reads `base` before any native
+    // run moves it).
+    FieldSite { cx, pc: unsafe { ip.offset_from_unsigned((*cx).base) } }
 }
 
 /// The form of `forms` that field site `at` quickens opcode `op` to at storage form `site`: the fact `at` saw
 /// (`SiteFact::Form`) rests on `dependency`. `None` where the edge refuses it or no such form exists.
 pub(super) fn quicken_site(
-    at: FieldSite<'_>,
+    at: FieldSite,
     forms: &'static [LaneRow],
     op: u16,
     site: u8,
@@ -134,6 +142,9 @@ pub(super) fn quicken_site(
 ) -> Option<LaneRow> {
     let form = u16::from(site);
     let fact = SiteFact::Form(form);
-    let specialization = at.edge.observe(at.pc, dependency, fact, Observed::Form(form))?;
-    quicken(forms, (op, super::ACC_NONE, NO_OPERATOR), &specialization)
+    // SAFETY: the context's VM outlives the lane run.
+    let vm = unsafe { &*(*at.cx).vm };
+    let edge = SiteEdge::new(vm.specializations(), super::running_function_in_lane(at.cx));
+    let specialization = edge.observe(at.pc, dependency, fact, Observed::Form(form))?;
+    edge.quicken(forms, (op, super::ACC_NONE, NO_OPERATOR), &specialization)
 }

@@ -15,7 +15,10 @@ pub(crate) fn derive_lane_view<'live>(
     function_id: u32,
     function: &Function,
     constants: &[Value],
-    heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+    (heap, specializations): (
+        quench_runtime::vm::tier_queries::HeapReads<'_>,
+        &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
+    ),
     kind: quench_runtime::bytecode::ProgramKind,
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     sites: &[quench_runtime::bytecode::FieldSite],
@@ -32,7 +35,7 @@ pub(crate) fn derive_lane_view<'live>(
     lane.specialize_operators(function_id);
     let fused = lane.fuse_records();
     lane.fall_back_hazards(fused);
-    lane.specialize_tail(super::quickening::SiteEdge::new(heap, function_id));
+    lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));
     lane.run_entries();
     lane.into_view(heap, sites, tiers)
 }
@@ -44,7 +47,10 @@ pub(crate) fn derive_lane_view<'live>(
     _: u32,
     _: &Function,
     _: &[Value],
-    _: quench_runtime::vm::tier_queries::HeapReads<'_>,
+    _: (
+        quench_runtime::vm::tier_queries::HeapReads<'_>,
+        &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
+    ),
     _: quench_runtime::bytecode::ProgramKind,
     _: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     _: &[quench_runtime::bytecode::FieldSite],

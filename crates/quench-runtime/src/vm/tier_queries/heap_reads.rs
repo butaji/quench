@@ -26,8 +26,6 @@ macro_rules! heap_reads {
 }
 
 heap_reads! {
-    /// The registry of site specializations (`Heap::specializations`).
-    fn specializations() -> &'a quench_rows::Dependencies;
     /// Property `slot` of `object` (`Heap::property_get`).
     fn property_get(object: &Object, slot: usize) -> Option<Value>;
     /// The store-watch word compiled code compares (`Heap::store_watch_word`).

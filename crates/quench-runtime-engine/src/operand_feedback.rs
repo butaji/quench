@@ -13,7 +13,8 @@
 //! (`Vm::region_operand_specializations`).
 
 use super::*;
-use super::quickening::{OPERAND_FEEDBACK, SiteEdge};
+use super::quickening::{OPERAND_FEEDBACK, observe_at};
+use quench_rows::Dependencies;
 use oxc_ast::ast::BinaryOperator;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
 
@@ -203,24 +204,25 @@ impl Vm {
         pcs: std::ops::RangeInclusive<usize>,
     ) -> Vec<Specialization> {
         let region = self.specialized_region(program, function);
-        let edge = SiteEdge::new(self.heap_reads(), function);
-        pcs.map(|pc| operand_specialization(edge, region, pc)).collect()
+        let specializations = self.specializations().borrow();
+        pcs.map(|pc| operand_specialization(specializations.registry(), function, region, pc)).collect()
     }
 }
 
 /// The specialization of the site at `pc` to the kinds its feedback byte holds, resting on the feedback
 /// (`OPERAND_FEEDBACK`): the fact names what the byte holds, and the byte's own bits are what the edge saw.
 fn operand_specialization(
-    edge: SiteEdge<'_>,
+    registry: &Dependencies,
+    function: u32,
     region: Option<&SpecializedRegion>,
     pc: usize,
 ) -> Specialization {
     let kinds = u16::from(region_kinds(region, pc).0);
-    edge.observe(
-        pc,
+    observe_at(
+        registry,
+        (function, pc),
         OPERAND_FEEDBACK,
-        SiteFact::Operands(kinds),
-        Observed::Operands(kinds),
+        (SiteFact::Operands(kinds), Observed::Operands(kinds)),
     )
     .expect("a region's pc and operand kinds fit a site fact")
 }

@@ -86,6 +86,7 @@ impl Vm {
             frames: vec![],
             with_stack: vec![],
             reuse: ReuseSlots::new(),
+            specializations: Default::default(),
             program: ProgramState::new(),
             proof: RuntimeProofs::new(),
             lane_stack: Default::default(),

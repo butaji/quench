@@ -1,6 +1,7 @@
 pub mod builtin_table;
 pub mod engine_types;
 pub mod rewrite;
+pub mod specializations;
 pub mod fact_edge;
 pub mod native_code;
 mod host_intrinsic;
@@ -398,6 +399,9 @@ pub struct Vm {
     pub frames: Vec<Box<Frame>>,
     /// Objects, buffers and sizes kept for reuse instead of made anew.
     pub reuse: ReuseSlots,
+    /// The registry its sites are stamped against and the memo of the rows it quickened (`Specializations`).
+    /// One cell: an edge installs through it while the VM is shared (a view's derivation, a row's miss).
+    pub(crate) specializations: std::cell::RefCell<specializations::Specializations>,
     /// Per-program state beside the program store: contexts, cache layouts and first-call chunks.
     program: ProgramState,
     /// Proved facts about intrinsics and prototype chains, each retired when what it read changes.

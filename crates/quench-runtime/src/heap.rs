@@ -346,10 +346,6 @@ impl Heap {
             ..Self::default()
         }
     }
-    /// The registry a site's edge stamps its `Specialization` from (`quench_rows::specialization::observe`).
-    pub(crate) fn specializations(&self) -> &quench_rows::Dependencies {
-        &self.specializations
-    }
     #[inline(always)]
     pub(crate) fn prototype_shape_mutations(&self) -> u64 {
         self.properties.prototype_shape_mutations()
