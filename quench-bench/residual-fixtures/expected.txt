@@ -137,3 +137,5 @@ number_equal.lua|0|missing|aot
 number_equal.lua yes|0|zero|aot
 missing_global.lua|0|missing|aot
 missing_global.lua yes|0|present|aot
+class_method.js|0|=node|aot
+class_prototypes.js|0|=node|aot

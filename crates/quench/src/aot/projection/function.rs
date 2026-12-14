@@ -76,8 +76,8 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
         true => wrapped(module, (&code, &solved), &reps),
         false => Wraps::default(),
     };
-    let wrapped = code.iter().zip(&wraps.wrapping).filter(|(_, wrapping)| **wrapping);
-    for register in wrapped.filter_map(|(instruction, _)| instruction.defined_register()) {
+    let wrapped = wraps.wrapping.iter().map(|pc| code[pc]);
+    for register in wrapped.filter_map(|instruction| instruction.defined_register()) {
         let at = usize::from(register);
         reps[at] = reps[at].with(Some(Rep::Int32))?;
     }
@@ -369,7 +369,7 @@ impl<'f> Definer<'_, '_, 'f> {
             generic: true,
             call: true,
             unobserved_return_count: self.module.stage().unobserved_return_count(solved(self.module, self.index)?.source),
-            truncated_sum: self.signature.wraps.wrapping.get(pc).copied().unwrap_or(false),
+            truncated_sum: self.signature.wraps.wrapping.contains(pc),
             host,
             field,
             store,

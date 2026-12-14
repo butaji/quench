@@ -28,7 +28,7 @@ pub enum Effect {
     /// A return window with at least two positions. The remaining
     /// results can disappear only once every observer is accounted for.
     ReturnWindow { primary: Register, second: Register },
-    /// A pure allocation held entirely in the abstract store.
+    /// An allocation or metadata update held entirely in the abstract store.
     Virtual,
     /// A transient argument array whose only use applies this window.
     /// None while a callee's result count is still pending.

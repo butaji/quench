@@ -34,6 +34,11 @@ pub fn solved_from_script(source: &str, name: &str) -> Solved {
 
 /// The solve of function `name`, the program entered at function `entry` (the script where none).
 pub fn solve(source: &str, entry: Option<&str>, name: &str) -> Solved {
+    solve_with_stage(source, entry, name).1
+}
+
+/// Preserve the fact table for tests that inspect the sites of a solved value.
+pub fn solve_with_stage(source: &str, entry: Option<&str>, name: &str) -> (Abstract, Solved) {
     let program =
         Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"));
     let (start, index) = (
@@ -51,7 +56,7 @@ pub fn solve(source: &str, entry: Option<&str>, name: &str) -> Solved {
     let mut stage = Abstract::default();
     let mut functions =
         abstract_program::solve(&mut stage, &program, context, (start as u32, entry));
-    functions[index].take().expect("the function is solved")
+    (stage, functions[index].take().expect("the function is solved"))
 }
 
 /// `name` in `source` returns one word: an int32 or a binary64 as the number `expected`.

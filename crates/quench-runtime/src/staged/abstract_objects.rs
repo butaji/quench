@@ -20,6 +20,7 @@ mod delegation;
 mod escape;
 mod host_calls;
 mod rest;
+mod store;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
@@ -89,49 +90,6 @@ pub struct Objects {
     pub(super) value_of: u32,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
-}
-
-impl Objects {
-    /// Unknown-key reads and escape follow just this record's outgoing edges.
-    pub(super) fn fields(&self, site: Site) -> impl Iterator<Item = Slot> + '_ {
-        self.cells_of(site).map(|(_, slot)| slot)
-    }
-
-    pub(super) fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
-        self.cells.range((site, 0)..=(site, u32::MAX)).map(|(&(_, atom), &value)| (atom, value))
-    }
-
-    /// The objects of `program`, none stored yet.
-    #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
-        let mut names: Vec<std::rc::Rc<str>> =
-            program.atoms.iter().map(std::rc::Rc::from).collect();
-        // The realm's own atoms a solve reads by itself: past the program's where it names none.
-        let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {
-            Some(at) => at as u32,
-            None => {
-                names.push(name.into());
-                (names.len() - 1) as u32
-            }
-        };
-        let (prototype, length) = (atom("prototype"), atom("length"));
-        let nullish = [atom("undefined"), atom("null")];
-        let value_of = atom("valueOf");
-        Self {
-            key_rule: program.key_rule,
-            literals: (&program.object_sites)
-                .into_iter()
-                .map(|site| site.atoms.to_vec())
-                .collect(),
-            prototype,
-            length,
-            nullish,
-            value_of,
-            string_keys: super::abstract_keys::string_keys(program, &mut names),
-            names,
-            ..Self::default()
-        }
-    }
 }
 
 pub(super) fn undefined() -> Slot {
@@ -305,78 +263,6 @@ impl Abstract {
                 self.mark_grown();
             }
         }
-    }
-
-    /// The VM's named store or definition of `value` as `atom` of `base`: joined into each site's
-    /// cell (a weak update: one cell for every record of the site). A store to a record of no
-    /// known site, or of a released one, releases the value.
-    #[cold]
-    pub fn named_store(&mut self, base: Slot, atom: u32, value: Slot) {
-        self.store_property(base, atom, value, false);
-    }
-
-    #[cold]
-    fn store_property(&mut self, base: Slot, atom: u32, value: Slot, initial: bool) {
-        // A store to `null` or `undefined` raises: it writes nothing.
-        if base.ty.is_subtype(Type::NULLISH) {
-            return;
-        }
-        if !records(self, base) {
-            self.release([value]);
-            return;
-        }
-        if atom == self.objects.length {
-            self.holed(base);
-        }
-        let sites = self.sites(base.value).to_vec();
-        for site in sites {
-            if !initial && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. })
-                || matches!(self.sites[site as usize].0, Position::Rest(_)))
-                && self.objects.modified.insert_growing(site as usize)
-            {
-                self.changed(Location::Object(site));
-            }
-            self.grow((site, atom), value);
-            if self.objects.released.contains(site as usize) {
-                self.release([value]);
-            }
-        }
-    }
-
-    /// Atoms every record `record`'s sites make holds as its own from its making on: what its
-    /// constructor stores before any other code reaches it (`abstract_program::receiver_prefix`).
-    #[cold]
-    pub(super) fn definite_fields(&mut self, record: Slot, atoms: &[u32]) {
-        for site in self.sites(record.value).to_vec() {
-            for &atom in atoms {
-                if self.objects.definite.insert((site, atom)) {
-                    self.changed(Location::Object(site));
-                }
-            }
-        }
-    }
-
-    /// A definition of `atom` on a record being made, which every record of its sites then holds.
-    #[cold]
-    pub fn define(&mut self, record: Slot, atom: u32, value: Slot) {
-        for site in self.sites(record.value).to_vec() {
-            self.objects.definite.insert((site, atom));
-        }
-        self.store_property(record, atom, value, true);
-    }
-
-    /// Joins `value` into the cell `key`: the program's store, so a growth re-runs its readers.
-    fn grow(&mut self, key: (Site, u32), value: Slot) {
-        let old = self.objects.cells.get(&key).copied().unwrap_or(Slot::UNSET);
-        let mut new = old.join(self, value);
-        if new == old {
-            return;
-        }
-        if self.objects.rounds.visit(key) {
-            new = new.widened(old);
-        }
-        self.objects.cells.insert(key, new);
-        self.changed(Location::Object(key.0));
     }
 
     /// The receiver construction `at` (function, pc) makes for the closures `callee` names: a
