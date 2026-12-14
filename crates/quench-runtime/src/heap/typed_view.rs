@@ -10,7 +10,9 @@
 //! count of such events at publication, so a stale prefix is one the proof refuses.
 
 use super::buffer_bytes::buffer_relocations;
+use super::budget::{MetadataBudget, Reserved, TableKind};
 use super::cell::{TYPED_ARRAYS, TypedArrayKind};
+use std::ptr::NonNull;
 use crate::staged::layout_offsets as L;
 pub use crate::staged::layout_offsets::NATIVE_TYPED_ARRAY_LAYOUT;
 use crate::staged::record_heads::NativeViewHead;
@@ -136,28 +138,43 @@ const PAGE_SHIFT: u32 = crate::staged::layout_offsets::TYPED_PAGE_SHIFT;
 #[derive(Default)]
 pub(super) struct TypedViewTable {
     pages: Vec<Box<[usize]>>,
-    directory: Box<[usize]>,
+    directory: Option<Reserved<usize>>,
 }
 
 /// The pages a `u32` slot can name: the directory's fixed length.
 const DIRECTORY_PAGES: usize = 1 << (u32::BITS - PAGE_SHIFT);
+const _: () = assert!(
+    DIRECTORY_PAGES * size_of::<usize>() <= TableKind::TypedViewDirectory.cap_bytes()
+);
 
 impl TypedViewTable {
     /// The directory's base and its page count.
     #[inline]
     pub(super) fn directory(&self) -> (*const usize, usize) {
-        (self.directory.as_ptr(), self.pages.len())
+        let base = self.directory.as_ref().map_or(NonNull::dangling(), Reserved::base);
+        (base.as_ptr(), self.pages.len())
     }
 
     /// Names the record `view` of the typed array in legacy slot `slot`.
     pub(super) fn register(&mut self, slot: u32, view: &mut NativeView) {
         let page = slot as usize >> PAGE_SHIFT;
-        if self.directory.is_empty() {
-            self.directory = vec![0_usize; DIRECTORY_PAGES].into_boxed_slice();
-        }
+        let directory = self.directory.get_or_insert_with(|| {
+            MetadataBudget::reserve::<usize>(
+                TableKind::TypedViewDirectory,
+                DIRECTORY_PAGES,
+                DIRECTORY_PAGES,
+            )
+            .expect("the typed-array directory reserves its range")
+        });
         while self.pages.len() <= page {
             let mut entries = vec![0_usize; PAGE_ENTRIES].into_boxed_slice();
-            self.directory[self.pages.len()] = entries.as_mut_ptr().addr();
+            let index = self.pages.len();
+            directory
+                .grow_to(index + 1)
+                .expect("the directory holds every page a slot names");
+            // SAFETY: `index` is below the directory's capacity (`grow_to`), and the range is
+            // zeroed and held by this table alone.
+            unsafe { directory.base().as_ptr().add(index).write(entries.as_mut_ptr().addr()) };
             self.pages.push(entries);
         }
         let entry = &mut self.pages[page][slot as usize & (PAGE_ENTRIES - 1)];
