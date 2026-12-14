@@ -13,7 +13,7 @@ mod host;
 mod numbers;
 
 use super::homes::{self, Registers, Reps, Vars};
-use super::module::{Edge, Module};
+use super::module::{Edge, FileUnit};
 use super::refusal::{Missing, Refused};
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
@@ -47,7 +47,7 @@ pub(super) struct Signature {
 }
 
 /// The solve of reached function `index`.
-fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, Missing> {
+fn solved<'m>(module: &'m FileUnit<'_>, index: u32) -> Result<&'m Solved, Missing> {
     module.solved[index as usize]
         .as_ref()
         .ok_or(Missing::NotReached { function: index })
@@ -55,7 +55,7 @@ fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, Missing>
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
+fn reps(module: &FileUnit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     let solved = solved(module, index)?;
     let function = module.program.function(solved.source as usize);
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
@@ -88,7 +88,7 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> 
     Ok((reps, wraps))
 }
 
-fn parameter_reps(module: &Module<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
+fn parameter_reps(module: &FileUnit<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
     let solve = solved(module, index)?;
     let function = module.program.function(solve.source as usize);
     if let Some(Some(entry)) = solve.before.first() {
@@ -106,7 +106,7 @@ fn parameter_reps(module: &Module<'_>, index: u32, reps: &mut [Reps]) -> Result<
 /// result needs a home there. The row still runs, including all its effects.
 /// A return always contributes to the ABI, even without a local successor.
 fn definition_reps(
-    module: &Module<'_>,
+    module: &FileUnit<'_>,
     index: u32,
     (pc, instruction): (usize, WideInstruction),
     (register, returning): (Register, bool),
@@ -137,7 +137,7 @@ fn definition_reps(
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them
 /// so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
-fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
+fn wrapped(module: &FileUnit<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Wraps {
     let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
         (Some(register), Some(Some(before))) => {
             let slot = before.slots[usize::from(register)];
@@ -156,7 +156,7 @@ fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), r
 }
 
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
-pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, Refused> {
+pub(super) fn signature(module: &FileUnit<'_>, index: u32) -> Result<Signature, Refused> {
     let (reps, wraps) = reps(module, index)?;
     let mut signature = Signature {
         params: Vec::new(),
@@ -183,7 +183,7 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, Re
 impl Signature {
     /// Derive each parameter's machine type and home together. A value held
     /// entirely by the solve consumes no argument in the residual call.
-    fn parameters(&mut self, module: &Module<'_>, solve: &Solved) -> Result<(), Missing> {
+    fn parameters(&mut self, module: &FileUnit<'_>, solve: &Solved) -> Result<(), Missing> {
         let function = module.program.function(solve.source as usize);
         let homes = closed::parameter_homes(&module.stage(), function, solve.source).map_err(Missing::Parameters)?;
         let entry = solve.before.first().and_then(Option::as_ref);
@@ -208,7 +208,7 @@ impl Signature {
 
 /// What a step's realization needs of the function being defined.
 struct Definer<'m, 'b, 'f> {
-    module: &'m Module<'m>,
+    module: &'m FileUnit<'m>,
     index: u32,
     builder: &'b mut Builder<'f>,
     signature: &'m Signature,
@@ -221,7 +221,7 @@ struct Definer<'m, 'b, 'f> {
 
 /// The function `index` as a Cranelift function, defined by its rows.
 pub(super) fn define(
-    module: &Module<'_>,
+    module: &FileUnit<'_>,
     context: &mut FunctionBuilderContext,
     index: u32,
 ) -> Result<ir::Function, Refused> {
@@ -229,7 +229,7 @@ pub(super) fn define(
         .as_ref()
         .ok_or(Missing::Undeclared)?;
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, *declared);
-    let mut function = ir::Function::with_name_signature(name, module.abi(signature));
+    let mut function = ir::Function::with_name_signature(name, module.image.abi(signature));
     let mut builder = Builder::new(&mut function, context);
     let solve = solved(module, index)?;
     let body = module.program.function(solve.source as usize);
@@ -252,7 +252,7 @@ pub(super) fn define(
     definer.enter();
     definer.body(&code)?;
     builder.seal_all_blocks();
-    builder.finalize(module.frontend);
+    builder.finalize(module.image.frontend);
     Ok(function)
 }
 
@@ -367,7 +367,7 @@ impl<'f> Definer<'_, '_, 'f> {
     fn environment_plan(&mut self, effect: Option<Effect>) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
         module.storage.cell(&module.stage(), effect, || {
-            module.cells.map(|cells| super::module::data_address(self.builder, cells))
+            module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
     }
 
@@ -432,7 +432,8 @@ impl<'f> Definer<'_, '_, 'f> {
         before: &Snapshot,
         plans: ClosedPlans,
     ) -> Result<Stepped, Missing> {
-        let (facts, context) = (self.module.facts, self.module.context);
+        let module = self.module;
+        let (facts, context) = (&module.facts, module.context);
         let wrapped = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = Some((wrapped, pc));

@@ -59,7 +59,7 @@ impl Definer<'_, '_, '_> {
             _ => None,
         };
         let passed = self.pass(signature, (site.receiver, constructed), arguments, before)?;
-        let abi = self.module.abi(signature);
+        let abi = self.module.image.abi(signature);
         let reference = super::super::module::import(self.builder, *declared, abi);
         let results = code::call(self.builder, reference, &passed);
         if exits.normal.is_none() {
