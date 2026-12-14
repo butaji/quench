@@ -1,0 +1,83 @@
+//! Arena ids as staged code sees them: an `Id<W, F>` names a record of family `F` (a run of the
+//! element arena, an extras record, a layout entry, a property-value run, an environment run) by
+//! its index, and the one way to an address is `Id::resolve`, the family's table base plus the
+//! index times its stride. A word loaded from an id field is an `Id`, never an address
+//! (`load_id`), and `Stage::table` takes a `Resolve` only this module makes, so no staged code
+//! can add a field offset to an id or reach a table base around its family: reading an id as a
+//! pointer does not compile.
+
+use super::{Stage, Table};
+use super::super::region::Access;
+use std::marker::PhantomData;
+
+/// The proof that a table base is read by `Id::resolve`: `Stage::table`'s second argument, which
+/// nothing outside this module constructs.
+pub struct Resolve(());
+
+/// A record family an arena id names: the table its ids index and the bytes one index step covers.
+pub trait Family: Copy {
+    /// The table whose base index zero names.
+    const TABLE: Table;
+    /// Bytes per index.
+    const STRIDE: u64;
+}
+
+/// The id of a record of family `F`, as the word `W` of a stage. Opaque: only `resolve` reads it.
+#[derive(Clone, Copy)]
+pub struct Id<W, F: Family> {
+    index: W,
+    family: PhantomData<F>,
+}
+
+impl<W: Copy, F: Family> Id<W, F> {
+    /// The address of the record this id names: the family's table base plus the index times the
+    /// stride. The one place a staged id becomes an address.
+    #[inline(always)]
+    pub(crate) fn resolve<S: Stage<Word = W>>(self, stage: &mut S) -> W {
+        let offset = stage.mul_imm(self.index, F::STRIDE);
+        let base = stage.table(F::TABLE, Resolve(()));
+        stage.add(base, offset)
+    }
+
+    /// The id as the index a record stores (a write of the id into another record, or a compare
+    /// of two ids): an integer, never an address.
+    #[inline(always)]
+    pub(crate) fn index(self) -> W {
+        self.index
+    }
+}
+
+/// A record field that holds an id of family `F` as a `u32`: its offset, readable only by
+/// `load_id`, so no raw load reads it as anything but an id.
+#[derive(Clone, Copy)]
+pub struct IdField<F: Family> {
+    offset: i32,
+    family: PhantomData<F>,
+}
+
+impl<F: Family> IdField<F> {
+    /// The field at byte `offset` of its record.
+    pub const fn at(offset: usize) -> Self {
+        Self { offset: offset as i32, family: PhantomData }
+    }
+}
+
+/// The id the field `field` of the record at `record` holds.
+#[inline(always)]
+pub(crate) fn load_id<S: Stage, F: Family>(stage: &mut S, at: Access, record: S::Word, field: IdField<F>) -> Id<S::Word, F> {
+    Id { index: stage.load_u32(at, record, field.offset), family: PhantomData }
+}
+
+/// The id a word's low half holds, where an edge has proved the word names one of family `F` (an
+/// untagged payload word, a tagged environment storage once its tag is tested).
+#[inline(always)]
+pub(crate) fn id_of_bits<S: Stage, F: Family>(stage: &mut S, bits: S::Word) -> Id<S::Word, F> {
+    Id { index: stage.and_imm(bits, u64::from(u32::MAX)), family: PhantomData }
+}
+
+/// An id made from an index the stage computed (an id read from an image word or a frame
+/// column), where the producer states the family.
+#[inline(always)]
+pub(crate) fn id_of_index<W, F: Family>(index: W) -> Id<W, F> {
+    Id { index, family: PhantomData }
+}
