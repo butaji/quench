@@ -310,6 +310,7 @@ struct EntryFacts {
     numbers: Vec<Register>,
     entry_reads: super::numbers::EntryReads,
     number_held: BitSet,
+    facts_fresh: BitSet,
 }
 
 /// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the entry guards and Numbers
@@ -338,7 +339,9 @@ fn entry_facts(
     );
     let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
     assign_int_bounds(ctx, decoded, (homes, webs));
+    let facts_fresh = numbers::facts_fresh(ctx.span, decoded, ctx.ending, &ctx.stitched.entries);
     EntryFacts {
+        facts_fresh,
         invalidation,
         realm,
         relies,

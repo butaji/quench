@@ -31,7 +31,7 @@ pub enum LoopWork {
     None,
     /// The body loops but no entry has run its loops yet: their trips may repay any entry.
     Unmeasured,
-    /// The lane measured it: each loop's span times its mean trip (`LaneView::loop_work`).
+    /// The lane measured it: each loop's span times its mean trip, in a region or not (`LaneView::entry_loop_work`).
     Measured(u64),
 }
 
@@ -45,7 +45,7 @@ impl LoopWork {
     pub fn measured_at(self, view: &crate::compiled::lane_interface::LaneView) -> Self {
         match self {
             Self::None => Self::None,
-            _ => Self::Measured(crate::compiled::lane_interface::lane_view_loop_work(view)),
+            _ => Self::Measured(crate::compiled::lane_interface::lane_view_entry_loop_work(view)),
         }
     }
 
