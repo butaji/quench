@@ -79,7 +79,8 @@ pub(crate) use literal_frame::{literal_row, literal_step};
 #[path = "lane_frame/operator_frame.rs"]
 mod operator_frame;
 pub(crate) use operator_frame::operator_frame_row;
-use operator_frame::{element_row, operator_frame};
+use operator_frame::element_row;
+pub(crate) use operator_frame::{OperatorFrame, operator_frame};
 #[path = "lane_frame/row_families.rs"]
 mod row_families;
 use row_families::*;

@@ -1,0 +1,200 @@
+//! The resolution of `operator_row_full`: the Number step of an operator record over its operands, and
+//! the form it transfers to where the step refuses (`widened_row`) or where a pair is no Number pair
+//! (`general_step`). `operator_row_full` (`lane_frame/operator_rows.rs`) performs the outcome.
+
+use super::*;
+use crate::dispatch_fast::general_step;
+use crate::dispatch_fast::lane_frame::{
+    FLAG_UNREAD, OPERANDS_ANY, OPERANDS_NOTED, OPERANDS_PROVEN, OPERANDS_REGISTER_CONSTANT,
+    OPERANDS_REGISTERS, OPERANDS_CONSTANT_REGISTER, OperatorFrame, binary_number_kind, form_facts,
+    operator_frame, operator_row, step_binary_number,
+};
+use quench_runtime::bytecode::{Operand, OperandKind};
+use quench_runtime::staged::{Concrete, EdgeEvent, FactEdge, NumberOperation, Step};
+
+/// The operand kinds `form` states, asserted to the optimizer: `specialize_plain_operators` chose the
+/// form from the record's own operand kinds.
+#[inline(always)]
+fn assert_form_operands<const FORM: u8>(i: &LaneInstruction) {
+    // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.
+    unsafe {
+        if const { form_facts(FORM).left_register } {
+            std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register));
+        }
+        if const { form_facts(FORM).left_constant } {
+            std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Constant));
+        }
+        if const { form_facts(FORM).right_register } {
+            std::hint::assert_unchecked(Operand(i.c).kind() == Some(OperandKind::Register));
+        }
+        if const { form_facts(FORM).right_constant } {
+            std::hint::assert_unchecked(Operand(i.c).kind() == Some(OperandKind::Constant));
+        }
+    }
+}
+
+/// The guarded form: each register's int32 tag is tested here, once per execution. An int32 pair
+/// continues in the proven instance over the same record; any other pair requickens the record to its
+/// general form for good.
+#[inline(always)]
+fn guarded_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8>(r: Registers, i: &LaneInstruction) -> RowOutcome {
+    // SAFETY: both operands are registers (`assert_form_operands`).
+    let (left, right) = unsafe {
+        (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked())
+    };
+    let edge = FactEdge::at(EdgeEvent::Miss);
+    if r.int(left, &edge).is_some() && r.int(right, &edge).is_some() {
+        return RowOutcome::Sibling(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN));
+    }
+    let general = lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS);
+    RowOutcome::Requicken(general, rewrite::Rule::Widen, Then::Sibling(general))
+}
+
+/// The twin a noting form requickens to after its note: the same step, which notes nothing.
+#[inline(always)]
+fn noted_twin<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
+    const NOTED_REGISTERS: u8 = OPERANDS_REGISTERS | OPERANDS_NOTED;
+    const NOTED_REGISTER_CONSTANT: u8 = OPERANDS_REGISTER_CONSTANT | OPERANDS_NOTED;
+    const NOTED_CONSTANT_REGISTER: u8 = OPERANDS_CONSTANT_REGISTER | OPERANDS_NOTED;
+    const NOTED_ANY: u8 = OPERANDS_ANY | OPERANDS_NOTED;
+    if const { form_facts(FORM).twin == NOTED_REGISTERS } {
+        lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTERS>; OP, ACC, OPERATOR, NOTED_REGISTERS)
+    } else if const { form_facts(FORM).twin == NOTED_REGISTER_CONSTANT } {
+        lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT>; OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT)
+    } else if const { form_facts(FORM).twin == NOTED_CONSTANT_REGISTER } {
+        lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER>; OP, ACC, OPERATOR, NOTED_CONSTANT_REGISTER)
+    } else {
+        lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_ANY>; OP, ACC, OPERATOR, NOTED_ANY)
+    }
+}
+
+/// The form a Number form's step widens to where its result left int32 or the step refused: `None`
+/// where the pair is no Number pair, which takes the general step.
+#[inline(always)]
+fn widened_row<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> Option<LaneRow> {
+    if const { form_facts(FORM).widened == OPERANDS_REGISTERS } {
+        Some(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS))
+    } else if const { form_facts(FORM).widened == OPERANDS_REGISTER_CONSTANT } {
+        Some(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT>; OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT))
+    } else if const { form_facts(FORM).widened == OPERANDS_ANY } {
+        // An int32 constant's or a Number form's pair is no Number pair (a concatenation, a BigInt, a
+        // mixed relation): the any form, whose step asks the lane's pure binary (`binary_values`).
+        Some(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY>; OP, ACC, OPERATOR, OPERANDS_ANY))
+    } else {
+        None
+    }
+}
+
+/// The note of a value a noting form's step made: its operand pair's feedback, and the twin the site
+/// requickens to once the kinds settled. The record is still the one the step read.
+#[inline(always)]
+fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
+    cx: *mut LaneContext,
+    ip: Ip,
+    operands: (Value, Value),
+    value: u64,
+) {
+    // A relation's result is a Boolean, which only its operands' tags decide.
+    let relation = const {
+        binary_number_kind(OPERATOR as u32) == quench_runtime::staged::numeric::kind::RELATION_VALUE
+    };
+    let result = if relation { operands.0 } else { Value::from_bits(value) };
+    // SAFETY: the record is this arithmetic record of the running view.
+    // An int32 pair notes nothing, so only a noted pair asks whether the kinds settled.
+    // SAFETY: as the note's.
+    if unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, result) }
+        && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, const { form_facts(FORM).general }) }
+    {
+        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), rewrite::Rule::Quicken);
+    }
+}
+
+/// The step's refusal: the widened form over the same operands, else the general step of this execution.
+#[inline(always)]
+fn widened_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    view: Carried,
+) -> RowOutcome {
+    match widened_row::<OP, ACC, OPERATOR, FORM>() {
+        Some(widened) => RowOutcome::Requicken(widened, rewrite::Rule::Widen, Then::Sibling(widened)),
+        None => RowOutcome::Resume(general_step(cx, r, ip, view)),
+    }
+}
+
+/// The frame of the Number step: the operator frame, with the form's general, int32 constant and proof facts.
+#[inline(always)]
+fn number_frame<const OP: u16, const ACC: u8, const FORM: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> OperatorFrame<ACC> {
+    let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
+    // A Number form's refused operands (an int32 overflow, `a * k` past int32) widen to the next form
+    // below, not to the VM's binary call-out. The `ANY` form keeps it, as it has no widening of its own.
+    if const { !form_facts(FORM).general } {
+        frame.general = false;
+    }
+    // The int32 constant the view folded into the record's `mode` (`specialize_plain_operators`).
+    if const { form_facts(FORM).int32_constant } {
+        frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
+    }
+    // The view's int32 kinds proved each register operand an int32 (`int_kinds`).
+    if const { form_facts(FORM).proven } {
+        frame.operands_int = true;
+    }
+    frame
+}
+
+/// The Number operation of `OPERATOR` over the record's operands, of the form's operation kind.
+#[inline(always)]
+fn number_operation<const OPERATOR: u8, const FORM: u8>(i: &LaneInstruction) -> Option<NumberOperation> {
+    let (left, right) = (Operand(i.b), Operand(i.c));
+    if const { form_facts(FORM).int32_operation } {
+        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
+    } else {
+        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
+    }
+}
+
+/// `operator_row_full`'s resolution: the Number step over the record's operands, which continues the record
+/// with its value; a value the form notes is noted, and the site requickens to its twin once settled. A step
+/// that refuses widens the record, and a pair no Number form takes runs the general step.
+#[inline(always)]
+pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> RowOutcome {
+    assert_form_operands::<FORM>(i);
+    if const { form_facts(FORM).guarded } {
+        return guarded_outcome::<OP, ACC, OPERATOR>(r, i);
+    }
+    let Some(number) = number_operation::<OPERATOR, FORM>(i) else {
+        let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD);
+        return RowOutcome::Requicken(generic, rewrite::Rule::Widen, Then::Sibling(generic));
+    };
+    let mut stage = Concrete::new(std::ptr::null());
+    let mut frame = number_frame::<OP, ACC, FORM>(cx, r, ip, i, view);
+    // A Number form notes its operand pair where the step left int32, read before the step writes its register.
+    let notes = const { form_facts(FORM).notes };
+    let operands = if notes {
+        crate::dispatch_fast::operand_feedback::row_operands(cx, r, i)
+    } else {
+        (Value::integer(0), Value::integer(0))
+    };
+    match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
+        Step::Value(value) => {
+            if notes {
+                note_value::<OP, ACC, OPERATOR, FORM>(cx, ip, operands, value);
+            }
+            RowOutcome::Continue(r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
+        }
+        Step::Control(_) | Step::Unresolved => widened_outcome::<OP, ACC, OPERATOR, FORM>(cx, r, ip, view),
+    }
+}

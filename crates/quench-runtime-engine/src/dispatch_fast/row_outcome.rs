@@ -21,11 +21,13 @@ use super::*;
 mod construct;
 mod cross_and_native;
 mod returns;
+mod operators;
 mod script_calls;
 
 pub(crate) use construct::resolve_script_construct_miss;
 pub(crate) use returns::resolve_returning_miss;
 pub(crate) use cross_and_native::{resolve_native_call_miss, resolve_script_call_cross_miss};
+pub(crate) use operators::resolve_operator_row_full;
 pub(crate) use script_calls::{
     resolve_script_call_full_miss, resolve_script_call_leaf_prove_miss,
     resolve_script_call_prove_miss, resolve_script_call_settles_miss,
