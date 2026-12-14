@@ -169,9 +169,6 @@ macro_rules! miss_projection {
     (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] resume $value:expr) => {
         resume!($cx, $value)
     };
-    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] next $value:expr) => {
-        produce!($cx, $r, $ip, $i.a, $value, carried_view!($carry, $cx, $view))
-    };
     (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] sibling!($h:expr)) => {
         sibling!($h, $r, $ip, carried_view!($carry, $cx, $view))
     };
@@ -184,17 +181,17 @@ macro_rules! miss_projection {
     (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] general) => {
         miss_fallback!($cx, $r, $ip, $view, $carry)
     };
-    (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*) };
-    (@lane @script $($decl:tt)*) => { miss_projection!(@define lane_handler script; $($decl)*) };
-    (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*) };
-    (@return @raw $($decl:tt)*) => { miss_projection!(@define return_handler raw; $($decl)*) };
-    (@return @script $($decl:tt)*) => { miss_projection!(@define return_handler script; $($decl)*) };
-    (@return $($decl:tt)*) => { miss_projection!(@define return_handler script_in; $($decl)*) };
-    (@view @raw $($decl:tt)*) => { miss_projection!(@define view_handler raw; $($decl)*) };
-    (@view @script $($decl:tt)*) => { miss_projection!(@define view_handler script; $($decl)*) };
-    (@view $($decl:tt)*) => { miss_projection!(@define view_handler script_in; $($decl)*) };
-    (@raw $($decl:tt)*) => { miss_projection!(@define script_handler raw; $($decl)*) };
-    (@script $($decl:tt)*) => { miss_projection!(@define script_handler script; $($decl)*) };
+    (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*); };
+    (@lane @script $($decl:tt)*) => { miss_projection!(@define lane_handler script; $($decl)*); };
+    (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*); };
+    (@return @raw $($decl:tt)*) => { miss_projection!(@define return_handler raw; $($decl)*); };
+    (@return @script $($decl:tt)*) => { miss_projection!(@define return_handler script; $($decl)*); };
+    (@return $($decl:tt)*) => { miss_projection!(@define return_handler script_in; $($decl)*); };
+    (@view @raw $($decl:tt)*) => { miss_projection!(@define view_handler raw; $($decl)*); };
+    (@view @script $($decl:tt)*) => { miss_projection!(@define view_handler script; $($decl)*); };
+    (@view $($decl:tt)*) => { miss_projection!(@define view_handler script_in; $($decl)*); };
+    (@raw $($decl:tt)*) => { miss_projection!(@define script_handler raw; $($decl)*); };
+    (@script $($decl:tt)*) => { miss_projection!(@define script_handler script; $($decl)*); };
     (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, carry $(, else sibling!($sibling:ident))?) => {
         $definer! {
             $(#[$meta])*

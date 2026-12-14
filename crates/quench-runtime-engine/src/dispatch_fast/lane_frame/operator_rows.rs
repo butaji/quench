@@ -3,7 +3,7 @@
 use super::*;
 use quench_runtime::bytecode::OperandKind;
 use quench_runtime::staged::numeric::RelationValueOperation;
-use super::super::row_outcome::{RowOutcome, Then, resolve_operator_row_full};
+use super::super::row_outcome::resolve_operator_row_full;
 
 #[path = "operator_forms.rs"]
 mod operator_forms;

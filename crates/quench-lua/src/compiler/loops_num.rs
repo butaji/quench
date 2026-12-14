@@ -6,7 +6,7 @@ use super::Compiler;
 use super::loops_num_scan::static_range;
 use super::scope::VarStorage;
 use crate::ast::{Block, Expr};
-use quench_runtime::bytecode::{Emit as _, Operations as _, Pc, Register};
+use quench_runtime::bytecode::{Emit as _, Pc, Register};
 
 /// The window's registers: counter, limit, step, remaining count and mode.
 const LOOP_WINDOW_REGISTERS: u16 = 5;

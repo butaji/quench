@@ -24,7 +24,7 @@ pub(crate) use math_calls::{
 /// Look up the callee's identity. Each call site decides which natives it can run.
 #[inline]
 pub(super) fn callee_native(vm: &Vm, callee: Value) -> Option<Native> {
-    match vm.function_record(callee)?.kind {
+    match vm.function_record(callee)?.kind() {
         FunctionKind::Native(native) => Some(native),
         _ => None,
     }

@@ -70,7 +70,7 @@ impl Concrete {
     /// A stage over the property arena and extras records of `tables` (`Table::PropertyValues`,
     /// `Table::ExtrasRecords`), for the reads of an object's own fields.
     #[inline(always)]
-    pub(crate) fn for_properties(tables: crate::heap::PropertyTables) -> Self {
+    pub fn for_properties(tables: crate::heap::PropertyTables) -> Self {
         Self {
             tables: [tables.values as u64, tables.extras as u64, 0, 0],
             heap: std::ptr::null(),
@@ -80,7 +80,7 @@ impl Concrete {
     /// A stage over the element arena's runs (`Table::ElementRuns`), for the reads of an array's
     /// backing. No store barrier: a caller takes its own.
     #[inline(always)]
-    pub(crate) fn for_elements(arena: &crate::heap::ElementArena) -> Self {
+    pub fn for_elements(arena: &crate::heap::ElementArena) -> Self {
         Self {
             tables: [0, 0, arena.runs_base() as u64, 0],
             heap: std::ptr::null(),

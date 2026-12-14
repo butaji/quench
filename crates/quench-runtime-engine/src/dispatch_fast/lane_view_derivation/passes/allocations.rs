@@ -4,6 +4,7 @@ use super::*;
 use crate::dispatch_fast::rewrite;
 use quench_runtime::staged::lifetime::Placement;
 use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index};
+use crate::dispatch_fast::lane_frame::{FLAG_ACTIVATION_FRAME, FLAG_STATIC_DATA};
 
 /// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed rows.
 macro_rules! forms_of {

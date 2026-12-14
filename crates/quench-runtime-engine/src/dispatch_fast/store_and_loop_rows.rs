@@ -142,7 +142,7 @@ miss_projection! {
     ]
 }
 
-/// The comparison jump's resumption for `holds` (`jump_on_edge!`): the target through `take_jump`, or the
+/// The comparison jump's resumption for `holds`: the target through `take_jump`, or the
 /// record after it.
 fn holds_jump_resumed<const BACKWARD: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, holds: bool, carried: Carried) -> Resumed {
     match holds_edge(holds) {

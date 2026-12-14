@@ -473,7 +473,7 @@ pub(crate) fn native_complete_in_lane(
     value: Option<Value>,
 ) -> Resumed {
     let Some(value) = value else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At(ip as usize)));
     };
     let mut call = lane_native_calls::LaneCompleted { cx, ip };
     quench_runtime::staged::call_complete::step_call_completed_of(

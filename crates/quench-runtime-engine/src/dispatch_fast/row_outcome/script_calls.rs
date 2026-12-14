@@ -3,6 +3,7 @@
 //! `script_call_misses.rs` / `leaf_calls.rs` on the interpreter-thread branch, decision for decision.
 
 use super::*;
+use crate::dispatch_fast::leaf_calls::{leaf_this_in_lane, lane_run_leaf, other_leaf_form};
 
 /// `script_call_prove_miss`: the decision for a call record whose link is unproved or unlinked.
 pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>(

@@ -10,8 +10,6 @@ const FILL_SHIFT: u32 = 8;
 const RECEIVER_SHIFT: u32 = 16;
 use super::*;
 use crate::compiled::lane_unit::{InlinedCall, Origin};
-use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::vm::engine_types::{Ip, LaneView};
 
 #[path = "inlined_views/construction.rs"]
@@ -196,7 +194,7 @@ pub(crate) fn note_leaf_site(cx: *mut super::LaneContext, ip: Ip) {
 }
 
 /// The inlined frame the marker's call makes, its record's next one carried; `None` where `leave_inlined` takes the call.
-fn inlined_call_step(r: Registers, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+fn inlined_call_step(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     use quench_runtime::staged::inlined_call::{InlinedCallWords, InlinedFrame, step_inlined_call_of};
     let count = |shift: u32| u16::from((i.imm() >> shift) as u8);
     let words = InlinedCallWords {
@@ -219,7 +217,7 @@ miss_projection! { @raw
     /// run next.
     /// Any other call leaves at the call (`leave_inlined`), before any of its effects.
     pub(crate) fn inlined_call_marker<>(cx, r, ip, i, view)
-        chain [ let Some(resumed) = inlined_call_step(r, i, view), else sibling!(leave_inlined as Handler); resume resumed ]
+        chain [ let Some(resumed) = inlined_call_step(r, ip, i, view), else sibling!(leave_inlined as Handler); resume resumed ]
 }
 /// The record the function's own records continue at, leaving the inlined one at `ip`.
 fn leave_step(cx: *mut LaneContext, r: Registers, ip: Ip) -> Resumed {

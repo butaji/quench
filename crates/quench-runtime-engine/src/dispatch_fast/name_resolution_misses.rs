@@ -162,6 +162,7 @@ miss_projection! {
 /// takes it); else the general step, after the read's hint and record moves.
 fn global_name_refresh_outcome<const KIND: u8, const SCOPED: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> NameMiss {
     let vm = unsafe { vm(cx) };
+    let atom = i.imm();
     // A read the general path found past a scope holds only until some scope declares the name.
     if SCOPED && vm.scope.names.declared(i.imm()) {
         requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Retire);

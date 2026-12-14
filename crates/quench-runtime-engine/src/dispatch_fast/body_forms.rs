@@ -6,7 +6,6 @@
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
 use quench_runtime::bytecode::Register;
-use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::protocol::fill_call;
 use quench_runtime::staged::{
     Arguments, Callee, Concrete, DecodeContext, FunctionId, Invocation, Passed, Receiver,

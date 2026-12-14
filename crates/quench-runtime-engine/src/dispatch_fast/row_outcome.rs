@@ -70,25 +70,24 @@ macro_rules! finish_row {
     };
     ($cx:ident, $r:ident, $ip:ident, $i:ident, $carried:expr, $outcome:expr, $leaf:expr) => {
         match $outcome {
-            RowOutcome::Sibling(row) => sibling!(row.dispatch(), $r, $ip, $carried),
-            RowOutcome::Requicken(row, rule, then) => {
+            $crate::dispatch_fast::row_outcome::RowOutcome::Sibling(row) => sibling!(row.dispatch(), $r, $ip, $carried),
+            $crate::dispatch_fast::row_outcome::RowOutcome::Requicken(row, rule, then) => {
                 requicken($cx, $ip, row, rule);
                 match then {
-                    Then::Sibling(after) => sibling!(after.dispatch(), $r, $ip, $carried),
+                    $crate::dispatch_fast::row_outcome::Then::Sibling(after) => sibling!(after.dispatch(), $r, $ip, $carried),
                 }
             }
-            RowOutcome::Frame(frame) => return frame,
-            RowOutcome::Exit(reason) => return exit($cx, reason),
-            RowOutcome::Next(value) => {
+            $crate::dispatch_fast::row_outcome::RowOutcome::Frame(frame) => return frame,
+            $crate::dispatch_fast::row_outcome::RowOutcome::Exit(reason) => return exit($cx, reason),
+            $crate::dispatch_fast::row_outcome::RowOutcome::Next(value) => {
                 if !$i.returns_from_frame() {
                     $r.set($i.a, value);
                     next!($cx, $r, following($ip), $carried);
                 }
                 lane_return_value!($cx, $ip, value, $leaf)
             }
-            RowOutcome::Resume(resumed) => resume!($cx, resumed),
-            RowOutcome::Continue(registers, at, carried) => next!($cx, registers, at, carried),
+            $crate::dispatch_fast::row_outcome::RowOutcome::Resume(resumed) => resume!($cx, resumed),
+            $crate::dispatch_fast::row_outcome::RowOutcome::Continue(registers, at, carried) => next!($cx, registers, at, carried),
         }
     };
 }
-pub(crate) use finish_row;

@@ -240,19 +240,6 @@ fn seed_reducer_result(
     Some(())
 }
 
-/// The array `receiver` names: a direct array's record, found inline as
-/// `Vm::own_array_length` finds it, or a slot's.
-#[inline(always)]
-pub(crate) fn array_object_in_lane(
-    vm: &Vm,
-    receiver: Value,
-) -> Option<&quench_runtime::tier_surface::ArrayObject> {
-    match vm.heap_reads().record_array(receiver) {
-        Some(object) => Some(object),
-        None => vm.heap_reads().array(receiver),
-    }
-}
-
 /// The present element at `index` of `receiver`'s dense storage: an own data property,
 /// which HasProperty finds and Get reads observing nothing.
 #[inline(always)]
