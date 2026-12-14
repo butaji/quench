@@ -3,8 +3,8 @@
 # experiment build links with: every function the layout corpus executes under --no-jit and
 # in default mode (so the compiler's code is packed too),
 # ordered by how many corpus programs execute it, then by exactly which, then first
-# appearance (symbol-order --sets), after the block a warm start that maps its startup image
-# executes (between quench_start_text_begin and quench_start_text_end). Each program is profiled twice, with an empty compile
+# appearance (symbol-order --sets), after the block a warm file entry executes
+# (between quench_start_text_begin and quench_start_text_end). Each program is profiled twice, with an empty compile
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
@@ -80,21 +80,16 @@ target/experiment/symbol-order "$binary" "$work/hashed.order" --sets "$profiles"
 fi
 
 # The start's block, first and between two marks (`host::start_text`), packed so the start
-# touches few code pages: every function a warm start of a file entry executes once it maps its startup
-# image (`host::startup_image`), under --no-jit and in default mode. The image is built beside
-# the executable by the first eligible run.
+# touches few code pages: the functions a warm file entry executes in either mode.
 start="$work/start"
 rm -rf "$start"
 mkdir -p "$start/bin" "$start/home" "$start/profiles"
 cp "$binary" "$start/bin/quench"
 # Both module systems: a CommonJS entry and an ES module entry start through different loaders.
-for entry in hello.cjs hello.mjs; do printf 'console.log(1)\n' >"$start/$entry"; done
+# Keep the default run in the VM. A constant print projects to a standalone
+# image and exec replaces Cachegrind before it can write the CLI profile.
+for entry in hello.cjs hello.mjs; do printf "console.log(JSON.parse('1'))\n" >"$start/$entry"; done
 start_run() { local entry=$1; shift; env -i PATH="$PATH" HOME="$start/home" "$@" "$start/$entry" >/dev/null; }
-start_run hello.cjs "$start/bin/quench"
-for _ in $(seq 1 60); do
-    ls "$start/bin/.quench-startup"/*/*.qsi >/dev/null 2>&1 && break
-    sleep 1
-done
 for entry in hello.cjs hello.mjs; do
     for mode in no-jit default; do
         flags=(--no-jit)
@@ -102,6 +97,10 @@ for entry in hello.cjs hello.mjs; do
         start_run "$entry" "$start/bin/quench" "${flags[@]}"
         start_run "$entry" valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
             --cachegrind-out-file="$start/profiles/$mode-$entry.out" "$start/bin/quench" "${flags[@]}" 2>/dev/null
+        test -s "$start/profiles/$mode-$entry.out" || {
+            echo "missing startup profile for $mode $entry" >&2
+            exit 1
+        }
     done
 done
 target/experiment/symbol-order "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
