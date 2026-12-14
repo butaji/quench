@@ -168,11 +168,15 @@ impl Config {
 
     /// `cargo <subcommand> --profile <profile> -j<jobs>` in the repository root.
     pub fn cargo_in(&self, subcommand: &str, profile: &str) -> Command {
-        let mut command = self.command("cargo");
+        let mut command = self.cargo_jobs(subcommand);
+        command.args(["--profile", profile]);
         command
-            .arg(subcommand)
-            .args(["--profile", profile])
-            .arg(format!("-j{}", self.jobs));
+    }
+
+    /// Cargo aliases can already select their profile.
+    pub fn cargo_jobs(&self, subcommand: &str) -> Command {
+        let mut command = self.command("cargo");
+        command.arg(subcommand).arg(format!("-j{}", self.jobs));
         command
     }
 }

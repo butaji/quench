@@ -39,6 +39,9 @@ qcheck = [
     "--config", "profile.dev.package.quench-runtime-engine.incremental=false",
     "-p", "quench", "--bin", "quench", "-p", "quench-lua", "--bin", "quench-lua",
 ]
+# After a stencil edit, run this before the CLI build so Cargo can reuse the
+# host when the stencil metadata is unchanged. The gate does this automatically.
+qstencils = "build --profile experiment -p quench-stencils --lib"
 quench = "build --profile experiment -p quench --bin quench"
 
 [env]
