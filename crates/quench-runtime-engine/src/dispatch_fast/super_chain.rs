@@ -284,7 +284,7 @@ pub(crate) fn super_construction(
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     if !quench_runtime::staged::call_construct::concrete_admits_construct(
-        unsafe { (*cx).hosts_script_calls },
+        unsafe { hosts_script_calls_in_lane(cx) },
         unsafe { (*cx).script_constructs },
         vm.call.construct_target.is_some(),
     ) {

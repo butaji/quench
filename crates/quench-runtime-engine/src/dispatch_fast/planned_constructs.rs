@@ -27,7 +27,7 @@ pub(super) struct LaneReturnedConstruct {
 #[inline(always)]
 fn lane_construct_gate(cx: *mut LaneContext) -> ConstructGate<u64> {
     // SAFETY: the running lane's context.
-    let (calls, constructs) = unsafe { ((*cx).hosts_script_calls, (*cx).script_constructs) };
+    let (calls, constructs) = unsafe { (hosts_script_calls_in_lane(cx), (*cx).script_constructs) };
     let pending = unsafe { vm(cx) }.call.construct_target.is_some();
     ConstructGate {
         calls: u64::from(calls),

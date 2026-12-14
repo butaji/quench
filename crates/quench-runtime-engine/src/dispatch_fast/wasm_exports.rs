@@ -39,7 +39,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // SAFETY: a call's primitives run with its record.
         let (cx, i) = (self.cx, unsafe { &*self.i });
         let returns = i.returns_from_frame();
-        (unsafe { (*cx).hosts_script_calls }) && (!returns || returning_call_admitted(cx))
+        (unsafe { hosts_script_calls_in_lane(cx) }) && (!returns || returning_call_admitted(cx))
     }
     #[inline(always)]
     fn export(&mut self) -> Option<LaneExport> {

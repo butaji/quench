@@ -41,7 +41,7 @@ script_handler! {
     #[cold]
     #[inline(never)]
     pub(crate) fn script_call_prove_miss<ARGC: u16, PLAIN: bool>(cx, r, ip, i, view) {
-        if !unsafe { (*cx).hosts_script_calls } {
+        if !unsafe { hosts_script_calls_in_lane(cx) } {
             return exit(ip);
         }
         let vm = unsafe { vm(cx) };
@@ -128,7 +128,7 @@ script_handler! {
     /// makes the row's own entry tests.
     #[inline(never)]
     pub(super) fn script_call_full_miss<>(cx, r, ip, i, view) {
-        if !unsafe { (*cx).hosts_script_calls } {
+        if !unsafe { hosts_script_calls_in_lane(cx) } {
             return exit(ip);
         }
         let vm = unsafe { vm(cx) };

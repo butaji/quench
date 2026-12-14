@@ -77,7 +77,7 @@ pub(in crate::dispatch_fast) unsafe fn frame_call_activation(
     let (vm, i, code) = unsafe { (vm(cx), &*record, &*(*cx).code) };
     let callee = r.get(i.b);
     // SAFETY: the context outlives the lane run.
-    if unsafe { (*cx).hosts_script_calls }
+    if unsafe { hosts_script_calls_in_lane(cx) }
         && let Some(target) = vm.in_loop_call_target(code, callee)
     {
         return push_frame_call_in_lane(

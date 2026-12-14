@@ -12,7 +12,7 @@ script_handler! {
     /// again.
     #[inline(never)]
     pub(super) fn script_call_cross_miss<>(cx, r, ip, i, view) {
-        if !unsafe { (*cx).hosts_script_calls } {
+        if !unsafe { hosts_script_calls_in_lane(cx) } {
             return exit(ip);
         }
         let vm = unsafe { vm(cx) };

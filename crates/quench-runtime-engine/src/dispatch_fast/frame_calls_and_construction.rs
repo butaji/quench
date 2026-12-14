@@ -83,7 +83,7 @@ pub(super) fn construct_native_in_lane(
     args: &[Value],
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).hosts_script_calls } || vm.call.construct_target.is_some() {
+    if !unsafe { hosts_script_calls_in_lane(cx) } || vm.call.construct_target.is_some() {
         return None;
     }
     // The values are copied before activations become frames, which moves the registers
@@ -277,7 +277,7 @@ pub(super) fn keeping_binding_in_lane<'a>(
     i: &LaneInstruction,
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Result<ForwardingCall<'a>, Option<Ip>> {
-    if !unsafe { (*cx).hosts_script_calls } {
+    if !unsafe { hosts_script_calls_in_lane(cx) } {
         return Err(Some(exit(ip)));
     }
     let target = forwarding_target_in_lane(cx, r.get(i.b), i, slot).ok_or(None)?;

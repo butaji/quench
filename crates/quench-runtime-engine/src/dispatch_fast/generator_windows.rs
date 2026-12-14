@@ -119,7 +119,7 @@ pub(crate) fn resume_called_generator(
     let (method, generator) = (r.get(i.b), r.get(i.c));
     if native != Native::GeneratorNext
         || !quench_runtime::staged::call_iteration::resumes_at_site(i.a)
-        || !unsafe { (*cx).hosts_script_calls }
+        || !unsafe { hosts_script_calls_in_lane(cx) }
         || !unsafe { vm(cx) }.steps_as_generator(generator, method)
     {
         return None;
@@ -155,7 +155,7 @@ pub(crate) fn start_called_generator(
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let returns = i.returns_from_frame();
-    if !unsafe { (*cx).hosts_script_calls }
+    if !unsafe { hosts_script_calls_in_lane(cx) }
         || returns && !returning_call_admitted(cx)
     {
         return None;

@@ -28,7 +28,7 @@ pub(crate) fn frame_memory_view(
     view: &LaneView,
     registers: Registers,
 ) -> MemoryView {
-    // A lane run is all JavaScript or all Wasm (`LaneContext::hosts_script_calls`, `inline_calls`).
+    // A lane run is all JavaScript or all Wasm (the lane's script-host condition, `inline_calls`).
     // SAFETY: the context's program outlives the lane run.
     if unsafe { (*(*cx).code).kind } != quench_runtime::bytecode::ProgramKind::Wasm {
         return MemoryView::script(cx);

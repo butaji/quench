@@ -412,9 +412,16 @@ impl NativeIdentities {
 
 impl Admission {
     /// A bit the lane's admission carries while its run calls no script functions
-    /// (`LaneContext::hosts_script_calls`, `LaneStack::set_hosts_script_calls`): every cached call misses, so
+    /// (the lane's script-host condition, `LaneStack::set_script_host_condition`): every cached call misses, so
     /// the plain call's handler need not test the flag.
     pub const NO_SCRIPT_HOST: u64 = 1 << 62;
+
+    /// The condition word of a lane run that calls script functions (`allowed`) or none
+    /// (`Admission::NO_SCRIPT_HOST`), as `LaneStack::set_script_host_condition` takes it.
+    #[inline(always)]
+    pub const fn script_host_condition(allowed: bool) -> u64 {
+        if allowed { 0 } else { Self::NO_SCRIPT_HOST }
+    }
 }
 
 impl std::ops::Index<usize> for ScriptTargets {

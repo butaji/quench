@@ -19,7 +19,7 @@ script_handler! {
     pub(super) fn script_call_memo_miss<SHAPE: u8>(cx, r, ip, i, view) {
         let returns = i.returns_from_frame();
         // A run that admits no read call leaves the memo to the next.
-        if !unsafe { (*cx).hosts_script_calls } || (returns && !returning_call_admitted(cx)) {
+        if !unsafe { hosts_script_calls_in_lane(cx) } || (returns && !returning_call_admitted(cx)) {
             sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         // The callee admitted against the memo's, then its steps (`MemoLane`); a returning call

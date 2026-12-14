@@ -28,7 +28,7 @@ pub(super) fn start_async_call_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if !unsafe { (*cx).hosts_script_calls } || i.returns_from_frame() {
+    if !unsafe { hosts_script_calls_in_lane(cx) } || i.returns_from_frame() {
         return None;
     }
     let (program, function, env) = vm.in_loop_settling_target(code, callee)?;
@@ -119,7 +119,7 @@ pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_
 /// call's frame is (`wasm_calls`'s `push_frame`), so the call nests no native frame and no
 /// run of the general loop. Lane activations become frames first, as for any frame call.
 /// `None` leaves the call to the native: a run that is not a frame's own JavaScript run
-/// (`LaneContext::hosts_script_calls`), a callee native code may run, a call completing a caller
+/// (the lane's script-host condition), a callee native code may run, a call completing a caller
 /// the lane does not complete (`returning_call_admitted`), or another program the lane
 /// does not admit.
 #[inline(never)]

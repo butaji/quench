@@ -195,7 +195,7 @@ script_handler! {
         let atom = i.imm();
         let globals = vm.realm.globals;
         if let Some(getter) = vm.cached_field_getter(globals, atom, vm.field_cache_index(i.c)) {
-            if !unsafe { (*cx).hosts_script_calls } {
+            if !unsafe { hosts_script_calls_in_lane(cx) } {
                 resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)));
             }
             // A binding of the global object's environment calls with an `undefined`

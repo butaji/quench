@@ -151,7 +151,7 @@ pub(super) fn note_construct_site(
 /// their activations should it leave inside one (`body_call_helper`'s own conditions).
 pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
-    let hosts_script_calls = unsafe { (*cx).hosts_script_calls };
+    let hosts_script_calls = vm.lane_stack.hosts_script_calls_allowed();
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
     hosts_script_calls
