@@ -75,7 +75,7 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         // SAFETY: this view just marked the occupied record.
         let object = unsafe { self.objects.get(id) };
-        let (strings, small_strings) = (self.strings, self.small_strings);
+        let (strings, small_strings, parts) = (self.strings, self.small_strings, self.string_parts);
         let (roots, trace_kind) = (visit.object_roots, visit.trace_kind);
         {
             let mut object_roots = object_roots_sink(roots, &mut visit.batch.object_roots);
@@ -88,6 +88,7 @@ impl<'heap> ParallelMarkView<'heap> {
                     Some(HeapReference::StringRecord(string)) => {
                         string_parts::mark_leaf_string_if_new(
                             &strings,
+                            parts,
                             &small_strings,
                             string,
                             work,
@@ -175,7 +176,7 @@ impl<'heap> ParallelMarkView<'heap> {
             if !self.strings.mark_if_new(id) {
                 return;
             }
-            string_parts::trace_parts_if_new(&self.strings, id, work);
+            string_parts::trace_parts_if_new(&self.strings, self.string_parts, id, work);
         }
     }
 }

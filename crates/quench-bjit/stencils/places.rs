@@ -13,7 +13,7 @@ use crate::codes::*;
 use crate::heap_rows::{context_word, payload, word_at};
 use crate::layout::{
     CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_EPOCH, JS_STEP_LOCAL_COUNT,
-    JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_STRING_RECORD_BASE,
+    JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE,
 };
 pub(crate) use crate::places_proof::index_of;
 use crate::places_proof::{bitwise_place, int_place, number_place};
@@ -249,8 +249,8 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 #[inline(always)]
 fn string_truthy(s: &S, word: u64) -> Option<bool> {
     let mut stage = stage();
-    let records = word_at(payload(s), JS_STEP_STRING_RECORD_BASE);
-    let string = string_length::flat_string(&mut stage, records, word, ())?;
+    let bases = string_bases(payload(s));
+    let string = string_length::flat_string(&mut stage, bases, word, ())?;
     Some(string.length != 0)
 }
 

@@ -10,7 +10,6 @@ use crate::unicode::{
 
 mod append_buffer;
 mod concat_all;
-pub mod native_string;
 mod parts;
 mod payload;
 mod short_ascii;
@@ -237,21 +236,21 @@ const _: () = assert!(size_of::<JsString>() == size_of::<FlatUnits>());
 pub enum FlatUnits {
     /// ASCII text held in the string's own allocation: most property names and tokens fit,
     /// and need no second allocation.
-    Short(ShortAscii) = native_string::TAG_SHORT,
-    Ascii(Rc<str>) = native_string::TAG_ASCII,
+    Short(ShortAscii),
+    Ascii(Rc<str>),
     /// A run of longer ASCII storage, shared instead of copied, as V8's sliced strings are:
     /// taking the rest of a scanned text costs one small record, not a copy of the rest.
     AsciiSlice(Rc<AsciiSlice>),
     /// UTF-16 units, at least one of them non-ASCII: all-ASCII text is always stored narrow
     /// (`flat_units`, `flattened`), which the regexp subject relies on (`regexp_subject`).
-    Wide(Rc<[u16]>) = native_string::TAG_WIDE,
+    Wide(Rc<[u16]>),
     /// A run of longer `Wide` storage, shared instead of copied as `AsciiSlice` shares ASCII
     /// storage. Its units may all be ASCII (the tail of a text whose only wide units lie
     /// before it), so, like `Wide`, it is never taken to be ASCII.
     WideSlice(Rc<WideSlice>),
     /// The first `length` units of an ASCII append buffer (`AppendBuffer`): text built by
     /// appends, which later appends extend in place past this string's end.
-    AsciiPrefix(Rc<AppendBuffer<u8>>, u32) = native_string::TAG_ASCII_PREFIX,
+    AsciiPrefix(Rc<AppendBuffer<u8>>, u32),
     /// The first `length` units of a UTF-16 append buffer. As with `WideSlice`, its units
     /// may all be ASCII (a wide slice's text appended to), so it is never taken to be ASCII.
     WidePrefix(Rc<AppendBuffer<u16>>, u32),
@@ -260,7 +259,7 @@ pub enum FlatUnits {
     /// Latin-1 units: one byte per unit, each at most U+00FF, with at least one unit at or past
     /// U+0080 (text that is all ASCII is `Short` or `Ascii`). Never held by a string record:
     /// it is shared, so its host text can be cached beside it, as `Wide` is.
-    Latin1(Rc<[u8]>) = native_string::TAG_LATIN1,
+    Latin1(Rc<[u8]>),
     /// The first `length` units of a Latin-1 append buffer, as `AsciiPrefix` is for ASCII.
     Latin1Prefix(Rc<AppendBuffer<u8>>, u32),
 }

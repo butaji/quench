@@ -64,6 +64,7 @@ pub(super) struct ParallelSweepResult {
 pub(super) struct StoppedStringSweep<'a> {
     pub(super) records: &'a mut StringRecordSpace,
     pub(super) arenas: &'a mut StringArenas,
+    pub(super) parts: &'a mut string_parts::StringParts,
     pub(super) small: &'a mut small_strings::SmallStringSpace,
     pub(super) atoms: &'a mut string_atoms::StringAtoms,
     pub(super) full: bool,
@@ -93,6 +94,7 @@ impl StoppedStringSweep<'_> {
         let mut out = StringSweepOutput::default();
         let atoms = self.atoms;
         let arenas = self.arenas;
+        let parts = self.parts;
         // Survivors are visited only by a full sweep, which recounts the payload ledger.
         let (live, _) = self
             .records
@@ -102,6 +104,9 @@ impl StoppedStringSweep<'_> {
                     atoms.forget(record_id);
                     out.dead_bytes += record.payload_bytes();
                     arenas.release(record.text());
+                    if record.is_parts() {
+                        parts.forget(record_id);
+                    }
                 }
             });
         // Small strings share no atom or record with them; their texts are payload as well.

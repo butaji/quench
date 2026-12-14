@@ -56,7 +56,7 @@ use crate::layout::shared_words::{capture_len, capture_values};
 use crate::layout::words::{DIRECT_ARRAY_TAG, DIRECT_OBJECT_TAG};
 use crate::layout::{
     CONTEXT_BODY, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
-    JS_STEP_STORES_SPECIALIZED, JS_STEP_STRING_RECORD_BASE,
+    JS_STEP_STORES_SPECIALIZED,
 };
 use crate::layout::{
     JS_STEP_ARRAY_CURSOR, JS_STEP_EMPTY_ARRAY_LAYOUT, JS_STEP_EMPTY_ARRAY_PAYLOAD,
@@ -79,7 +79,7 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
-use crate::words::{canonical, hole, hole64, hop, int_bits};
+use crate::words::{canonical, hole, hole64, hop, int_bits, string_bases};
 pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 

@@ -269,10 +269,12 @@ pub(crate) const CELL_USES_THIS_AT: usize =
 pub(crate) const RECOVERY_VALUES_AT: usize = 0;
 pub(crate) const RECOVERY_ACTIVATIONS_AT: usize = 8;
 
-/// The flat string forms a string record is read in (`vm::wtf16::native_string`): the record's
-/// size (three words), where it keeps its form's tag, each form's tag, and where a short and a
-/// shared form keep their unit count. Checked against the runtime by `stencil_layout_matches`.
-pub(crate) use super::string_form;
+/// The arena bases a string's units are read at (`string_layout::StringBases`), beside the record
+/// base (`JS_STEP_STRING_RECORD_BASE`): the Latin-1 arena's and the wide arena's.
+pub(crate) const JS_STEP_STRING_LATIN1_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_latin1_base);
+pub(crate) const JS_STEP_STRING_WIDE_BASE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, string_wide_base);
 /// What an inline-cache row reads of the dispatch payload (`stencils/ic_rows.rs`): whether stores
 /// are specialized.
 pub(crate) const JS_STEP_STORES_SPECIALIZED: usize =

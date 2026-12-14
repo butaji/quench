@@ -24,6 +24,9 @@ pub struct Heap {
     pub(super) string_records: StringRecordSpace,
     /// The out-of-line units of flat strings (`string_arena`): Latin-1 and wide runs.
     pub(super) string_arenas: StringArenas,
+    /// The parts of the strings of parts, by record id (`string_parts`). A cell: a read of a string
+    /// writes its parts out through a shared borrow of the heap.
+    pub(super) string_parts: std::cell::RefCell<string_parts::StringParts>,
     /// Small strings (`small_strings`): ids of the string records' hole, and the texts read.
     pub(super) small_strings: small_strings::SmallStringSpace,
     pub(super) small_views: small_strings::SmallViews,

@@ -192,7 +192,7 @@ fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     let base = frame.read(&mut stage, LEFT);
     let records = (
         word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
-        word_at(payload, JS_STEP_STRING_RECORD_BASE),
+        string_bases(payload),
     );
     deliver::<D>(
         frame.s,

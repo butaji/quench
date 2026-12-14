@@ -2,6 +2,7 @@
 //! its own kinds and the others through `other_kinds!`, so every match stays exhaustive.
 
 use super::*;
+use crate::staged::string_layout::StringBases;
 
 /// The op kinds a group's match does not take, as one pattern: a group's arms and this pattern cover
 /// every `IcOp`, so the compiler checks each group.
@@ -243,9 +244,13 @@ fn run_own_op<S: Stage>(
             let records = site_word(stage, records);
             super::super::elements::array_length(stage, records, record, miss)
         }
-        IcOp::StringLength { records } => {
-            let records = site_word(stage, records);
-            super::super::string_length::string_length(stage, records, record, miss)
+        IcOp::StringLength { strings } => {
+            let strings = StringBases {
+                records: site_word(stage, strings.records),
+                latin1: site_word(stage, strings.latin1),
+                wide: site_word(stage, strings.wide),
+            };
+            super::super::string_length::string_length(stage, strings, record, miss)
         }
         other_kinds!(own) => unreachable!("`run_op` routes only own reads here"),
     };

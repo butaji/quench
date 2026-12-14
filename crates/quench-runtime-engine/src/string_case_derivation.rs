@@ -28,7 +28,7 @@ fn candidates(
         let text = unsafe { heap.string_record_by_id(record) };
         let length = text.len();
         candidates.cases.push((
-            signature(text, length)?,
+            signature(&text, length)?,
             Case {
                 index: index as u16,
                 record,

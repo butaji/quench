@@ -75,7 +75,8 @@ impl StringCaseFilter {
         };
         for case in self.group(key) {
             // SAFETY: the original constant run retains every resolved record.
-            if unsafe { vm.heap_reads().string_record_by_id(case.record) } == text {
+            let units = unsafe { vm.heap_reads().string_units_by_id(case.record) };
+            if units.cmp(&text.units()).is_eq() {
                 return u32::from(case.index);
             }
         }

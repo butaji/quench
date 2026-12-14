@@ -62,7 +62,7 @@ impl Writer {
             self.u64(offset as u64);
             self.u64(used.len() as u64);
             self.len(free.len());
-            for list in free {
+            for list in free.iter() {
                 self.u32s(list);
             }
             offset += used.len().next_multiple_of(page);

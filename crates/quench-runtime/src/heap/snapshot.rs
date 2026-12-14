@@ -202,11 +202,8 @@ impl Heap {
             EnvironmentRecord::read_snapshot,
         )?;
         read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
-        read_records(
-            reader,
-            &mut heap.string_records,
-            StringRecord::read_snapshot,
-        )?;
+        heap.string_parts.get_mut().clear();
+        read_records(reader, &mut heap.string_records, StringRecord::read_snapshot)?;
         read_records(reader, &mut heap.small_strings, |reader| {
             Ok(small_strings::SmallParts::written(JsString::read_snapshot(
                 reader,

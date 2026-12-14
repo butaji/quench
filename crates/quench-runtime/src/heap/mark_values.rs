@@ -120,7 +120,7 @@ impl Heap {
             return;
         }
         if self.string_records.mark(record_id) {
-            string_parts::trace_parts(&mut self.string_records, record_id, work);
+            string_parts::trace_parts(&mut self.string_records, self.string_parts.get_mut(), record_id, work);
         }
     }
 

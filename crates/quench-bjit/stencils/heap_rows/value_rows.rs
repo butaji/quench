@@ -12,7 +12,7 @@ fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, B>(s);
     let mut stage = StencilStage::from_hole(0);
     let base = frame.read(&mut stage, LEFT);
-    let strings = word_at(payload, JS_STEP_STRING_RECORD_BASE);
+    let strings = string_bases(payload);
     let index = index as i64 as u64;
     let unit = need!(
         frame.s,
@@ -28,7 +28,7 @@ fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
     let mut stage = StencilStage::from_hole(0);
     let base = frame.read(&mut stage, LEFT);
-    let strings = word_at(payload, JS_STEP_STRING_RECORD_BASE);
+    let strings = string_bases(payload);
     let value = need!(frame.s, step_parse_int_of(&mut stage, (strings, base), ()));
     deliver::<D>(frame.s, int_bits(value))
 }
