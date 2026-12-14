@@ -210,8 +210,8 @@ impl<S: Stage> Stage for Guided<S> {
     fn select(&mut self, cond: Self::Cond, then: Self::Word, otherwise: Self::Word) -> Self::Word {
         paired!(self, select, cond, then, otherwise)
     }
-    fn table(&mut self, table: Table, _: Resolve) -> Self::Word {
-        paired!(self, table, (table), (table))
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word {
+        paired!(self, table, (table, resolve), (table, resolve))
     }
     fn f64_from_bits(&mut self, bits: Self::Word) -> Self::Word {
         paired!(self, f64_from_bits, bits)

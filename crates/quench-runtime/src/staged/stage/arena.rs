@@ -12,6 +12,7 @@ use std::marker::PhantomData;
 
 /// The proof that a table base is read by `Id::resolve`: `Stage::table`'s second argument, which
 /// nothing outside this module constructs.
+#[derive(Clone, Copy)]
 pub struct Resolve(());
 
 /// A record family an arena id names: the table its ids index and the bytes one index step covers.
