@@ -311,7 +311,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 
 /// Only the opcode and accumulator select the implementation of a step.
 /// Keep the general fallback out of line across all handler instances.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_row<const OP: u16, const ACC: u8>(
     stage: &mut Concrete,
     frame: &mut LaneFrame<ACC>,
