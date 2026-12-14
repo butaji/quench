@@ -2,6 +2,7 @@
 //! prove that a read still observes the initial bytes of its backing.
 use super::*;
 use crate::typed_ir::IntRange;
+use crate::staged::program_set::{ConstantId, ProgramSet};
 use crate::staged::typed_elements::{
     NATIVE_LITTLE_ENDIAN, NativeKind, element_number, element_word,
 };
@@ -9,7 +10,7 @@ use crate::staged::typed_elements::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Initial {
     Zero,
-    Constants(u32),
+    Constants(ConstantId),
     Unknown,
 }
 
@@ -70,7 +71,7 @@ impl Abstract {
     /// with different element widths. Never materialize the entire array.
     pub(in crate::staged) fn initial_read(
         &self,
-        context: crate::staged::DecodeContext<'_>,
+        set: &ProgramSet<'_>,
         site: Site,
         range: IntRange,
     ) -> Option<Value> {
@@ -93,7 +94,7 @@ impl Abstract {
                 let source = self.element_kind(root)?;
                 let mut word = [0; size_of::<f64>()];
                 let bytes = &mut word[..kind.width()];
-                literal_bytes(context, first, source, start, bytes)?;
+                literal_bytes(set, first, source, start, bytes)?;
                 element_number(kind, bytes, NATIVE_LITTLE_ENDIAN)
             }
         };
@@ -101,17 +102,17 @@ impl Abstract {
     }
 }
 
-/// The bytes of the constants from pool index `first`, as the decode `context` types them.
+/// The bytes of the constants from `first` on, each typed under the file that holds it (`ProgramSet::constant_at`).
 fn literal_bytes(
-    context: crate::staged::DecodeContext<'_>,
-    first: u32,
+    set: &ProgramSet<'_>,
+    first: ConstantId,
     kind: TypedArrayKind,
     mut start: usize,
     mut bytes: &mut [u8],
 ) -> Option<()> {
     let width = kind.width();
     while !bytes.is_empty() {
-        let constant = context.constant(first as usize + start / width)?;
+        let constant = set.constant_at(first, start / width)?;
         let word = element_word(kind, constant.value.as_number()?);
         let offset = start % width;
         let count = bytes.len().min(width - offset);

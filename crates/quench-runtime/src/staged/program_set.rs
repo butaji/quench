@@ -33,6 +33,8 @@
 //!   its pool indices. `text_of(id)` reads the text, and `texts()` is the table the solver's readers
 //!   use: `Objects::of` builds `string_keys` over it, and `abstract_arith.rs`, `abstract_host.rs`,
 //!   `abstract_host/numbers.rs` and `abstract_objects/host_calls.rs` read texts through `Objects`.
+//! - Constant arrays: `Allocation::in_set` gives a `ConstArray` its `constant(file, local)` id, and
+//!   `constant_at(id, step)` types a constant under the file that holds it (the views' element reads).
 //!
 //! ### C. Atom table (program-global names; records carry atom ids)
 //! - `program.atoms.iter()`, `abstract_objects/store.rs` (`Objects::of`, the name table): ROUTED,
@@ -105,6 +107,25 @@ impl TextId {
     }
 }
 
+/// A constant's id in the set's constant table. An id names the constant of the file that holds its pool
+/// index, so it decodes under that file's context (`ProgramSet::constant_at`). Only `ProgramSet` numbers a
+/// file's constants globally (`constant`); `local` names a lone program's own pool index, which a set of one
+/// numbers unchanged, and `Allocation::in_set` globalizes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ConstantId(u32);
+
+impl ConstantId {
+    /// The id of pool index `index` of a program read alone (`Allocation::decode`, before `in_set`).
+    pub const fn local(index: u32) -> Self {
+        Self(index)
+    }
+
+    /// The pool index the id names, in the program that holds it.
+    pub const fn index(self) -> u32 {
+        self.0
+    }
+}
+
 /// The constant each pool index of a file types, as the file's rows decode it (`DecodeContext::constant_at`).
 type ConstantAt<'a> = Box<dyn Fn(usize) -> Option<Constant> + 'a>;
 
@@ -129,6 +150,8 @@ pub struct ProgramSet<'a> {
     texts: Vec<Option<Rc<str>>>,
     /// Per file, each pool index's global text id, where the constant is a string.
     text_ids: Vec<Vec<Option<TextId>>>,
+    /// The global constant id of each file's pool index 0.
+    constant_bases: Vec<u32>,
     /// The module cells of the files: each import slot reads its exporter's cell. Empty until `with_links`.
     links: ModuleLinks,
 }
@@ -182,6 +205,7 @@ impl<'a> ProgramSet<'a> {
             objects += program.object_sites.len() as u32;
         }
         let (names, atoms) = unify_atoms(&files);
+        let constant_bases = prefix_starts(files.iter().map(|program| program.constants.len()));
         let method_sites: Vec<Vec<MethodSite>> = sites
             .iter()
             .zip(&atoms)
@@ -197,6 +221,7 @@ impl<'a> ProgramSet<'a> {
             constants,
             texts,
             text_ids,
+            constant_bases,
             links: ModuleLinks::default(),
         }
     }
@@ -339,6 +364,32 @@ impl<'a> ProgramSet<'a> {
     pub fn texts(&self) -> &[Option<Rc<str>>] {
         &self.texts
     }
+
+    /// The global id of pool index `local` of file `file`.
+    pub fn constant(&self, file: usize, local: u32) -> ConstantId {
+        ConstantId(self.constant_bases[file] + local)
+    }
+
+    /// The constant `step` places after constant `id` in its file, typed under that file's decode context,
+    /// so a run of constants reads the file that holds it. `None` past the file's pool.
+    pub fn constant_at(&self, id: ConstantId, step: usize) -> Option<Constant> {
+        let file = self.constant_bases.partition_point(|&base| base <= id.0) - 1;
+        let local = (id.0 - self.constant_bases[file]) as usize + step;
+        (self.constants[file])(local)
+    }
+}
+
+/// The start of each of a run of blocks with the given lengths, in order: block `i` begins at the sum of
+/// the lengths before it.
+fn prefix_starts(lengths: impl Iterator<Item = usize>) -> Vec<u32> {
+    let mut total = 0u32;
+    lengths
+        .map(|length| {
+            let start = total;
+            total += length as u32;
+            start
+        })
+        .collect()
 }
 
 /// The constants of `program`: a string pool index takes its global text id (`ids`: each pool index's,

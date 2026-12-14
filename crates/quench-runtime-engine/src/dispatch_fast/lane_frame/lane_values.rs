@@ -26,7 +26,9 @@ pub(crate) unsafe fn allocation_in_lane(
             Some(literal_array_value_in_lane(vm_ref, r, elements, one_based))
         }
         Allocation::RegExp { site, callee } => regexp_allocation(cx, r, site, callee),
-        Allocation::ConstArray { constant, count } => const_array_value_in_lane(cx, constant, count),
+        Allocation::ConstArray { constant, count } => {
+            const_array_value_in_lane(cx, constant.index(), count)
+        }
         _ => unsafe { lane_object_allocation(cx, r, allocation) },
     }
 }

@@ -180,7 +180,7 @@ fn candidate(
     row: &Snapshot,
 ) -> Option<(Site, Effect)> {
     if instruction.op() == Op::GetIndex {
-        return element(stage, set, body.source, instruction, row);
+        return element(stage, set, instruction, row);
     }
     if let Some(Effect::FreshView(site)) = row.effect {
         return Some((stage.backing(site)?, Effect::Virtual));
@@ -233,11 +233,11 @@ fn getter(
     Some((backing, Effect::Constant(exact_number(result)?)))
 }
 
-/// The element read of global function `source`, typed under its file's decode context.
+/// The element read of global function `source`. A constant array's elements are typed under the files
+/// that hold them (`ProgramSet::constant_at`).
 fn element(
     stage: &Abstract,
     set: &ProgramSet<'_>,
-    source: u32,
     instruction: WideInstruction,
     row: &Snapshot,
 ) -> Option<(Site, Effect)> {
@@ -245,6 +245,6 @@ fn element(
     let key = instruction.operand_c().register_index()?;
     let site = single(stage, *row.slots.get(usize::from(base))?)?;
     let range = row.slots.get(usize::from(key))?.integer_range()?;
-    let number = stage.initial_read(set.context(source), site, range)?;
+    let number = stage.initial_read(set, site, range)?;
     Some((stage.backing(site)?, Effect::Constant(number)))
 }

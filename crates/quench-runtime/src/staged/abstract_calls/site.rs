@@ -4,8 +4,8 @@ use crate::staged::program_set::ProgramSet;
 use crate::staged::{Callee, Receiver, abstract_objects::undefined};
 
 impl Call {
-    /// The fresh view a construction of a typed-array view constructor makes, its caller's file decoding
-    /// its constants (`ProgramSet::context`).
+    /// The fresh view a construction of a typed-array view constructor makes. Its source's constants are
+    /// typed under the files that hold them (`ProgramSet::constant_at`).
     pub(super) fn view(
         &self,
         stage: &mut Abstract,
@@ -17,7 +17,7 @@ impl Call {
         if self.this.is_some() || array.is_some() || site.forwards {
             return None;
         }
-        stage.new_view(set.context(self.caller), self.at, self.callee, &passed.listed)
+        stage.new_view(set, self.at, self.callee, &passed.listed)
     }
 
     /// A native can invoke the callback repeatedly at one bytecode PC.
