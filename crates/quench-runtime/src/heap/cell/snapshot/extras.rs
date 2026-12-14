@@ -17,7 +17,6 @@ pub(in crate::heap) fn write_rare_table(
     for rare in slots {
         write_rare_slot(writer, rare)?;
     }
-    writer.len(table.rare_free().len());
     writer.u32s(table.rare_free());
     Ok(())
 }
@@ -31,7 +30,7 @@ pub(in crate::heap) fn read_rare_table(
     let slots = (0..count)
         .map(|_| read_rare_slot(reader))
         .collect::<SnapshotResult<Vec<RareExtras>>>()?;
-    let free = read_list(reader, |reader| reader.u32())?;
+    let free = reader.u32s()?;
     extras
         .restore_rare(slots, free)
         .ok_or_else(|| SnapshotError("snapshot rare extras do not fit".into()))

@@ -296,6 +296,9 @@ impl Heap {
     /// # Safety
     /// `record_id` names a live record; no reference to it is held across this.
     unsafe fn set_record(&self, record_id: u32, record: StringRecord) {
+        // A rope or parts record owned no flat units. Account for its new run
+        // before a sweep can subtract it, including nested ropes.
+        crate::vm::wtf16::charge_materialized_units(record.payload_bytes());
         let base = self
             .string_records
             .base_ptr()

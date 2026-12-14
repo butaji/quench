@@ -64,7 +64,7 @@ fn charge_materialized(change: impl FnOnce(&mut MaterializedText)) {
     });
 }
 
-fn charge_materialized_units(bytes: usize) {
+pub(crate) fn charge_materialized_units(bytes: usize) {
     charge_materialized(|text| text.units = text.units.saturating_add(bytes));
 }
 

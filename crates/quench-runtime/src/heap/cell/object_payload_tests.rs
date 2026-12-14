@@ -3,47 +3,34 @@
 use super::{ElementArena, Object};
 use crate::heap::extras_arena::ExtrasArena;
 use crate::value::Value;
-use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueArena, ValueVec};
+use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueVec};
 
 #[test]
-fn out_of_line_extras_preserve_inline_values_and_clone_state() {
-    let inline: [Value; INLINE_PROPERTY_COUNT] =
-        std::array::from_fn(|slot| Value::integer(11 + 2 * slot as i32));
-    let mut extras = ExtrasArena::default();
-    let mut arena = ElementArena::default();
+fn out_of_line_extras_preserve_inline_values_across_independent_heaps() {
+    let mut heap = crate::heap::Heap::new();
+    let inline = std::array::from_fn(|slot| Value::integer(11 + 2 * slot as i32));
+    let (extras, arena) = heap.arenas_mut();
     let mut object = Object::with_property_storage(
-        Value::NULL,
-        ValueVec::inline_property_storage(7),
-        inline,
-        &mut extras,
-        &mut arena,
+        Value::NULL, ValueVec::inline_property_storage(7), inline, extras, arena,
     );
-    object.set_arguments_object(&mut extras, &mut arena);
-    assert!(object.is_arguments_object(&extras));
+    object.set_arguments_object(extras, arena);
+    assert!(object.is_arguments_object(extras));
     assert_eq!(object.shape(), 7);
-    assert_eq!(object.inline_properties(&extras), Some(inline));
+    assert_eq!(object.inline_properties(extras), Some(inline));
 
-    let mut cloned = {
-        let mut writer = crate::snapshot::Writer::new();
-        object.write_snapshot(&mut writer, &extras, &arena).unwrap();
-        let bytes = writer.finish();
-        let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
-        Object::read_snapshot(&mut reader, &mut extras, &mut arena).unwrap()
-    };
-    cloned.set_inline_property(&mut extras, &mut arena, 0, Value::integer(17));
-    assert_eq!(
-        cloned.inline_properties(&extras).unwrap()[0],
-        Value::integer(17)
-    );
-    assert_eq!(
-        object.inline_properties(&extras).unwrap()[0],
-        Value::integer(11)
-    );
-    assert!(cloned.is_arguments_object(&extras));
+    // An extras ID is local to its heap. Restore the arena along with its referring object.
+    let value = heap.alloc_object(object);
+    let mut restored = crate::heap::snapshot::tests::snapshot_round_trip(&heap);
+    let (copy, _, extras, arena) = restored.object_arenas_mut(value).unwrap();
+    copy.set_inline_property(extras, arena, 0, Value::integer(17));
+    assert_eq!(copy.inline_properties(extras).unwrap()[0], Value::integer(17));
+    assert!(copy.is_arguments_object(extras));
 
-    object.set_shape(19, &mut ValueArena::default(), &mut extras);
+    let (object, properties, extras, _) = heap.object_arenas_mut(value).unwrap();
+    assert_eq!(object.inline_properties(extras).unwrap()[0], Value::integer(11));
+    object.set_shape(19, properties, extras);
     assert_eq!(object.shape(), 19);
-    assert!(object.is_arguments_object(&extras));
+    assert!(object.is_arguments_object(extras));
 }
 
 #[test]
