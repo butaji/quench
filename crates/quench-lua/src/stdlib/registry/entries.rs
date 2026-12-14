@@ -27,7 +27,6 @@ quench_runtime::host_functions! {
         global "__qlua_pack_spread" (0, beside) => h::host_pack_spread ["\0host:qlua_pack_spread"];
         global "__qlua_append_tail" (0, beside) => h::host_append_tail ["\0host:qlua_append_tail"];
         global "__qlua_append_spread" (0, beside) => h::host_append_spread ["\0host:qlua_append_spread"];
-        global "__qlua_close_var" (2, beside) => h::host_close_var ["\0host:qlua_close_var"];
         global "print" (0, beside) => b::host_print;
         global "tostring" (1, beside) => b::host_tostring;
         global "tonumber" (1, beside) => b::host_tonumber;

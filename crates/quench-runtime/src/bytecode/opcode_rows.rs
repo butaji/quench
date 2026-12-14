@@ -130,6 +130,12 @@ opcodes!($;
     Call => CALL_EFFECT.union(Effects::MAY_ALLOC); layout CallWindowWithEvalFlags; flow Call; class Call; staged Call; traits WASM_LOWERED UNIT_REWRITTEN INLINABLE FRAME_RETURNABLE CALL_LINK PLAIN_CALL CALL_INVOKE ORDINARY_CALL CALLS_POSITIONAL MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Register),
     CallArray => CALL_EFFECT.union(Effects::MAY_ALLOC); layout SingleArgumentCallWindowWithEvalFlags; flow Call; class CallArray; staged Names; traits CALL_LINK ORDINARY_CALL MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Register),
     CallSpread => CALL_EFFECT.union(Effects::MAY_ALLOC); layout SingleArgumentCallWindowWithEvalFlags; flow Call; class CallSpread; staged Names; traits CALL_LINK SPREAD_CALL MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Register),
+    // `a` = the iterator's `next` in register A (state at A+1, control at A+2); `b` results are
+    // written to registers A+4 onward, missing ones nil. Multi-result return of the call machinery.
+    IteratorCall => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; flow Call; class IteratorCall; staged Call; traits MAKES_CALL, @ Register, @ fields(Register, ElementCount, Unused),
+    // Calls `__close(value, err)` for the registers of the window `c` from `b` (`c` registers), in reverse
+    // order, with `err` in register `a` (nil on normal scope exit). Replaces one close call per slot.
+    CloseScope => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class CloseScope; staged Names; step Body; traits MAKES_CALL, @ Register, @ fields(Register, RegisterWindowBase, RegisterCount),
     CallKnown => CALL_EFFECT.union(Effects::MAY_ALLOC); layout CallWindow; flow Call; class CallKnown; staged Call; traits WASM_LOWERED CALL_LINK, @ Returnable, @ fields(ResultRegister, FunctionIndex, Unused),
     CallMethod => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning MethodSiteIndex; flow Call; class CallMethod; staged Call; traits CALL_LINK MAKES_CALL, @ Returnable, @ fields(ResultRegister, Register, Unused),
     CallThisMethod => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning MethodSiteIndex; flow Call; staged Call; traits THIS_RECEIVER CALL_LINK, @ Returnable, @ fields(ResultRegister, Unused, Unused),

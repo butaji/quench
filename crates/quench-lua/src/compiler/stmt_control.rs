@@ -1,12 +1,10 @@
 //! Scope management, `<close>` unwinding helpers, and `goto`/label tracking.
 
 use super::Compiler;
-use super::scope::{HELPER_CLOSE_VAR, LabelDef, PendingGoto};
+use super::scope::{LabelDef, PendingGoto};
 use crate::ast::Span;
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Pc, Register};
-
-const CLOSE_VAR_ARG_COUNT: u16 = 2;
 
 impl Compiler {
     pub(super) fn push_scope(&mut self, loop_scope: bool) {
@@ -64,7 +62,7 @@ impl Compiler {
         for (&slot, &start) in slots.iter().zip(starts.iter()).rev() {
             let target = self.fn_mut().code.pc();
             let err_reg = self.fn_mut().alloc_reg();
-            self.emit_close_var_call(slot, err_reg);
+            self.emit_close_scope(&[slot], err_reg);
             self.fn_mut().code.emit_throw(err_reg);
             self.fn_mut().push_catch_handler(
                 start,
@@ -82,22 +80,22 @@ impl Compiler {
             return;
         }
         let nil = self.fn_mut().undefined_register();
-        for &slot in slots {
-            self.emit_close_var_call(slot, nil);
-        }
+        self.emit_close_scope(slots, nil);
     }
 
-    fn emit_close_var_call(&mut self, slot: u16, err_reg: Register) {
+    /// One `CloseScope` over the to-be-closed `slots`, given innermost first: their values are loaded
+    /// into a window whose last register is the innermost, which the op closes first.
+    fn emit_close_scope(&mut self, slots: &[u16], err_reg: Register) {
         let saved = self.fn_mut().next_reg;
-        let helper = self.fn_mut().alloc_reg();
-        let args = self.fn_mut().alloc_regs(CLOSE_VAR_ARG_COUNT);
-        let out = self.fn_mut().alloc_reg();
-        self.emit_load_helper(HELPER_CLOSE_VAR, helper);
+        let base = self.fn_mut().alloc_regs(slots.len() as u16);
+        for (offset, &slot) in slots.iter().rev().enumerate() {
+            self.fn_mut()
+                .code
+                .emit_load_local(base + offset as Register, 0, 0, u32::from(slot));
+        }
         self.fn_mut()
             .code
-            .emit_load_local(args, 0, 0, u32::from(slot));
-        self.fn_mut().code.emit_move(args + 1, err_reg);
-        self.emit_direct_call(helper, args, CLOSE_VAR_ARG_COUNT, out, false);
+            .emit_close_scope(err_reg, base, slots.len() as Register);
         self.fn_mut().next_reg = saved;
     }
 

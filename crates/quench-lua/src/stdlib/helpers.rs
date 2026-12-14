@@ -186,16 +186,3 @@ pub(crate) fn host_append_spread(cx: &mut NativeContext<'_>, _this: RootId, args
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_close_var(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let val = args.first().copied().unwrap_or_else(|| cx.undefined());
-    if matches!(cx.value_type_rooted(val), None | Some(ValueType::Undefined | ValueType::Null | ValueType::Boolean)) {
-        return Ok(cx.undefined());
-    }
-    let err = args.get(1).copied().unwrap_or_else(|| cx.undefined());
-    let Some(hook) = lookup_meta_field(cx, val, "__close") else {
-        return Err(raise_msg(cx, "variable got a non-closable value"));
-    };
-    let undef = cx.undefined();
-    cx.call_rooted(hook, undef, &[val, err])?;
-    Ok(cx.undefined())
-}
