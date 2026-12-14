@@ -116,7 +116,7 @@ pub(crate) unsafe extern "C" fn body_value_step(
     }
 }
 
-/// Pure comparisons need no frame transition. All other steps share the same
+/// Pure operations need no frame transition. All other steps share the same
 /// activation, recovery and heap refresh protocol.
 ///
 /// # Safety
@@ -127,11 +127,9 @@ unsafe fn body_step(context: u64, call_pc: u64, step: impl FnOnce(*mut LaneConte
     if context == 0 {
         return crate::compiled::LANE_CALL_MISSED;
     }
-    // A comparison jump a pure decision settles (an image body's `!=` of two objects through a Number row) runs no
-    // guest code and moves nothing: no step, no base to refresh.
-    if let Some(status) =
-        unsafe { decided_compare_jump(context as usize as *mut LaneContext, call_pc) }
-    {
+    // A pure decision runs no guest code and moves nothing, so no bases need refreshing.
+    let cx = context as usize as *mut LaneContext;
+    if let Some(status) = unsafe { super::value_steps::decided_step(cx, call_pc) } {
         return status;
     }
     unsafe { stepped(context, step) }
@@ -354,91 +352,6 @@ unsafe fn allocate_into_lane(cx: *mut LaneContext, call_pc: u64) -> u64 {
     // SAFETY: the allocation ran no guest code, so the lane's register file is `r`'s still.
     unsafe { (*cx).registers }.set(destination, value);
     LANE_CALL_COMPLETED
-}
-
-/// The `JumpBinaryFalse` record at `call_pc` of the running body where its relation plan (`Vm::relation_without_guest`) decides it over its
-/// register and constant operands: `LANE_CALL_COMPLETED` where the comparison holds (the record falls through),
-/// `LANE_CALL_BRANCHED` where it does not (the record jumps); `None` for any other record or pair, which the
-/// general step makes.
-///
-/// It runs before any frame is linked or made the context's (`native_frames::in_innermost_frame`), so the operands
-/// are read from the running body's own window: a native callee's frame, linked or not, where one runs on top (the
-/// context still holds the activation the lane's native code was entered in, whose registers are another call's:
-/// earley-boyer's `lst1 === null` read its caller's `lst1`), else the context's registers. A native frame's
-/// comparison over a local operand, which the context's environment would answer, is the general step's.
-///
-/// # Safety
-/// As `body_general_step`.
-unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) -> Option<u64> {
-    // A body entered as a frameless leaf (`enter_cell_body_in_lane`) runs before its activation is made: the
-    // running function is still its caller's, whose record at `call_pc` is another instruction
-    // (typescript-lib's `(e,t)=>processRootFile(...)` skipped its `LoadCapture` as its caller's comparison).
-    // The general step materializes the leaf first.
-    // SAFETY: the running lane's context.
-    if !unsafe { (*cx).leaf.call }.is_null() {
-        return None;
-    }
-    let instruction = compare_jump_record(running_body_in_lane(cx), call_pc)?;
-    let r = unsafe { compare_operand_registers(cx, instruction) }?;
-    let holds = unsafe { compare_jump_holds(cx, instruction, r) }?;
-    Some(if holds {
-        crate::compiled::LANE_CALL_COMPLETED
-    } else {
-        crate::compiled::LANE_CALL_BRANCHED
-    })
-}
-
-/// The record at `call_pc` of `body` where it is a comparison jump with no result (`staged::compare_jump`).
-fn compare_jump_record(
-    body: &quench_runtime::bytecode::Function,
-    call_pc: u64,
-) -> Option<WideInstruction> {
-    let instruction = body.widened(*body.code.get(call_pc as usize)?);
-    (quench_runtime::staged::compare_jump(instruction.op())
-        && instruction.result_flags() == 0)
-        .then_some(instruction)
-}
-
-/// The registers a comparison jump reads its operands from: the running native callee's frame when one is
-/// on top of the lane (`None` where a local operand is among them, which the context's environment would
-/// answer), else the context's registers.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-unsafe fn compare_operand_registers(
-    cx: *mut LaneContext,
-    instruction: WideInstruction,
-) -> Option<Registers> {
-    let stack = &unsafe { vm(cx) }.lane_stack;
-    if stack.top_is_native() || stack.top_native().is_some() {
-        let local = |encoded: u16| {
-            quench_runtime::bytecode::Operand(encoded).kind()
-                == Some(quench_runtime::bytecode::OperandKind::Local)
-        };
-        if local(instruction.operand_b().0) || local(instruction.operand_c().0) {
-            return None;
-        }
-        Some(Registers(stack.top_frame()?.window_ptr()))
-    } else {
-        Some(unsafe { (*cx).registers })
-    }
-}
-
-/// Whether the comparison jump `instruction` holds over its operands in registers `r`, `None` where
-/// its operator's relation plan (`Vm::relation_without_guest`) does not decide.
-///
-/// # Safety
-/// As `compare_operand_registers`.
-unsafe fn compare_jump_holds(
-    cx: *mut LaneContext,
-    instruction: WideInstruction,
-    r: Registers,
-) -> Option<bool> {
-    let (left, right) = (
-        operand_value_in_lane(cx, r, instruction.operand_b().0)?,
-        operand_value_in_lane(cx, r, instruction.operand_c().0)?,
-    );
-    unsafe { vm(cx) }.relation_without_guest(instruction.binary_operator_field(), left, right)
 }
 
 // The step call-outs the compiled tiers declare by symbol (`compiled::lane_interface`), checked here

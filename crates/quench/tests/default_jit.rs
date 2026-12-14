@@ -294,3 +294,24 @@ fn prototype_writes_retire_both_leaf_readers() {
         assert_eq!(output, "99\t42\n", "{flag:?}");
     }
 }
+
+#[test]
+fn operator_steps_resume_after_guest_conversion_and_throw() {
+    let cases = [
+        (
+            "operator_resume.js",
+            "25005000 4294967296 true\nstop/17 LR\n46 LRL 18\n",
+        ),
+        (
+            "operator_resume.lua",
+            "25005000\t4294967296\t0\nfalse\t8\t2\t18\n",
+        ),
+    ];
+    for (fixture, expected) in cases {
+        for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+            let (ok, output) = run_fixture(flag, fixture);
+            assert!(ok, "{fixture} {flag:?}");
+            assert_eq!(output, expected, "{fixture} {flag:?}");
+        }
+    }
+}
