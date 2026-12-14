@@ -5,7 +5,9 @@
 //! names. Closed projection separates calls by a proven static argument. The
 //! context-insensitive view joins the same transfers into one summary per source.
 
+mod readers;
 mod scalarize;
+pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
@@ -15,7 +17,6 @@ use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
-use std::collections::HashMap;
 
 use crate::typed_ir::Type;
 
@@ -70,58 +71,6 @@ impl Argument {
 /// Bound residual code growth for a function consuming many different
 /// strings. Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
-
-/// Track a whole site as one dependency. An unknown key can alias every
-/// field, and a named read can observe an earlier unknown-key write.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Location {
-    Activation(u32),
-    Object(super::abstract_stage::Site),
-    Binding(super::abstract_bindings::Binding),
-}
-
-/// Each read subscribes the current solve, even when the cell is still
-/// empty. Growth consumes the subscription. The next solve renews it
-/// only if the read remains reachable.
-#[derive(Default)]
-pub(super) struct Readers {
-    current: Option<usize>,
-    by_location: HashMap<Location, BitSet>,
-    pending: BitSet,
-}
-
-impl Abstract {
-    pub(super) fn watch(&mut self, location: Location) {
-        if let Some(index) = self.readers.current {
-            self.readers
-                .by_location
-                .entry(location)
-                .or_default()
-                .insert_growing(index);
-        }
-    }
-
-    pub(super) fn changed(&mut self, location: Location) {
-        if self.readers.current.is_none() {
-            self.mark_grown();
-        } else if let Some(readers) = self.readers.by_location.remove(&location) {
-            self.readers.pending.union_with(&readers);
-        }
-    }
-
-    /// Escape, re-entry and raw heap writes still invalidate all summaries.
-    fn schedule(&mut self, dirty: &mut BitSet, solved: &[Option<Solved>]) {
-        dirty.union_with(&self.readers.pending);
-        self.readers.pending.clear();
-        if self.grew() {
-            for (index, done) in solved.iter().enumerate() {
-                if done.is_some() {
-                    dirty.insert(index);
-                }
-            }
-        }
-    }
-}
 
 /// What the program solve knows of each function: the frame its calls enter it with, what it
 /// returns, the functions that call it, and whether it must be solved again.
@@ -451,3 +400,6 @@ fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut C
         calls.pass_extras(stage, program, released, &anything);
     }
 }
+
+#[cfg(test)]
+mod dependencies;
