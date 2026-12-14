@@ -21,7 +21,7 @@ pub use numbers::{
 mod control;
 pub use control::{
     branch, branch_below, branch_on_answer, branch_on_nullish, branch_with, chosen, dispatch, jump, nonzero_or,
-    ret, unreachable,
+    cold_block, ret, unreachable,
 };
 mod arithmetic;
 pub use arithmetic::sign_extended;

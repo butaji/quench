@@ -439,7 +439,8 @@ fn main_definition(image: &Image, bodies: &[u32]) -> NativeFunction {
     let mut builder = Builder::new(&mut function, &mut context);
     let entry = builder.create_block();
     builder.switch_to_block(entry);
-    let exit = builder.create_block();
+    // The shared status exit: a body's non-zero status is the rare path, so the exit is cold.
+    let exit = code::cold_block(&mut builder);
     let status = builder.append_block_param(exit, types::I32);
     for &body in bodies {
         run_body(&mut builder, image, body, exit);
