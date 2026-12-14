@@ -170,10 +170,10 @@ fn execute_commonjs(
     let require = get(context, module, "require")?;
     let name = context.string_rooted(key);
     let directory = module_directory(context, filename);
-    if parent.is_none() {
-        crate::host::resident_pages::release_before_entry_compile();
-    }
-    let Some(wrapper) = compile_wrapper(context, source, file_text)? else {
+    let wrapper = crate::host::resident_pages::compile_module(parent.is_none(), || {
+        compile_wrapper(context, source, file_text)
+    });
+    let Some(wrapper) = wrapper? else {
         return load_es_module(context, key, module, filename, parent);
     };
     if parent.is_none() {

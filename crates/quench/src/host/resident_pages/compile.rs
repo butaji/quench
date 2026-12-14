@@ -63,6 +63,27 @@ fn at_code_generation() {
     )
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod entry;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use entry::EntryCompile;
+
+/// Keep the entry's release schedule local to the wrapper compilation, including
+/// cache hits and exits to the ES module loader.
+pub(crate) fn compile_module<T>(is_entry: bool, compile: impl FnOnce() -> T) -> T {
+    if !is_entry {
+        return compile();
+    }
+    let entry = || {
+        release_before_entry_compile();
+        compile()
+    };
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    return entry::scoped(entry);
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    entry()
+}
+
 /// Releases before the entry's compilation, the start-up peak, and lets its own code
 /// generation boundary release again whatever the release pace says: only the
 /// parser's and compiler's pages, not the bootstrap's, need be resident across it, and the
@@ -73,10 +94,7 @@ fn at_code_generation() {
 pub fn release_before_entry_compile() {
     release_read_only_code_and_data();
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    ENTRY_COMPILE.store(
-        EntryCompile::Analysis as u8,
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    EntryCompile::begin();
 }
 
 /// The main entry is compiled: the parser's and compiler's pages leave.
@@ -92,50 +110,6 @@ pub fn release_main_text_at_phase_boundary() {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     darwin::release_main_text();
 }
-
-/// The entry compilation's boundaries still due to release, in order (`ENTRY_COMPILE`). The
-/// parser's pages leave before the analysis as the analyser's do before code generation: a
-/// cold entry's parse and analysis had run without a release, and their code (870 KB of file
-/// pages) stayed resident beside the parse tree and the analysis tables at the run's peak
-/// (V8-v7 Crypto, entry not cached, memory-first, 2026-10-29: 1860 KiB of heap beside
-/// 916 KiB of file pages, against a warm run's 2724 KiB peak).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum EntryCompile {
-    /// No entry compilation is under way.
-    Done,
-    /// The entry's analysis boundary has yet to come.
-    Analysis,
-    /// The entry's code generation boundary has yet to come.
-    CodeGeneration,
-}
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-impl EntryCompile {
-    /// Passes the entry compilation's boundary `self`: whether it was still due. Code
-    /// generation is due from either open state, so a compilation without an analysis
-    /// boundary still releases there.
-    fn advance(self) -> bool {
-        let (due, next): (&[Self], Self) = match self {
-            Self::Analysis => (&[Self::Analysis], Self::CodeGeneration),
-            Self::CodeGeneration => (&[Self::Analysis, Self::CodeGeneration], Self::Done),
-            Self::Done => (&[], Self::Done),
-        };
-        let ordering = std::sync::atomic::Ordering::Relaxed;
-        due.iter().any(|&open| {
-            ENTRY_COMPILE
-                .compare_exchange(open as u8, next as u8, ordering, ordering)
-                .is_ok()
-        })
-    }
-}
-
-/// The entry compilation's state (`EntryCompile`), opened before it starts
-/// (`release_before_entry_compile`).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-static ENTRY_COMPILE: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(EntryCompile::Done as u8);
 
 /// A native compilation's boundaries (`Host::before_native_compilation` and
 /// `Host::after_native_compilation`).
