@@ -40,12 +40,6 @@ pub struct LoopSite {
     pub analysis_failure: Option<RegionAnalysisFailure>,
     /// Static effectful calls that leave native code at their exact PC.
     pub call_boundary_pcs: Box<[u32]>,
-    /// The admitted region; a loop whose calls run inlined makes its region once it is hot
-    /// (`inlining_region_in_lane`), when its callees are known.
-    pub region: std::cell::OnceCell<LoopRegion>,
-    /// One guarded-inline attempt for an admitted call-boundary region, before compiling.
-    /// Failure retains the original exact-PC effect boundary.
-    pub inline_region: std::cell::OnceCell<Option<Box<LoopRegion>>>,
     /// The loop's header and backward jump PCs.
     pub header: u32,
     pub backedge: u32,
@@ -272,12 +266,10 @@ impl LoopRegion {
 }
 
 impl LoopSite {
+    /// The admitted region of this loop, as the memo of `specializations` holds it (`region_at`).
     #[inline]
-    pub fn active_region(&self) -> Option<&LoopRegion> {
-        self.inline_region
-            .get()
-            .and_then(|region| region.as_deref())
-            .or_else(|| self.region.get())
+    pub fn region_in(&self, specializations: &crate::vm::specializations::Specializations) -> Option<std::rc::Rc<LoopRegion>> {
+        specializations.region_at(self.function, self.header)
     }
 
     #[inline]

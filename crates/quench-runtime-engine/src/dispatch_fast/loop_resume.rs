@@ -6,22 +6,26 @@ use super::*;
 
 /// The innermost loop site of `own` holding `pc` whose published code can re-enter at it, with
 /// its region.
-fn resumable_site(own: &LaneView, pc: u32) -> Option<(&LoopSite, &crate::compiled::LoopRegion)> {
-    let mut innermost: Option<(u32, &LoopSite, &crate::compiled::LoopRegion)> = None;
+fn resumable_site<'a>(
+    own: &'a LaneView,
+    memo: &quench_runtime::vm::specializations::Specializations,
+    pc: u32,
+) -> Option<(&'a LoopSite, std::rc::Rc<crate::compiled::LoopRegion>)> {
+    let mut innermost = None;
     for site in &own.loops {
         let span = site.backedge - site.header;
         if !(site.header..=site.backedge).contains(&pc)
-            || innermost.is_some_and(|(held, ..)| held <= span)
+            || innermost.as_ref().is_some_and(|(held, ..)| *held <= span)
         {
             continue;
         }
         let Some(region) = site
-            .active_region()
+            .region_in(memo)
             .filter(|region| region.inlining.is_none())
         else {
             continue;
         };
-        if site.tier.borrow().resumable(region, pc) {
+        if site.tier.borrow().resumable(&region, pc) {
             innermost = Some((span, site, region));
         }
     }
@@ -37,7 +41,10 @@ pub(crate) fn resume_loop(
     own: &LaneView,
     pc: usize,
 ) -> Option<LaneBodyLeft> {
-    let (site, region) = resumable_site(own, pc as u32)?;
+    let memo = unsafe { vm(cx) }.specializations();
+    let found = resumable_site(own, &memo.borrow(), pc as u32);
+    let (site, owned) = found?;
+    let region = &*owned;
     let mut entry = crate::compiled::LoopEntry::new();
     let views = loop_entry_checked_in_lane(cx, r, region, &mut entry).ok()?;
     let continuation = loop_run_in_lane(cx, r, site, region, &mut entry, views, pc as u32);

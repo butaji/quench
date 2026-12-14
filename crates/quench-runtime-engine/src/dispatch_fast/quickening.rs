@@ -20,7 +20,7 @@ pub(super) const OPERAND_KINDS: Dep = quench_runtime::staged::region_facts::OPER
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
 pub(super) const LAYOUT_FORMS: Dep = Dep::global(Global::LayoutForms);
 /// What a site's operand feedback (the kinds its int32 row declined) rests on: the feedback byte, which only gains bits.
-pub(crate) const OPERAND_FEEDBACK: Dep = Dep::global(Global::OperandFeedback);
+pub(crate) use quench_runtime::vm::specializations::OPERAND_FEEDBACK;
 
 /// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened`).
 const ACC_SHIFT: u32 = u8::BITS;

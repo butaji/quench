@@ -59,7 +59,7 @@ fn osr_site(vm: &Vm, function_id: usize) -> quench_runtime::vm::engine_types::Os
         .get(function_id)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .expect("receiver-departure loop lane view")
-        .osr_diagnostics();
+        .osr_diagnostics(&vm.specializations().borrow());
     osr.sites
         .iter()
         .min_by_key(|site| (site.header_pc, std::cmp::Reverse(site.backedge_pc)))

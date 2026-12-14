@@ -149,7 +149,7 @@ fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
         .get(function_id)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .expect("hot countNegative loop lane view");
-    assert_eq!(view.osr_diagnostics().currently_compiled_sites, 1);
+    assert_eq!(view.osr_diagnostics(&vm.specializations().borrow()).currently_compiled_sites, 1);
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn assert_comparison_region_ran_natively(vm: &Vm, function_id: usize) {
         .get(function_id)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics();
+        .osr_diagnostics(&vm.specializations().borrow());
     assert!(
         diagnostics.native_region_runs > 0,
         "comparison results must run natively: {diagnostics:?}"
@@ -227,7 +227,7 @@ fn assert_remainder_ran_natively(vm: &Vm, function_id: usize) {
         .get(function_id)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics();
+        .osr_diagnostics(&vm.specializations().borrow());
     assert!(
         diagnostics.native_region_runs > 0,
         "remainder must run natively: {diagnostics:?}"

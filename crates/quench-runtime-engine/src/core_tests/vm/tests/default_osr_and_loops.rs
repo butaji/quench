@@ -71,7 +71,7 @@ fn assert_pipe_region_runs(vm: &mut Vm, program: &quench_runtime::ResidualProgra
         .get(id)
         .and_then(super::super::program_store::derived_lane_view)
         .unwrap();
-    let osr = view.osr_diagnostics();
+    let osr = view.osr_diagnostics(&vm.specializations().borrow());
     assert!(
         osr.currently_compiled_sites > 0 && osr.native_region_runs > 0,
         "loop region must run: {osr:?}"
@@ -123,7 +123,7 @@ fn native_countdown_keeps_dynamic_starts_and_exit_values_exact() {
                 .and_then(super::super::program_store::derived_lane_view)
                 .unwrap();
             assert!(
-                view.osr_diagnostics().native_region_runs > 0,
+                view.osr_diagnostics(&vm.specializations().borrow()).native_region_runs > 0,
                 "the signed boundary cases need native execution"
             );
         }

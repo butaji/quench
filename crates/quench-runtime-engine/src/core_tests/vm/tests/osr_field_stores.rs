@@ -178,7 +178,7 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
         .get(id)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics();
+        .osr_diagnostics(&vm.specializations().borrow());
     assert!(
         diagnostics.native_region_runs > 0,
         "mutable field stayed in the lane: {diagnostics:?}"

@@ -14,10 +14,8 @@ impl LaneView {
     /// Whether a closed loop of the function runs in a region that has run natively and still
     /// enters it: its calls pay that region's entry, which the function's own body would not.
     /// A region that never ran (its compile was refused) makes none of the work native.
-    pub(crate) fn enters_region(&self) -> bool {
-        self.loops
-            .iter()
-            .any(quench_runtime::vm::engine_types::LoopSite::runs_region)
+    pub(crate) fn enters_region(&self, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> bool {
+        self.loops.iter().any(|site| site.runs_region(memo))
     }
 
     /// Whether a function entered rarely, whose loops run no region that enters native code (its
@@ -27,14 +25,14 @@ impl LaneView {
     /// bodies run from the lane until it specializes and inlines them. Read every
     /// `RECURRENT_ENTRIES`th entry. A body the model priced and refused (`body_unpaid`) looks again at its
     /// warm-up's doublings alone: re-priced every 16 entries, a hot recursive callee spent ~1,500 Ir a call on attempts.
-    fn recurrent(&self, entries: u32) -> bool {
+    fn recurrent(&self, entries: u32, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> bool {
         let history = self.tier().history.get();
         entries >= RECURRENT_ENTRIES
             && entries.is_multiple_of(RECURRENT_ENTRIES)
             && history.lifetimes == 0
             && !history.unpaid
             && warm_clock().wrapping_sub(self.tier().warm_since.get()) >= RECURRENT_TICKS
-            && !self.enters_region()
+            && !self.enters_region(memo)
     }
 
     /// Whether `entries` is a count at which its function weighs a compile: the warm-up, then

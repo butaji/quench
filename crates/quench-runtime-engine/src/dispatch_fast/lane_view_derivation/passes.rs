@@ -119,6 +119,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
+        specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         specialize_returning_binaries(
             &self.facts.decoded,
@@ -143,7 +144,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             )
         };
         (self.spec.loops, self.spec.osr_rejections) =
-            self.loop_sites(function_id, sites, diagnostics);
+            self.loop_sites(function_id, sites, diagnostics, specializations);
     }
 
     fn native_sites(&self) -> bool {
@@ -156,6 +157,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
+        specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> (
         Box<[LoopSite]>,
         Vec<(crate::compiled::RegionRejection, usize)>,
@@ -171,6 +173,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             sites,
             self.facts.live,
             diagnostics,
+            specializations,
             &mut self.scanned.records,
         )
     }

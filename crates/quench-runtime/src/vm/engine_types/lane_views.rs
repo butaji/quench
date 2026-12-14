@@ -192,9 +192,9 @@ impl LaneView {
     }
 
     /// OSR tier coverage and outcomes, for opt-in JIT diagnostics.
-    pub fn osr_diagnostics(&self) -> OsrDiagnostics {
+    pub fn osr_diagnostics(&self, specializations: &crate::vm::specializations::Specializations) -> OsrDiagnostics {
         let mut sites: Vec<OsrSiteDiagnostics> =
-            self.loops.iter().map(osr_site_diagnostics).collect();
+            self.loops.iter().map(|site| osr_site_diagnostics(site, specializations)).collect();
         sites.sort_unstable_by_key(|site| (site.header_pc, site.backedge_pc));
         OsrDiagnostics {
             plain_backward_jump_sites: self.plain_backward_jump_sites,
@@ -230,10 +230,13 @@ impl LaneView {
 }
 
 /// One loop site's OSR diagnostics: its region, status, and counters.
-fn osr_site_diagnostics(site: &LoopSite) -> OsrSiteDiagnostics {
-    let call_boundary_pcs = site.active_region().map_or_else(
+fn osr_site_diagnostics(
+    site: &LoopSite,
+    specializations: &crate::vm::specializations::Specializations,
+) -> OsrSiteDiagnostics {
+    let call_boundary_pcs = site.region_in(specializations).map_or_else(
         || site.call_boundary_pcs.to_vec(),
-        LoopRegion::call_boundary_pcs,
+        |region| region.call_boundary_pcs(),
     );
     let deferred_call = !call_boundary_pcs.is_empty();
     OsrSiteDiagnostics {

@@ -4,14 +4,18 @@
 //! a row is the memo's entry for `guard(fact, leaf)` under the site's stamp, admitted by the cost model and
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
-use crate::vm::engine_types::LaneRow;
+use crate::vm::engine_types::{LaneRow, LoopRegion};
 use quench_rows::admission::{Admission, CodeBudget};
 use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, publish};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Instr, Specialization};
+use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, Instr, Specialization};
+use std::rc::Rc;
+
+/// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
+pub const OPERAND_FEEDBACK: Dep = Dep::global(Global::OperandFeedback);
 
 /// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
 pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
@@ -39,6 +43,9 @@ pub struct Specializations {
     installed: Memo<Key, LaneRow>,
     /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry.
     facts: Memo<Site, SiteFact>,
+    /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
+    /// operand feedback, so a retired feedback misses.
+    regions: Memo<Key, Rc<LoopRegion>>,
 }
 
 impl Specializations {
@@ -98,6 +105,44 @@ impl Specializations {
         code_readers::retire_codes(codes);
         self.installed.follow(&affected);
         self.facts.follow(&affected);
+        self.regions.follow(&affected);
         affected
+    }
+
+    /// The key of the loop headed at `header` in `function`: its kernel over the function's call, resting on the
+    /// operand feedback of the header instruction (proven as the function's own target). `None` where the feedback
+    /// has no id.
+    pub fn region_key(&self, function: u32, header: u32) -> Option<Key> {
+        let site = instr_site(function, header as usize)?;
+        let fact = SiteFact::Target(function);
+        let specialization = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
+        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId(function)));
+        Some(Key::single(combinator, specialization.stamp()))
+    }
+
+    /// The published region under `key`: a region whose stamp has retired misses.
+    pub fn region(&self, key: &Key) -> Option<Rc<LoopRegion>> {
+        self.regions.get(key).cloned()
+    }
+
+    /// The published region of the loop headed at `header` in `function`, under its current stamp.
+    pub fn region_at(&self, function: u32, header: u32) -> Option<Rc<LoopRegion>> {
+        let key = self.region_key(function, header)?;
+        self.region(&key)
+    }
+
+    /// Publishes `region` as the entry of `key`, resting on the key's stamps: the one place a loop region enters the
+    /// memo. `false` where the key already holds a region or its stamps are stale.
+    pub fn publish_region(&mut self, key: Key, region: Rc<LoopRegion>) -> bool {
+        if self.regions.contains(&key) {
+            return false;
+        }
+        registry(|registry| {
+            let Ok(entry) = publish(region, key.evidence(), registry) else {
+                return false;
+            };
+            self.regions.insert(key, entry);
+            true
+        })
     }
 }

@@ -94,6 +94,11 @@ impl<K: Eq + Hash + Clone, R> Memo<K, R> {
         self.entries.contains_key(key)
     }
 
+    /// The residual of the live entry for `key`, if this memo holds one.
+    pub fn get(&self, key: &K) -> Option<&R> {
+        self.entries.get(key).map(Entry::residual)
+    }
+
     /// The residual of the live entry whose frame is `frame`, if this memo holds it.
     pub fn residual_of(&self, frame: FrameId) -> Option<&R> {
         let key = self.frames.get(&frame)?;

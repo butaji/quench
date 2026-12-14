@@ -93,6 +93,7 @@ impl LaneView {
         exit: LaneExit,
         completed_region: bool,
         left_new: impl FnOnce((Option<u32>, usize)),
+        memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> bool {
         // SAFETY: as `lane_body`; the run that ended has finished, and nothing reads its body.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
@@ -106,7 +107,7 @@ impl LaneView {
             return false;
         };
         if completed_region || exit.completes() {
-            return self.note_completed_run(completed, method);
+            return self.note_completed_run(completed, method, memo);
         }
         let exits = self.entry.note_leave();
         name_leave(leaves_at, exit, method, left_new);
@@ -145,10 +146,10 @@ impl LaneView {
 
     /// The bytecodes one entry runs in the interpreter inside its loops: each loop that runs in no
     /// region, its iteration span times its mean trip count (one iteration without a native run).
-    pub(crate) fn loop_work(&self) -> u64 {
+    pub(crate) fn loop_work(&self, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> u64 {
         self.loops
             .iter()
-            .filter(|site| !site.runs_region())
+            .filter(|site| !site.runs_region(memo))
             .map(|site| site.span() * site.tier.borrow().mean_trip().unwrap_or(1))
             .sum()
     }

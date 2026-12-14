@@ -84,8 +84,8 @@ fn header_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> O
     if script_below_floor(cx) || !site.enters() {
         return None;
     }
-    let region = site.active_region()?;
-    Some(loop_native_in_lane(cx, r, ip, ip, site, region))
+    let region = site.region_in(&unsafe { vm(cx) }.specializations().borrow())?;
+    Some(loop_native_in_lane(cx, r, ip, ip, site, &region))
 }
 
 /// A loop site's turn at its backward jump: `None` takes the plain jump. A refused, deferring or
@@ -108,7 +108,8 @@ fn jump_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> Opt
     // A loop whose body is still to come keeps its backward jump, which a loop no region runs would
     // otherwise retire before the body is planned.
     let lane_methods = unsafe { vm(cx) }.programs.js_jit_lane_methods_enabled();
-    if lane_methods && site.body.borrow().pending() && site.region.get().is_none() {
+    let memo = unsafe { vm(cx) }.specializations();
+    if lane_methods && site.body.borrow().pending() && site.region_in(&memo.borrow()).is_none() {
         return None;
     }
     region_turn(cx, r, ip, site)
@@ -134,10 +135,12 @@ fn region_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> O
     if !site.may_run_natively(unsafe { vm(cx) }.heap_reads().memory_policy()) {
         return retire();
     }
-    let region = match site.region.get() {
+    let memo = unsafe { vm(cx) }.specializations();
+    let found = site.region_in(&memo.borrow());
+    let region = match found {
         Some(region) => region,
         None => match loop_tier::method_call_region_in_lane(cx, site) {
-            Some(region) => site.region.get_or_init(|| region),
+            Some(region) => publish_site_region(memo, site, region),
             None if loop_body::offer_body(cx, r, site) => return None,
             None => {
                 site.entering.set(false);
@@ -147,7 +150,23 @@ fn region_turn(cx: *mut LaneContext, r: Registers, ip: Ip, site: &LoopSite) -> O
     };
     // SAFETY: the site records the distance to a validated jump target.
     let header = unsafe { ip.byte_offset(site.jump) };
-    Some(loop_native_in_lane(cx, r, ip, header, site, region))
+    Some(loop_native_in_lane(cx, r, ip, header, site, &region))
+}
+
+/// Publishes the region `loop_tier::method_call_region_in_lane` built for `site` to the memo, and returns it
+/// shared: the turn runs it while the memo may evict it. The memo is borrowed only around the lookup and the
+/// publish, never across the build.
+fn publish_site_region(
+    memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
+    site: &LoopSite,
+    region: crate::compiled::LoopRegion,
+) -> std::rc::Rc<crate::compiled::LoopRegion> {
+    let region = std::rc::Rc::new(region);
+    let key = memo.borrow().region_key(site.function, site.header);
+    if let Some(key) = key {
+        memo.borrow_mut().publish_region(key, std::rc::Rc::clone(&region));
+    }
+    region
 }
 
 /// The turn of a site whose loop holds an instruction no region runs: a body runs what it can natively

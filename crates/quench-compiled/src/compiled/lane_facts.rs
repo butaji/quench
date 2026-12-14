@@ -101,12 +101,13 @@ pub fn optimizes_quick_body(
     length: u64,
     entries: u32,
     ir: usize,
+    memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
 ) -> bool {
     super::tier_model::optimizes(
         tiers,
         &super::tier_model::Observed {
             length,
-            loop_work: crate::compiled::lane_interface::lane_view_loop_work(caller),
+            loop_work: crate::compiled::lane_interface::lane_view_loop_work(caller, memo),
             entries,
             ir,
         },

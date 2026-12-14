@@ -51,7 +51,7 @@ pub(super) fn note_body_end_in_lane(
     exit: crate::compiled::LaneExit,
     left_new: impl FnOnce((Option<u32>, usize)),
 ) {
-    if own.note_lane_body_end(exit, false, left_new) {
+    if own.note_lane_body_end(exit, false, left_new, unsafe { vm(cx) }.specializations()) {
         unsafe { vm(cx) }
             .programs
             .tier_events()
