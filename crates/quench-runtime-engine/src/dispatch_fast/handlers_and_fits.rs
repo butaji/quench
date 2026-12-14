@@ -15,13 +15,16 @@ const MASK_AHEAD: usize = 2;
 /// The first opcode past the table's first 256, which only generated rows serve (`lane_handlers`).
 const FIRST_GENERATED_OP: u16 = 256;
 
+/// A forward edge or a backward edge with a safepoint.
+const JUMP_DIRECTIONS: usize = 2;
+
 /// One opcode's handlers, indexed by direction and accumulator position.
-pub(crate) type LaneHandlers = [[Option<LaneHandler>; ACC_POSITIONS]; 2];
+pub(crate) type LaneHandlers = [[Option<LaneHandler>; ACC_POSITIONS]; JUMP_DIRECTIONS];
 
 /// Project directly into the linked row. Only jumps depend on direction,
 /// only generated operations depend on the accumulator position.
 pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
-    const EMPTY: LaneHandlers = [[None; ACC_POSITIONS]; 2];
+    const EMPTY: LaneHandlers = [[None; ACC_POSITIONS]; JUMP_DIRECTIONS];
     let Some(op) = Op::from_index(OP as usize) else {
         return EMPTY;
     };
@@ -38,7 +41,7 @@ pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
             Some(generated_handler::<OP, ACC_B>(op)),
             Some(generated_handler::<OP, ACC_C>(op)),
             Some(generated_handler::<OP, ACC_PAIR>(op)),
-        ]; 2];
+        ]; JUMP_DIRECTIONS];
     }
     if OP >= FIRST_GENERATED_OP {
         return EMPTY;
@@ -46,7 +49,7 @@ pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
     let Some(handler) = other_handler(op) else {
         return EMPTY;
     };
-    [[Some(LaneHandler { handler, produces: false }); ACC_POSITIONS]; 2]
+    [[Some(LaneHandler { handler, produces: false }); ACC_POSITIONS]; JUMP_DIRECTIONS]
 }
 
 /// The jump row of opcode `OP`, backward or forward.
