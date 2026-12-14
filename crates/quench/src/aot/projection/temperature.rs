@@ -54,8 +54,8 @@ mod tests {
             .map_err(|diagnostics| diagnostics.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
             .expect("the source compiles");
         let mut stage = super::super::node_realm("temperature.mjs");
-        let (entry, _solved) =
-            super::super::module::solve(&mut stage, &program, DecodeContext::of(&program));
+        let (entry, _solved, _exported) =
+            super::super::module::solve(&mut stage, &program, DecodeContext::of(&program), &[], &[]);
         let named = (0..program.function_count())
             .filter_map(|index| Some((name_of(&program, index)?, Temperature::of(&stage, index as u32))))
             .collect();
