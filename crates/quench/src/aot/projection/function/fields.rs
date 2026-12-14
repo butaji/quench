@@ -3,10 +3,14 @@
 use super::super::homes;
 use super::super::module::Edge;
 use super::{Definer, solved};
-use quench_layers::engine::closed::{FieldAt, Homes, Rep, StoreAt};
+use quench_layers::engine::closed::{ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor};
 use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::staged::sealed::Held;
+
+/// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
+pub(super) type ElementPlans = (Option<ElementAt>, Option<ElementStore>, Option<ElementWrite>);
 
 impl Definer<'_, '_, '_> {
     /// Supply the shared property row with a sealed place or a value held by the solve.
@@ -47,6 +51,37 @@ impl Definer<'_, '_, '_> {
             }
             _ => Err(format!("a field that keeps no word used as one (`{}`)", name())),
         }
+    }
+
+    /// The element plans of an indexed access the solve proves one word of its array's records (`Effect::Element`):
+    /// the element place those records keep (`Storage::element_place`). A read takes the read plan; a store and a
+    /// literal's definition take the store and the write plans, and the row reads the one its operation uses. An
+    /// access the solve does not bound takes none, and the row refuses it.
+    pub(super) fn element_plans(&self, before: &Snapshot) -> Result<ElementPlans, String> {
+        use quench_runtime::staged::abstract_frame::Effect;
+        let Some(Effect::Element { base, bounded: true, write }) = before.effect else {
+            return Ok((None, None, None));
+        };
+        let stage = self.module.stage();
+        let place = self
+            .module
+            .storage
+            .element_place(stage.sites(base.value))?
+            .ok_or("an element of records that keep no element word")?;
+        let Some(value) = write else {
+            return Ok((Some(ElementAt::Indexed(place)), None, None));
+        };
+        // An int32 widens into a binary64 element; any other representation must be the element's own.
+        let widen = match (homes::rep_of(&stage, value)?, place.held) {
+            (Some(Rep::Int32), Held::Float64) => true,
+            (Some(Rep::Int32), Held::Int32) | (Some(Rep::Float64), Held::Float64) | (Some(Rep::Word), Held::Word) => false,
+            _ => return Err("an element stored a representation its place does not keep".into()),
+        };
+        Ok((
+            None,
+            Some(ElementStore { place, widen, through: None, grow: None, step: None }),
+            Some(ElementWrite { place, widen, kept: None }),
+        ))
     }
 
     /// Writes `value` of representation `rep` to `register`'s home.
@@ -125,6 +160,14 @@ impl Definer<'_, '_, '_> {
             _ => return Err("a construction without a unique layout".into()),
         };
         Ok(self.record(site))
+    }
+
+    /// The record of an array literal at `site` (`Effect::Allocated`): its elements' place must be one the storage keeps.
+    pub(super) fn allocate_array(&mut self, site: quench_runtime::staged::abstract_stage::Site) -> Result<ir::Value, String> {
+        match self.module.storage.element_place(&[site])? {
+            Some(_) => Ok(self.record(site)),
+            None => Err("an array literal whose elements keep no place".into()),
+        }
     }
 
     /// The same storage backs a literal and a constructor's receiver.

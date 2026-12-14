@@ -353,8 +353,10 @@ impl<'f> Definer<'_, '_, 'f> {
     ) -> Result<ClosedPlans, String> {
         let host = self.host_value(before)?;
         let (field, store) = self.field_plans(pc, instruction, before)?;
+        let (element_read, element_store, element_write) = self.element_plans(before)?;
         let allocated = match before.effect {
             Some(Effect::EmptyRecord(site)) => Some(self.record(site)),
+            Some(Effect::Allocated(site)) => Some(self.allocate_array(site)?),
             _ => None,
         };
         let named = match before.effect {
@@ -373,6 +375,9 @@ impl<'f> Definer<'_, '_, 'f> {
             host,
             field,
             store,
+            element_read,
+            element_store,
+            element_write,
             this: self.this.is_some(),
             ..ClosedPlans::default()
         })

@@ -230,7 +230,11 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
         let (read, named) = stage.read_key(base, key, &self.stored);
         self.effect = match named {
             Some(atom) => Some(stage.field_read(base, atom, destination)),
-            None => stage.argument_read(base, key, index),
+            None => stage.argument_read(base, key, index).or(Some(Effect::Element {
+                base,
+                bounded: stage.within_elements(base, key),
+                write: None,
+            })),
         };
         Some((read.value, read.ty))
     }
@@ -241,6 +245,8 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
     ) -> Option<AbstractValue> {
         let (base, key) = (self.slot(store.object), self.slot(store.index));
         let value = self.slot(store.value);
+        // Before `write_key` may hole the records: the fact is the records' as the store found them.
+        let bounded = stage.within_elements(base, key);
         if let Some(atom) = stage.write_key(base, key, value) {
             self.effect = Some(Effect::Field {
                 base,
@@ -248,6 +254,12 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
                 access: Access::Store(store.value),
             });
             self.remember_field(stage, Some(store.object), atom);
+        } else {
+            self.effect = Some(Effect::Element {
+                base,
+                bounded,
+                write: Some(value),
+            });
         }
         Some(AbstractValue::TOP)
     }

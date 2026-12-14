@@ -280,7 +280,7 @@ impl Abstract {
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
     /// shrunk its records, or code the solve does not see holds them.
-    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
+    pub fn dense_at(&self, site: Site) -> Option<u32> {
         let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(site as usize);
         kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
     }
@@ -506,8 +506,12 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
         _proof: (),
     ) -> Option<AbstractValue> {
         let value = stage.allocate(self.at, allocation);
-        if let &[site] = stage.sites(value) && (allocation.empty_kind().is_some() || stage.static_descriptor(site)) {
-            self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
+        if let &[site] = stage.sites(value) {
+            if allocation.empty_kind().is_some() || stage.static_descriptor(site) {
+                self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
+            } else if matches!(allocation, Allocation::Array { .. } | Allocation::ArrayOf { .. }) {
+                self.effect = Some(super::abstract_frame::Effect::Allocated(site));
+            }
         }
         let ty = match allocation {
             Allocation::Closure { function } => {
@@ -541,6 +545,11 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             value: array,
             ty: Type::language(ValueType::Object),
         };
+        self.effect = Some(super::abstract_frame::Effect::Element {
+            base: array,
+            bounded: true,
+            write: Some(value),
+        });
         stage.named_store(array, ELEMENTS, value);
         Some(())
     }
