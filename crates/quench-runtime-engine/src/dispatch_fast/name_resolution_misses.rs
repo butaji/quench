@@ -70,31 +70,45 @@ miss_projection! {
     => refresh Some(bound) = name_table_row(name_resolution(cx, i.imm()), load), hold requicken(cx, ip, bound, rewrite::Rule::Quicken), else sibling!(load_name_general_miss::<KIND>)
 }
 
-script_handler! {
+miss_projection! {
     /// The general case of `load_name_resolve_miss`: a name no table case resolves. A name whose
     /// function keeps a window scope takes the scoped row; any other non-internal name takes the
     /// probe row, which settles the record after its first run. Any other name leaves the lane.
     #[inline(never)]
-    pub(super) fn load_name_general_miss<KIND: u8>(cx, r, ip, i, view) {
+    pub(super) fn load_name_general_miss<KIND: u8>(cx, r, ip, i, view) chain [
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
         let load = name_load_of(KIND);
-        if code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
-            let scoped = name_row::<FLAG_SCOPE>(load);
-            requicken(cx, ip, scoped, rewrite::Rule::Quicken);
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        }
+        when code.function_get(running_function_in_lane(cx) as usize).is_some_and(|body| body.call_plan(code).holds_window_scope())
+            => requicken name_row::<FLAG_SCOPE>(load), rewrite::Rule::Quicken then resume;
         // Any other name's scope is a runtime fact, which the general path's read settles
-        // (`name_probe_miss`).
-        if !unsafe { vm(cx) }.atom_class(i.imm()).contains(AtomClass::INTERNAL) {
-            // The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which settles the record after.
-            let probing = name_row::<{ lane_frame::FLAG_PROBE }>(load);
-            requicken(cx, ip, probing, rewrite::Rule::Widen);
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        }
-        requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
-        return exit(cx, LaneExit::At((ip) as usize));
-    }
+        // (`name_probe_miss`). The probe is the row's miss at `FLAG_PROBE` (`name_probe`), which
+        // settles the record after.
+        when !unsafe { vm(cx) }.atom_class(i.imm()).contains(AtomClass::INTERNAL)
+            => requicken name_row::<{ lane_frame::FLAG_PROBE }>(load), rewrite::Rule::Widen then resume;
+        step requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
+        exit
+    ]
+}
+
+miss_projection! {
+    /// The global name store past the row's hint (`global_name_store`): the global object's own
+    /// writable data field, which becomes the hint where no realm declares the name lexically
+    /// (`Vm::global_name_hintable`); any other store takes the general path, a shadowed name's
+    /// from then on.
+    #[inline(never)]
+    pub(super) fn store_global_name_miss<>(cx, r, ip, i, view) chain [
+        let vm = unsafe { vm(cx) };
+        let (atom, globals) = (i.imm(), vm.realm.globals);
+        // A lexical declaration of the name is never withdrawn, so its stores always take the
+        // general path.
+        when !vm.global_name_hintable(atom) => requicken lane_row!(exit_lane), rewrite::Rule::Widen then resume;
+        let Some(hint) = vm
+            .own_data_field_hint::<true>(globals, atom)
+            .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, r.get(i.a))), else general;
+        step set_field_hint(cx, ip, hint);
+        resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
+    ]
 }
 
 /// The global value property `name_resolution` answers without a lookup.
@@ -127,32 +141,6 @@ script_handler! {
         }
         requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
-}
-
-script_handler! {
-    /// The global name store past the row's hint (`global_name_store`): the global object's own
-    /// writable data field, which becomes the hint where no realm declares the name lexically
-    /// (`Vm::global_name_hintable`); any other store takes the general path, a shadowed name's
-    /// from then on.
-    #[inline(never)]
-    pub(super) fn store_global_name_miss<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let (atom, globals) = (i.imm(), vm.realm.globals);
-        // A lexical declaration of the name is never withdrawn, so its stores always take the
-        // general path.
-        if !vm.global_name_hintable(atom) {
-            requicken(cx, ip, lane_row!(exit_lane), rewrite::Rule::Widen);
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        }
-        let Some(hint) = vm
-            .own_data_field_hint::<true>(globals, atom)
-            .filter(|hint| vm.hinted_own_field_store_hit(*hint, globals, r.get(i.a)))
-        else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        set_field_hint(cx, ip, hint);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
 

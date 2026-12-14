@@ -88,28 +88,39 @@ impl Vm {
     }
 }
 
-script_handler! {
+/// The native an array callback method callee is (`Native::is_array_callback`), or `None` where the
+/// callee is none.
+fn array_callback_native(vm: &Vm, callee: Value) -> Option<Native> {
+    match vm.function_record(callee).map(FunctionRecord::kind) {
+        Some(FunctionKind::Native(native)) if native.is_array_callback() => Some(native),
+        _ => None,
+    }
+}
+
+/// `call_array_callback_miss` past its callee: the iteration the native begins where it can, else
+/// its call out of the lane, whose callbacks run in this lane.
+fn array_callback_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, native: Native, callee: Value) -> Resumed {
+    // SAFETY: the call's window is registers of the running function, which the native call copies
+    // before anything can move them, or reads in place where nothing does (`call_native_out_in_lane`).
+    let args = unsafe { call_window_in_lane(r, i) };
+    if let Some(resumed) = begin_array_iteration_in_lane(cx, ip, native, r.get(i.c), args) {
+        return resumed;
+    }
+    let value = call_native_out_in_lane(cx, ip, native, callee, r.get(i.c), args);
+    native_complete_in_lane(cx, ip, i, value)
+}
+
+miss_projection! {
     /// A `Call` site whose callee was an array's callback method (`native_call_handler`,
     /// `Native::is_array_callback`), which no in-place shortcut of `native_value_in_lane` makes:
     /// the native's call out of the lane (`call_native_out_in_lane`), whose callback calls run in
     /// this lane (`Vm::native_callback_in_lane`). Any other callee takes `native_call_miss`.
     #[inline(never)]
-    pub(super) fn call_array_callback_miss<>(cx, r, ip, i, view) {
+    pub(super) fn call_array_callback_miss<>(cx, r, ip, i, view) chain [
         let callee = r.get(i.b);
-        let native = match (unsafe { vm(cx) }).function_record(callee).map(FunctionRecord::kind) {
-            Some(FunctionKind::Native(native)) if native.is_array_callback() => native,
-            _ => sibling!(native_call_miss, r, ip, Carried::script_in(cx, view)),
-        };
-        // SAFETY: the call's window is registers of the running function, which the native
-        // call copies before anything can move them, or reads in place where nothing does
-        // (`call_native_out_in_lane`).
-        let args = unsafe { call_window_in_lane(r, i) };
-        if let Some(resumed) = begin_array_iteration_in_lane(cx, ip, native, r.get(i.c), args) {
-            resume!(cx, resumed)
-        }
-        let value = call_native_out_in_lane(cx, ip, native, callee, r.get(i.c), args);
-        resume!(cx, native_complete_in_lane(cx, ip, i, value))
-    }
+        let Some(native) = array_callback_native(unsafe { vm(cx) }, callee), else sibling!(native_call_miss);
+        resume array_callback_resumed(cx, r, ip, i, native, callee)
+    ]
 }
 
 miss_projection! {
@@ -236,35 +247,32 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// `script_construct_miss` at a site into a register whose construction was planned
     /// (`planned_construction_in_lane`), which `script_construct_miss` moves it to: the plan of
     /// the callee alone, without resolving its call target. A plan exists only for a callee
     /// whose target constructs by its initializer stores, which its function fixes, and while
     /// it holds the finished object is what the activation would make. Any other construction
     /// moves the record back to `script_construct_miss`.
-    pub(super) fn planned_construct_miss<>(cx, r, ip, i, view) {
+    pub(super) fn planned_construct_miss<>(cx, r, ip, i, view) chain [
         let call = &mut LanePlannedConstruct::<false> { cx, r, i };
-        match step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()) {
-            Ok(()) => next!(cx, r, following(ip), Carried::script_in(cx, view)),
-            Err(Some(())) => sibling!(planned_construct_full_in_lane, r, ip, Carried::script_in(cx, view)),
-            Err(None) => exit(cx, LaneExit::At((ip) as usize)),
-        }
-    }
+        let outcome = step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ());
+        when matches!(outcome, Err(Some(()))) => sibling!(planned_construct_full_in_lane);
+        when matches!(outcome, Err(None)) => exit;
+        resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
+    ]
 }
 
-script_handler! {
+miss_projection! {
     /// `planned_construct_miss` past its quick case (`planned_inline_quick_in_lane`): any plan, and
     /// the slow allocations, out of line so the quick case calls nothing.
     #[inline(never)]
-    pub(super) fn planned_construct_full_in_lane<>(cx, r, ip, i, view) {
+    pub(super) fn planned_construct_full_in_lane<>(cx, r, ip, i, view) chain [
         let call = &mut LanePlannedConstruct::<true> { cx, r, i };
-        if step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()).is_err() {
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen);
-            sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+        when step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()).is_err()
+            => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen then sibling!(script_construct_miss);
+        resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
+    ]
 }
 
 script_handler! {

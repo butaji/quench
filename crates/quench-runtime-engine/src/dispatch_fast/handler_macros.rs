@@ -143,6 +143,14 @@ macro_rules! lane_handler {
 /// general step; `=> refresh PAT = TEST, hold HOLD [, else sibling!(H)]` writes the hint HOLD makes from what
 /// TEST's `PAT` binds, then takes the general step (or `H` where TEST misses). `=> let Some(v) = $test, carry,
 /// then { … }` runs the statements after the test succeeds, before the result is written.
+/// `chain [ step; …; final ]` declares a handler as a composition of steps, each peeled by `@chain`:
+/// `when TEST => sibling!(H)`, `when TEST => requicken ROW, RULE then exit|resume|sibling!(H)`,
+/// `when TEST => exit [REASON]`, `let PAT = EXPR;`, `let PAT = step EXPR;` (a named helper's result),
+/// `step EXPR;` (its result discarded), `let PAT = EXPR, else sibling!(H)|exit|general`. A `let` with `step`
+/// binds the helper's result; a `requicken … then exit` leaves the lane at the record, `then resume` takes the
+/// general step, `then sibling!(H)` dispatches H. Finals: `enter FORM, TARGET`, `resume EXPR`, `next EXPR`
+/// (writes the result and carries it), `sibling!(H)`, `exit [REASON]` (the record's lane exit, or REASON),
+/// `general`. The `exit` of a `let … else` and `when` is `LaneExit::At` of the record.
 macro_rules! miss_projection {
     // A handler that resolves its target and enters it (`enter_resolved`): the fallback where the target does not
     // resolve or the form declines it, else the form's own result.
@@ -191,6 +199,113 @@ macro_rules! miss_projection {
                 miss_fallback!($cx, $r, $ip, $view, $carry)
             }
         }
+    };
+    // `chain [ step; …; final ]`: the body is a composition of declared steps, peeled one at a time by `@chain`.
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) chain [$($steps:tt)*]) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) chain [$($steps)*]);
+    };
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) chain [$($steps:tt)*]) => {
+        $definer! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                miss_projection!(@chain [$cx $r $ip $i $view $carry] $($steps)*)
+            }
+        }
+    };
+    // Steps. Each falls through to the rest of the chain, or ends the record where it fires.
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => sibling!($h:expr) ; $($rest:tt)+) => {{
+        if $test {
+            sibling!($h, $r, $ip, carried_view!($carry, $cx, $view));
+        }
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, $($rule:tt)+ then exit ; $($rest:tt)+) => {{
+        if $test {
+            requicken($cx, $ip, $row, $($rule)+);
+            return exit($cx, LaneExit::At(($ip) as usize));
+        }
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, $($rule:tt)+ then resume ; $($rest:tt)+) => {{
+        if $test {
+            requicken($cx, $ip, $row, $($rule)+);
+            miss_fallback!($cx, $r, $ip, $view, $carry);
+        }
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => requicken $row:expr, $($rule:tt)+ then sibling!($h:expr) ; $($rest:tt)+) => {{
+        if $test {
+            requicken($cx, $ip, $row, $($rule)+);
+            sibling!($h, $r, $ip, carried_view!($carry, $cx, $view));
+        }
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => exit ; $($rest:tt)+) => {{
+        if $test {
+            return exit($cx, LaneExit::At(($ip) as usize));
+        }
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] when $test:expr => exit $reason:expr ; $($rest:tt)+) => {{
+        if $test {
+            return exit($cx, $reason);
+        }
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] let $pat:pat = step $call:expr ; $($rest:tt)+) => {{
+        let $pat = $call;
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] let $pat:pat = $init:expr, else sibling!($h:expr) ; $($rest:tt)+) => {{
+        let $pat = $init else {
+            sibling!($h, $r, $ip, carried_view!($carry, $cx, $view))
+        };
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] let $pat:pat = $init:expr, else exit ; $($rest:tt)+) => {{
+        let $pat = $init else {
+            return exit($cx, LaneExit::At(($ip) as usize))
+        };
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] let $pat:pat = $init:expr, else general ; $($rest:tt)+) => {{
+        let $pat = $init else {
+            miss_fallback!($cx, $r, $ip, $view, $carry)
+        };
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] let $pat:pat = $init:expr ; $($rest:tt)+) => {{
+        let $pat = $init;
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] step $call:expr ; $($rest:tt)+) => {{
+        $call;
+        miss_projection!(@chain [$cx $r $ip $i $view $carry] $($rest)+)
+    }};
+    // Finals. The record's last step: a continuation, a resumption, a write, or a leave.
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] enter $form:expr, $target:ident) => {
+        match enter_resolved($cx, $r, $ip, $i, $target, $form) {
+            Some(resumed) => resume!($cx, resumed),
+            None => miss_fallback!($cx, $r, $ip, $view, $carry),
+        }
+    };
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] resume $value:expr) => {
+        resume!($cx, $value)
+    };
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] next $value:expr) => {
+        produce!($cx, $r, $ip, $i.a, $value, carried_view!($carry, $cx, $view))
+    };
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] sibling!($h:expr)) => {
+        sibling!($h, $r, $ip, carried_view!($carry, $cx, $view))
+    };
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] exit) => {
+        exit($cx, LaneExit::At(($ip) as usize))
+    };
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] exit $reason:expr) => {
+        exit($cx, $reason)
+    };
+    (@chain [$cx:ident $r:ident $ip:ident $i:ident $view:ident $carry:ident] general) => {
+        miss_fallback!($cx, $r, $ip, $view, $carry)
     };
     (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*) };
     (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*) };

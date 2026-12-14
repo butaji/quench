@@ -276,24 +276,17 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// A spread call (`CallArray`), whose window holds the argument array the spread built: the callee's
     /// activation with its elements, as an applied call's (`list_binding_in_lane`); any other call takes the
     /// general path. The general step would make the call through the VM's frame entry.
     #[inline(never)]
-    pub(crate) fn call_array_miss<>(cx, r, ip, i, view) {
+    pub(crate) fn call_array_miss<>(cx, r, ip, i, view) chain [
         let list = r.get(ImmediateLayout::call_window_base(i.imm()));
-        let Some(length) = (unsafe { vm(cx) }).dense_list_length(list) else {
-            return exit(cx, LaneExit::At((ip) as usize));
-        };
-        let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)) else {
-            return exit(cx, LaneExit::At((ip) as usize));
-        };
-        match bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)) {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
-    }
+        let Some(length) = (unsafe { vm(cx) }).dense_list_length(list), else exit;
+        let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)), else exit;
+        resume Resumed::of_activation(bound.map_or_else(|made| made, |call| activate_passed_in_lane(cx, r, ip, &call.target, call.values(), call.this)), Carried::script_in(cx, view))
+    ]
 }
 
 script_handler! {

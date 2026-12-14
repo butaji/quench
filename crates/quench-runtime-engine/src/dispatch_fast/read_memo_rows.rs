@@ -196,14 +196,13 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// The frame call row's miss (`CallForm::frame`): a record its row does not admit (a forwarding
     /// or listed call) leaves the lane, its record resolving anew.
-    pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) {
-        let _ = (cx, r, view);
-        requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
-        exit(cx, LaneExit::At((ip) as usize))
-    }
+    pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) chain [
+        step requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
+        exit
+    ]
 }
 
 /// A lane opcode's handler, and whether that handler is an accumulator
