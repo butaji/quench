@@ -176,9 +176,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    const NATIVE_CALLEES: bool = false;
-    const THIS_PATHS: bool = false;
-    const METHOD_CALLEES: bool = false;
+    const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
     /// A closed call has no VM to run it: the row's decoded site goes to the caller, which calls the
     /// closed function (or host edge) its facts name (`Stepped::Call`).
     fn call_helper(

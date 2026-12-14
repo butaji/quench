@@ -73,6 +73,8 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
 /// `CallEntry::Helper` or leaves at the guard before any word is written, so the row is
 /// `Step::Unresolved` and its miss arm (`protocol_miss`) runs the full handler.
 impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<ACC> {
+    const CALL_FORMS: quench_runtime::staged::plan::CallForms = quench_runtime::staged::plan::CallForms::Script;
+
     /// Whether `value` is an object, by the lane context's VM; `None` without a context.
     fn object_test(&mut self, _stage: &mut Concrete, value: u64) -> Option<bool> {
         // A value outside the heap is no object; only a cell asks the lane context.
@@ -192,39 +194,11 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         Some(self.registers.0.expose_provenance() as u64)
     }
 
-    /// A method site's list (`Arguments::List`, `CallMethod`/`CallThisMethod` only): no lane
-    /// handler runs those records (`other_handler` names neither), so no call row reaches here. A
-    /// method call `o.m(x)` is a register `Call` whose receiver is `c`, which `call_entry` admits.
-    #[inline]
-    fn call_list(&self, _list: quench_runtime::staged::RegisterList) -> Option<&[Register]> {
-        None
-    }
-
     /// The constants of the plan `call_entry` made: only the empty list of its lexical `this`
     /// (`Bound`), which prefixes no argument.
     #[inline(always)]
     fn call_constants(&self, list: quench_runtime::staged::plan::WordList) -> Option<&[u64]> {
         (self.call.is_some() && list.count == 0).then_some(&[][..])
-    }
-
-    /// A method site's load (`Callee::Method`): as `call_list`, no call row runs a method site.
-    #[inline]
-    fn call_method(
-        &mut self,
-        _stage: &mut Concrete,
-        _receiver: u64,
-        _atom: u32,
-        _site: u32,
-        _miss: (),
-    ) -> Option<u64> {
-        None
-    }
-
-    /// A construction's receiver: no call row runs a construction (`CONSTRUCT` has no protocol row), and
-    /// `call_entry` answers `Helper` for `Receiver::Allocated`.
-    #[inline]
-    fn call_receiver(&mut self, _stage: &mut Concrete, _constructor: u64) -> Option<u64> {
-        None
     }
 
     #[inline(always)]

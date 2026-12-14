@@ -359,6 +359,8 @@ impl PropertyFrame<Emit<'_, '_>> for KnownCall {
 }
 
 impl CallFrame<Emit<'_, '_>> for KnownCall {
+    const CALL_FORMS: quench_runtime::staged::plan::CallForms = quench_runtime::staged::plan::CallForms::Script;
+
     /// The callee the record names, folded; it returns with status 0.
     fn call_entry(&self, site: &Invocation) -> CallEntry {
         match site.callee {
