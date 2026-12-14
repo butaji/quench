@@ -204,7 +204,7 @@ pub(crate) use budget::page_bytes;
 mod image_pages;
 pub(crate) use image_pages::ImagePages;
 pub(crate) mod extras_arena;
-use extras_arena::ExtrasArena;
+use extras_arena::{ExtrasArena, ExtrasRead};
 #[allow(dead_code)]
 mod side_arena;
 pub(crate) use side_arena::{ArenaImage, ArenaKind};
@@ -242,7 +242,7 @@ pub(crate) use collection_entries::{
     ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, RECORD_WORDS, WeakMapEntries,
     WeakSetEntries, number_key_hash,
 };
-pub(crate) use element_arena::ElementArena;
+pub(crate) use element_arena::{ElementArena, ElementRead};
 use external::array_payload_bytes;
 use cell::release_extras_record;
 use records::{

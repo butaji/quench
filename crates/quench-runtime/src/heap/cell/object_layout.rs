@@ -188,7 +188,7 @@ impl Object {
     /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
     #[inline(always)]
-    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &ExtrasArena) {
+    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &impl ExtrasRead) {
         if self.was_used_as_prototype(extras) {
             self.note_watched_layout_change(extras);
         }
@@ -218,7 +218,7 @@ impl Object {
     }
 
     #[inline(never)]
-    fn note_watched_layout_change(&self, extras: &ExtrasArena) {
+    fn note_watched_layout_change(&self, extras: &impl ExtrasRead) {
         prototype_values::note_layout_change(self.exact_shape());
         if self.watched_subject(extras).is_some() {
             self.retire_watch(extras);
@@ -229,13 +229,13 @@ impl Object {
 
     /// Retires the proofs that read this prototype's elements (`Heap::note_prototype_elements`).
     #[inline(always)]
-    pub(crate) fn note_prototype_elements_change(&self, extras: &ExtrasArena) {
+    pub(crate) fn note_prototype_elements_change(&self, extras: &impl ExtrasRead) {
         if self.was_used_as_prototype(extras) {
             self.retire_watch(extras);
         }
     }
 
-    pub(super) fn retire_watch(&self, extras: &ExtrasArena) {
+    pub(super) fn retire_watch(&self, extras: &impl ExtrasRead) {
         if let Some(rare) = self.rare(extras) {
             rare.watch.retire();
         }
@@ -248,7 +248,7 @@ impl Object {
 
     #[quench_macros::test_visible]
     /// This watched prototype's subject, if a heap's dependency table gave it one.
-    pub(crate) fn watched_subject(&self, extras: &ExtrasArena) -> Option<u32> {
+    pub(crate) fn watched_subject(&self, extras: &impl ExtrasRead) -> Option<u32> {
         self.rare(extras).and_then(|rare| rare.watch.subject())
     }
 
@@ -260,7 +260,7 @@ impl Object {
     /// The property storage descriptor, assembled from the header and, without inline
     /// storage, the payload.
     #[inline(always)]
-    pub(crate) fn properties(&self, extras: &ExtrasArena) -> ValueVec {
+    pub(crate) fn properties(&self, extras: &impl ExtrasRead) -> ValueVec {
         self.properties_in(|| self.storage_position(extras))
     }
 
@@ -471,7 +471,7 @@ impl Object {
     /// prototype's do (its `PrototypeLookupState` lives there): the start the extras hold
     /// (`storage_position`). `None` for inline storage or no extras.
     #[inline(always)]
-    pub(crate) fn extras_storage_start(&self, records: &ExtrasArena) -> Option<usize> {
+    pub(crate) fn extras_storage_start(&self, records: &impl ExtrasRead) -> Option<usize> {
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
             return None;
         }
@@ -491,7 +491,7 @@ impl Object {
     }
 
     #[inline(always)]
-    pub(super) fn storage_position(&self, records: &ExtrasArena) -> u32 {
+    pub(super) fn storage_position(&self, records: &impl ExtrasRead) -> u32 {
         match self.extras(records) {
             Some(record) => record.arena_start,
             None => self.payload_position(),

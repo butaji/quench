@@ -174,7 +174,7 @@ impl ArrayObject {
     }
 
     #[inline]
-    pub(crate) fn element_len(&self, extras: &ExtrasArena, arena: &ElementArena) -> usize {
+    pub(crate) fn element_len(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> usize {
         self.object.element_len_where(true, extras, arena)
     }
 
@@ -182,8 +182,8 @@ impl ArrayObject {
     pub(crate) fn element_at(
         &self,
         slot: usize,
-        extras: &ExtrasArena,
-        arena: &ElementArena,
+        extras: &impl ExtrasRead,
+        arena: &impl ElementRead,
     ) -> Option<Value> {
         self.object.element_at_where(true, slot, extras, arena)
     }
@@ -191,13 +191,13 @@ impl ArrayObject {
     #[inline]
     pub(crate) fn elements_if_backed<'a>(
         &'a self,
-        extras: &'a ExtrasArena,
+        extras: &'a impl ExtrasRead,
     ) -> Option<&'a super::ArrayElements> {
         (!self.is_inline_elements()).then(|| self.elements(extras))
     }
 
     #[inline]
-    pub(crate) fn holds_only_int32_elements(&self, extras: &ExtrasArena, arena: &ElementArena) -> bool {
+    pub(crate) fn holds_only_int32_elements(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> bool {
         if self.is_inline_elements() {
             self.inline_narrow_elements()
                 .iter()
@@ -218,7 +218,7 @@ impl ArrayObject {
     }
 
     #[inline(always)]
-    pub fn elements<'a>(&'a self, extras: &'a ExtrasArena) -> &'a super::ArrayElements {
+    pub fn elements<'a>(&'a self, extras: &'a impl ExtrasRead) -> &'a super::ArrayElements {
         debug_assert!(!self.is_inline_elements());
         self.object.elements_where(true, extras)
     }
@@ -247,7 +247,7 @@ impl ArrayObject {
 
     /// `Object::announce_shrinking` of this array's object.
     #[inline(always)]
-    pub(crate) fn announce_shrinking(&self, extras: &ExtrasArena) {
+    pub(crate) fn announce_shrinking(&self, extras: &impl ExtrasRead) {
         self.object.announce_shrinking(extras);
     }
 
@@ -406,8 +406,8 @@ impl Object {
     pub(crate) fn element_len_where(
         &self,
         array: bool,
-        extras: &ExtrasArena,
-        arena: &ElementArena,
+        extras: &impl ExtrasRead,
+        arena: &impl ElementRead,
     ) -> usize {
         if array && self.is_inline_array_elements() {
             self.inline_element_len()
@@ -422,8 +422,8 @@ impl Object {
         &self,
         array: bool,
         slot: usize,
-        extras: &ExtrasArena,
-        arena: &ElementArena,
+        extras: &impl ExtrasRead,
+        arena: &impl ElementRead,
     ) -> Option<Value> {
         if array && self.is_inline_array_elements() {
             (slot < INLINE_PROPERTY_COUNT).then(|| Value::from_narrow(self.payload_narrow(slot)))

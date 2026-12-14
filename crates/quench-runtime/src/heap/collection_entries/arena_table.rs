@@ -11,7 +11,7 @@ mod views;
 pub(crate) use views::{EntriesView, EntriesViewMut};
 
 use super::{CollectionEntry, HOLE, index};
-use crate::heap::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
+use crate::heap::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
 use crate::heap::{ArenaImage, ArenaKind};
 use crate::value::Value;
 
@@ -70,6 +70,18 @@ impl CollectionArenas {
         arenas
     }
 
+    /// Read-only snapshots of every arena, for a round's workers and the entries views.
+    pub(crate) fn reader(&self) -> CollectionReader {
+        CollectionReader {
+            keys: self.keys.reader(),
+            values: self.values.reader(),
+            hashes: self.hashes.reader(),
+            tags: self.tags.reader(),
+            slots: self.slots.reader(),
+            iterators: self.iterators.reader(),
+        }
+    }
+
     fn key_run(&self, entries: &ArenaEntries) -> &[Value] {
         run_of(&self.keys, entries.keys, entries.capacity)
     }
@@ -96,6 +108,52 @@ impl CollectionArenas {
             entries.iterators,
             entries.iterator_capacity,
         )
+    }
+}
+
+/// Read-only snapshots of the six collection arenas, as a round's workers read a Map's or Set's
+/// runs. Its runs are read as `CollectionArenas` reads them.
+#[derive(Clone, Copy)]
+pub(crate) struct CollectionReader {
+    keys: ArenaReader<Value>,
+    values: ArenaReader<Value>,
+    hashes: ArenaReader<u32>,
+    tags: ArenaReader<u8>,
+    slots: ArenaReader<u32>,
+    iterators: ArenaReader<Value>,
+}
+
+impl CollectionReader {
+    pub(crate) fn key_run(&self, entries: &ArenaEntries) -> &[Value] {
+        read_run(&self.keys, entries.keys, entries.capacity)
+    }
+
+    pub(crate) fn value_run(&self, entries: &ArenaEntries) -> &[Value] {
+        read_run(&self.values, entries.values, entries.capacity)
+    }
+
+    pub(crate) fn hash_run(&self, entries: &ArenaEntries) -> &[u32] {
+        read_run(&self.hashes, entries.hashes, entries.capacity)
+    }
+
+    pub(crate) fn tag_run(&self, entries: &ArenaEntries) -> &[u8] {
+        read_run(&self.tags, entries.index_tags, entries.buckets)
+    }
+
+    pub(crate) fn slot_run(&self, entries: &ArenaEntries) -> &[u32] {
+        read_run(&self.slots, entries.index_slots, entries.buckets)
+    }
+
+    pub(crate) fn iterator_run(&self, entries: &ArenaEntries) -> &[Value] {
+        read_run(&self.iterators, entries.iterators, entries.iterator_capacity)
+    }
+}
+
+/// The run `raw` names in a snapshot, `len` elements; empty where no run is held.
+fn read_run<T: Relocatable>(reader: &ArenaReader<T>, raw: u32, len: u32) -> &[T] {
+    match ArenaId::from_raw(raw) {
+        Some(id) => reader.run(id, len),
+        None => &[],
     }
 }
 
@@ -283,7 +341,7 @@ pub(crate) trait ArenaEntry: CollectionEntry {
     /// Whether the entry keeps values in their own run (a Map's does).
     const HAS_VALUES: bool;
     /// The entry at `slot`, below the slots in use.
-    fn at(arenas: &CollectionArenas, entries: &ArenaEntries, slot: usize) -> Self;
+    fn at(arenas: &CollectionReader, entries: &ArenaEntries, slot: usize) -> Self;
     /// Writes the entry at `slot`.
     fn store(self, arenas: &mut CollectionArenas, entries: &ArenaEntries, slot: usize);
 }
@@ -291,7 +349,7 @@ pub(crate) trait ArenaEntry: CollectionEntry {
 impl ArenaEntry for Value {
     const HAS_VALUES: bool = false;
 
-    fn at(arenas: &CollectionArenas, entries: &ArenaEntries, slot: usize) -> Self {
+    fn at(arenas: &CollectionReader, entries: &ArenaEntries, slot: usize) -> Self {
         arenas.key_run(entries)[slot]
     }
 
@@ -303,7 +361,7 @@ impl ArenaEntry for Value {
 impl ArenaEntry for (Value, Value) {
     const HAS_VALUES: bool = true;
 
-    fn at(arenas: &CollectionArenas, entries: &ArenaEntries, slot: usize) -> Self {
+    fn at(arenas: &CollectionReader, entries: &ArenaEntries, slot: usize) -> Self {
         (
             arenas.key_run(entries)[slot],
             arenas.value_run(entries)[slot],

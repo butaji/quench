@@ -1,6 +1,6 @@
 //! The edges a record contributes to a mark walk: object, environment, array and function children.
 
-use super::collection_entries::CollectionArenas;
+use super::collection_entries::CollectionReader;
 use super::*;
 
 impl Heap {
@@ -12,8 +12,8 @@ impl Heap {
         owner: Value,
         object: &Object,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -43,8 +43,8 @@ impl Heap {
         owner: Value,
         object: &Object,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         mut mark_leaf: impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -66,7 +66,7 @@ impl Heap {
                 }
             }))
         } else {
-            Self::push_extras_roots(owner, object, extras, work, object_roots, trace_kind, last_proto);
+            Self::push_extras_roots(owner, object, extras, elements, work, object_roots, trace_kind, last_proto);
             object.inline_properties(extras)
         };
         if let Some(values) = inline {
@@ -81,7 +81,8 @@ impl Heap {
     pub(super) fn push_extras_roots(
         owner: Value,
         object: &Object,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -169,8 +170,8 @@ impl Heap {
         owner: Value,
         array: &ArrayObject,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         mut mark_string: impl FnMut(RecordId) -> bool,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
@@ -201,8 +202,8 @@ impl Heap {
     #[inline]
     fn push_array_elements(
         array: &ArrayObject,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         work: &mut Vec<Value>,
         mut push: impl FnMut(Value, &mut Vec<Value>),
     ) {
@@ -235,7 +236,7 @@ impl Heap {
     /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).
     pub(super) fn push_heap_elements(
         elements: &ArrayElements,
-        arena: &ElementArena,
+        arena: &impl ElementRead,
         work: &mut Vec<Value>,
         push: &mut impl FnMut(Value, &mut Vec<Value>),
     ) {
@@ -275,18 +276,18 @@ impl Heap {
     /// A Map's or Set's edges besides its object: its keys and values, or its values.
     #[inline]
     pub(super) fn collection_edges(
-        arenas: &CollectionArenas,
+        arenas: CollectionReader,
         entries: &CollectionStorage,
         work: &mut Vec<Value>,
     ) {
         match entries {
             CollectionStorage::Map(entries) => work.extend(
-                EntriesView::<(Value, Value)>::new(arenas, *entries)
+                EntriesView::<(Value, Value)>::from_reader(arenas, *entries)
                     .iter()
                     .flat_map(|(key, value)| [key, value]),
             ),
             CollectionStorage::Set(entries) => {
-                work.extend(EntriesView::<Value>::new(arenas, *entries).iter())
+                work.extend(EntriesView::<Value>::from_reader(arenas, *entries).iter())
             }
         }
     }
@@ -297,8 +298,8 @@ impl Heap {
         owner: Value,
         function: &FunctionRecord,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,

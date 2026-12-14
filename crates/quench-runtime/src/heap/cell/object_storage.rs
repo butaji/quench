@@ -57,7 +57,7 @@ impl Object {
 
     /// The object's extras record, where it has one.
     #[inline]
-    pub(crate) fn extras<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a ExtrasRecord> {
+    pub(crate) fn extras<'a>(&self, arena: &'a impl ExtrasRead) -> Option<&'a ExtrasRecord> {
         self.extras_id().map(|id| arena.record(id))
     }
 
@@ -85,7 +85,7 @@ impl Object {
 
     /// The object's rare extras, where it has any.
     #[inline]
-    pub(crate) fn rare<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a RareExtras> {
+    pub(crate) fn rare<'a>(&self, arena: &'a impl ExtrasRead) -> Option<&'a RareExtras> {
         self.extras_id().and_then(|id| arena.rare(id))
     }
 
@@ -212,7 +212,7 @@ impl Object {
 
     /// The inline property slots, wherever they live.
     #[inline(always)]
-    pub(super) fn inline_values(&self, extras: &ExtrasArena) -> [Value; INLINE_PROPERTY_COUNT] {
+    pub(super) fn inline_values(&self, extras: &impl ExtrasRead) -> [Value; INLINE_PROPERTY_COUNT] {
         match self.extras(extras) {
             Some(record) => record.inline_properties,
             None => Self::unpack_inline(self.payload),
@@ -224,7 +224,7 @@ impl Object {
     /// changing nothing.
     pub(crate) fn store_packed_inline_values(
         &mut self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
         values: [Value; INLINE_PROPERTY_COUNT],
     ) -> bool {
         if !self.properties(extras).has_inline_property_storage() || self.has_extras() {
@@ -311,7 +311,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn inline_properties(
         &self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> Option<[Value; INLINE_PROPERTY_COUNT]> {
         (self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == OBJECT_INLINE_STORAGE)
             .then(|| self.inline_values(extras))
@@ -344,7 +344,7 @@ impl Object {
 
     /// The inline property at `slot`, when the object stores its properties inline.
     #[inline(always)]
-    pub(crate) fn inline_property(&self, extras: &ExtrasArena, slot: usize) -> Option<Value> {
+    pub(crate) fn inline_property(&self, extras: &impl ExtrasRead, slot: usize) -> Option<Value> {
         if self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) != OBJECT_INLINE_STORAGE {
             return None;
         }
@@ -403,7 +403,7 @@ impl Object {
     /// so it was never a prototype, and its storage takes the value without moving: a narrow
     /// value into a free inline slot, or any value into its arena range's spare capacity.
     #[inline(always)]
-    pub(crate) fn admits_plain_append(&self, extras: &ExtrasArena, slot: usize, value: Value) -> bool {
+    pub(crate) fn admits_plain_append(&self, extras: &impl ExtrasRead, slot: usize, value: Value) -> bool {
         debug_assert!(self.admits_cached_add(extras));
         if self.has_extras() {
             return false;
@@ -421,7 +421,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn admits_reserved_append(
         &self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
         properties: &ValueArena,
         slot: usize,
     ) -> bool {

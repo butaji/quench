@@ -21,7 +21,7 @@ impl Object {
         self.rare_mut(extras, elements).structured_serialization = policy;
     }
 
-    pub(crate) fn structured_serialization(&self, extras: &ExtrasArena) -> StructuredSerialization {
+    pub(crate) fn structured_serialization(&self, extras: &impl ExtrasRead) -> StructuredSerialization {
         self.rare(extras)
             .map_or(StructuredSerialization::Ordinary, |rare| {
                 rare.structured_serialization
@@ -32,18 +32,18 @@ impl Object {
         self.rare_mut(extras, elements).structured_transfer_forbidden = true;
     }
 
-    pub(crate) fn is_structured_transfer_forbidden(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn is_structured_transfer_forbidden(&self, extras: &impl ExtrasRead) -> bool {
         self.rare(extras)
             .is_some_and(|rare| rare.structured_transfer_forbidden)
     }
 
-    pub(crate) fn has_error_data(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_error_data(&self, extras: &impl ExtrasRead) -> bool {
         self.brand(extras) == ObjectBrand::Error
     }
 
     /// Genuine primitive-wrapper data; guest properties cannot supply this slot.
     #[inline]
-    pub(crate) fn boxed_primitive(&self, extras: &ExtrasArena) -> Option<Value> {
+    pub(crate) fn boxed_primitive(&self, extras: &impl ExtrasRead) -> Option<Value> {
         self.rare(extras)?.boxed_primitive
     }
 
@@ -52,7 +52,7 @@ impl Object {
     }
 
     /// A function's creation realm when it is not the main realm (`FunctionRecord::realm_override`).
-    pub(crate) fn function_realm_override(&self, extras: &ExtrasArena) -> Option<Value> {
+    pub(crate) fn function_realm_override(&self, extras: &impl ExtrasRead) -> Option<Value> {
         self.rare(extras)?.function_realm
     }
 
@@ -60,7 +60,7 @@ impl Object {
         self.rare_mut(extras, elements).function_realm = Some(realm);
     }
 
-    pub(crate) fn stack_data(&self, extras: &ExtrasArena) -> Option<&StackData> {
+    pub(crate) fn stack_data(&self, extras: &impl ExtrasRead) -> Option<&StackData> {
         self.rare(extras)?.stack_data.as_ref()
     }
 
@@ -70,14 +70,14 @@ impl Object {
 
     /// Visit internal primitive data, private-name homes and captured stack roots.
     #[inline(always)]
-    pub(crate) fn visit_extras_roots(&self, extras: &ExtrasArena, visit: impl FnMut(Value)) {
+    pub(crate) fn visit_extras_roots(&self, extras: &impl ExtrasRead, visit: impl FnMut(Value)) {
         if self.has_extras() {
             self.visit_extras_values(extras, visit)
         }
     }
 
     #[inline(never)]
-    fn visit_extras_values(&self, extras: &ExtrasArena, mut visit: impl FnMut(Value)) {
+    fn visit_extras_values(&self, extras: &impl ExtrasRead, mut visit: impl FnMut(Value)) {
         let Some(rare) = self.rare(extras) else {
             return;
         };
@@ -108,14 +108,14 @@ impl Object {
     }
 
     #[inline]
-    pub(crate) fn has_value_keys(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_value_keys(&self, extras: &impl ExtrasRead) -> bool {
         self.rare(extras)
             .and_then(|rare| rare.value_keys.as_deref())
             .is_some_and(|map| !map.is_empty())
     }
 
     #[inline]
-    pub(crate) fn descriptor_hooks(&self, extras: &ExtrasArena) -> Option<DescriptorHooks> {
+    pub(crate) fn descriptor_hooks(&self, extras: &impl ExtrasRead) -> Option<DescriptorHooks> {
         self.rare(extras)?.descriptor_hooks
     }
 
@@ -134,7 +134,7 @@ impl Object {
     }
 
     #[inline]
-    pub(crate) fn value_key_get(&self, extras: &ExtrasArena, norm: NormalizedKey) -> Option<Value> {
+    pub(crate) fn value_key_get(&self, extras: &impl ExtrasRead, norm: NormalizedKey) -> Option<Value> {
         self.rare(extras)?.value_keys.as_deref()?.get(norm)
     }
 
@@ -160,13 +160,13 @@ impl Object {
             .set(norm, key, value);
     }
 
-    pub(crate) fn value_key_first(&self, extras: &ExtrasArena) -> Option<(Value, Value)> {
+    pub(crate) fn value_key_first(&self, extras: &impl ExtrasRead) -> Option<(Value, Value)> {
         self.rare(extras)?.value_keys.as_deref()?.first_live()
     }
 
     pub(crate) fn value_key_next(
         &self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
         norm: NormalizedKey,
     ) -> Result<Option<(Value, Value)>, ()> {
         let Some(map) = self
@@ -180,7 +180,7 @@ impl Object {
 
     #[quench_macros::test_visible]
     #[inline]
-    pub(crate) fn was_used_as_prototype(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn was_used_as_prototype(&self, extras: &impl ExtrasRead) -> bool {
         self.rare(extras)
             .is_some_and(|rare| rare.prototype_lookup != PrototypeLookupState::Ordinary)
     }
@@ -200,7 +200,7 @@ impl Object {
         }
     }
 
-    pub(crate) fn prototype_lookup_ready(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn prototype_lookup_ready(&self, extras: &impl ExtrasRead) -> bool {
         self.rare(extras)
             .is_some_and(|rare| rare.prototype_lookup == PrototypeLookupState::Ready)
     }
@@ -285,14 +285,14 @@ impl Object {
     }
     #[quench_macros::test_visible]
     #[inline]
-    pub(crate) fn is_extensible(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn is_extensible(&self, extras: &impl ExtrasRead) -> bool {
         self.properties(extras).is_extensible()
     }
     /// Whether a cached add transition (`FieldAddCache`) applies to this object as to the
     /// ordinary object that recorded it: it is extensible, and no arguments object or module
     /// namespace, whose exotic own properties its shape does not describe.
     #[inline(always)]
-    pub(crate) fn admits_cached_add(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn admits_cached_add(&self, extras: &impl ExtrasRead) -> bool {
         self.is_extensible(extras) && !self.has_exotic_access()
     }
     /// Whether the object's property access is not the ordinary one its shape describes: an
@@ -303,12 +303,12 @@ impl Object {
         self.aux() & crate::value_vec::EXOTIC_ACCESS != 0
     }
     #[inline(always)]
-    pub(crate) fn brand(&self, extras: &ExtrasArena) -> ObjectBrand {
+    pub(crate) fn brand(&self, extras: &impl ExtrasRead) -> ObjectBrand {
         self.rare(extras)
             .map_or(ObjectBrand::Ordinary, |rare| rare.brand)
     }
     #[inline(always)]
-    pub(crate) fn element_facts(&self, extras: &ExtrasArena) -> ElementFacts {
+    pub(crate) fn element_facts(&self, extras: &impl ExtrasRead) -> ElementFacts {
         self.extras(extras)
             .map_or(ElementFacts(0), |record| ElementFacts(record.element_facts))
     }
@@ -316,7 +316,7 @@ impl Object {
         self.extras_mut(extras, elements).element_facts |= bit;
     }
     #[inline]
-    pub(crate) fn is_frozen(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn is_frozen(&self, extras: &impl ExtrasRead) -> bool {
         self.properties(extras).is_frozen()
     }
     /// The raw integrity write; `Mutation::set_integrity` notifies first.
@@ -329,13 +329,13 @@ impl Object {
         self.set_meta((self.meta() & !VALUE_VEC_INTEGRITY_BITS) | properties.into_parts().0);
     }
     #[inline]
-    pub(crate) fn arguments_map(&self, extras: &ExtrasArena) -> Option<&BitSet> {
+    pub(crate) fn arguments_map(&self, extras: &impl ExtrasRead) -> Option<&BitSet> {
         self.rare(extras)?.arguments_map.as_ref()
     }
     pub(crate) fn arguments_map_mut(&mut self, extras: &mut ExtrasArena) -> Option<&mut BitSet> {
         self.rare_existing_mut(extras)?.arguments_map.as_mut()
     }
-    pub(crate) fn window_depth(&self, extras: &ExtrasArena) -> Option<usize> {
+    pub(crate) fn window_depth(&self, extras: &impl ExtrasRead) -> Option<usize> {
         self.rare(extras)?.window_depth.map(|depth| depth as usize)
     }
     pub fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
@@ -344,7 +344,7 @@ impl Object {
         }
     }
     /// The parameter argument `index` aliases, which is `index` itself while it stays mapped.
-    pub(crate) fn mapped_argument_slot(&self, extras: &ExtrasArena, index: usize) -> Option<usize> {
+    pub(crate) fn mapped_argument_slot(&self, extras: &impl ExtrasRead, index: usize) -> Option<usize> {
         self.arguments_map(extras)?.contains(index).then_some(index)
     }
     /// Maps the first `count` arguments to the parameters of the same index.
@@ -362,17 +362,17 @@ impl Object {
     /// (`mark_sparse_elements`, which every sparse write makes). Read from the header bits
     /// and one mask of the extras' element facts.
     #[inline(always)]
-    pub(crate) fn holds_ordinary_elements(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn holds_ordinary_elements(&self, extras: &impl ExtrasRead) -> bool {
         self.meta() & VALUE_VEC_INTEGRITY_BITS == 0
             && !self.has_exotic_access()
             && !self.element_facts(extras).has(ElementFacts::NOT_ORDINARY)
     }
     #[inline]
-    pub fn is_arguments_object(&self, extras: &ExtrasArena) -> bool {
+    pub fn is_arguments_object(&self, extras: &impl ExtrasRead) -> bool {
         self.brand(extras) == ObjectBrand::Arguments
     }
     #[inline]
-    pub(crate) fn has_indexed_descriptors(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_indexed_descriptors(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::INDEXED_DESCRIPTORS)
     }
@@ -383,14 +383,14 @@ impl Object {
     }
     /// Whether the object ever held sparse elements (`mark_sparse_elements`).
     #[inline(always)]
-    pub(crate) fn has_sparse_elements(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_sparse_elements(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SPARSE_ELEMENTS)
     }
     pub(crate) fn mark_sparse_elements(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         self.mark_element_fact(extras, elements, ElementFacts::SPARSE_ELEMENTS);
     }
-    pub(crate) fn has_length_descriptor(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_length_descriptor(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::LENGTH_DESCRIPTOR)
     }
@@ -400,7 +400,7 @@ impl Object {
     /// Whether the VM's descriptor table may hold an entry for this object: lookups of an
     /// object without one need not probe the table.
     #[inline(always)]
-    pub(crate) fn has_side_descriptors(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_side_descriptors(&self, extras: &impl ExtrasRead) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::SIDE_DESCRIPTORS)
     }
@@ -410,14 +410,14 @@ impl Object {
         self.note_prototype_layout_change(extras);
         self.mark_element_fact(extras, elements, ElementFacts::SIDE_DESCRIPTORS);
     }
-    pub(crate) fn is_raw_json(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn is_raw_json(&self, extras: &impl ExtrasRead) -> bool {
         self.brand(extras) == ObjectBrand::RawJson
     }
     pub(crate) fn set_raw_json(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena,) {
         self.rare_mut(extras, elements).brand = ObjectBrand::RawJson;
     }
 
-    pub(crate) fn external_address(&self, extras: &ExtrasArena) -> Option<usize> {
+    pub(crate) fn external_address(&self, extras: &impl ExtrasRead) -> Option<usize> {
         self.rare(extras)?.external_address
     }
     pub(crate) fn set_external_address(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, address: usize) {
@@ -429,7 +429,7 @@ impl Object {
     /// A namespace is exotic (`set_module_namespace`), so the flag in the object's own word
     /// rules out every other object without reading its extras.
     #[inline(always)]
-    pub fn is_module_namespace(&self, extras: &ExtrasArena) -> bool {
+    pub fn is_module_namespace(&self, extras: &impl ExtrasRead) -> bool {
         self.has_exotic_access() && self.brand(extras) == ObjectBrand::ModuleNamespace
     }
     /// A proxy's own object: the handler answers every access, so no shape a cache records
@@ -444,7 +444,7 @@ impl Object {
         self.rare_mut(extras, elements).brand = ObjectBrand::ModuleNamespace;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
-    pub(crate) fn module_bindings(&self, extras: &ExtrasArena) -> &[(Atom, ProgramId, u16)] {
+    pub(crate) fn module_bindings(&self, extras: &impl ExtrasRead) -> &[(Atom, ProgramId, u16)] {
         self.rare(extras).map_or(&[], |rare| &rare.module_bindings)
     }
     #[quench_macros::test_visible]
@@ -456,7 +456,7 @@ impl Object {
         self.rare_mut(extras, elements).module_bindings = bindings;
     }
     #[inline]
-    pub(crate) fn deferred_module(&self, extras: &ExtrasArena) -> Option<&crate::ModuleSource> {
+    pub(crate) fn deferred_module(&self, extras: &impl ExtrasRead) -> Option<&crate::ModuleSource> {
         self.rare(extras)?.deferred_module.as_ref()
     }
     pub(crate) fn set_deferred_module(
@@ -466,7 +466,7 @@ impl Object {
     ) {
         self.rare_mut(extras, elements).deferred_module = module;
     }
-    pub(crate) fn allocated_extra_bytes(&self, extras: &ExtrasArena) -> usize {
+    pub(crate) fn allocated_extra_bytes(&self, extras: &impl ExtrasRead) -> usize {
         self.extras(extras)
             .map_or(0, |_| std::mem::size_of::<ExtrasRecord>())
             + self.rare(extras).map_or(0, RareExtras::allocated_bytes)
@@ -474,7 +474,7 @@ impl Object {
 
     pub(crate) fn module_binding(
         &self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
         atom: Atom,
     ) -> Option<(ProgramId, u16)> {
         self.module_bindings(extras)

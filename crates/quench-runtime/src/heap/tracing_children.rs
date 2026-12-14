@@ -2,18 +2,20 @@ use super::*;
 
 /// The edges one cell contributes to a trace walk: its object's edges go through
 /// `Heap::object_children`, every other edge onto the work list.
-struct CellEdges<'a, F> {
+struct CellEdges<'a, F, X, E> {
     owner: Value,
     properties: &'a ValueArena,
-    extras: &'a ExtrasArena,
-    elements: &'a ElementArena,
+    extras: &'a X,
+    elements: &'a E,
     work: &'a mut Vec<Value>,
     object_roots: &'a mut F,
     trace_kind: GcTraceKind,
     last_proto: &'a mut PushedProtos,
 }
 
-impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> CellEdges<'_, F> {
+impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>), X: ExtrasRead, E: ElementRead>
+    CellEdges<'_, F, X, E>
+{
     fn object(&mut self, object: &Object) {
         Heap::object_children(
             self.owner,
@@ -188,8 +190,8 @@ impl Heap {
         owner: Value,
         cell: &Cell,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
         work: &mut Vec<Value>,
         object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
         trace_kind: GcTraceKind,
@@ -347,7 +349,7 @@ impl Heap {
         }
     }
 
-    pub(super) fn cell_payload_bytes(cell: &Cell, extras: &ExtrasArena) -> usize {
+    pub(super) fn cell_payload_bytes(cell: &Cell, extras: &impl ExtrasRead) -> usize {
         let object_extra_bytes = cell
             .object()
             .map_or(0, |object| object.allocated_extra_bytes(extras));

@@ -5,24 +5,27 @@
 use super::super::{
     CollectionEntry, Compaction, HOLE, MIN_COMPACTED_HOLES, folded_hash, index, slot_count,
 };
-use super::{ArenaEntries, ArenaEntry, CollectionArenas, run_of_mut, write_hole};
+use super::{ArenaEntries, ArenaEntry, CollectionArenas, CollectionReader, run_of_mut, write_hole};
 use crate::value::Value;
 use std::marker::PhantomData;
 
 /// A Map's or Set's entries read in place: the arenas and the record naming their runs.
 pub struct EntriesView<'a, T> {
-    arenas: &'a CollectionArenas,
+    arenas: CollectionReader,
     entries: ArenaEntries,
     of: PhantomData<T>,
+    /// The arenas the snapshot was taken from, so the view does not outlive a borrow of them.
+    borrowed: PhantomData<&'a CollectionArenas>,
 }
 
 impl<'a, T: ArenaEntry> EntriesView<'a, T> {
     pub(crate) fn new(arenas: &'a CollectionArenas, entries: ArenaEntries) -> Self {
-        Self {
-            arenas,
-            entries,
-            of: PhantomData,
-        }
+        Self::from_reader(arenas.reader(), entries)
+    }
+
+    /// The view over a snapshot of the arenas (a round's workers read entries this way).
+    pub(crate) fn from_reader(arenas: CollectionReader, entries: ArenaEntries) -> Self {
+        Self { arenas, entries, of: PhantomData, borrowed: PhantomData }
     }
 
     /// The number of live entries.
@@ -36,7 +39,7 @@ impl<'a, T: ArenaEntry> EntriesView<'a, T> {
         if slot >= entries.len as usize {
             return None;
         }
-        let entry = T::at(self.arenas, entries, slot);
+        XX;
         (entry.key() != HOLE).then_some(entry)
     }
 
@@ -44,7 +47,7 @@ impl<'a, T: ArenaEntry> EntriesView<'a, T> {
     pub fn iter(&self) -> impl Iterator<Item = T> + '_ {
         let (arenas, entries) = (self.arenas, self.entries);
         (entries.head as usize..entries.len as usize)
-            .map(move |slot| T::at(arenas, &entries, slot))
+            .map(move |slot| T::at(&arenas, &entries, slot))
             .filter(|entry| entry.key() != HOLE)
     }
 
@@ -63,7 +66,7 @@ impl<'a, T: ArenaEntry> EntriesView<'a, T> {
             .iter()
             .position(|&key| key != HOLE)?;
         let found = start + offset;
-        Some((found, T::at(arenas, &entries, found)))
+        Some((found, T::at(&arenas, &entries, found)))
     }
 
     /// The slot of the entry whose key is `key` or one `same` accepts. `key_hash` is `key`'s
@@ -199,10 +202,10 @@ impl<'a, T: ArenaEntry> EntriesViewMut<'a, T> {
     pub(crate) fn duplicate(&mut self) -> ArenaEntries {
         let source = self.entries;
         let live: Vec<(T, u32)> = {
-            let arenas: &CollectionArenas = &*self.arenas;
+            let arenas = self.arenas.reader();
             (source.head as usize..source.len as usize)
                 .filter_map(|slot| {
-                    let entry = T::at(arenas, &source, slot);
+                    let entry = T::at(&arenas, &source, slot);
                     (entry.key() != HOLE).then_some((entry, arenas.hash_run(&source)[slot]))
                 })
                 .collect()

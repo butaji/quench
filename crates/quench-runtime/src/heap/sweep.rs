@@ -34,7 +34,7 @@ impl<'slots> ParallelSweepSlab<'slots> {
     pub(super) fn sweep(
         &mut self,
         marks: &[AtomicU64],
-        extras: &ExtrasArena,
+        extras: &ExtrasReader<'_>,
         compacts: bool,
     ) -> ParallelSweepResult {
         let mut result = ParallelSweepResult {
@@ -63,7 +63,7 @@ impl<'slots> ParallelSweepSlab<'slots> {
 impl ParallelSweepResult {
     /// Counts a marked cell as live, and its object as an owner to compact when `compacts`
     /// and its property range compacts.
-    fn record_live(&mut self, cell: &Cell, index: usize, compacts: bool, extras: &ExtrasArena) {
+    fn record_live(&mut self, cell: &Cell, index: usize, compacts: bool, extras: &impl ExtrasRead) {
         self.live += 1;
         self.live_payload_bytes += cell.payload_bytes();
         if let Some(object) = cell.object()
@@ -79,7 +79,7 @@ impl ParallelSweepResult {
 
     /// Takes an unmarked cell out of its slot and counts what it held for the settlement; the
     /// slot is listed as free, and a cell that a reference count holds drops on its owner.
-    fn release_dead(&mut self, slot: &mut Slot, offset: usize, extras: &ExtrasArena) {
+    fn release_dead(&mut self, slot: &mut Slot, offset: usize, extras: &impl ExtrasRead) {
         let cell = slot.cell.take().expect("occupied dead sweep slot");
         self.external_bytes = self.external_bytes.saturating_add(cell.external_bytes());
         if let Cell::Promise(promise) = &cell {
@@ -164,28 +164,28 @@ impl Heap {
             .map(|(base, slots)| ParallelSweepSlab::new(base, slots))
             .collect::<Vec<_>>();
         let mut output = SweepOutput::default();
-        let mut settlement = SweepSettlement {
-            properties: &mut self.properties,
-            extras: &mut self.extras_arena,
-            elements: &mut self.element_arena,
-            external_bytes: &mut self.external_bytes,
-            abandoned_contexts: &mut self.abandoned_contexts,
-            free_by_slab: &mut self.free_by_slab,
-            free_slabs: &mut self.free_slabs,
-        };
-
         for batch in slabs.chunks_mut(PARALLEL_SWEEP_SLAB_BATCH_SIZE) {
+            // The workers read the extras and marks; the reader's borrow ends before the
+            // settlement takes its own, so no worker writes an arena.
             let results = {
                 let marks = &self.marks;
-                let extras = &self.extras_arena;
+                let extras = self.extras_arena.reader();
                 pool.install(|| {
                     batch
                         .par_iter_mut()
-                        .map(|slab| slab.sweep(marks, extras, compacts))
+                        .map(|slab| slab.sweep(marks, &extras, compacts))
                         .collect::<Vec<_>>()
                 })
             };
-
+            let mut settlement = SweepSettlement {
+                properties: &mut self.properties,
+                extras: &mut self.extras_arena,
+                elements: &mut self.element_arena,
+                external_bytes: &mut self.external_bytes,
+                abandoned_contexts: &mut self.abandoned_contexts,
+                free_by_slab: &mut self.free_by_slab,
+                free_slabs: &mut self.free_slabs,
+            };
             for result in results {
                 settlement.settle(result, &mut output);
             }
@@ -370,7 +370,7 @@ fn tally_live_serial_slot(
     index: usize,
     compacts: bool,
     properties: &ValueArena,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     output: &mut SweepOutput,
 ) {
     output.live += 1;

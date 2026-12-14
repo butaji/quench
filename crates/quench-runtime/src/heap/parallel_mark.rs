@@ -23,7 +23,8 @@ mod rare;
 mod round;
 mod visit;
 
-use super::collection_entries::CollectionArenas;
+use super::collection_entries::CollectionReader;
+use super::element_arena::{ElementRead, ElementReader};
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
@@ -34,8 +35,7 @@ use super::{
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
-use super::element_arena::ElementArena;
-use super::extras_arena::ExtrasArena;
+use super::extras_arena::{ExtrasRead, ExtrasReader};
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -67,9 +67,9 @@ macro_rules! parallel_mark_view {
         struct ParallelMarkView<'heap> {
             slots: &'heap SlotArena,
             properties: &'heap ValueArena,
-            extras: &'heap ExtrasArena,
-            elements: &'heap ElementArena,
-            collection_arenas: &'heap CollectionArenas,
+            extras: ExtrasReader<'heap>,
+            collection_arenas: CollectionReader,
+            elements: ElementReader,
             marks: &'heap [AtomicU64],
             /// The parts of the strings of parts (`string_parts`), read by a string's trace.
             string_parts: &'heap StringParts,
@@ -92,9 +92,9 @@ macro_rules! parallel_mark_view {
                 Self {
                     slots: &heap.slots,
                     properties: &heap.properties,
-                    extras: &heap.extras_arena,
-                    elements: &heap.element_arena,
-                    collection_arenas: &heap.collection_arenas,
+                    extras: heap.extras_arena.reader(),
+                    collection_arenas: heap.collection_arenas.reader(),
+                    elements: heap.element_arena.reader(),
                     marks: &heap.marks,
                     string_parts: heap.string_parts.get_mut(),
                     $($view: heap.$field.parallel_marks(),)*
@@ -191,9 +191,9 @@ impl<'heap> ParallelMarkView<'heap> {
         trace_kind: GcTraceKind,
     ) -> bool {
         array.has_extras()
-            || !array.properties(self.extras).holds_no_values()
-            || !array.holds_only_int32_elements()
-            || array.was_used_as_prototype(self.extras)
+            || !array.properties(&self.extras).holds_no_values()
+            || !array.holds_only_int32_elements(&self.extras, &self.elements)
+            || array.was_used_as_prototype(&self.extras)
             || !roots.adds_nothing(trace_kind, array.shape())
             || self.ephemerons.awaits_key(value)
     }

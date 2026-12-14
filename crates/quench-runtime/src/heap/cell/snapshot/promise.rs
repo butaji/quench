@@ -6,7 +6,7 @@ impl crate::heap::PromiseCell {
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut Writer,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         let record = &self.record;
         let (state, result, rejection, host_context) = (

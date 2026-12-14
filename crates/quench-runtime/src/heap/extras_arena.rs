@@ -4,7 +4,7 @@
 //! an index into `RareTable`, with `NO_PART` for none.
 
 use super::cell::RareExtras;
-use super::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
+use super::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
 use crate::value::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 
@@ -105,6 +105,51 @@ pub(crate) struct ExtrasArena {
     rare: RareTable,
 }
 
+/// The read-only view of extras that a parallel round or sweep shares: the record reader and the
+/// rare table, both as they stand while the mutator is stopped.
+#[derive(Clone, Copy)]
+pub(crate) struct ExtrasReader<'a> {
+    records: ArenaReader<ExtrasRecord>,
+    rare: &'a RareTable,
+}
+
+// SAFETY: `RareTable` is not `Sync` only because `RareExtras` holds a `NonNull` in its `Watch`.
+// A reader exists only while the mutator is stopped: no rare slot is written or freed, and the
+// marker and sweep read only the Value roots and plain fields of a rare slot, never the watch's
+// pointer. The records are shared through `ArenaReader`, whose own justification applies.
+unsafe impl Send for ExtrasReader<'_> {}
+// SAFETY: as for `Send`: the table is read-only for the round's life.
+unsafe impl Sync for ExtrasReader<'_> {}
+
+/// Reads an object's extras records and rare extras, whether through the arena or a round's reader.
+pub(crate) trait ExtrasRead {
+    /// The record `id` names.
+    fn record(&self, id: ArenaId<ExtrasRecord>) -> &ExtrasRecord;
+    /// The record's rare extras, where it has any.
+    fn rare(&self, id: ArenaId<ExtrasRecord>) -> Option<&RareExtras>;
+}
+
+impl ExtrasRead for ExtrasArena {
+    fn record(&self, id: ArenaId<ExtrasRecord>) -> &ExtrasRecord {
+        ExtrasArena::record(self, id)
+    }
+
+    fn rare(&self, id: ArenaId<ExtrasRecord>) -> Option<&RareExtras> {
+        ExtrasArena::rare(self, id)
+    }
+}
+
+impl ExtrasRead for ExtrasReader<'_> {
+    fn record(&self, id: ArenaId<ExtrasRecord>) -> &ExtrasRecord {
+        &self.records.run(id, 1)[0]
+    }
+
+    fn rare(&self, id: ArenaId<ExtrasRecord>) -> Option<&RareExtras> {
+        let index = self.record(id).rare;
+        (index != NO_PART).then(|| self.rare.get(index))
+    }
+}
+
 impl Default for ExtrasArena {
     /// The arena reserves address space only, as the heap's other tables do; the system refusing
     /// even the floor reservation is fatal.
@@ -124,6 +169,11 @@ impl ExtrasArena {
         let id = self.records.alloc(1)?;
         self.records.run_mut(id, 1)[0] = ExtrasRecord::EMPTY;
         Some(id)
+    }
+
+    /// A read-only view of the arena for a round's workers (`ExtrasReader`).
+    pub(crate) fn reader(&self) -> ExtrasReader<'_> {
+        ExtrasReader { records: self.records.reader(), rare: &self.rare }
     }
 
     /// The records' base address, fixed for the arena's life: the base staged code adds `id * RECORD_SIZE` to.

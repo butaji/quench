@@ -95,7 +95,39 @@ pub(crate) struct SideArena<T: Relocatable> {
 /// The longest run a free list keeps for reuse; longer runs are only released when the arena is.
 const REUSED_RUN_LIMIT: usize = 64;
 
+/// A read-only snapshot of a `SideArena<T>` for one stop-the-world round: its base address and
+/// the `top` the snapshot saw. It is `Copy`, so workers share it, and it never writes.
+#[derive(Clone, Copy)]
+pub(crate) struct ArenaReader<T: Relocatable> {
+    base: *const T,
+    top: u32,
+    _of: PhantomData<T>,
+}
+
+// SAFETY: the reader is a base address and a count, with no interior mutability. The range is
+// reserved once and never moves, so the base is valid on every thread. Readers exist only while
+// the mutator is stopped (a round's view, or a sweep's workers): no writer runs and no element
+// is handed out or freed, so a shared read of a run races with nothing.
+unsafe impl<T: Relocatable> Send for ArenaReader<T> {}
+// SAFETY: as for `Send` above; the runs a reader names are only read while it lives.
+unsafe impl<T: Relocatable> Sync for ArenaReader<T> {}
+
+impl<T: Relocatable> ArenaReader<T> {
+    /// The run of `len` elements at `id`, as the snapshot saw it.
+    pub(crate) fn run(&self, id: ArenaId<T>, len: u32) -> &[T] {
+        debug_assert!(id.index as u64 + len as u64 <= self.top as u64);
+        // SAFETY: the snapshot's `top` bounds a run the arena grew, and the range never moves;
+        // `T: Relocatable` makes any bytes valid. Nothing writes the run while the reader lives.
+        unsafe { std::slice::from_raw_parts(self.base.add(id.index as usize), len as usize) }
+    }
+}
+
 impl<T: Relocatable> SideArena<T> {
+    /// A read-only snapshot of the arena for a round's workers (`ArenaReader`).
+    pub(crate) fn reader(&self) -> ArenaReader<T> {
+        ArenaReader { base: self.base.as_ptr().cast_const(), top: self.top.get(), _of: PhantomData }
+    }
+
     /// A new arena, or `None` where the system refuses even the floor reservation.
     pub(crate) fn new() -> Option<Self> {
         let range = MetadataBudget::reserve(TableKind::SideArena, ARENA_WANTED_ELEMENTS, ARENA_FLOOR_ELEMENTS)?;

@@ -12,7 +12,7 @@ impl Cell {
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut Writer,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         match self {
             Self::ArrayBuffer { .. } | Self::TypedArray { .. } | Self::DataView { .. } => {
@@ -61,7 +61,7 @@ fn unsupported_cell(cell: &Cell) -> SnapshotError {
     })
 }
 
-fn write_buffer_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> SnapshotResult<()> {
+fn write_buffer_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
     match cell {
         Cell::ArrayBuffer {
             object,
@@ -98,7 +98,7 @@ fn write_buffer_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> 
 
 fn write_typed_array(
     writer: &mut Writer,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     object: &BufferViewObject,
     buffer: Value,
     length: ViewLength,
@@ -114,7 +114,7 @@ fn write_typed_array(
 
 fn write_data_view(
     writer: &mut Writer,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     object: &BufferViewObject,
     buffer: Value,
     length: ViewLength,
@@ -129,7 +129,7 @@ fn write_data_view(
 
 fn write_array_buffer(
     writer: &mut Writer,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     object: &Object,
     bytes: &BufferBytes,
     shared: bool,
@@ -156,7 +156,7 @@ fn write_array_buffer(
     Ok(())
 }
 
-fn write_weak_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> SnapshotResult<()> {
+fn write_weak_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
     match cell {
         Cell::WeakMap { object, entries } => {
             writer.u8(tag::WEAK_MAP);
@@ -189,7 +189,7 @@ fn write_weak_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> Sn
 
 fn write_finalization_registry(
     writer: &mut Writer,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     object: &Object,
     callback: Value,
     entries: &FinalizationEntries,
@@ -209,7 +209,7 @@ fn write_finalization_registry(
 fn write_reference_cell(
     cell: &Cell,
     writer: &mut Writer,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
 ) -> SnapshotResult<()> {
     match cell {
         Cell::ShadowRealm {
@@ -249,7 +249,7 @@ fn write_reference_cell(
     Ok(())
 }
 
-fn write_value_cell(cell: &Cell, writer: &mut Writer, extras: &ExtrasArena) -> SnapshotResult<()> {
+fn write_value_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
     if write_scalar_value_cell(cell, writer) {
         return Ok(());
     }
@@ -306,7 +306,7 @@ fn write_scalar_value_cell(cell: &Cell, writer: &mut Writer) -> bool {
 
 fn write_regexp(
     writer: &mut Writer,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     object: &Object,
     meta: &RegExpMeta,
 ) -> SnapshotResult<()> {

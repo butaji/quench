@@ -30,7 +30,7 @@ mod arena_table;
 mod index;
 mod weak;
 pub(crate) use arena_table::{
-    ArenaEntries, ArenaEntry, CollectionArenas, EntriesView, EntriesViewMut, RECORD_WORDS,
+    ArenaEntries, ArenaEntry, CollectionArenas, CollectionReader, EntriesView, EntriesViewMut, RECORD_WORDS,
 };
 pub(crate) use weak::{WeakMapEntries, WeakSetEntries};
 

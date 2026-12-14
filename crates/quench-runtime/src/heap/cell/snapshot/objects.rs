@@ -8,7 +8,7 @@ impl ArrayObject {
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut Writer,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         write_object(writer, extras, &self.object)
     }
@@ -29,7 +29,7 @@ impl Object {
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut Writer,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         write_object(writer, extras, self)
     }
@@ -45,7 +45,7 @@ impl FunctionRecord {
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut Writer,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         let Self { object, env, kind } = self;
         // The creation realm, when overridden, is written with the object's extras.
@@ -88,7 +88,7 @@ impl CollectionRecord {
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut Writer,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         writer.bool(matches!(self.entries, CollectionStorage::Map(_)));
         self.write_body(writer, extras)
@@ -102,7 +102,7 @@ impl CollectionRecord {
 
     /// The object of a Map or a Set, then its entries record: the runs stay in the collection
     /// arenas, which a snapshot maps verbatim, so the record's words are all that is written.
-    fn write_body(&self, writer: &mut Writer, extras: &ExtrasArena) -> SnapshotResult<()> {
+    fn write_body(&self, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
         write_object(writer, extras, &self.object)?;
         let entries = self.entries.record();
         if entries.is_walked() {

@@ -129,7 +129,7 @@ pub(super) fn join_object_slot_values(
 pub(super) unsafe fn read_exact_slot(
     object: &Object,
     properties: &ValueArena,
-    extras: &ExtrasArena,
+    extras: &impl ExtrasRead,
     slot: usize,
 ) -> Value {
     // SAFETY: the caller proves the exact slot exists; the arena holds the object's run.

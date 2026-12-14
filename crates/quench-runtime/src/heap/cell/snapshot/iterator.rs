@@ -6,7 +6,7 @@ impl IteratorRecord {
     pub(crate) fn write_snapshot(
         &self,
         writer: &mut Writer,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         let Self {
             object,

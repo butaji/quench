@@ -21,8 +21,8 @@ impl Visit<'_> {
         owner: Value,
         object: &Object,
         properties: &ValueArena,
-        extras: &ExtrasArena,
-        elements: &ElementArena,
+        extras: &impl ExtrasRead,
+        elements: &impl ElementRead,
     ) {
         Heap::object_children(
             owner,
@@ -85,8 +85,8 @@ impl<'heap> ParallelMarkView<'heap> {
                 value,
                 object,
                 self.properties,
-                self.extras,
-                self.elements,
+                &self.extras,
+                &self.elements,
                 |child, work, last_proto| match child.heap_reference() {
                     Some(HeapReference::StringRecord(string)) => {
                         string_parts::mark_leaf_string_if_new(
@@ -126,8 +126,8 @@ impl<'heap> ParallelMarkView<'heap> {
                 value,
                 array,
                 self.properties,
-                self.extras,
-                self.elements,
+                &self.extras,
+                &self.elements,
                 |string| string_parts::mark_flat_if_new(&strings, string),
                 visit.work,
                 &mut object_roots,
@@ -153,8 +153,8 @@ impl<'heap> ParallelMarkView<'heap> {
                 value,
                 function,
                 self.properties,
-                self.extras,
-                self.elements,
+                &self.extras,
+                &self.elements,
                 visit.work,
                 &mut object_roots,
                 visit.trace_kind,

@@ -15,7 +15,7 @@
 //! A young array's run (`ArrayElements::young`) is a run no owner counts (owners zero), so the
 //! run is in this arena beside every other.
 
-use super::side_arena::{ArenaId, SideArena};
+use super::side_arena::{ArenaId, ArenaReader, SideArena};
 use crate::staged::element_run_layout::{
     ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
     ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET,
@@ -230,14 +230,6 @@ impl ElementArena {
         }
     }
 
-    /// A copy of the run's header.
-    pub(crate) fn header(&self, run: ElementRun) -> HeaderView {
-        let words = self.words.run(run.id(), ELEMENT_RUN_HEADER_WORDS as u32);
-        // SAFETY: a run's first two words hold a `RunHeader` (four `u32`s, every bit pattern
-        // valid), and the arena's words are `u64`-aligned, so the read is aligned.
-        HeaderView(unsafe { words.as_ptr().cast::<RunHeader>().read() })
-    }
-
     /// The run's header, writable: its owners and fields change only where the caller owns it.
     pub(crate) fn header_mut(&mut self, run: ElementRun) -> &mut RunHeader {
         let words = self.words.run_mut(run.id(), ELEMENT_RUN_HEADER_WORDS as u32);
@@ -245,30 +237,10 @@ impl ElementArena {
         unsafe { &mut *words.as_mut_ptr().cast::<RunHeader>() }
     }
 
-    /// The element words of the run, one per value (two per word when narrow), for its whole
-    /// capacity.
-    pub(crate) fn elements(&self, run: ElementRun) -> &[u64] {
-        let total = self.header(run).run_words();
-        &self.words.run(run.id(), total as u32)[ELEMENT_RUN_HEADER_WORDS..]
-    }
-
-    /// `elements`, writable.
+    /// `elements`, writable: the element words of the run, for its whole capacity.
     pub(crate) fn elements_mut(&mut self, run: ElementRun) -> &mut [u64] {
         let total = self.header(run).run_words();
         &mut self.words.run_mut(run.id(), total as u32)[ELEMENT_RUN_HEADER_WORDS..]
-    }
-
-    /// The run's values from its first value, past front room, as bytes: `len` values of its
-    /// encoding start there, and the bytes run to the end of its allocation.
-    pub(crate) fn value_bytes(&self, run: ElementRun) -> &[u8] {
-        let view = self.header(run);
-        let words = self.elements(run);
-        let front = view.front() * view.encoding().width();
-        // SAFETY: the element words are initialized `u64`s, viewed here as their bytes.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * size_of::<u64>())
-        };
-        &bytes[front..]
     }
 
     /// `value_bytes`, writable.
@@ -379,6 +351,67 @@ impl crate::heap::Heap {
     /// The element arena's run base (`staged::Table::ElementRuns`).
     pub fn element_run_base(&self) -> *const u64 {
         self.element_arena.runs_base()
+    }
+}
+
+/// The read primitive of an element arena: the words of a run from its first word. The arena and
+/// a round's reader both read runs through it, so every header, element and value read is written
+/// once, here.
+pub(crate) trait ElementRead {
+    /// The first `count` words of the run `run` names.
+    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64];
+
+    /// A copy of the run's header.
+    fn header(&self, run: ElementRun) -> HeaderView {
+        let words = self.run_words_at(run, ELEMENT_RUN_HEADER_WORDS as u32);
+        // SAFETY: a run's first two words hold a `RunHeader` (four `u32`s, every bit pattern
+        // valid), and the arena's words are `u64`-aligned, so the read is aligned.
+        HeaderView(unsafe { words.as_ptr().cast::<RunHeader>().read() })
+    }
+
+    /// The element words of the run, one per value (two per word when narrow), for its whole
+    /// capacity.
+    fn elements(&self, run: ElementRun) -> &[u64] {
+        let total = self.header(run).run_words();
+        &self.run_words_at(run, total as u32)[ELEMENT_RUN_HEADER_WORDS..]
+    }
+
+    /// The run's values from its first value, past front room, as bytes: `len` values of its
+    /// encoding start there, and the bytes run to the end of its allocation.
+    fn value_bytes(&self, run: ElementRun) -> &[u8] {
+        let view = self.header(run);
+        let words = self.elements(run);
+        let front = view.front() * view.encoding().width();
+        // SAFETY: the element words are initialized `u64`s, viewed here as their bytes.
+        let bytes = unsafe {
+            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * size_of::<u64>())
+        };
+        &bytes[front..]
+    }
+}
+
+impl ElementRead for ElementArena {
+    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64] {
+        self.words.run(run.id(), count)
+    }
+}
+
+/// A read-only snapshot of an element arena for one stop-the-world round (`ElementRead`).
+#[derive(Clone, Copy)]
+pub(crate) struct ElementReader {
+    words: ArenaReader<u64>,
+}
+
+impl ElementRead for ElementReader {
+    fn run_words_at(&self, run: ElementRun, count: u32) -> &[u64] {
+        self.words.run(run.id(), count)
+    }
+}
+
+impl ElementArena {
+    /// A read-only snapshot of the arena for a round's workers (`ElementReader`).
+    pub(crate) fn reader(&self) -> ElementReader {
+        ElementReader { words: self.words.reader() }
     }
 }
 

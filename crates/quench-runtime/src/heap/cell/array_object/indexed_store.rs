@@ -11,7 +11,7 @@ impl Object {
     pub(crate) fn elements_where<'a>(
         &'a self,
         array: bool,
-        extras: &'a ExtrasArena,
+        extras: &'a impl ExtrasRead,
     ) -> &'a super::ArrayElements {
         debug_assert!(!(array && self.is_inline_array_elements()));
         match self.extras(extras) {
@@ -52,7 +52,7 @@ impl Object {
 
     /// The indexed store of any object (`elements_where`).
     #[inline(always)]
-    pub fn elements<'a>(&'a self, extras: &'a ExtrasArena) -> &'a super::ArrayElements {
+    pub fn elements<'a>(&'a self, extras: &'a impl ExtrasRead) -> &'a super::ArrayElements {
         self.elements_where(self.is_array(), extras)
     }
 
@@ -73,7 +73,7 @@ impl Object {
     /// that read a prototype's elements, and the running lane's array storage proofs. A change
     /// the staged `array_pop` makes in place announces itself here, as `elements_mut` does.
     #[inline(always)]
-    pub(crate) fn announce_shrinking(&self, extras: &ExtrasArena) {
+    pub(crate) fn announce_shrinking(&self, extras: &impl ExtrasRead) {
         // A prototype's elements answer index reads of the objects it is the prototype of.
         self.note_prototype_elements_change(extras);
         super::array_proofs::retire_array_storage_proofs();
@@ -82,7 +82,7 @@ impl Object {
     /// Whether its indexed store holds any index key: a dense element or hole, a sparse part or
     /// an index-keyed descriptor. Its shape then lists only its other keys.
     #[inline(always)]
-    pub(crate) fn holds_index_keys(&self, extras: &ExtrasArena, arena: &ElementArena) -> bool {
+    pub(crate) fn holds_index_keys(&self, extras: &impl ExtrasRead, arena: &impl ElementRead) -> bool {
         self.element_len_where(self.is_array(), extras, arena) != 0
             || self.sparse().is_some()
             || self.has_indexed_descriptors()
@@ -101,7 +101,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn sparse<'a>(
         &'a self,
-        extras: &'a ExtrasArena,
+        extras: &'a impl ExtrasRead,
     ) -> Option<&'a crate::heap::SparseElements> {
         self.rare(extras)?.sparse.as_deref()
     }

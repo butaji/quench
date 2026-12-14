@@ -283,8 +283,8 @@ fn list_surviving_array(
     lists: &mut SweepLists,
     live_payload_bytes: &mut usize,
     flags: SweepFlags,
-    extras: &ExtrasArena,
-    arena: &ElementArena,
+    extras: &impl ExtrasRead,
+    arena: &impl ElementRead,
     record: RecordSweep<'_, ArrayObject>,
 ) {
     let RecordSweep::Keep(record_id, array) = record else {
