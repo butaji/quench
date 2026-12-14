@@ -57,24 +57,25 @@ impl RegionFacts {
         context: DecodeContext<'_>,
         decoded: &[WideInstruction],
         speculate: bool,
+        demand: Demand,
     ) -> (Self, PlacementColumns) {
         let body = Body::new(function, context, decoded.into());
         let solve = |speculate| {
             let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
             let mut stage = Abstract::open(speculate);
-            let solved = body.solve(&mut stage, context, (index, entry), None);
-            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(&stage, &[Some(solved.clone())]));
-            (solved, columns)
+            let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
+            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(&stage, &[Some(solved)]));
+            (open, columns)
         };
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));
-        let (solved, columns) = solve(speculate);
-        if solved.speculated.is_empty() {
-            return (Self { proved: solved.int32, assumed: None }, columns);
+        let (assumed, columns) = solve(speculate);
+        if !assumed.speculated {
+            return (Self { proved: assumed.int32, assumed: None }, columns);
         }
-        let (proved, _) = solve(false);
+        let (proved, columns) = solve(false);
         let region = Self {
             proved: proved.int32,
-            assumed: Some((solved.int32, operand_kinds)),
+            assumed: Some((assumed.int32, operand_kinds)),
         };
         (region, columns)
     }

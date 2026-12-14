@@ -257,8 +257,15 @@ impl Object {
         extras: &mut ExtrasArena,
         elements: &mut ElementArena,
     ) {
-        arena.note_shape_transition(self.shape(), properties.auxiliary());
-        self.note_shape_layout_change();
+        let previous = self.shape();
+        let next = properties.auxiliary();
+        if previous != next {
+            arena.note_shape_transition(previous, next);
+            self.note_shape_layout_change();
+        } else if self.is_array() || self.properties(extras).into_parts() != properties.into_parts() {
+            // Even an identical named-property descriptor can materialize inline array elements.
+            self.note_shape_layout_change();
+        }
         self.initialize_properties(properties, extras, elements);
     }
 

@@ -110,7 +110,7 @@ impl Vm {
         self.read_realm(reader)?;
         self.read_runtime_tables(reader)?;
         quench_alloc::align_dump_phase();
-        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom.sequence, self.heap.element_arena_mut())?;
+        self.programs = ProgramStore::read_snapshot(reader, bytes, &self.atom.sequence)?;
         Ok(())
     }
 

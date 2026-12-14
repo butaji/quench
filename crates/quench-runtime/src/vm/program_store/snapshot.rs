@@ -61,13 +61,12 @@ impl ProgramStore {
         reader: &mut Reader<'_>,
         bytes: &crate::KeptBytes,
         atoms: &Rc<crate::bytecode::AtomSequence>,
-        arena: &mut crate::heap::ElementArena,
     ) -> SnapshotResult<Self> {
         let count = reader.len()?;
         let mut programs = Vec::with_capacity(count);
         for _ in 0..count {
             programs.push(if reader.bool()? {
-                Some(Box::new(ProgramEntry::read_snapshot(reader, bytes, atoms, arena)?))
+                Some(Box::new(ProgramEntry::read_snapshot(reader, bytes, atoms)?))
             } else {
                 None
             });
@@ -180,12 +179,11 @@ impl ProgramEntry {
         reader: &mut Reader<'_>,
         bytes: &crate::KeptBytes,
         atoms: &Rc<crate::bytecode::AtomSequence>,
-        arena: &mut crate::heap::ElementArena,
     ) -> SnapshotResult<Self> {
         let (residual, regexp_literal_sites, functions) =
             read_residual_snapshot(reader, bytes, atoms)?;
         let constants = reader.values()?;
-        let (const_arrays, function_sources) = read_code_tables(reader, arena, functions)?;
+        let (const_arrays, function_sources) = read_code_tables(reader, functions)?;
         let module_environment = Snap::unsnap(reader)?;
         let import_meta = Snap::unsnap(reader)?;
         let module_imports = read_module_imports(reader)?;
@@ -407,7 +405,6 @@ fn read_residual_snapshot(
 /// write. A source's function must be one of the `functions` the entry has.
 fn read_code_tables(
     reader: &mut Reader<'_>,
-    _arena: &mut crate::heap::ElementArena,
     functions: usize,
 ) -> SnapshotResult<(Vec<((u32, u32), Value)>, Vec<Option<Value>>)> {
     let const_arrays = read_list(reader, |reader| {

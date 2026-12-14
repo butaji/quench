@@ -114,9 +114,11 @@ pub(crate) fn analyze(
     {
         return None;
     }
-    let (region, placements) = solve((function, index), constants, decoded, speculate);
+    let handlers = !function.handlers.is_empty();
+    let demand = if handlers || native_exits { Demand::Frame } else { Demand::Operands };
+    let (region, placements) = solve((function, index), constants, decoded, speculate, demand);
     publish(placements);
-    kinds_of(region, width, decoded.len(), !function.handlers.is_empty())
+    kinds_of(region, width, decoded.len(), handlers)
 }
 
 /// Only immediate constants can enter the open solve as known words.
@@ -125,6 +127,7 @@ fn solve(
     constants: &[Value],
     decoded: &[WideInstruction],
     speculate: bool,
+    demand: Demand,
 ) -> (RegionFacts, PlacementColumns) {
     let constant_at = |at: usize| {
         constants
