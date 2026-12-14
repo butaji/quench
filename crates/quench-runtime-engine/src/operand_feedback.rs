@@ -110,12 +110,16 @@ pub(crate) unsafe fn note_unless_int32(
     ip: Ip,
     (left, right): (Value, Value),
     result: Value,
-) {
+) -> bool {
+    if int32_words(left, right, result) {
+        return false;
+    }
     // SAFETY: the caller's contract.
-    if !int32_words(left, right, result) && !unsafe { noted_by_words(cx, ip, left, right) } {
+    if !unsafe { noted_by_words(cx, ip, left, right) } {
         // SAFETY: the caller's contract.
         unsafe { note_completed(cx, ip, left, right, result) }
     }
+    true
 }
 
 /// Whether the record's byte holds every class its operator form can still add: a Number form's

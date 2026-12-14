@@ -216,8 +216,10 @@ macro_rules! row_jump_body {
         if const { $notes && notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
             let operands = compare_jump_operands::<FLAG>(cx, r, i);
             // SAFETY: the record is this comparison record of the running view.
-            unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) };
-            if unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) } {
+            // An int32 pair notes nothing and so cannot settle the kinds: only a noted pair asks whether they did.
+            if unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) }
+                && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) }
+            {
                 requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG));
             }
         }
