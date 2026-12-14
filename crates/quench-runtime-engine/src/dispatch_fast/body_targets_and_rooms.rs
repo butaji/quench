@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::body_entry::room_fits;
+use quench_runtime::staged::call::room_fits;
 use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::vm::engine_types::{FrameMap, Home, frame_lens};
 

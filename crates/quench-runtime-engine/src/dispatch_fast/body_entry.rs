@@ -4,7 +4,8 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::body_entry as entry_row;
 use quench_runtime::staged::call_leaf::{CONTEXT_LEAF, LeafContext, LeafEntry};
-use quench_runtime::staged::body_entry::{BodyEntry, EntryRoom};
+use quench_runtime::staged::body_entry::BodyEntry;
+use quench_runtime::staged::call::EntryRoom;
 
 /// Whether the lane stack takes `target`'s activation: capacity, the guest-call budget and
 /// a due collection (`LaneStack::activation_limit`).
@@ -311,7 +312,6 @@ pub(super) fn lane_room_in_lane(
             .saturating_sub(vm.lane_stack.activation_count() + pending) as u64,
         need_values: room.values as u64,
         need_activations: room.activations as u64,
-        frames: vm.lane_stack.has_frames(),
         script_calls: unsafe { (*cx).script_calls },
     }
 }

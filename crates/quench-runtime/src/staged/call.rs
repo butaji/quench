@@ -5,8 +5,6 @@
 use super::Stage;
 use super::region::Region;
 
-const WORD_BYTES: u64 = std::mem::size_of::<u64>() as u64;
-
 /// The entry cell, one 64-byte line per function, the one definition every projection reads
 /// (`entry-cell-contract.md`): the interpreter's lane call, the u-jit's native call and the b-jit's
 /// call stencil. `entry` is the native validity: publish and withdraw write it (the stub means not
@@ -181,28 +179,77 @@ impl CellFacts {
     }
 }
 
-/// Admits a native call: leaving at `miss` unless the values stack from `top` to `end` holds the
-/// cell's room past `reserved` words
-/// (the callee's recovery space and the frame context): one pointer compare, `top + (room + reserved)
-/// words <= end`. Returns the room and the window's fill, both read from the one facts word. Entry
-/// kind and argc are decided at site admission or publish, so the admission does not read them.
+/// The room a body's entry or a native call needs and the lane stack holds, as stage words: the values
+/// and the activations the stack admits past its top and pending activations, the recovery demand of
+/// the body (`LaneRecoverySpace`), and whether the lane runs its script calls.
+#[derive(Clone, Copy)]
+pub struct EntryRoom<W, C> {
+    /// The values past the stack's top (`LaneStack::values.room()`).
+    pub values: W,
+    /// The activations admitted past the pending ones (`activation_limit` less the count, saturating).
+    pub activations: W,
+    /// The values the body's recovery demand needs past the stack's top.
+    pub need_values: W,
+    /// The activations the body's recovery demand needs.
+    pub need_activations: W,
+    /// Whether the lane runs its script calls (`script_calls`).
+    pub script_calls: C,
+}
+
+/// Whether the room `room` names fits: the one admission of a lane body's entry and of a native call.
+/// The values the window and the recovery demand need always fit, whether or not the stack holds an
+/// activation: the window is written before anything runs. A body whose recovery needs no activations
+/// fits with that; any other also needs its activations admitted and the lane's script calls run, as
+/// the leave inside its inlined calls does. A native call's recovery needs its own frame's activation,
+/// so it always takes the second arm. Frames are not an input: they never admit values the window lacks.
+#[inline(always)]
+pub fn room_fits<S: Stage>(stage: &mut S, room: EntryRoom<S::Word, S::Cond>) -> S::Cond {
+    let values_fit = fits(stage, room.values, room.need_values);
+    let activations_fit = fits(stage, room.activations, room.need_activations);
+    let needs_none = stage.eq_imm(room.need_activations, 0u64);
+    let scripted = stage.all(activations_fit, room.script_calls);
+    let activated = stage.any(needs_none, scripted);
+    stage.all(values_fit, activated)
+}
+
+/// The lane room a native call is admitted in, as stage words (`admit_native`): the values and the
+/// activations past the stack's top and count, the callee's reserve past its cell's room (its recovery
+/// values and the frame context), the activations its recovery and its own frame need, and the script
+/// calls the lane runs.
+#[derive(Clone, Copy)]
+pub(crate) struct NativeStack<W, C> {
+    pub values: W,
+    pub activations: W,
+    pub reserved: W,
+    pub need_activations: W,
+    pub script_calls: C,
+}
+
+/// Admits a native call: leaving at `miss` unless the lane's room `stack` holds the cell's room past its
+/// `reserved` values, by `room_fits` (the same rule a lane body's entry uses). Returns the room and the
+/// window's fill, both read from the one facts word. Entry kind and argc are decided at site admission
+/// or publish, so the admission does not read them.
 #[allow(dead_code)] // read by the stencil build (`quench-bjit/stencils/call_rows.rs`), which includes this file
 #[inline(always)]
 pub(crate) fn admit_native<S: Stage>(
     stage: &mut S,
     cell: S::Word,
-    top: S::Word,
-    end: S::Word,
-    reserved: S::Word,
+    stack: NativeStack<S::Word, S::Cond>,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let facts = stage.load_u64(Region::EntryCell.readonly(), cell, CELL.facts_offset);
     let room = stage.shr_imm(facts, ROOM_SHIFT);
     let room = stage.and_imm(room, u64::from(u16::MAX));
-    let words = stage.add(room, reserved);
-    let bytes = stage.mul_imm(words, WORD_BYTES);
-    let needed = stage.add(top, bytes);
-    admit_room(stage, end, needed, miss)?;
+    let need_values = stage.add(room, stack.reserved);
+    let entry = EntryRoom {
+        values: stack.values,
+        activations: stack.activations,
+        need_values,
+        need_activations: stack.need_activations,
+        script_calls: stack.script_calls,
+    };
+    let holds = room_fits(stage, entry);
+    stage.guard(holds, miss)?;
     Some((room, window_fill(stage, facts, room)))
 }
 
@@ -290,16 +337,21 @@ mod tests {
     }
 
     #[test]
-    fn a_native_admission_is_one_room_check() {
+    fn a_native_admission_is_the_room_rule() {
         let mut stage = Concrete::new(std::ptr::null());
-        // The values stack from 0 to `free` words, with nothing reserved past the room.
+        // The values stack holds `free` words past its top, with nothing reserved past the room and
+        // the activations and script calls the call's own frame needs admitted.
         let mut admit = |cell: EntryCellLayoutWords, free: u64| {
             admit_native(
                 &mut stage,
                 std::ptr::addr_of!(cell) as u64,
-                0,
-                free * WORD_BYTES,
-                0,
+                NativeStack {
+                    values: free,
+                    activations: u64::MAX,
+                    reserved: 0,
+                    need_activations: 1,
+                    script_calls: true,
+                },
                 (),
             )
             .map(|(room, _)| room)
