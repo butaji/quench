@@ -81,3 +81,32 @@ fn a_whole_reader_on_a_loop_exit_revokes_the_chain() {
     }";
     assert_eq!(wrapping(source, "f"), 0);
 }
+
+#[test]
+fn sparse_destinations_keep_their_identity_across_register_words() {
+    let args = (0..193).map(|i| format!("a{i}")).collect::<Vec<_>>().join(",");
+    let source = format!(
+        "function f({args}) {{
+            var x = a0 + a192;
+            var y = a64 + a128;
+            return (x | 0) + y;
+        }}"
+    );
+    let program = Engine::specialize(&source, "sparse.js").unwrap();
+    let function = program.function(named(&program, "f"));
+    let code: Vec<_> = function.instructions().collect();
+    let wraps = staged::demand::wraps(
+        &code,
+        usize::from(function.registers),
+        |pc| Operation::number_of(code[pc]),
+        |_, _| true,
+    );
+    let sums: Vec<_> = wraps.wrapping.iter().collect();
+    assert_eq!(sums.len(), 1);
+    let destination = code[sums[0]].defined_register().unwrap();
+    let uses: Vec<_> = (0..code.len()).filter(|&pc| wraps.reads_low(pc, destination)).collect();
+    assert_eq!(uses.len(), 1);
+    for register in 0..function.registers {
+        assert_eq!(wraps.reads_low(uses[0], register), register == destination);
+    }
+}
