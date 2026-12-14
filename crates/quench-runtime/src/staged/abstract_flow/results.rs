@@ -7,6 +7,26 @@ use super::*;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
 
+impl Solved {
+    /// The fact common to all reachable normal continuations of a row.
+    /// A fused return reads the post-write frame inside the same instruction.
+    pub fn normal_result(&self, pc: usize, instruction: WideInstruction, register: Register) -> Option<Slot> {
+        let index = usize::from(register);
+        if let Some(after) = self.before.get(pc)?.as_ref()?.returned.as_deref() {
+            return Some(after.slots[index]);
+        }
+        let mut result = None;
+        let mut agrees = true;
+        crate::bytecode::for_each_instruction_successor(pc, instruction, |next| {
+            if let Some(Some(after)) = self.before.get(next) {
+                let slot = after.slots[index];
+                agrees &= *result.get_or_insert(slot) == slot;
+            }
+        });
+        result.filter(|_| agrees)
+    }
+}
+
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub enum Count {
     #[default]

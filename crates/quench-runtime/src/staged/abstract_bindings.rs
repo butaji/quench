@@ -46,6 +46,7 @@ impl Stored {
     }
 }
 
+mod activations;
 mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
@@ -59,8 +60,7 @@ pub struct Bindings {
     /// The function the solve enters once from its edge, while no call enters it again: its
     /// environment's slots are one instance each, as a script's globals are.
     pub(super) once: Option<u32>,
-    /// PCs before the first possible backward jump target in that function.
-    pub(super) prefix: usize,
+    bodies: Vec<activations::Body>,
 }
 
 impl Bindings {
@@ -69,6 +69,7 @@ impl Bindings {
     pub fn of(program: &ResidualProgram) -> Self {
         Self {
             scopes: Scopes::of(program),
+            bodies: (0..program.functions.len()).map(|_| activations::Body::default()).collect(),
             ..Self::default()
         }
     }
@@ -96,20 +97,6 @@ impl Abstract {
     pub(super) fn bind_local(&mut self, function: u32, slot: u16, value: Slot) {
         let binding = self.bindings().scopes.slot(function, slot);
         self.bind(binding, value);
-    }
-
-    /// Marks function `entry` as entered once, from the solve's edge (`Bindings::once`).
-    pub(super) fn enter_once(&mut self, entry: u32) {
-        self.bindings_mut().once = Some(entry);
-    }
-
-    /// A call entered `callee`: where it is the function entered once, its activations are no
-    /// longer one, and every read that took its slots as one runs again.
-    pub(super) fn entered_again(&mut self, callee: u32) {
-        if self.bindings().once == Some(callee) {
-            self.bindings_mut().once = None;
-            self.mark_grown();
-        }
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).

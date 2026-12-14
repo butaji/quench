@@ -75,6 +75,7 @@ const MAX_VARIANTS: usize = 8;
 /// field, and a named read can observe an earlier unknown-key write.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Location {
+    Activation(u32),
     Object(super::abstract_stage::Site),
     Binding(super::abstract_bindings::Binding),
 }
@@ -437,7 +438,7 @@ fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut C
         rest: Slot::ANY,
     };
     for released in stage.take_released() {
-        stage.entered_again(released);
+        stage.observe_call(released, None);
         let mut any = entered(stage, program, (Slot::ANY, &anything), released);
         stage.callback_entry(released, &mut any);
         calls.enter(stage, program, released, any);

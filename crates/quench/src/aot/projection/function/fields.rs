@@ -6,7 +6,7 @@ use super::super::refusal::Missing;
 use super::{Definer, solved};
 use quench_layers::engine::closed::{FieldAt, Homes, Rep, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor};
+use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::Snapshot;
 
 impl Definer<'_, '_, '_> {
@@ -101,12 +101,7 @@ impl Definer<'_, '_, '_> {
     /// where each successor starts.
     pub(super) fn defines_static(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<bool, Missing> {
         let solved = solved(self.module, self.index)?;
-        let mut defined = None;
-        for_each_instruction_successor(pc, instruction, |successor| {
-            if let Some(Some(after)) = solved.before.get(successor) {
-                defined = Some(after.slots[usize::from(register)]);
-            }
-        });
+        let defined = solved.normal_result(pc, instruction, register);
         Ok(match defined {
             Some(slot) => homes::rep_of(&*self.module.stage(), slot)? == Some(Rep::Static),
             None => false,

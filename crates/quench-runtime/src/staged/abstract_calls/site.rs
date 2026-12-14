@@ -3,6 +3,17 @@ use super::{Abstract, AbstractFrame, Call, Invocation, Slot};
 use crate::staged::{Callee, DecodeContext, Receiver, abstract_objects::undefined};
 
 impl<'a> Call<'a> {
+    /// A native can invoke the callback repeatedly at one bytecode PC.
+    pub(super) fn callback(self, callee: Slot, this: Slot) -> Self {
+        Self {
+            callee,
+            known: None,
+            this: Some(this),
+            entry_edge: None,
+            ..self
+        }
+    }
+
     pub(super) fn at(
         stage: &mut Abstract,
         context: DecodeContext<'a>,
@@ -16,6 +27,7 @@ impl<'a> Call<'a> {
             context,
             caller,
             at: frame.at,
+            entry_edge: stage.entry_edge(frame.at),
             callee,
             known,
             this,
