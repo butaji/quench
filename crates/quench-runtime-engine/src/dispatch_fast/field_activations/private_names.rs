@@ -47,7 +47,7 @@ pub(crate) fn hinting_private_field(cx: *mut LaneContext, ip: Ip, code: &Residua
     let slot = super::private_field_slot_at_in_lane(cx, ip.addr(), code, object, atom)?;
     let vm = unsafe { vm(cx) };
     let data = vm.object_data(object)?;
-    hint_private_field(vm, ip, atom, data.shape(), slot);
+    hint_private_field(cx, vm, ip, atom, data.shape(), slot);
     vm.heap_reads().property_get(data, slot)
 }
 
@@ -62,6 +62,7 @@ pub(crate) fn hinting_private_field(cx: *mut LaneContext, ip: Ip, code: &Residua
 /// disables the hints of that name's sites alone.
 #[inline(never)]
 pub(crate) fn hint_private_field(
+    cx: *mut LaneContext,
     vm: &Vm,
     ip: Ip,
     atom: quench_runtime::bytecode::Atom,
@@ -73,6 +74,6 @@ pub(crate) fn hint_private_field(
         && let Ok(slot) = u16::try_from(slot)
         && slot != NO_CALL_LINK
     {
-        set_field_hint(ip, quench_runtime::vm::FieldCache::own(shape, slot));
+        set_field_hint(cx, ip, quench_runtime::vm::FieldCache::own(shape, slot));
     }
 }

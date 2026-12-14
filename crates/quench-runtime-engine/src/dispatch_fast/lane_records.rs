@@ -172,9 +172,9 @@ impl LoopSite {
 
     /// Whether its loop runs in a region entered from the lane: a closed one that still enters and
     /// has run natively (a region that never ran makes none of the loop's work native).
-    pub(crate) fn runs_region(&self) -> bool {
+    pub(crate) fn runs_region(&self, memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>) -> bool {
         self.call_boundary_pcs.is_empty()
-            && self.active_region().is_some()
+            && self.region_in(&memo.borrow()).is_some()
             && self.enters()
             && self.tier.borrow().runs() > 0
     }
@@ -213,7 +213,7 @@ impl LaneView {
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
                 if let Some((_, leaf)) = forms.iter().find(|(plain, _)| plain.kind() == kind) {
-                    rewrite::region(&self.records, pc, *leaf);
+                    rewrite::region(&self.records, pc, *leaf, rewrite::Rule::Install);
                 }
             }
         }

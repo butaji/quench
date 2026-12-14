@@ -174,7 +174,7 @@ impl LaneView {
             && !method.is_published()
         {
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue) };
+            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Rule::Retire) };
             self.drop_body(body);
         }
     }

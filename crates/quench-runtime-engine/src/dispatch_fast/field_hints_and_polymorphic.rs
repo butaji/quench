@@ -7,18 +7,18 @@ use super::*;
 /// (`header_site_in_lane`), and such a record keeps no hint: an empty hint's link is
 /// `NO_CALL_LINK`, a held one's shape a recorded one.
 #[inline(always)]
-pub(super) fn set_field_hint(ip: Ip, entry: quench_runtime::vm::FieldCache) {
-    set_record_hint(ip, entry.receiver, entry.slot);
+pub(super) fn set_field_hint(cx: *mut LaneContext, ip: Ip, entry: quench_runtime::vm::FieldCache) {
+    set_record_hint(cx, ip, entry.receiver, entry.slot);
 }
 
 /// Makes inherited entry `index` the hint of the `GetField` record at `ip`
 /// (`Vm::hinted_inherited_field_hit`), where `call_link` can name it.
 #[inline(always)]
-pub(super) fn set_inherited_hint(ip: Ip, index: u32) {
+pub(super) fn set_inherited_hint(cx: *mut LaneContext, ip: Ip, index: u32) {
     if let Ok(index) = u16::try_from(index)
         && index != NO_CALL_LINK
     {
-        set_record_hint(ip, INHERITED_HINT, index);
+        set_record_hint(cx, ip, INHERITED_HINT, index);
     }
 }
 
@@ -27,7 +27,7 @@ pub(super) fn set_inherited_hint(ip: Ip, index: u32) {
 /// Out of line, so the reads that keep their hint keep their registers.
 #[cold]
 #[inline(never)]
-pub(super) fn set_prototype_hint(ip: Ip, hold: impl FnOnce(Option<u16>) -> Option<u16>) {
+pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, hold: impl FnOnce(Option<u16>) -> Option<u16>) {
     if holds_loop_site(ip) {
         return;
     }
@@ -35,15 +35,22 @@ pub(super) fn set_prototype_hint(ip: Ip, hold: impl FnOnce(Option<u16>) -> Optio
     let i = unsafe { &*ip };
     let owned = (unsafe { i.operand.field.shape } == HOLDER_HINT).then(|| i.call_link.get());
     if let Some(index) = hold(owned) {
-        set_record_hint(ip, HOLDER_HINT, index);
+        set_record_hint(cx, ip, HOLDER_HINT, index);
     }
 }
 
 /// Writes a field record's hint, `shape` and `link`, unless it is a held loop header
-/// (`holds_loop_site`).
+/// (`holds_loop_site`). The one writer of every field hint: it publishes the site's fact first, so
+/// the registry retires the hint with the assumption it rests on (`Vm::retire_dependency`). A hint
+/// whose site refuses the fact is not written; the record keeps its generic hint.
 #[inline(always)]
-pub(super) fn set_record_hint(ip: Ip, shape: u32, link: u16) {
-    if !holds_loop_site(ip) {
+pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16) {
+    if holds_loop_site(ip) {
+        return;
+    }
+    let site = crate::dispatch_fast::quickening::field_site_at(cx, ip);
+    let published = if shape >= OWN_CONSTANT_HINT { site.publish_target(u32::from(link)) } else { site.publish_shape(shape) };
+    if published {
         // SAFETY: as `requicken`; `ip` is a field read/store record of a live view.
         unsafe {
             (*ip.cast_mut()).operand.field.shape = shape;
@@ -68,6 +75,7 @@ pub(super) fn holds_loop_site(ip: Ip) -> bool {
 /// hit becomes the hint; with whether a prototype's entry answered, which no hint holds.
 #[inline(always)]
 pub(super) fn polymorphic_read(
+    cx: *mut LaneContext,
     vm: &mut Vm,
     code: &ResidualProgram,
     ip: Ip,
@@ -78,7 +86,7 @@ pub(super) fn polymorphic_read(
     let i = unsafe { &*ip };
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
     if let Some(hint) = hit.hint() {
-        set_field_hint(ip, hint);
+        set_field_hint(cx, ip, hint);
     }
     Some((value, matches!(hit, PolymorphicHit::Holder(_))))
 }
@@ -104,11 +112,11 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
     match hit {
         PolymorphicHit::Own { .. } => {
             if !holds_holder && let Some(hint) = hit.hint() {
-                set_field_hint(ip, hint);
+                set_field_hint(cx, ip, hint);
             }
         }
         PolymorphicHit::Holder(_) => {
-            hold_prototype_answer(vm, ip, i, primary, (object, value));
+            hold_prototype_answer(cx, vm, ip, i, primary, (object, value));
         }
         PolymorphicHit::Hint => {}
     }
@@ -120,6 +128,7 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
 #[cold]
 #[inline(never)]
 fn hold_prototype_answer(
+    cx: *mut LaneContext,
     vm: &mut Vm,
     ip: Ip,
     i: &LaneInstruction,
@@ -132,7 +141,7 @@ fn hold_prototype_answer(
             unsafe { (*ip.cast_mut()).mode = mode };
         }
     } else {
-        set_prototype_hint(ip, |owned| {
+        set_prototype_hint(cx, ip, |owned| {
             vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)
         });
     }
@@ -171,6 +180,6 @@ pub(super) fn inherited_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Op
     let code = unsafe { &*(*cx).code };
     let i = unsafe { &*ip };
     let (value, entry) = unsafe { vm(cx) }.inherited_field_entry_hit(code, object, i.c)?;
-    set_inherited_hint(ip, entry);
+    set_inherited_hint(cx, ip, entry);
     Some(value)
 }

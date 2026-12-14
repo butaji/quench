@@ -2,10 +2,19 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::{LoopRefusal, LoopSiteCounters};
+use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal, LoopSiteCounters};
+use quench_runtime::vm::specializations::Specializations;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
 const MOVE_PAIR_SPAN: usize = 2;
+/// The links of a move pair followed by a jump, the `FUSED_CHAINS` entry (`fuse_chains`) whose head record
+/// `fused_into` tests.
+const MOVE_PAIR_JUMP: [u16; quench_rows::image::CHAIN_LINKS] = [
+    quench_runtime::staged::MOVE_ROW,
+    quench_runtime::staged::MOVE_ROW,
+    quench_runtime::staged::JUMP_ROW,
+    quench_rows::image::NO_OP,
+];
 
 /// Whether a record holds an own-field hint (`LaneInstruction::field_hint`) in a `field`
 /// operand: every field read or store's of its receiver, and a global name access's or top-level
@@ -51,12 +60,12 @@ struct SiteContext<'a> {
     records: &'a [RecordDraft],
     diagnostics: bool,
     tiers: &'static Tiers,
+    specializations: &'a std::cell::RefCell<Specializations>,
 }
 
-/// A loop site's region analysis: its region, whether it is promotion only, the analysis failure
-/// it keeps, and the call boundaries it leaves at.
+/// A loop site's region analysis: whether it is promotion only, the analysis failure it keeps, and the call
+/// boundaries it leaves at. An admitted region is published to the memo, not kept by the site.
 type SiteAnalysis = (
-    std::cell::OnceCell<quench_runtime::vm::engine_types::LoopRegion>,
     bool,
     Option<quench_runtime::vm::engine_types::RegionAnalysisFailure>,
     Vec<u32>,
@@ -73,6 +82,7 @@ pub(super) fn install_loop_sites<'live>(
     sites: &[quench_runtime::bytecode::FieldSite],
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     (diagnostics, tiers): (bool, &'static Tiers),
+    specializations: &std::cell::RefCell<Specializations>,
     records: &mut [RecordDraft],
 ) -> (
     Box<[LoopSite]>,
@@ -92,6 +102,7 @@ pub(super) fn install_loop_sites<'live>(
         records: &*records,
         diagnostics,
         tiers,
+        specializations,
     };
     let (sites, rejections) = collect_loop_sites(&ctx, &live);
     let sites = finish_sites(records, sites);
@@ -130,7 +141,7 @@ fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize
     // jumps, and a move or add never fuses into a hot OSR latch (`then_fuses`), so only a move
     // chain can sit ahead of one.
     let pair = pc >= MOVE_PAIR_SPAN
-        && records[pc - MOVE_PAIR_SPAN].kind() == move_pair_jump_handler().kind();
+        && records[pc - MOVE_PAIR_SPAN].kind().image().as_chain() == Some(MOVE_PAIR_JUMP);
     // A branch table takes its entry's jump offset the same way (`row_jump`, `Edge::Entry`):
     // babel-minify-wtb's generator `switch` under --jit jumped to a site read as an offset.
     pair || table_entries.contains(pc)
@@ -185,16 +196,12 @@ fn analyze_site<'live>(
     ) {
         Ok(region) => {
             let call_boundary_pcs = region.call_boundary_pcs();
-            (
-                std::cell::OnceCell::from(region),
-                false,
-                None,
-                call_boundary_pcs,
-            )
+            publish_region(ctx, header, region);
+            (false, None, call_boundary_pcs)
         }
         // A call may run inlined: the site makes its region once it is hot.
         Err(failure) if failure.is_call_boundary() && live().is_some() => (
-            std::cell::OnceCell::new(),
+            false,
             false,
             Some(failure),
             vec![failure.pc],
@@ -215,7 +222,7 @@ fn rejected_site(
     if ctx.diagnostics {
         count_rejection(rejections, reason);
     }
-    (std::cell::OnceCell::new(), false, Some(failure), Vec::new())
+    (false, Some(failure), Vec::new())
 }
 
 /// Counts one more rejection of `reason` among the diagnostics' rejections.
@@ -233,6 +240,17 @@ fn count_rejection(
     }
 }
 
+/// Publishes the admitted region of the loop headed at `header` to the memo, where the loop's turns look it up
+/// (`LoopSite::region_in`).
+fn publish_region(ctx: &SiteContext<'_>, header: u32, region: quench_runtime::vm::engine_types::LoopRegion) {
+    let key = ctx.specializations.borrow().region_key(ctx.function_id, header);
+    if let Some(key) = key {
+        ctx.specializations
+            .borrow_mut()
+            .publish_region(key, std::rc::Rc::new(region));
+    }
+}
+
 /// The site of the backward jump at `pc`, closing the loop `header` heads, with its analysis.
 fn new_loop_site(
     ctx: &SiteContext<'_>,
@@ -240,19 +258,17 @@ fn new_loop_site(
     header: u32,
     analysis: SiteAnalysis,
 ) -> LoopSite {
-    let (region, promotion_only, analysis_failure, call_boundary_pcs) = analysis;
+    let (promotion_only, analysis_failure, call_boundary_pcs) = analysis;
     let (decoded, diagnostics, tiers) = (ctx.decoded, ctx.diagnostics, ctx.tiers);
     LoopSite {
         function: ctx.function_id,
         promotion_only,
         analysis_failure,
         call_boundary_pcs: call_boundary_pcs.into_boxed_slice(),
-        region,
-        inline_region: std::cell::OnceCell::new(),
         header,
         backedge: pc as u32,
         jump: ctx.records[pc].jump(),
-        header_row: std::cell::Cell::new(LaneRow::NONE),
+        header_row: HeaderRow::new(LaneRow::NONE),
         hookable: holds_no_call_link(decoded[header as usize].op()),
         taken: std::cell::Cell::new(0),
         needed: std::cell::Cell::new(tiers.loops.warmup_taken),
@@ -325,7 +341,7 @@ fn set_enclosing(sites: &[LoopSite]) {
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
 fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
-    rewrite::draft(jump, loop_jump_row());
+    rewrite::draft(jump, loop_jump_row(), rewrite::Rule::Install);
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     hook_header(header, site);

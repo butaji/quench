@@ -11,7 +11,7 @@ view_handler! {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
-            requicken(cx, ip, flagged);
+            requicken(cx, ip, flagged, rewrite::Rule::Quicken);
             sibling!(flagged.dispatch(), r, ip, view)
         }
         // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,
@@ -395,21 +395,21 @@ view_handler! {
                 let script: *mut LaneContext = view.memory.bytes.cast();
                 // The form the VM's own-field store left for the record (`field_store_host`).
                 if let Some(hint) = frame.stored {
-                    set_field_hint(ip, hint);
+                    set_field_hint(cx, ip, hint);
                     // A tracked runtime's own store completes through the VM's own-field hit each time from the
                     // plain row (its layout store observes no representation): the record takes the tracked
                     // site's hinted store, as a refused one does (`store_miss!`), and stops asking the site.
                     if const { FLAG == FLAG_UNREAD } && unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
-                        requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::TRACKED_SITE));
+                        requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::TRACKED_SITE), rewrite::Rule::Widen);
                     }
                     // A store the VM made into a narrow run moves the site to the narrow row (`NARROW_SITE`);
                     // a narrow site whose object is no longer narrow goes back to the own store.
                     if const { FLAG == FLAG_UNREAD || FLAG == crate::dispatch_fast::NARROW_SITE } && !unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
                         let narrow = quench_runtime::tier_surface::layouts::auxiliary(hint.receiver) & quench_runtime::value_vec::STORAGE_FORM == quench_runtime::value_vec::NARROW_FORM;
                         if const { FLAG == FLAG_UNREAD } {
-                            if narrow { requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::NARROW_SITE)); }
+                            if narrow { requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::NARROW_SITE), rewrite::Rule::Quicken); }
                         } else if !narrow {
-                            requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD));
+                            requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD), rewrite::Rule::Widen);
                         }
                     }
                 }
@@ -425,14 +425,14 @@ view_handler! {
                         && !unsafe { vm(script) }.heap_reads().tracks_slot_representations())
                         .then(|| unsafe { vm(script) }.cell_own_hint(r.get(i.b), i.c)).flatten();
                     if let Some((layout, slot)) = cell {
-                        set_record_hint(ip, layout, slot);
-                        requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE));
+                        set_record_hint(cx, ip, layout, slot);
+                        requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE), rewrite::Rule::Quicken);
                     } else {
                         crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout, frame.stored.is_none());
                     }
                 }
                 if const { crate::dispatch_fast::store_formed_site(FLAG) } && frame.stored.is_some() {
-                    requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD));
+                    requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD), rewrite::Rule::Widen);
                 }
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }

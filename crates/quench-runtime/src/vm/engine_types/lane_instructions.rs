@@ -275,7 +275,7 @@ impl LaneInstruction {
     /// Gives a record outside every view (a tier prologue, a callback trampoline's) `handler`:
     /// no column holds its kind, and no reader asks it.
     #[inline]
-    pub(crate) fn set_detached_handler(&mut self, handler: *const ()) {
+    pub(in crate::vm) fn set_detached_handler(&mut self, handler: *const ()) {
         self.handler = handler;
     }
 

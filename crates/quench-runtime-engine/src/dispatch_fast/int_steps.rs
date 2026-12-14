@@ -32,9 +32,9 @@ pub(super) fn prove_compare_jumps(
                 .is_some_and(|register| kinds.proven(pc, register))
         };
         let speculative = |operand: Operand| {
-            operand.register_index().is_some_and(|register| {
-                kinds.of(pc, register) == quench_runtime::typed_ir::BindingTime::Stable
-            })
+            operand
+                .register_index()
+                .is_some_and(|register| kinds.speculating_at(pc, register))
         };
         let (left, right) = (Operand(record.b), Operand(record.c));
         let Some((proven_handler, formed)) =
@@ -45,7 +45,7 @@ pub(super) fn prove_compare_jumps(
         if speculative(left) || speculative(right) {
             speculating.push((pc as u32, proven_handler, formed));
         }
-        rewrite::draft(record, proven_handler);
+        rewrite::draft(record, proven_handler, rewrite::Rule::Quicken);
     }
 }
 

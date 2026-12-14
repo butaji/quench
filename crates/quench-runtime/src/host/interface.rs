@@ -31,6 +31,12 @@ pub enum HostIntrinsic {
     RawNext,
     SequenceConcatOneBased,
     SequenceAppendOneBased,
+    /// `table.remove(t, pos)` of a plain one-based sequence: the element at `pos` is taken out
+    /// and the run after it moves down in one memmove. Other shapes are the host's.
+    SequenceRemoveOneBased,
+    /// `table.unpack(t, i, j)` of a plain one-based sequence: its values as the call's returns.
+    /// Other shapes, and ranges past the sequence, are the host's.
+    SequenceUnpackOneBased,
     StringSliceOneBased,
     /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
     /// present metatable, or an argument of another type, is left to the host function.

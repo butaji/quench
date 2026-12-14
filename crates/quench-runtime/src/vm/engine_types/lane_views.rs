@@ -89,7 +89,7 @@ impl LaneView {
     /// As `claim_for_tier`: no lane body or handler of this entry runs.
     pub unsafe fn restore_prologue(&self, tier_prologue: *const ()) {
         // SAFETY: the function's contract.
-        unsafe { (*self.prologue.get()).set_detached_handler(tier_prologue) };
+        unsafe { crate::vm::rewrite::detached(&mut *self.prologue.get(), tier_prologue, crate::vm::rewrite::Rule::Retire) };
     }
 
     /// Admits every record as a lane entry: a body compiled ahead (`AheadImages`) leaves at any record it does not
@@ -141,24 +141,29 @@ impl LaneView {
         self.clear_hints(&self.name_records);
     }
 
-    /// Clears every field access record's hint on this view (`ProgramStore::clear_field_hints`).
+    /// Resets the hint of the record at `pc` to generic, if it is a field access or by-name record
+    /// (`rewrite::field_hint`): the site's fact it rested on retired. A by-name record's hint is a
+    /// global-object hint, which `set_field_hint` publishes as well.
     #[inline]
-    pub fn clear_field_hints(&self) {
-        self.clear_hints(&self.field_records);
+    pub(in crate::vm) fn reset_field_hint(&self, pc: u32) {
+        if self.field_records.contains(&pc) || self.name_records.contains(&pc) {
+            self.clear_hints(&[pc]);
+        }
     }
 
     /// Gives every operator record that reads a speculative int32 register its checked form
     /// (`int_kinds`): an update overflowed such a register, so it may hold a double from now on.
     /// A record whose handler changed since (`operator_row` widened it) already runs a checked one;
     /// a loop header's handler is held by its site.
-    pub fn retire_int_speculation(&self) {
+    pub(in crate::vm) fn retire_int_speculation(&self) {
+        use crate::vm::rewrite::{self, Rule};
         for &(pc, proven, checked) in &self.int_speculating {
             if self.records.kind(pc as usize) == proven.kind() {
-                self.records.set_row(pc as usize, checked);
+                rewrite::region(&self.records, pc as usize, checked, Rule::Retire);
             }
             for site in &self.loops {
                 if site.header == pc && site.header_row.get().kind() == proven.kind() {
-                    site.header_row.set(checked);
+                    rewrite::loop_header(site, checked, Rule::Retire);
                 }
             }
         }
@@ -166,15 +171,20 @@ impl LaneView {
 
     /// Gives every record whose row `map` names another that one, the loop headers' held
     /// rows too: a retired speculation's rows take their checked forms.
-    pub fn rewrite_rows(&self, map: &impl Fn(RowKind) -> Option<LaneRow>) {
+    pub(in crate::vm) fn rewrite_rows(
+        &self,
+        map: &impl Fn(RowKind) -> Option<LaneRow>,
+        rule: crate::vm::rewrite::Rule,
+    ) {
+        use crate::vm::rewrite;
         for pc in 0..self.records.len() {
             if let Some(checked) = map(self.records.kind(pc)) {
-                self.records.set_row(pc, checked);
+                rewrite::region(&self.records, pc, checked, rule);
             }
         }
         for site in &self.loops {
             if let Some(checked) = map(site.header_row.get().kind()) {
-                site.header_row.set(checked);
+                rewrite::loop_header(site, checked, rule);
             }
         }
     }
@@ -186,9 +196,9 @@ impl LaneView {
     }
 
     /// OSR tier coverage and outcomes, for opt-in JIT diagnostics.
-    pub fn osr_diagnostics(&self) -> OsrDiagnostics {
+    pub fn osr_diagnostics(&self, specializations: &crate::vm::specializations::Specializations) -> OsrDiagnostics {
         let mut sites: Vec<OsrSiteDiagnostics> =
-            self.loops.iter().map(osr_site_diagnostics).collect();
+            self.loops.iter().map(|site| osr_site_diagnostics(site, specializations)).collect();
         sites.sort_unstable_by_key(|site| (site.header_pc, site.backedge_pc));
         OsrDiagnostics {
             plain_backward_jump_sites: self.plain_backward_jump_sites,
@@ -224,10 +234,13 @@ impl LaneView {
 }
 
 /// One loop site's OSR diagnostics: its region, status, and counters.
-fn osr_site_diagnostics(site: &LoopSite) -> OsrSiteDiagnostics {
-    let call_boundary_pcs = site.active_region().map_or_else(
+fn osr_site_diagnostics(
+    site: &LoopSite,
+    specializations: &crate::vm::specializations::Specializations,
+) -> OsrSiteDiagnostics {
+    let call_boundary_pcs = site.region_in(specializations).map_or_else(
         || site.call_boundary_pcs.to_vec(),
-        LoopRegion::call_boundary_pcs,
+        |region| region.call_boundary_pcs(),
     );
     let deferred_call = !call_boundary_pcs.is_empty();
     OsrSiteDiagnostics {

@@ -175,7 +175,7 @@ impl Vm {
         // transition and cache flush.
         if !keeps_shape {
             self.mark_object_dictionary(target, DictionaryTrigger::PrototypeUse);
-            self.invalidate_site_caches();
+            self.retire_dependency(crate::vm::specializations::PROTOTYPE_LINKS);
         }
         if (!keeps_shape
             || self

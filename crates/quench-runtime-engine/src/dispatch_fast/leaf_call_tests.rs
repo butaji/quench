@@ -92,13 +92,13 @@ fn leaf_plan_follows_record_changes() {
         let rejected = LeafReadClass::None;
         let accepted = LeafReadClass::ForwardOwnHolder;
         assert_eq!(records.leaf_class(|| rejected), rejected);
-        rewrite::region(&records, 2, LaneRow::NONE);
+        rewrite::region(&records, 2, LaneRow::NONE, rewrite::Rule::Install);
         assert_eq!(records.leaf_class(|| panic!("unrelated change")), rejected);
-        rewrite::region(&records, 1, LaneRow::NONE);
+        rewrite::region(&records, 1, LaneRow::NONE, rewrite::Rule::Install);
         assert_eq!(records.leaf_class(|| accepted), accepted);
         assert_eq!(records.leaf_class(|| panic!("unchanged plan")), accepted);
         // SAFETY: the first record belongs to this view and has no live handler references.
-        unsafe { rewrite::live(records.base(), records.base(), LaneRow::NONE) };
+        unsafe { rewrite::live(records.base(), records.base(), LaneRow::NONE, rewrite::Rule::Install) };
         assert_eq!(records.leaf_class(|| rejected), rejected);
     }
 }
@@ -115,7 +115,7 @@ fn region_feedback_and_entry_plan_are_disjoint() {
     first.set(OperandKinds::DENSE);
     second.set(OperandKinds::TYPED);
     records.leaf_class(|| LeafReadClass::None);
-    rewrite::region(&records, 0, LaneRow::NONE);
+    rewrite::region(&records, 0, LaneRow::NONE, rewrite::Rule::Install);
     assert_eq!(first.get(), OperandKinds::DENSE);
     assert_eq!(second.get(), OperandKinds::TYPED);
     assert!(records.operands(records.len()).is_none());

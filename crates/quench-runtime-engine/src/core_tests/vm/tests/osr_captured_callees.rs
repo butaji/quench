@@ -219,7 +219,7 @@ fn assert_loop_left_at_store(compiled: &Vm, function_id: usize) {
         .get(function_id)
         .and_then(super::super::program_store::derived_lane_view)
         .expect("loop lane view")
-        .osr_diagnostics();
+        .osr_diagnostics(&vm.specializations().borrow());
     let [site] = osr.sites.as_slice() else {
         panic!("one source loop, one OSR site: {osr:?}")
     };

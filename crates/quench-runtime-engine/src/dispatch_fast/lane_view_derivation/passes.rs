@@ -87,7 +87,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         for region in &regions {
             rewrite::draft(
                 &mut self.scanned.records[region.first()],
-                vector_region::region_handler(),
+                vector_region::region_handler(), rewrite::Rule::Install,
             );
             self.scanned.records[region.first()].operand = LaneOperand { region };
         }
@@ -104,7 +104,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 && quench_runtime::bytecode::branch_table_entries(pc, instruction)
                     .any(|entry| self.scanned.exits.contains(entry))
             {
-                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane));
+                rewrite::draft(&mut self.scanned.records[pc], lane_row!(exit_lane), rewrite::Rule::Install);
                 self.scanned.exits.insert(pc);
                 self.scanned.accumulator_registers[pc] = NO_ACCUMULATOR;
             }
@@ -119,6 +119,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
+        specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) {
         specialize_returning_binaries(
             &self.facts.decoded,
@@ -143,7 +144,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             )
         };
         (self.spec.loops, self.spec.osr_rejections) =
-            self.loop_sites(function_id, sites, diagnostics);
+            self.loop_sites(function_id, sites, diagnostics, specializations);
     }
 
     fn native_sites(&self) -> bool {
@@ -156,6 +157,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
+        specializations: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
     ) -> (
         Box<[LoopSite]>,
         Vec<(crate::compiled::RegionRejection, usize)>,
@@ -171,6 +173,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             sites,
             self.facts.live,
             diagnostics,
+            specializations,
             &mut self.scanned.records,
         )
     }
@@ -264,7 +267,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 continue;
             };
             if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
-                rewrite::draft(&mut self.scanned.records[pc], plain.handler);
+                rewrite::draft(&mut self.scanned.records[pc], plain.handler, rewrite::Rule::Install);
             }
         }
     }

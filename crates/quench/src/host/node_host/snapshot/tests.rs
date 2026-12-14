@@ -111,9 +111,11 @@ fn restore_worker_snapshot(
     #[cfg(feature = "native-execution")]
     assert!(runtime.host_mut().accepts_native_bootstrap());
     let entry = runtime
-        .restore_snapshot(Rc::new(fs::read(file).unwrap()), program, |host, reader| {
-            host.read_snapshot(reader)
-        })
+        .restore_snapshot(
+            Rc::new(quench_runtime::MappedImage::open(file).unwrap()),
+            program,
+            |host, reader| host.read_snapshot(reader),
+        )
         .unwrap();
     runtime.execute_restored(&entry).unwrap();
 }

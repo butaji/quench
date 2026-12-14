@@ -76,7 +76,7 @@ fn native_region_runs(vm: &Vm, function_id: usize) -> u64 {
         .get(function_id)
         .and_then(super::super::program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics()
+        .osr_diagnostics(&vm.specializations().borrow())
         .native_region_runs
 }
 

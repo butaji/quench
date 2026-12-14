@@ -75,11 +75,12 @@ impl ProgramStore {
         }
     }
 
-    /// Clears every lane view's field hints across all programs (`LaneView::clear_field_hints`).
-    pub(in crate::vm) fn clear_field_hints(&self) {
+    /// Resets the hint of the record at `pc` of `function`'s lane view, in every program that derived one, to generic
+    /// (`rewrite::field_hint`, `Rule::Retire`): a field or by-name site whose fact retired.
+    pub(in crate::vm) fn reset_field_hint(&self, function: u32, pc: u32) {
         for entry in self.programs.iter().flatten() {
-            for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.clear_field_hints();
+            if let Some(view) = entry.views_in_lane.derived(function) {
+                crate::vm::rewrite::field_hint(view, pc, crate::vm::rewrite::Rule::Retire);
             }
         }
     }
@@ -95,13 +96,14 @@ impl ProgramStore {
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
-    pub(crate) fn rewrite_lane_rows(
+    pub(in crate::vm) fn rewrite_lane_rows(
         &self,
         map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
+        rule: crate::vm::rewrite::Rule,
     ) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.rewrite_rows(map);
+                view.rewrite_rows(map, rule);
             }
         }
     }

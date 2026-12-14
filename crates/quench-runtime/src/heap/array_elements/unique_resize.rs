@@ -10,7 +10,8 @@ impl UniqueElements {
             // SAFETY: a unique backing with a capacity is this array's own allocation.
             unsafe {
                 let header = self.0.header.as_ptr();
-                (*header).head.len = len as u32 | ((*header).head.len & ORIGIN_ONE_LEN);
+                (*header).head.len =
+                    len as u32 | Origin::of_header((*header).head.len).header_bits();
             }
         }
     }
@@ -58,12 +59,12 @@ impl UniqueElements {
             .expect("array backing capacity overflow");
         let old = self.0.capacity();
         if old == 0 {
-            let origin = self.0.header().len & ORIGIN_ONE_LEN;
+            let origin = Origin::of_header(self.0.header().len);
             // The shared empty header: a fresh backing of its own.
             self.0 = ArrayElements::allocate(capacity, 0);
-            if origin != 0 {
+            if origin == Origin::One {
                 // SAFETY: fresh allocation owned alone.
-                unsafe { (*self.0.header.as_ptr()).head.len |= origin };
+                unsafe { (*self.0.header.as_ptr()).head.len |= origin.header_bits() };
             }
             return;
         }

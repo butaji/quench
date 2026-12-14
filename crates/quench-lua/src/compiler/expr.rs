@@ -15,6 +15,7 @@ use quench_runtime::vm::operations::{
     BINARY_OP_FLOAT_DIV, BINARY_OP_FLOAT_POW, BINARY_OP_FLOOR_DIVIDE, BINARY_OP_FLOOR_REMAINDER,
     BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_SHL, BINARY_OP_INT64_SHR,
     BINARY_OP_INT64_XOR, BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, binary_operator,
+    unary_operator,
 };
 
 pub(super) const LUA_TRUTH_FLAG: u16 = TruthRule::NullishOrFalse as u16;
@@ -174,21 +175,28 @@ impl Compiler {
     }
 
     fn compile_vararg_first(&mut self, dst: Register) {
-        let Some(slot) = self.fn_mut().rest_slot else {
-            let c = self.prog.const_undefined();
-            self.fn_mut().code.emit_load_const(dst, c);
-            return;
-        };
         let saved = self.fn_mut().next_reg;
-        let arr = self.fn_mut().alloc_reg();
         let idx = self.fn_mut().alloc_reg();
-        self.fn_mut()
-            .code
-            .emit_load_local(arr, 0, 0, u32::from(slot));
         let c0 = self.prog.const_exact_int(0);
         self.fn_mut().code.emit_load_const(idx, c0);
-        self.fn_mut().code.emit_get_index(dst, arr, idx);
+        self.emit_vararg_element(dst, idx);
         self.fn_mut().next_reg = saved;
+    }
+
+    /// Element `index` of the varargs into `dst`: `ArgumentGet` reads the rest slot's value
+    /// at the key as `GetIndex` would. A function without varargs has none, so it is `undefined`.
+    pub(super) fn emit_vararg_element(&mut self, dst: Register, index: Register) {
+        match self.fn_mut().rest_slot {
+            Some(slot) => {
+                self.fn_mut()
+                    .code
+                    .emit_argument_get(dst, index, u32::from(slot));
+            }
+            None => {
+                let c = self.prog.const_undefined();
+                self.fn_mut().code.emit_load_const(dst, c);
+            }
+        }
     }
 
     pub(super) fn compile_load_var(&mut self, name: &str, dst: Register) {
@@ -244,7 +252,14 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let src = self.compile_expr_to_reg(expr);
         match op {
-            UnOp::Not => self.emit_lua_not(src, dst),
+            UnOp::Not => {
+                self.fn_mut().code.emit_unary(
+                    dst,
+                    src,
+                    LUA_TRUTH_FLAG,
+                    unary_operator::LogicalNot,
+                );
+            }
             UnOp::Neg => {
                 self.fn_mut()
                     .code
@@ -272,19 +287,6 @@ impl Compiler {
         };
         self.fn_mut().code.emit_load_const(dst, c);
         true
-    }
-
-    fn emit_lua_not(&mut self, src: Register, dst: Register) {
-        let j_falsy = self.fn_mut().code.jump_if(src, LUA_TRUTH_FLAG, false, 0);
-        let c_false = self.prog.const_bool(false);
-        self.fn_mut().code.emit_load_const(dst, c_false);
-        let j_end = self.fn_mut().code.jump(0);
-        let falsy_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(j_falsy, falsy_pc);
-        let c_true = self.prog.const_bool(true);
-        self.fn_mut().code.emit_load_const(dst, c_true);
-        let end_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(j_end, end_pc);
     }
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {

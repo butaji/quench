@@ -52,7 +52,7 @@ fn thrown_with_native_runs(source: &str, name: &str) -> (Option<quench_runtime::
         .get(function_id)
         .and_then(program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics();
+        .osr_diagnostics(&vm.specializations().borrow());
     (thrown, osr.native_region_runs)
 }
 /// Runs `source` interpreted and compiled with lane OSR, and returns the compiled output,
@@ -138,5 +138,5 @@ fn native_osr_diagnostics(
         .get(id)
         .and_then(program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics()
+        .osr_diagnostics(&vm.specializations().borrow())
 }

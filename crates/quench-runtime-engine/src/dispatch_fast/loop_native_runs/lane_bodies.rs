@@ -12,10 +12,10 @@ pub(in crate::dispatch_fast) fn specialize_in_lane(
     parameters: &[Value],
     looped: Option<(u64, u64)>,
 ) -> bool {
-    if !now && own.counted_between_attempts(false) {
+    let vm = unsafe { vm(cx) };
+    if !now && own.counted_between_attempts(false, vm.specializations()) {
         return true;
     }
-    let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let epoch = vm.programs.js_jit_diagnostics_enabled().then(|| own.body_epoch());
@@ -53,10 +53,10 @@ fn body_on_jit_routes(
     };
     let published = own.entry_published();
     let warming = if now {
-        own.specialize_lane_body_now(body_entry_row(), looped.is_some(), specialize);
+        own.specialize_lane_body_now(body_entry_row(), looped.is_some(), specialize, unsafe { vm(cx) }.specializations());
         own.body_view_in_lane().is_some()
     } else {
-        own.specialize_lane_body(body_entry_row(), false, specialize)
+        own.specialize_lane_body(body_entry_row(), false, specialize, unsafe { vm(cx) }.specializations())
     };
     // Every cell body is published here (`tier_machine::publish` from `specialized`): the
     // proved calls of the view, which skip the cell body, lose their proof.

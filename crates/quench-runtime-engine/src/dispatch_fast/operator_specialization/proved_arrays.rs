@@ -102,7 +102,7 @@ pub(crate) fn specialize_proved_arrays(decoded: &[WideInstruction], records: &mu
                 && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
         });
         if !shared {
-            rewrite::draft(&mut records[pc], proved);
+            rewrite::draft(&mut records[pc], proved, rewrite::Rule::Quicken);
         }
     }
 }

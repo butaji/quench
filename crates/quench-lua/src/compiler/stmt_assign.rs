@@ -246,13 +246,11 @@ impl Compiler {
 
     fn fill_trailing_vararg(&mut self, regs: &[Register]) {
         let saved = self.fn_mut().next_reg;
-        let arr = self.fn_mut().alloc_reg();
         let idx_r = self.fn_mut().alloc_reg();
-        self.emit_load_vararg_slot(arr);
         for (offset, &r) in regs.iter().enumerate() {
             let ci = self.prog.const_exact_int(offset as i64);
             self.fn_mut().code.emit_load_const(idx_r, ci);
-            self.fn_mut().code.emit_get_index(r, arr, idx_r);
+            self.emit_vararg_element(r, idx_r);
         }
         self.fn_mut().next_reg = saved;
     }

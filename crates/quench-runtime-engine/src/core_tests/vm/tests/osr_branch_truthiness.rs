@@ -85,7 +85,7 @@ fn assert_named_region_runs_natively(
         .get(function_id)
         .and_then(super::super::program_store::derived_lane_view)
         .unwrap()
-        .osr_diagnostics();
+        .osr_diagnostics(&vm.specializations().borrow());
     assert!(
         diagnostics.native_region_runs > diagnostics.exits + 10,
         "{name}: {diagnostics:?}"

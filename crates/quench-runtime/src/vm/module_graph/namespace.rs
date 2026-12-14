@@ -143,7 +143,7 @@ impl Vm {
             edge.set_module_bindings(source.module_bindings().to_vec());
             edge.set_deferred_module(None);
         }
-        self.invalidate_site_caches();
+        self.retire_dependency(crate::vm::specializations::PROTOTYPE_LINKS);
         Ok(())
     }
 

@@ -121,6 +121,7 @@ mod number_shortest;
 #[doc(hidden)]
 pub mod number_to_string;
 #[doc(hidden)]
+pub mod proc_maps;
 pub mod snapshot;
 #[doc(hidden)]
 pub mod staged;
@@ -154,6 +155,7 @@ pub use bytecode::{
     KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram, set_record_built,
     set_record_read,
 };
+pub use snapshot::MappedImage;
 /// Lets this binary compile source after load (`compile::source_routes`).
 pub use compile::source_routes::enable as enable_dynamic_source;
 pub use compile::{CheckedParameters, ParameterSite};

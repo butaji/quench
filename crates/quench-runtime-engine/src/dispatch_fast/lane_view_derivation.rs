@@ -30,7 +30,7 @@ pub(crate) fn derive_lane_view<'live>(
     let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls);
     lane.install_vector_regions(heap);
     lane.wasm_branch_tables();
-    lane.specialize_sites(function_id, sites, (diagnostics, tiers));
+    lane.specialize_sites(function_id, sites, (diagnostics, tiers), specializations);
     lane.specialize_script_handlers();
     lane.specialize_operators(function_id);
     let fused = lane.fuse_records();
