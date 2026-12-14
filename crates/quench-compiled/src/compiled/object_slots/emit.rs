@@ -1,7 +1,6 @@
 //! The specializer's Cranelift stage: `quench_runtime::staged` operations emitted as IR.
 
 use super::*;
-use crate::compiled::regions;
 use quench_runtime::staged::emit_stage_rules;
 use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::flow::FlowStage;
@@ -14,7 +13,7 @@ use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRela
 /// The specializer's stage (`quench_runtime::staged`): each operation emits its residual as Cranelift
 /// IR into `builder`, where a guard's failure jumps to its miss block.
 pub struct Emit<'a, 'b> {
-    pub builder: &'a mut FunctionBuilder<'b>,
+    pub builder: &'a mut Builder<'b>,
     /// The property arena's value base (`Table::PropertyValues`), where the operation
     /// addresses a run; a read through a proved layout already holds its address.
     pub property_values: Option<ir::Value>,
@@ -50,6 +49,13 @@ impl From<u32> for EmitImm {
     }
 }
 
+impl<'a, 'b> Emit<'a, 'b> {
+    /// The builder the operation's machine primitives emit into.
+    pub(crate) fn machine(&mut self) -> &mut Builder<'b> {
+        &mut *self.builder
+    }
+}
+
 impl Emit<'_, '_> {
     /// Whether the dispatch `payload`'s gate word has its counts bit clear (`STORE_WATCH_COUNTS`):
     /// old records keep no reference counts, so an immediate store needs no barrier log.
@@ -63,7 +69,7 @@ impl Emit<'_, '_> {
             watch,
             quench_runtime::staged::layout_offsets::STORE_WATCH_COUNTS,
         );
-        quench_runtime::staged::emitted_words::compare_imm(self, Relation::Equal, counts, 0)
+        quench_runtime::staged::emitted_words::compare_imm(self.machine(), Relation::Equal, counts, 0)
     }
 
     /// `imm` as an operand: Cranelift folds a constant operand back into the instruction's immediate.
@@ -83,31 +89,32 @@ impl Emit<'_, '_> {
         }
     }
     fn compare(&mut self, relation: Relation, a: ir::Value, b: ir::Value) -> ir::Value {
-        emitted_words::compare(self, relation, a, b)
+        emitted_words::compare(self.machine(), relation, a, b)
     }
     /// `a` against an immediate at `a`'s own width (`icmp_imm`): a record's 32-bit shape word
     /// against a shape id is a 32-bit test, where an `i64` constant would not verify.
     fn compare_imm(&mut self, relation: Relation, a: ir::Value, imm: EmitImm) -> ir::Value {
         match imm {
-            EmitImm::Const(bits) => emitted_words::compare_imm(self, relation, a, bits as i64),
+            EmitImm::Const(bits) => emitted_words::compare_imm(self.machine(), relation, a, bits as i64),
             EmitImm::Shape(_) | EmitImm::Image(..) => {
                 let symbol = self.word(imm);
-                let b = if self.builder.func.dfg.value_type(a) == ir::types::I32 {
+                let b = if self.builder.func().dfg.value_type(a) == ir::types::I32 {
                     self.narrow(symbol)
                 } else {
                     symbol
                 };
-                emitted_words::compare(self, relation, a, b)
+                emitted_words::compare(self.machine(), relation, a, b)
             }
         }
     }
     fn widen(&mut self, a: ir::Value) -> ir::Value {
-        emitted_words::zero_extend(self, a)
+        emitted_words::zero_extend(self.machine(), a)
     }
 }
 
 quench_runtime::projection!(Emit<'_, '_> => Emit);
 
+mod machine;
 #[path = "emit/stage.rs"]
 mod stage;
 
@@ -115,7 +122,7 @@ impl FlowStage for Emit<'_, '_> {
     type Block = ir::Block;
     type Signature = ir::SigRef;
     fn jump(&mut self, block: ir::Block, args: &[ir::Value]) {
-        emit_stage_rules::goto(self, block, args);
+        emit_stage_rules::goto(self.machine(), block, args);
     }
     fn branch(
         &mut self,
@@ -123,7 +130,7 @@ impl FlowStage for Emit<'_, '_> {
         then: (ir::Block, &[ir::Value]),
         otherwise: (ir::Block, &[ir::Value]),
     ) {
-        emit_stage_rules::branch_if(self, cond, then, otherwise);
+        emit_stage_rules::branch_if(self.machine(), cond, then, otherwise);
     }
     fn call_entry(
         &mut self,
@@ -131,10 +138,10 @@ impl FlowStage for Emit<'_, '_> {
         entry: quench_runtime::staged::machine::CallTarget<ir::Value>,
         args: &[ir::Value],
     ) -> (ir::Value, ir::Value) {
-        emit_stage_rules::call_entry(self, signature, entry, args)
+        emit_stage_rules::call_entry(self.machine(), signature, entry, args)
     }
     fn ret(&mut self, values: &[ir::Value]) {
-        emit_stage_rules::leave(self, values);
+        emit_stage_rules::leave(self.machine(), values);
     }
 }
 
@@ -154,18 +161,18 @@ impl Emit<'_, '_> {
         if cold_then {
             self.builder.set_cold_block(then_block);
         }
-        emitted_words::branch_if(self, cond, (then_block, &[]), (else_block, &[]));
+        emitted_words::branch_if(self.machine(), cond, (then_block, &[]), (else_block, &[]));
         self.builder.switch_to_block(then_block);
         self.builder.seal_block(then_block);
         let taken = then(self);
         // The arms' words share one type: an address or a tagged word, or a Number's `f64`.
-        let kind = self.builder.func.dfg.value_type(taken);
+        let kind = self.builder.func().dfg.value_type(taken);
         let value = self.builder.append_block_param(join, kind);
-        emitted_words::goto(self, join, &[taken]);
+        emitted_words::goto(self.machine(), join, &[taken]);
         self.builder.switch_to_block(else_block);
         self.builder.seal_block(else_block);
         let other = otherwise(self);
-        emitted_words::goto(self, join, &[other]);
+        emitted_words::goto(self.machine(), join, &[other]);
         self.builder.switch_to_block(join);
         self.builder.seal_block(join);
         value
@@ -181,7 +188,7 @@ impl NumericStage for Emit<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        numbers::number_relation(self, relation, left, right, domain)
+        numbers::number_relation(self.machine(), relation, left, right, domain)
     }
     fn float_arithmetic(
         &mut self,
@@ -189,24 +196,24 @@ impl NumericStage for Emit<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        numbers::float_arithmetic(self, operation, left, right)
+        numbers::float_arithmetic(self.machine(), operation, left, right)
     }
     fn float_negate(&mut self, value: ir::Value) -> ir::Value {
-        emit_stage_rules::unary(self, Unary::FloatNegate, value)
+        emit_stage_rules::unary(self.machine(), Unary::FloatNegate, value)
     }
     /// IEEE equality of two binary64 words: a word of an integer lane is read as its bits.
     fn float_eq(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
-        let left = if emit_stage_rules::lane(self, left) == Lane::F64 {
+        let left = if emit_stage_rules::lane(self.machine(), left) == Lane::F64 {
             left
         } else {
             self.f64_from_bits(left)
         };
-        let right = if emit_stage_rules::lane(self, right) == Lane::F64 {
+        let right = if emit_stage_rules::lane(self.machine(), right) == Lane::F64 {
             right
         } else {
             self.f64_from_bits(right)
         };
-        emit_stage_rules::compare(self, Relation::FloatEqual, left, right)
+        emit_stage_rules::compare(self.machine(), Relation::FloatEqual, left, right)
     }
     fn int_arithmetic(
         &mut self,
@@ -214,7 +221,7 @@ impl NumericStage for Emit<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> (ir::Value, ir::Value) {
-        numbers::checked_int32_arithmetic(self, operation, left, right)
+        numbers::checked_int32_arithmetic(self.machine(), operation, left, right)
     }
     /// The wrapped result alone: plain integer arithmetic, which a small diamond can predicate (no overflow op).
     fn int_wrapping(
@@ -223,14 +230,14 @@ impl NumericStage for Emit<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        numbers::wrapping_int32_arithmetic(self, operation, left, right)
+        numbers::wrapping_int32_arithmetic(self.machine(), operation, left, right)
     }
     /// The remainder of two binary64 words: where the integral remainder admits them (`number_machine::
     /// integral_remainder_operands`, the interpreter's bound and rule), its exact i64 form; else the shared leaf
     /// (`numbers::float_remainder`).
     fn float_remainder(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
         let (dividend, divisor, integral) =
-            quench_runtime::staged::number_machine::integral_remainder_operands(self, left, right);
+            quench_runtime::staged::number_machine::integral_remainder_operands(self.machine(), left, right);
         self.choose_arms(
             integral,
             |stage| {
@@ -240,48 +247,48 @@ impl NumericStage for Emit<'_, '_> {
                     left,
                 )
             },
-            |stage| numbers::float_remainder(stage, left, right),
+            |stage| numbers::float_remainder(stage.machine(), left, right),
             false,
         )
     }
     fn integral_remainder(&mut self, left: ir::Value, right: ir::Value) -> (ir::Value, ir::Value) {
         // The u-jit makes the float remainder for every operand (a leaf call it can hold), so its miss is never taken.
-        let value = numbers::float_remainder(self, left, right);
+        let value = numbers::float_remainder(self.machine(), left, right);
         (value, self.i32_constant(0))
     }
     fn int_remainder(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::RemainderSigned, left, right)
+        emit_stage_rules::binary(self.machine(), Binary::RemainderSigned, left, right)
     }
     fn float_unary(&mut self, operation: FloatUnary, value: ir::Value) -> ir::Value {
         match operation {
-            FloatUnary::Floor => emit_stage_rules::unary(self, Unary::Floor, value),
-            FloatUnary::Ceil => emit_stage_rules::unary(self, Unary::Ceiling, value),
-            FloatUnary::Trunc => emit_stage_rules::unary(self, Unary::Truncate, value),
-            FloatUnary::Abs => emit_stage_rules::unary(self, Unary::FloatAbsolute, value),
-            FloatUnary::Sqrt => emit_stage_rules::unary(self, Unary::SquareRoot, value),
+            FloatUnary::Floor => emit_stage_rules::unary(self.machine(), Unary::Floor, value),
+            FloatUnary::Ceil => emit_stage_rules::unary(self.machine(), Unary::Ceiling, value),
+            FloatUnary::Trunc => emit_stage_rules::unary(self.machine(), Unary::Truncate, value),
+            FloatUnary::Abs => emit_stage_rules::unary(self.machine(), Unary::FloatAbsolute, value),
+            FloatUnary::Sqrt => emit_stage_rules::unary(self.machine(), Unary::SquareRoot, value),
             FloatUnary::Fround => {
-                let single = emit_stage_rules::unary(self, Unary::Demote, value);
-                emit_stage_rules::unary(self, Unary::Promote, single)
+                let single = emit_stage_rules::unary(self.machine(), Unary::Demote, value);
+                emit_stage_rules::unary(self.machine(), Unary::Promote, single)
             }
             FloatUnary::Round => quench_runtime::staged::math::round(self, value),
             FloatUnary::Sign => quench_runtime::staged::math::sign(self, value),
         }
     }
     fn int_multiply(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::Mul, left, right)
+        emit_stage_rules::binary(self.machine(), Binary::Mul, left, right)
     }
     /// A 64-bit word's low 32 bits are the int32; the count is over those alone.
     fn int_leading_zeros(&mut self, a: ir::Value) -> ir::Value {
-        let a = if emit_stage_rules::lane(self, a) == Lane::I64 {
+        let a = if emit_stage_rules::lane(self.machine(), a) == Lane::I64 {
             self.narrow(a)
         } else {
             a
         };
-        emit_stage_rules::unary(self, Unary::LeadingZeros, a)
+        emit_stage_rules::unary(self.machine(), Unary::LeadingZeros, a)
     }
     fn float_extreme(&mut self, maximum: bool, left: ir::Value, right: ir::Value) -> ir::Value {
         emit_stage_rules::binary(
-            self,
+            self.machine(),
             if maximum {
                 Binary::FloatMax
             } else {
@@ -292,25 +299,25 @@ impl NumericStage for Emit<'_, '_> {
         )
     }
     fn i32_constant(&mut self, value: i32) -> ir::Value {
-        emit_stage_rules::constant(self, Lane::I32, i64::from(value))
+        emit_stage_rules::constant(self.machine(), Lane::I32, i64::from(value))
     }
     fn f64_constant(&mut self, value: f64) -> ir::Value {
-        emit_stage_rules::constant(self, Lane::F64, value.to_bits() as i64)
+        emit_stage_rules::constant(self.machine(), Lane::F64, value.to_bits() as i64)
     }
     /// An int32 word, whether a 32-bit value or a zero-extended 64-bit one.
     fn i32_to_f64(&mut self, a: ir::Value) -> ir::Value {
-        let a = if emit_stage_rules::lane(self, a) == Lane::I64 {
+        let a = if emit_stage_rules::lane(self.machine(), a) == Lane::I64 {
             self.narrow(a)
         } else {
             a
         };
-        emit_stage_rules::unary(self, Unary::FromSigned(Lane::F64), a)
+        emit_stage_rules::unary(self.machine(), Unary::FromSigned(Lane::F64), a)
     }
     fn narrow(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::unary(self, Unary::Narrow(Lane::I32), a)
+        emit_stage_rules::unary(self.machine(), Unary::Narrow(Lane::I32), a)
     }
     fn u32_to_f64(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::unary(self, Unary::FromUnsigned(Lane::F64), a)
+        emit_stage_rules::unary(self.machine(), Unary::FromUnsigned(Lane::F64), a)
     }
     fn to_int32(&mut self, number: ir::Value, miss: ir::Block) -> Option<ir::Value> {
         Some(emit_number_to_int32(self.builder, number, miss))
@@ -321,16 +328,16 @@ impl NumericStage for Emit<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        numbers::int32_bitwise(self, operation, left, right)
+        numbers::int32_bitwise(self.machine(), operation, left, right)
     }
     fn i32_is_zero(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::compare_imm(self, Relation::Equal, a, 0)
+        emit_stage_rules::compare_imm(self.machine(), Relation::Equal, a, 0)
     }
     fn i32_is_negative(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::compare_imm(self, Relation::SignedLess, a, 0)
+        emit_stage_rules::compare_imm(self.machine(), Relation::SignedLess, a, 0)
     }
     fn both(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::And, a, b)
+        emit_stage_rules::binary(self.machine(), Binary::And, a, b)
     }
     fn either(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
         self.or(a, b)
@@ -351,7 +358,7 @@ impl NumericStage for Emit<'_, '_> {
         } else {
             passed
         };
-        emit_stage_rules::branch_if(self, cond, (miss, &[]), (passed_or_miss, &[]));
+        emit_stage_rules::branch_if(self.machine(), cond, (miss, &[]), (passed_or_miss, &[]));
         self.builder.switch_to_block(passed);
         Some(())
     }

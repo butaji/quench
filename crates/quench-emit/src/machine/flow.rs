@@ -1,7 +1,8 @@
 //! The flow family of the machine: `MachineFlow` as Cranelift control transfers.
 
 use quench_runtime::staged::machine::Staged;
-use super::{Builds, machine_type};
+use super::machine_type;
+use crate::builder::Builder;
 use cranelift_codegen::ir::{self, InstBuilder};
 use quench_runtime::staged::machine::MachineTail;
 use quench_runtime::staged::machine::{Lane, MachineFlow, MachineVariables};
@@ -46,7 +47,7 @@ fn block_args(values: &[ir::Value]) -> Vec<ir::BlockArg> {
     values.iter().copied().map(ir::BlockArg::Value).collect()
 }
 
-crate::compiled::emit_machine::for_each_builder!(MachineFlow {
+impl<'b> MachineFlow for Builder<'b> {
     type Block = ir::Block;
     type Table = ir::JumpTable;
 
@@ -112,9 +113,9 @@ crate::compiled::emit_machine::for_each_builder!(MachineFlow {
         }
         builder.ins().brif(flag, then.0, &taken, otherwise.0, &other);
     }
-});
+}
 
-crate::compiled::emit_machine::for_each_builder!(MachineVariables {
+impl<'b> MachineVariables for Builder<'b> {
     type Variable = cranelift_frontend::Variable;
 
     fn declare_variable(&mut self, _staged: Staged, lane: Lane) -> cranelift_frontend::Variable {
@@ -138,9 +139,9 @@ crate::compiled::emit_machine::for_each_builder!(MachineVariables {
             _ => None,
         }
     }
-});
+}
 
-crate::compiled::emit_machine::for_each_builder!(MachineTail {
+impl<'b> MachineTail for Builder<'b> {
     fn tail_call(&mut self, _staged: Staged, target: ir::FuncRef, arguments: &[ir::Value]) {
         self.function_builder().ins().return_call(target, arguments);
     }
@@ -148,4 +149,4 @@ crate::compiled::emit_machine::for_each_builder!(MachineTail {
     fn tail_call_indirect(&mut self, _staged: Staged, signature: ir::SigRef, target: quench_runtime::staged::machine::CallTarget<ir::Value>, arguments: &[ir::Value]) {
         self.function_builder().ins().return_call_indirect(signature, target.word(), arguments);
     }
-});
+}

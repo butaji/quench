@@ -8,7 +8,7 @@ use super::*;
 use quench_runtime::tier_surface::PlainPropertyStorage;
 
 /// The stage whose residual `staged` operations that address no arena emit into `builder`.
-pub fn emit<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
+pub fn emit<'a, 'b>(builder: &'a mut Builder<'b>) -> Emit<'a, 'b> {
     Emit {
         builder,
         property_values: None,
@@ -22,11 +22,11 @@ pub use quench_runtime::vm::engine_types::NativeFieldLoad;
 /// Whether the 32-bit header word `shape` is one of `shapes` (sorted, non-empty), a staged rule
 /// over the stage's machine (`emitted_words::shape_in_set`).
 pub fn shape_in_set(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     shape: ir::Value,
     shapes: &[u32],
 ) -> ir::Value {
-    quench_runtime::staged::emitted_words::shape_in_set(&mut emit(builder), shape, shapes)
+    quench_runtime::staged::emitted_words::shape_in_set(builder, shape, shapes)
 }
 
 pub use quench_runtime::vm::engine_types::InheritedConstant;

@@ -122,12 +122,12 @@ impl Emitter<'_, '_> {
         let mut values = vec![status];
         if let Some(ty) = self.plan.result {
             values.push(emitted_words::constant(
-                self,
+                self.machine(),
                 Kind::of(ty).expect("planned").lane(),
                 0,
             ));
         }
-        emitted_words::leave(self, &values);
+        emitted_words::leave(self.machine(), &values);
     }
 
     /// The catch of a raised `status` by `catch`: where the handler catches the error the call left
@@ -144,18 +144,18 @@ impl Emitter<'_, '_> {
                 size_of::<u64>().trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = emitted_words::slot_address(self, slot, 0);
+        let out = emitted_words::slot_address(self.machine(), slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionCatch;
-        let caught = emitted_words::call_leaf(self, target, &[context, status, out]);
+        let caught = emitted_words::call_leaf(self.machine(), target, &[context, status, out]);
         let uncaught = self.body.core.builder.create_block();
         let handled = self.body.core.builder.create_block();
-        emitted_words::branch_if(self, caught, (uncaught, &[]), (handled, &[]));
+        emitted_words::branch_if(self.machine(), caught, (uncaught, &[]), (handled, &[]));
         self.body.core.builder.switch_to_block(uncaught);
         self.body.core.builder.seal_block(uncaught);
         self.leave_raised(caught);
         self.body.core.builder.switch_to_block(handled);
         self.body.core.builder.seal_block(handled);
-        let bits = emitted_words::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = emitted_words::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(catch.local, Kind::Reference, bits);
         self.jump(catch.target, false);
     }

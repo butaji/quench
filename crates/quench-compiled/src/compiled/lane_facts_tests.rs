@@ -1,6 +1,6 @@
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::tier_policy::PRIOR_BYTECODES;
 use crate::compiled::*;
@@ -142,7 +142,7 @@ use quench_runtime::vm::engine_types::ReferenceCallTargetCounts;
 use quench_runtime::vm::engine_types::StaticJsOperation;
 use quench_runtime::vm::engine_types::WasmEntry;
 use quench_runtime::vm::engine_types::WasmJitDiagnostics;
-use crate::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::specializer::Specializer as _;
 use quench_runtime::vm::tier_policy;
 use quench_runtime::wasm::trap::COMPILED_TRAPS as TRAPS;

@@ -14,10 +14,10 @@ use quench_runtime::staged::{NumericStage as _, Stage as _};
 use quench_runtime::staged::machine::MachineScalar as _;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::object_slots::*;
-use crate::compiled::regions;
+use quench_emit::regions;
 use quench_runtime::staged::flow::FlowStage;
 use quench_runtime::staged::machine::{
     Binary, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Unary,
@@ -141,7 +141,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use crate::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
@@ -333,7 +333,7 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
 impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
 /// `value` as the 64-bit word the result pointer receives: an integer zero-extended, a binary64's bits.
-fn result_bits(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value {
+fn result_bits(builder: &mut Builder<'_>, value: ir::Value) -> ir::Value {
     match builder.func.dfg.value_type(value) {
         types::I64 => value,
         types::F64 => builder
@@ -344,7 +344,7 @@ fn result_bits(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value
 }
 
 fn return_defined(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     defined: Option<(ir::Value, Domain)>,
     result: ir::Value,
     miss: ir::Block,
@@ -388,7 +388,7 @@ fn compiled_row(
     let mut native =
         ir::Function::with_name_signature(UserFuncName::user(0, 0), row_signature(isa));
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let mut builder = Builder::new(&mut native, &mut context);
     let entry = builder.create_block();
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);
@@ -420,9 +420,9 @@ fn compiled_row(
 
 /// The machine code of the finished row function `native`.
 fn compile_row(isa: &dyn cranelift_codegen::isa::TargetIsa, native: ir::Function) -> CodeMemory {
-    crate::jit_backend::compile_function(native, isa, None, |compiled, _| {
+    quench_emit::jit_backend::compile_function(native, isa, None, |compiled, _| {
         CodeMemory::new(compiled.code_buffer())
-            .ok_or(crate::jit_backend::NativeCompileRejection::Publish)
+            .ok_or(quench_emit::jit_backend::NativeCompileRejection::Publish)
     })
     .unwrap()
 }
@@ -525,7 +525,7 @@ fn stale_allowances(split_rows: &[bool]) -> Vec<String> {
 /// rows in `WIDEN_ALLOWANCE`, each of which must still show it. Disagreements are all collected.
 #[test]
 fn emitted_number_rows_agree_with_concrete() {
-    let isa = crate::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     let cases = shared::cases();
     let (mut rows, mut states, mut compiled, mut leaves, mut allowed) = (0, 0, 0, 0, 0);
     let mut mismatches = Vec::new();

@@ -338,7 +338,7 @@ impl Emitter<'_, '_> {
         let imm = self.constant(Width::I64, i64::from(instruction.imm()));
         let target = crate::compiled::slow_paths::EngineSlowPath::GcAllocate;
         let (status, out) = rules::operand_callout(
-            self,
+            self.machine(),
             target,
             &[context, packed, imm],
             slot,
@@ -347,7 +347,7 @@ impl Emitter<'_, '_> {
         );
         self.propagate(status);
         if let Some(kind) = allocating_result(instruction) {
-            let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
+            let bits = rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
             let value = match kind {
                 Kind::I32 => self.convert(Conversion::WrapI64, bits),
                 Kind::I64 | Kind::Reference => bits,

@@ -5,7 +5,8 @@
 //! again for nothing.
 
 use cranelift_codegen::ir;
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use crate::builder::Builder;
+use cranelift_frontend::FunctionBuilderContext;
 
 thread_local! {
     /// The SSA builder context this thread's last finished lowering left empty.
@@ -25,7 +26,7 @@ pub fn keep_context(context: FunctionBuilderContext) {
 
 /// Enters `builder`'s function at a new first block holding its signature's parameters, which it
 /// returns.
-pub fn enter(builder: &mut FunctionBuilder<'_>) -> (ir::Block, Vec<ir::Value>) {
+pub fn enter(builder: &mut Builder<'_>) -> (ir::Block, Vec<ir::Value>) {
     let entry = builder.create_block();
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);
@@ -37,10 +38,10 @@ pub fn enter(builder: &mut FunctionBuilder<'_>) -> (ir::Block, Vec<ir::Value>) {
 pub fn build<R>(
     function: &mut ir::Function,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
-    body: impl FnOnce(&mut FunctionBuilder<'_>, &[ir::Value]) -> R,
+    body: impl FnOnce(&mut Builder<'_>, &[ir::Value]) -> R,
 ) -> R {
     let mut context = take_context();
-    let mut builder = FunctionBuilder::new(function, &mut context);
+    let mut builder = Builder::new(function, &mut context);
     let (_, parameters) = enter(&mut builder);
     let result = body(&mut builder, &parameters);
     builder.seal_all_blocks();

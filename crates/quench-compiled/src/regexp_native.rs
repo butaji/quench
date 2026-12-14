@@ -4,14 +4,14 @@
 use crate::compiled_ext_traits::*;
 use crate::compiled::CodeMemory;
 use crate::compiled::admission::CompiledUnit;
-use crate::compiled::emit_machine::raw;
+
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use cranelift_codegen::isa::TargetIsa;
 use quench_regexp::backtrack::native::{
     NativeBuild, NativeCode, NativeCompiler, NativeFn, NativePlan,
 };
 use quench_runtime::staged::regexp::{PARAMETERS, emit_search};
-use crate::jit_backend::{builder::build, target_isa};
+use quench_emit::jit_backend::{builder::build, target_isa};
 use quench_runtime::vm::native_code::OffThread;
 use std::task::Poll;
 
@@ -125,7 +125,7 @@ fn compile(plan: &NativePlan, unit: CompiledUnit) -> Option<Vec<u8>> {
             .unwrap_or_else(|_| unreachable!("`PARAMETERS` parameters"));
         emit_search(
             plan,
-            raw(builder),
+            builder,
             MemFlagsData::trusted(),
             entry,
             parameters,
@@ -146,7 +146,7 @@ fn publish(code: &[u8]) -> Option<NativeCode> {
 }
 
 fn signature(isa: &dyn TargetIsa) -> ir::Signature {
-    crate::compiled::call_signature::word_signature(
+    quench_emit::call_signature::word_signature(
         isa.default_call_conv(),
         PARAMETERS,
         1,

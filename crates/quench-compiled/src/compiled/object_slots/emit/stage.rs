@@ -37,40 +37,40 @@ impl Stage for Emit<'_, '_> {
     }
 
     fn constant(&mut self, bits: u64) -> ir::Value {
-        emit_stage_rules::constant(self, Lane::I64, bits as i64)
+        emit_stage_rules::constant(self.machine(), Lane::I64, bits as i64)
     }
     /// A read-only word is a plain `load` and a `uextend`: the egraph merges and hoists only
     /// plain loads, and the extend folds into the target's zero-extending load.
     fn load_u32(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load_u32(self, at.mutability, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load_u32(self.machine(), at.mutability, flags, base, offset)
     }
     fn load_u64(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load(self, Lane::I64, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load(self.machine(), Lane::I64, flags, base, offset)
     }
     fn load_u8(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load_extended(self, Lane::I8, Extend::Zero, Lane::I64, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load_extended(self.machine(), Lane::I8, Extend::Zero, Lane::I64, flags, base, offset)
     }
     fn load_u16(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load_extended(self, Lane::I16, Extend::Zero, Lane::I64, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load_extended(self.machine(), Lane::I16, Extend::Zero, Lane::I64, flags, base, offset)
     }
     fn load_table(&mut self, at: Access, address: ir::Value) -> ir::Value {
         self.load_u64(at, address, 0)
     }
     fn add(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::Add, a, b)
+        emit_stage_rules::binary(self.machine(), Binary::Add, a, b)
     }
     fn or(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::Or, a, b)
+        emit_stage_rules::binary(self.machine(), Binary::Or, a, b)
     }
     fn and(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::And, a, b)
+        emit_stage_rules::binary(self.machine(), Binary::And, a, b)
     }
     fn shr(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::ShiftRightUnsigned, a, b)
+        emit_stage_rules::binary(self.machine(), Binary::ShiftRightUnsigned, a, b)
     }
     /// The immediate forms (`iadd_imm_s`, `imul_imm_s`, ...): a constant an operand of the
     /// instruction, not a register holding it. An element's address is then an index scaled in
@@ -78,10 +78,10 @@ impl Stage for Emit<'_, '_> {
     /// instructions the C a programmer writes for the same access never executes.
     fn add_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
-            EmitImm::Const(bits) => emit_stage_rules::binary_imm(self, Binary::Add, a, bits as i64),
+            EmitImm::Const(bits) => emit_stage_rules::binary_imm(self.machine(), Binary::Add, a, bits as i64),
             imm => {
                 let v = self.word(imm);
-                emit_stage_rules::binary(self, Binary::Add, a, v)
+                emit_stage_rules::binary(self.machine(), Binary::Add, a, v)
             }
         }
     }
@@ -93,46 +93,46 @@ impl Stage for Emit<'_, '_> {
     /// where `mul` by a register holding 8 costs two.
     fn mul_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
-            EmitImm::Const(bits) => emit_stage_rules::mul_imm(self, a, bits),
+            EmitImm::Const(bits) => emit_stage_rules::mul_imm(self.machine(), a, bits),
             imm => {
                 let v = self.word(imm);
-                emit_stage_rules::binary(self, Binary::Mul, a, v)
+                emit_stage_rules::binary(self.machine(), Binary::Mul, a, v)
             }
         }
     }
     fn and_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
-            EmitImm::Const(bits) => emit_stage_rules::binary_imm(self, Binary::And, a, bits as i64),
+            EmitImm::Const(bits) => emit_stage_rules::binary_imm(self.machine(), Binary::And, a, bits as i64),
             imm => {
                 let v = self.word(imm);
-                emit_stage_rules::binary(self, Binary::And, a, v)
+                emit_stage_rules::binary(self.machine(), Binary::And, a, v)
             }
         }
     }
     fn or_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
-            EmitImm::Const(bits) => emit_stage_rules::binary_imm(self, Binary::Or, a, bits as i64),
+            EmitImm::Const(bits) => emit_stage_rules::binary_imm(self.machine(), Binary::Or, a, bits as i64),
             imm => {
                 let v = self.word(imm);
-                emit_stage_rules::binary(self, Binary::Or, a, v)
+                emit_stage_rules::binary(self.machine(), Binary::Or, a, v)
             }
         }
     }
     fn shr_imm(&mut self, a: ir::Value, shift: impl Into<EmitImm>) -> ir::Value {
         match shift.into() {
             EmitImm::Const(bits) => {
-                emit_stage_rules::binary_imm(self, Binary::ShiftRightUnsigned, a, bits as i64)
+                emit_stage_rules::binary_imm(self.machine(), Binary::ShiftRightUnsigned, a, bits as i64)
             }
             shift => {
                 let v = self.word(shift);
-                emit_stage_rules::binary(self, Binary::ShiftRightUnsigned, a, v)
+                emit_stage_rules::binary(self.machine(), Binary::ShiftRightUnsigned, a, v)
             }
         }
     }
     fn sar32_imm(&mut self, a: ir::Value, shift: u32) -> ir::Value {
         let low = self.narrow(a);
         let shifted =
-            emit_stage_rules::binary_imm(self, Binary::ShiftRightSigned, low, i64::from(shift));
+            emit_stage_rules::binary_imm(self.machine(), Binary::ShiftRightSigned, low, i64::from(shift));
         self.widen(shifted)
     }
     /// Compared at `a`'s width: a record's 32-bit shape word against a shape id is a 32-bit test.
@@ -143,36 +143,36 @@ impl Stage for Emit<'_, '_> {
         self.compare_imm(Relation::NotEqual, a, imm.into())
     }
     fn sub(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::Sub, a, b)
+        emit_stage_rules::binary(self.machine(), Binary::Sub, a, b)
     }
     /// A choice between a double and a word of an integer lane reads the word as its bits, as the
     /// interpreter's untyped words are (`int_case`: an int's double or the double a tagged word is).
     fn select(&mut self, cond: ir::Value, then: ir::Value, otherwise: ir::Value) -> ir::Value {
         let (then, otherwise) = match (
-            emit_stage_rules::lane(self, then),
-            emit_stage_rules::lane(self, otherwise),
+            emit_stage_rules::lane(self.machine(), then),
+            emit_stage_rules::lane(self.machine(), otherwise),
         ) {
             (Lane::F64, Lane::I64) => (then, self.f64_from_bits(otherwise)),
             (Lane::I64, Lane::F64) => (self.f64_from_bits(then), otherwise),
             _ => (then, otherwise),
         };
-        emit_stage_rules::select(self, cond, then, otherwise)
+        emit_stage_rules::select(self.machine(), cond, then, otherwise)
     }
     fn store_u32(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::I32, flags, (value, false), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::I32, flags, (value, false), base, offset);
     }
     fn store_u64(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::I64, flags, (value, false), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::I64, flags, (value, false), base, offset);
     }
     fn store_private_u32(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::I32, flags, (value, true), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::I32, flags, (value, true), base, offset);
     }
     fn store_private_u64(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::I64, flags, (value, true), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::I64, flags, (value, true), base, offset);
     }
     /// Whether the store needs no barrier log: the shared tag and mark test. A value the frame
     /// proved immediate never asks (`staged::store`); a stage with no payload answers no, and
@@ -212,7 +212,7 @@ impl Stage for Emit<'_, '_> {
     /// with no payload is open: no heap keeps counts.
     fn immediate_store_open(&mut self) -> ir::Value {
         let Some(payload) = self.gate else {
-            return emit_stage_rules::constant(self, Lane::I8, 1);
+            return emit_stage_rules::constant(self.machine(), Lane::I8, 1);
         };
         self.counts_clear(payload)
     }
@@ -237,78 +237,78 @@ impl Stage for Emit<'_, '_> {
         init: [ir::Value; N],
         mut body: impl FnMut(&mut Self, [ir::Value; N]) -> (ir::Value, [ir::Value; N]),
     ) -> [ir::Value; N] {
-        let kinds = init.map(|word| self.builder.func.dfg.value_type(word));
+        let kinds = init.map(|word| self.builder.func().dfg.value_type(word));
         let (header, exit) = (self.builder.create_block(), self.builder.create_block());
         let carried: [ir::Value; N] =
             std::array::from_fn(|index| self.builder.append_block_param(header, kinds[index]));
         let finals: [ir::Value; N] =
             std::array::from_fn(|index| self.builder.append_block_param(exit, kinds[index]));
-        emit_stage_rules::goto(self, header, &init[..]);
+        emit_stage_rules::goto(self.machine(), header, &init[..]);
         self.builder.switch_to_block(header);
         let (go_on, next) = body(self, carried);
-        emit_stage_rules::branch_if(self, go_on, (header, &next[..]), (exit, &next[..]));
+        emit_stage_rules::branch_if(self.machine(), go_on, (header, &next[..]), (exit, &next[..]));
         self.builder.seal_block(header);
         self.builder.switch_to_block(exit);
         self.builder.seal_block(exit);
         finals
     }
     fn uextend32(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::uextend32(self, a)
+        emit_stage_rules::uextend32(self.machine(), a)
     }
     fn ugt_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         self.compare_imm(Relation::UnsignedGreater, a, imm.into())
     }
     fn load_i8(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load_extended(self, Lane::I8, Extend::Sign, Lane::I32, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load_extended(self.machine(), Lane::I8, Extend::Sign, Lane::I32, flags, base, offset)
     }
     fn load_i16(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load_extended(self, Lane::I16, Extend::Sign, Lane::I32, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load_extended(self.machine(), Lane::I16, Extend::Sign, Lane::I32, flags, base, offset)
     }
     fn load_i32(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load(self, Lane::I32, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load(self.machine(), Lane::I32, flags, base, offset)
     }
     fn load_f32(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load(self, Lane::F32, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load(self.machine(), Lane::F32, flags, base, offset)
     }
     fn load_f64(&mut self, at: Access, base: ir::Value, offset: i32) -> ir::Value {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::load(self, Lane::F64, flags, base, offset)
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::load(self.machine(), Lane::F64, flags, base, offset)
     }
     fn f64_from_bits(&mut self, bits: ir::Value) -> ir::Value {
-        emit_stage_rules::f64_from_bits(self, bits)
+        emit_stage_rules::f64_from_bits(self.machine(), bits)
     }
     fn box_number(&mut self, number: quench_runtime::staged::Float64<ir::Value>) -> ir::Value {
         super::super::super::emit_js_box_number(self.builder, number)
     }
     fn store_u8(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::I8, flags, (value, false), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::I8, flags, (value, false), base, offset);
     }
     fn store_u16(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::I16, flags, (value, false), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::I16, flags, (value, false), base, offset);
     }
     fn store_f32(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::F32, flags, (value, false), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::F32, flags, (value, false), base, offset);
     }
     fn store_f64(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
-        let flags = regions::flags_at(self.builder.func, at, offset);
-        emit_stage_rules::store(self, Lane::F64, flags, (value, false), base, offset);
+        let flags = self.builder.region_flags(at, offset);
+        emit_stage_rules::store(self.machine(), Lane::F64, flags, (value, false), base, offset);
     }
     fn f32_to_f64(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::unary(self, Unary::Promote, a)
+        emit_stage_rules::unary(self.machine(), Unary::Promote, a)
     }
     fn f64_to_f32(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::unary(self, Unary::Demote, a)
+        emit_stage_rules::unary(self.machine(), Unary::Demote, a)
     }
     /// NaN is zero, the rest clamps and rounds half to even (`nearest`) before the saturating conversion.
     fn clamp_u8(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::clamp_u8(self, a)
+        emit_stage_rules::clamp_u8(self.machine(), a)
     }
     fn not(&mut self, cond: ir::Value) -> ir::Value {
         self.i32_is_zero(cond)
@@ -317,15 +317,15 @@ impl Stage for Emit<'_, '_> {
         self.or(a, b)
     }
     fn all(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self, Binary::And, a, b)
+        emit_stage_rules::binary(self.machine(), Binary::And, a, b)
     }
     fn pick(&mut self, cond: ir::Value, then: ir::Value, otherwise: ir::Value) -> ir::Value {
-        emit_stage_rules::select(self, cond, then, otherwise)
+        emit_stage_rules::select(self.machine(), cond, then, otherwise)
     }
     /// An ahead image's guessed shapes (`ic::SYMBOLIC_SHAPE`) are each compared with their
     /// symbol; the others form the set (`shape_in_set`).
     fn shape_in(&mut self, shape: ir::Value, shapes: &[u32]) -> ir::Value {
-        let word = emit_stage_rules::narrow_word(self, shape);
+        let word = emit_stage_rules::narrow_word(self.machine(), shape);
         let tag = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
         let (guessed, known): (Vec<u32>, Vec<u32>) =
             shapes.iter().partition(|shape| *shape & tag != 0);
@@ -334,7 +334,7 @@ impl Stage for Emit<'_, '_> {
         for shape in guessed {
             let symbol = self.word(EmitImm::Shape(shape & !tag));
             let symbol = self.narrow(symbol);
-            let same = emit_stage_rules::compare(self, Relation::Equal, word, symbol);
+            let same = emit_stage_rules::compare(self.machine(), Relation::Equal, word, symbol);
             member = Some(match member {
                 Some(member) => self.or(member, same),
                 None => same,
@@ -343,8 +343,8 @@ impl Stage for Emit<'_, '_> {
         member.expect("a shape set is non-empty")
     }
     fn number_truthy(&mut self, bits: ir::Value) -> ir::Value {
-        let number = emit_stage_rules::f64_from_bits(self, bits);
-        numbers::number_truthy(self, number)
+        let number = emit_stage_rules::f64_from_bits(self.machine(), bits);
+        numbers::number_truthy(self.machine(), number)
     }
     fn choose(
         &mut self,
@@ -373,7 +373,7 @@ impl Stage for Emit<'_, '_> {
     }
     fn guard_status(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {
         let passed = self.builder.create_block();
-        emit_stage_rules::branch_if(self, cond, (passed, &[]), (miss, &[]));
+        emit_stage_rules::branch_if(self.machine(), cond, (passed, &[]), (miss, &[]));
         self.builder.switch_to_block(passed);
         self.builder.seal_block(passed);
         Some(())
@@ -388,7 +388,7 @@ impl Stage for Emit<'_, '_> {
         Some(())
     }
     fn known(&self, cond: ir::Value) -> Option<bool> {
-        fold::constant(&self.builder.func.dfg, cond).map(|bits| bits != 0)
+        fold::constant(&self.builder.func().dfg, cond).map(|bits| bits != 0)
     }
     fn table(&mut self, table: Table) -> ir::Value {
         match table {

@@ -18,7 +18,7 @@ impl Emitter<'_, '_> {
     /// The word `offset` words from `address`.
     pub(super) fn load_word_at(&mut self, address: ir::Value, offset: usize) -> ir::Value {
         wasm_table_rules::load_word(
-            self,
+            self.machine(),
             Width::I64,
             MemFlagsData::trusted(),
             address,
@@ -43,7 +43,7 @@ impl Emitter<'_, '_> {
                 Kind::I64 | Kind::Reference => value,
             };
             wasm_table_rules::spill_word(
-                self,
+                self.machine(),
                 MemFlagsData::trusted(),
                 slot,
                 (offset * WORD) as i32,
@@ -51,8 +51,8 @@ impl Emitter<'_, '_> {
             );
         }
         let result = (signature.params.len() * WORD) as i32;
-        let args = wasm_table_rules::slot_address(self, slot, 0);
-        let out = wasm_table_rules::slot_address(self, slot, result);
+        let args = wasm_table_rules::slot_address(self.machine(), slot, 0);
+        let out = wasm_table_rules::slot_address(self.machine(), slot, result);
         (args, out)
     }
 
@@ -79,7 +79,7 @@ impl Emitter<'_, '_> {
         };
         let context = self.body.core.context;
         let target = wasm_table_rules::entry_target(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineEntry::WasmTableCallOut,
             invariant(),
             context,
@@ -90,7 +90,7 @@ impl Emitter<'_, '_> {
         let site = self.constant(Width::I64, site as i64);
         let roots = self.root();
         let status = wasm_table_rules::call_words(
-            self,
+            self.machine(),
             target,
             &[context, table, row, signature_index, site, args, out],
         );
