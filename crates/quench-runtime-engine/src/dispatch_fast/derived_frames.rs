@@ -36,6 +36,14 @@ fn super_construct(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstructi
     let Some(construction) = vm.inline_super_construct_target(code, frame, parent) else {
         return exit(ip);
     };
+    // The parent's activation is a `new` (`Completion::Constructs`), which answers `new.target` as its
+    // own callee; `super` passes the derived one on, so a parent reading `new.target` takes the general path.
+    let (target_program, target_id, _) = construction.target;
+    if target_program != unsafe { (*cx).program }
+        || code.function(target_id as usize).construct_reads_bindings_beside_this(code)
+    {
+        return exit(ip);
+    }
     let listed;
     let arguments: *const [Value] = if ImmediateLayout::construct_array_arguments(i.imm()) {
         let Some(values) = vm.dense_super_arguments(r.get(i.c)) else {

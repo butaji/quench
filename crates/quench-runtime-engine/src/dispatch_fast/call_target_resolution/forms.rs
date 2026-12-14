@@ -68,7 +68,7 @@ fn construct_forms(
 ) -> u8 {
     let environment = facts.environment;
     let constructs = shape.constructs
-        && !(environment && body.construct_reads_bindings_beside_this(code))
+        && !(environment && body.construct_reads_bindings_beside_new_target(code))
         && !facts.settles
         && !(site.cross && (body.rest || plan.keeps_arguments));
     (u8::from(constructs) * TARGET_CONSTRUCTS)
