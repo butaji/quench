@@ -72,6 +72,8 @@ mod inlining;
 pub use inlining::*;
 mod lane_frames;
 pub use lane_frames::*;
+mod completion;
+pub use completion::*;
 mod lane_instructions;
 pub use lane_instructions::*;
 mod lane_rows;

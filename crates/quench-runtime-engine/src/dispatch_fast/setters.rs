@@ -38,6 +38,8 @@ pub(crate) fn completed_value(
                 unsafe { (*frame.call()).a },
             )
         }
+        // The instance initializer's result is discarded: the caller binds `this` and goes on.
+        Completion::InitializesThis => Value::UNDEFINED,
         _ => value,
     }
 }

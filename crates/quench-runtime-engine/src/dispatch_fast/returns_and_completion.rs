@@ -35,6 +35,17 @@ pub(super) const fn returning_completion(
     }
 }
 
+/// Whether `top` is a derived class constructor's activation of a construction (`new`, or a `super(...)`
+/// the lane runs). Its return applies the derived rules (`Vm::derived_construct_value`) only in the frame
+/// its pending call names (`CallCompletion::DerivedConstructor`), so the lane leaves the return to the
+/// general path.
+#[inline(always)]
+pub(super) fn is_derived_construct(cx: *mut LaneContext, top: &ActivationView) -> bool {
+    let constructs = top.completion().is_some_and(|completion| completion.constructs());
+    // SAFETY: the context's program is the running one, which outlives the lane run.
+    constructs && unsafe { &*(*cx).code }.function(top.function() as usize).derived_constructor
+}
+
 /// `call_return::step_activation_return_of` of the innermost activation, a script one whose call keeps its
 /// result: of the caller's program (`Plain`), or, where `CROSSES`, of another (`Cross`), or, where `CONSTRUCTS`, a
 /// `new` (`Constructs`), or, where `SETTLES`, a settling async call (`SettlesPromise`). `INTO_BODY` admits a
@@ -58,7 +69,10 @@ pub(super) fn return_from_in_lane<
     value = constructed_return::<CONSTRUCTS>(cx, vm, value);
     // The innermost read where it is: a header with its side record or a record (no spill: one-frame-one-call.md F4).
     let top = vm.lane_stack.top_frame()?;
-    if top.completion() != Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES)) {
+    let completion = top.completion();
+    let admitted = completion == Some(returning_completion(CROSSES, CONSTRUCTS, SETTLES))
+        || (CONSTRUCTS && completion == Some(Completion::SuperConstructs));
+    if !admitted || (CONSTRUCTS && is_derived_construct(cx, &top)) {
         return None;
     }
     // SAFETY: the call record belongs to the caller's live view.
@@ -294,6 +308,9 @@ fn innermost_then(
 ) -> Result<Value, Resumed> {
     if completion == Some(Completion::ToWasm) {
         return Err(lane_complete_to_wasm(cx, ip, value));
+    }
+    if is_derived_construct(cx, top) {
+        return Err(Resumed::Exit(frame_return(vm, ip, value)));
     }
     if proxy_traps::trap_result_needs_general_path(vm, top.payload(), value) {
         return Err(Resumed::Exit(frame_return(vm, ip, value)));
