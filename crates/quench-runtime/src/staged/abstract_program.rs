@@ -5,6 +5,7 @@
 //! names. Closed projection separates calls by a proven static argument. The
 //! context-insensitive view joins the same transfers into one summary per source.
 
+mod module_cells;
 mod scalarize;
 
 use super::DecodeContext;
@@ -12,11 +13,14 @@ use super::abstract_bindings::Stored;
 use super::abstract_calls::{Passed, entered};
 use super::abstract_flow::{Body, Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
-use super::abstract_modules::ModuleSeed;
+use super::abstract_modules::{ExportedCell, ModuleSeed};
 use super::abstract_stage::Abstract;
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
 use std::collections::HashMap;
+
+pub use module_cells::project_exporting;
+use module_cells::{exported_cells, release_exports};
 
 use crate::typed_ir::Type;
 
@@ -369,14 +373,8 @@ pub fn solve(
     context: DecodeContext<'_>,
     entry: (u32, AbstractFrame),
 ) -> Vec<Option<Solved>> {
-    propagate(
-        stage,
-        program,
-        context,
-        entry,
-        Calls::new(program.functions.len(), false),
-        &[],
-    )
+    let calls = Calls::new(program.functions.len(), false);
+    propagate(stage, program, context, entry, calls, &[], &[]).0
 }
 
 /// One summary per residual body. A Direct effect names its summary, and
@@ -400,14 +398,7 @@ pub fn project_seeded(
     entry: (u32, AbstractFrame),
     seeds: &[ModuleSeed],
 ) -> Vec<Option<Solved>> {
-    let calls = Calls::new(program.functions.len(), true);
-    let mut solved = propagate(stage, program, context, entry, calls, seeds);
-    scalarize::time_values(stage, program, &mut solved);
-    stage.scalar_calls = stage.bare.is_some() && !stage.escaped() && scalar_calls(&solved);
-    if stage.scalar_calls {
-        scalarize::return_windows(&mut solved);
-    }
-    solved
+    project_exporting(stage, program, context, entry, seeds, &[]).0
 }
 
 /// A direct call only transfers the primary result to its destination.
@@ -436,8 +427,10 @@ fn propagate(
     (entry, mut frame): (u32, AbstractFrame),
     mut calls: Calls,
     seeds: &[ModuleSeed],
-) -> Vec<Option<Solved>> {
+    exports: &[u16],
+) -> (Vec<Option<Solved>>, Vec<ExportedCell>) {
     let functions = program.functions.len();
+    let module = entry;
     stage.bind_program(program);
     stage.enter_once(entry);
     seed_entry(stage, &mut frame, entry, seeds);
@@ -466,11 +459,13 @@ fn propagate(
         calls.throws(stage, index, function.exits.abrupt);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
+        release_exports(stage, module, exports);
         enter_released(stage, program, &mut calls);
         stage.schedule(&mut calls.dirty, &solved);
     }
     stage.readers = Readers::default();
-    solved
+    let cells = exported_cells(stage, module, exports, calls.exit_stores(module));
+    (solved, cells)
 }
 
 /// Binds each seed of the entry body's module environment, and marks the slots it initialized in `frame`.

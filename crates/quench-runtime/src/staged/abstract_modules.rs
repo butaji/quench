@@ -9,10 +9,12 @@
 //! deferred or typed import, and a name no file provides are `LinkGap`s, never a guessed cell.
 
 use super::abstract_frame::Slot;
+use super::abstract_stage::AbstractValue;
 use crate::bytecode::{
     ModuleImportBinding, ModuleImportName, ModuleLinkPlan, ModuleReexport, ModuleRequestPhase,
     ResidualProgram,
 };
+use crate::typed_ir::Type;
 
 /// One file's linking inputs. `requests[i]` is the index of the file that request `i` names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -98,19 +100,70 @@ pub struct ModuleSeed {
     pub stored: bool,
 }
 
-/// The seeds of the import slots of `file`. An import reads its exporter's cell, but the exporter's
-/// exported closures run later from this file, with any arguments, and write any value that no solve of
-/// either file sees. So each import is seeded ANY, and initialized because its exporter's body ran first
-/// (the order `closed_world::initialization_order` gives, which the caller must hold).
-pub fn seeds_of(file: &LinkedFile) -> Vec<ModuleSeed> {
-    file.imports
+/// One module cell of a solved file that another file imports: its final value (every store to it, the stores of the
+/// closures released at the body's end included), and whether every normal exit of the body stores it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExportedCell {
+    pub slot: u16,
+    pub value: Slot,
+    pub stored: bool,
+}
+
+/// The exported cells of one solved file. A file that exports no cell has none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExportedCells {
+    pub cells: Vec<ExportedCell>,
+}
+
+impl ExportedCells {
+    fn cell(&self, slot: u16) -> Option<ExportedCell> {
+        self.cells.iter().find(|cell| cell.slot == slot).copied()
+    }
+}
+
+/// The seeds of the import slots of `importer`, the file at index `file`. Each import reads its exporter's cell as
+/// the exporter's solve left it. `exporters[i]` holds file `i`'s cells, so an exporter not yet solved, or the file
+/// itself, seeds its import ANY and uninitialized. The caller holds the initialization order.
+pub fn seeds_from(
+    importer: &LinkedFile,
+    file: u32,
+    links: &ModuleLinks,
+    exporters: &[ExportedCells],
+) -> Vec<ModuleSeed> {
+    importer
+        .imports
         .iter()
-        .map(|import| ModuleSeed {
-            slot: import.slot,
-            value: Slot::ANY,
-            stored: true,
+        .map(|import| {
+            let (exporter, slot) = links.cell(file, import.slot);
+            let cell = exporters
+                .get(exporter as usize)
+                .and_then(|cells| cells.cell(slot));
+            match cell {
+                Some(cell) => ModuleSeed {
+                    slot: import.slot,
+                    value: transfer(cell.value),
+                    stored: cell.stored,
+                },
+                None => ModuleSeed {
+                    slot: import.slot,
+                    value: Slot::ANY,
+                    stored: false,
+                },
+            }
         })
         .collect()
+}
+
+/// The value of another solve's store, as this solve holds it: its type. The word and the records it names index
+/// the other solve's own sites and string pool, so only the type carries over.
+fn transfer(value: Slot) -> Slot {
+    if value.ty == Type::NEVER {
+        return Slot::UNSET;
+    }
+    Slot {
+        value: AbstractValue::TOP,
+        ty: value.ty,
+    }
 }
 
 /// The exporter cell of every import slot of a set of files.

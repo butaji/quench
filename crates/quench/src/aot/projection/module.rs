@@ -17,7 +17,7 @@ use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_bindings::ImportAccess;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
-use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleSeed, seeds_of};
+use quench_runtime::staged::abstract_modules::{ExportedCells, LinkedFile, ModuleLinks, ModuleSeed, seeds_from};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::lifetime::{self, AllocationPlan};
@@ -233,20 +233,24 @@ fn module_body(program: &ResidualProgram) -> u32 {
 }
 
 /// No assumptions about the receiver or arguments supplied from outside the program. The module environment starts
-/// as `seeds` says: none for a file with no imports.
+/// as `seeds` says: none for a file with no imports. The module cells of `exports` are released at the body's end, and
+/// their final values come back as the file's `ExportedCells`.
 pub(super) fn solve(
     stage: &mut Abstract,
     program: &ResidualProgram,
     context: DecodeContext<'_>,
     seeds: &[ModuleSeed],
-) -> (u32, Vec<Option<Solved>>) {
+    exports: &[u16],
+) -> (u32, Vec<Option<Solved>>, ExportedCells) {
     let entry = module_body(program);
     let mut frame = AbstractFrame::new(
         usize::from(program.lowered_function(entry as usize).registers),
         Slot::ANY,
     );
     frame.slots.fill(Slot::ANY);
-    (entry, abstract_program::project_seeded(stage, program, context, (entry, frame), seeds))
+    let (solved, cells) =
+        abstract_program::project_exporting(stage, program, context, (entry, frame), seeds, exports);
+    (entry, solved, ExportedCells { cells })
 }
 
 /// The object of the image of `files` (in initialization order, the entry last) for `target`, or why the projection
@@ -267,11 +271,16 @@ pub(super) fn object(
         several,
     };
     let mut functions = edge_imports(&image);
+    // A link gap leaves every import unseeded from an exporter: a read of one refuses (`import_refusal`).
+    let linked: Vec<LinkedFile> = files.iter().map(|input| input.linked.clone()).collect();
+    let links = ModuleLinks::of(&linked).unwrap_or_default();
     let mut entries = Vec::with_capacity(files.len());
+    let mut exporters = Vec::with_capacity(files.len());
     for (file, input) in (0u32..).zip(files) {
-        let (defined, entry) = file_functions(&image, file, input)?;
+        let (defined, entry, cells) = file_functions(&image, file, input, &links, &exporters)?;
         functions.extend(defined);
         entries.push(entry);
+        exporters.push(cells);
     }
     if several {
         functions.push(main_definition(&image, &entries));
@@ -282,20 +291,24 @@ pub(super) fn object(
 }
 
 /// The functions of file `file`: its one solve, each reached function declared, then defined by its rows. Its
-/// functions are numbered after the image's so far (`Image::functions`). Returns them with its entry's number.
+/// functions are numbered after the image's so far (`Image::functions`). Returns them with its entry's number and its
+/// exported cells. `exporters` holds the cells of the files before it, which are solved first.
 fn file_functions(
     image: &Image,
     file: u32,
     input: FileInput<'_>,
-) -> Result<(Vec<NativeFunction>, u32), ProgramRefusal> {
+    links: &ModuleLinks,
+    exporters: &[ExportedCells],
+) -> Result<(Vec<NativeFunction>, u32, ExportedCells), ProgramRefusal> {
     let FileInput { program, mut stage, linked } = input;
     let constants = |index| staged::Constant::from_pool(program, index);
     let context = DecodeContext {
         constant_at: Some(&constants),
         ..DecodeContext::of(program)
     };
-    let seeds = seeds_of(&linked);
-    let (entry, solved) = solve(&mut stage, program, context, &seeds);
+    let seeds = seeds_from(&linked, file, links, exporters);
+    let exports: Vec<u16> = linked.exports.iter().map(|(_, slot)| *slot).collect();
+    let (entry, solved, cells) = solve(&mut stage, program, context, &seeds, &exports);
     if let Some(access) = stage.import_access() {
         return Err(Rule::Link(import_refusal(access)).into());
     }
@@ -322,7 +335,7 @@ fn file_functions(
     let functions = define(&unit, &reached)?;
     image.functions.set(base + reached.len() as u32);
     let number = unit.declared[entry as usize].as_ref().expect("the entry is reached").0;
-    Ok((functions, number))
+    Ok((functions, number, cells))
 }
 
 /// Fix storage layouts and the ABI of every reached function before emitting any body. A function whose signature
