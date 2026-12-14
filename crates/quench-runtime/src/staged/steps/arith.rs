@@ -111,7 +111,7 @@ fn step_arith_typeof_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
 }
 
 /// `step_arith_of` for any operation.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_arith<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,

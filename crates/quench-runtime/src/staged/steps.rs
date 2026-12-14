@@ -2,6 +2,10 @@
 //! `Concrete` and the tiers generate with `Emit`.
 use super::*;
 
+// Each public row step is shared by all opcodes in its family. At opt-level 0
+// keep that boundary so LLVM emits its body once per stage and frame type.
+// Optimized projections inline it to fold the known operation.
+
 /// The body of a dispatcher's arm. Unoptimized (`cfg(quench_unoptimized)`), each arm is a frame of
 /// its own: LLVM keeps every always-inlined row's locals apart without optimization, so one frame
 /// holding them all would take megabytes, and a guest call nested in a host call would overflow
@@ -217,7 +221,7 @@ const fn literal_row_step(op: Op) -> RowStep {
 #[cfg(not(stencil_build))]
 /// `step` of a literal row (`RowStep::Literal`): an allocation or an array element definition over the
 /// frame's allocation capability; any other operation is unresolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_literal<S: Stage, F: AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
@@ -273,7 +277,7 @@ const fn value_row_step(op: Op) -> RowStep {
 #[cfg(not(stencil_build))]
 /// `step` of a Wasm integer row (`RowStep::WasmInt`) on the interpreter's stage and frame; any
 /// other operation is unresolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_wasm_int<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
@@ -288,7 +292,7 @@ pub fn step_wasm_int<F: WasmFrame<Concrete>>(
 #[cfg(not(stencil_build))]
 /// `step` of a Wasm float row (`RowStep::WasmFloat`) on the interpreter's stage and frame; any
 /// other operation is unresolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_wasm_float<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
@@ -302,7 +306,7 @@ pub fn step_wasm_float<F: WasmFrame<Concrete>>(
 
 #[cfg(not(stencil_build))]
 /// `step` of an instance-state row (`RowStep::WasmState`) on the interpreter's stage and frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_wasm_state<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
@@ -316,7 +320,7 @@ pub fn step_wasm_state<F: WasmFrame<Concrete>>(
 
 #[cfg(not(stencil_build))]
 /// `step` of a direct memory row (`RowStep::WasmMemory`) on the interpreter's stage and frame.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_wasm_access<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
@@ -331,7 +335,7 @@ pub fn step_wasm_access<F: WasmFrame<Concrete>>(
 #[cfg(not(stencil_build))]
 /// `step` of a Wasm vector row (`RowStep::WasmVector`) on the interpreter's stage and frame; any
 /// other operation is unresolved.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub fn step_wasm_vector<F: WasmFrame<Concrete>>(
     stage: &mut Concrete,
     frame: &mut F,
