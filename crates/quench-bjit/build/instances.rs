@@ -6,7 +6,7 @@ use super::*;
 /// compile and unit weights.
 /// The base tier's numeric, heap and supernode rows are x86-64's only; every other target builds the Wasm rows alone,
 /// and its base tier falls back as a `--b-jit` without one does.
-pub(super) fn instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
+pub(super) fn instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<Instance> {
     let base = base_rows(listed, arch);
     let wasm = wasm_library::wasm_library().into_iter().map(|c| {
         (
@@ -87,7 +87,10 @@ fn stencil(nodes: &[supernode_rules::Node]) -> (String, (usize, usize)) {
 }
 
 /// Preserve library order so sharding and patch identities stay stable.
-pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String, (usize, usize))> {
+pub(super) fn base_rows(
+    listed: &[supernodes::Variant],
+    arch: Arch,
+) -> Vec<(String, (usize, usize))> {
     use supernode_rules::Node;
     if !matches!(arch, Arch::X86_64 | Arch::Aarch64) {
         return Vec::new();
@@ -97,7 +100,7 @@ pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String,
         .map(Node::Number)
         .chain(library::heap_library().into_iter().map(Node::Heap))
         .map(|row| stencil(&[row]))
-        .chain(listed.variants.iter().map(|nodes| stencil(nodes)))
+        .chain(listed.iter().map(|nodes| stencil(nodes)))
         .collect()
 }
 
@@ -126,7 +129,7 @@ pub(super) fn regexp_rows(arch: Arch) -> Vec<Instance> {
 }
 
 /// Every row's instance: the generated families and the call rows (`call_rows`).
-pub(super) fn all_instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
+pub(super) fn all_instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<Instance> {
     let mut instances = instances(listed, arch);
     instances.extend(call_rows::invocations().lines().map(|row| {
         (

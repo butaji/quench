@@ -23,6 +23,8 @@ mod checks;
 mod family;
 use family::Family;
 // The build reads the relocation classes; the stub lengths are the library's (`stub`).
+#[path = "build/catalog.rs"]
+mod catalog;
 #[allow(dead_code)]
 #[path = "src/class.rs"]
 mod class;
@@ -35,34 +37,13 @@ mod layout;
 #[allow(dead_code, unused_macros)]
 #[path = "../quench-stack/src/projection.rs"]
 mod projection;
-#[macro_use]
-#[path = "stencils/row_catalog.rs"]
-mod row_catalog;
-// Shared definitions (library, row names, supernode rules): the build script reads a subset of each; the
-// lib and the stencil crate mount the same files and keep the dead-code check on every item.
-#[allow(dead_code)]
-#[path = "stencils/library.rs"]
-mod library;
-// Shared definitions (library, row names, supernode rules): the build script reads a subset of each; the
-// lib and the stencil crate mount the same files and keep the dead-code check on every item.
-#[allow(dead_code)]
-#[path = "stencils/row_names.rs"]
-mod row_names;
-use library::TYPED_KINDS;
-#[path = "build/macho.rs"]
-mod macho;
-#[path = "stencils/shards.rs"]
-mod shards;
-#[path = "build/sources.rs"]
-mod sources;
-#[path = "build/supernodes.rs"]
-mod supernodes;
-// Shared definitions (library, row names, supernode rules): the build script reads a subset of each; the
-// lib and the stencil crate mount the same files and keep the dead-code check on every item.
+use catalog::{library, supernode_rules, supernodes};
 #[path = "build/inputs.rs"]
 mod inputs;
 #[path = "build/instances.rs"]
 mod instances;
+#[path = "build/macho.rs"]
+mod macho;
 #[path = "build/memory.rs"]
 mod memory;
 #[allow(dead_code)]
@@ -72,11 +53,12 @@ mod regexp_layout;
 mod shard;
 #[path = "build/shard_compile.rs"]
 mod shard_compile;
+#[path = "stencils/shards.rs"]
+mod shards;
 #[path = "build/shared.rs"]
 mod shared;
-#[allow(dead_code)]
-#[path = "stencils/supernode_rules.rs"]
-mod supernode_rules;
+#[path = "build/sources.rs"]
+mod sources;
 #[path = "build/table.rs"]
 mod table;
 #[path = "build/transfer.rs"]
@@ -143,9 +125,6 @@ const FLAG_VALUE_STRIDE: usize = 2;
 /// The bytes of a relocation in a table's `relocs` field.
 const RELOC_ENTRY_BYTES: usize = 8;
 
-/// Environment variable of the library (`stencils/supernodes.rs`) naming the generated list: `build/supernodes.rs`
-/// writes `FAMILIES` and `SUPERNODES` from `supernodes.txt` to `OUT_DIR/supernodes.rs`.
-const SUPERNODES_VAR: &str = "QUENCH_SUPERNODES";
 /// The prefix of an exit hole (`HOLE_EXIT<k>`) that precedes its index.
 const EXIT_PREFIX: usize = "EXIT".len();
 /// The stencil libraries of an x86-64 build: the table's name and the `-C target-cpu` it is built for. Another
@@ -155,11 +134,7 @@ const VARIANTS: [(&str, Option<&str>); 2] =
 /// The flags every stencil object is built with beyond the target (`stencil-rustc-flags.txt`, next to `Cargo.toml`).
 const RUSTC_FLAGS_FILE: &str = "stencil-rustc-flags.txt";
 /// The files beyond the stencil sources (`stencil_sources`) whose change reruns the build script, relative to the crate.
-const EXTRA_WATCHED: [&str; 3] = [
-    "supernodes.txt",
-    RUSTC_FLAGS_FILE,
-    "../quench-runtime/src/bytecode/opcode_rows.rs",
-];
+const EXTRA_WATCHED: [&str; 3] = ["supernodes.txt", RUSTC_FLAGS_FILE, supernodes::OPCODE_TABLE];
 
 /// The flags of `RUSTC_FLAGS_FILE` in file order: one flag or flag-and-value pair per line, `#` starts a comment.
 fn rustc_flags() -> Vec<String> {
@@ -171,10 +146,14 @@ fn rustc_flags() -> Vec<String> {
         .collect()
 }
 
+type StencilTarget = (Arch, fn(&[u8]) -> Vec<ObjectRow>);
+
 /// The architecture and object reader of a build target, if its stencils are supported.
-fn target() -> Option<(Arch, fn(&[u8]) -> Vec<ObjectRow>)> {
+fn target() -> Option<StencilTarget> {
     let var = |name| env::var(name).unwrap_or_default();
-    if !var("QUENCH_NO_STENCILS").is_empty() {
+    const NO_STENCILS: &str = "QUENCH_NO_STENCILS";
+    println!("cargo::rerun-if-env-changed={NO_STENCILS}");
+    if !var(NO_STENCILS).is_empty() {
         return None;
     }
     match (
@@ -188,27 +167,15 @@ fn target() -> Option<(Arch, fn(&[u8]) -> Vec<ObjectRow>)> {
     }
 }
 
-/// The `quench-bjit` crate directory, where the stencil sources and lists are. This script builds two packages:
-/// `quench-bjit` (the library's generated supernode list only) and `quench-stencils` (every stencil row and the
-/// table), so the runtime crates, which depend on `quench-bjit` alone, compile while the stencils build.
+/// Stencil modules and flags are relative to the sibling library.
 fn manifest_dir() -> &'static Path {
     static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
-        let package = Path::new(env!("CARGO_MANIFEST_DIR"));
-        if package.ends_with("quench-bjit") {
-            package.to_path_buf()
-        } else {
-            package
-                .join("../quench-bjit")
-                .canonicalize()
-                .expect("the quench-bjit crate")
-        }
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../quench-bjit")
+            .canonicalize()
+            .expect("the quench-bjit crate")
     })
-}
-
-/// Whether this run builds the stencil table (`quench-stencils`) rather than `quench-bjit`'s supernode list alone.
-fn builds_stencils() -> bool {
-    env::var("CARGO_PKG_NAME").is_ok_and(|name| name == "quench-stencils")
 }
 
 fn main() {
@@ -217,31 +184,18 @@ fn main() {
     env::set_current_dir(manifest).expect("enter the quench-bjit crate");
     declare_build_cfg(manifest);
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let listed = supernodes::load(manifest);
-    write_supernodes(&out, &listed);
-    if !builds_stencils() {
-        return;
-    }
     let table = out.join("rustc_stencils.rs");
     let Some((arch, read)) = target() else {
         write_empty_table(&out, &table);
         return;
     };
+    let (listed, _) = supernodes::load(manifest);
     let instances = all_instances(&listed, arch);
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    // Each family's sources as rustc reads them (from the first instance file of the family) are the rerun triggers,
-    // as are `EXTRA_WATCHED`. No source is in a key: a shard's key is the IR its rows reach (`ir_key`).
-    let all_watched = watched_sources(&out, &parts);
-    watch(&all_watched);
-    let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
-    let inputs_file = out.join("inputs.key");
-    INPUTS_UNCHANGED.store(
-        fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs),
-        Ordering::Relaxed,
-    );
-    let jobs = all_shard_jobs(&out, variants, &parts);
+    let sources = family_inputs(&out, &parts);
+    let jobs = all_shard_jobs(&out, variants, &parts, &sources);
     let built: Vec<_> = variants
         .iter()
         .map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu)))
@@ -249,16 +203,12 @@ fn main() {
     check_wasm_routines(&built);
     fs::write(&table, tables_source(&out, &built)).unwrap();
     prune_objects(&out, &built_keys());
-    fs::write(&inputs_file, &inputs).unwrap();
 }
 
 /// Declares the cfgs the stencil build sets, the extra sources whose edits rerun it, and the shared
 /// cache variable.
 fn declare_build_cfg(manifest: &Path) {
-    println!("cargo::rustc-check-cfg=cfg(stencil_build)");
-    println!(
-        "cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\", \"call\"))"
-    );
+    catalog::declare_cfg();
     for extra in EXTRA_WATCHED {
         println!("cargo::rerun-if-changed={}", manifest.join(extra).display());
     }
@@ -270,6 +220,7 @@ fn all_shard_jobs(
     out: &Path,
     variants: &[(&'static str, Option<&'static str>)],
     parts: &[(Family, Vec<&[Instance]>)],
+    sources: &std::collections::BTreeMap<Family, cache::Inputs>,
 ) -> Vec<Shard> {
     variants
         .iter()
@@ -283,6 +234,7 @@ fn all_shard_jobs(
                         shard,
                         *family,
                         *cpu,
+                        sources[family],
                         part.iter()
                             .flat_map(|unit| unit.iter())
                             .map(|(_, (weight, _), _)| weight)
@@ -292,13 +244,6 @@ fn all_shard_jobs(
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-/// Writes the generated supernode list (`build/supernodes.rs`) to `OUT_DIR` and names it for the library.
-fn write_supernodes(out: &Path, listed: &supernodes::Listed) {
-    let generated = out.join("supernodes.rs");
-    fs::write(&generated, &listed.text).unwrap();
-    println!("cargo::rustc-env={SUPERNODES_VAR}={}", generated.display());
 }
 
 /// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the
@@ -349,20 +294,32 @@ fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
     }
 }
 
-/// The source files every family's first shard reads (`stencil_sources`), or the `#[path]` graph where rustc cannot.
-fn watched_sources(
+/// Cargo watches the union, but a shard only depends on its own family's sources.
+fn family_inputs(
     out: &Path,
     parts: &[(Family, Vec<&[Instance]>)],
-) -> std::collections::BTreeSet<PathBuf> {
-    let first = |family: Family| parts.iter().position(|(of, _)| *of == family);
-    let mut all_watched = std::collections::BTreeSet::new();
-    for family in Family::ALL {
-        let Some(shard) = first(family) else { continue };
-        all_watched.extend(
-            stencil_sources(out, family, shard).unwrap_or_else(|| sources::watched(manifest_dir())),
-        );
+) -> std::collections::BTreeMap<Family, cache::Inputs> {
+    let mut watched = std::collections::BTreeSet::new();
+    let mut inputs = std::collections::BTreeMap::new();
+    let mut common = cache::Inputs::new();
+    for extra in EXTRA_WATCHED {
+        common.add(&manifest_dir().join(extra));
     }
-    all_watched
+    for family in Family::ALL {
+        let Some(shard) = parts.iter().position(|(of, _)| *of == family) else {
+            continue;
+        };
+        let sources =
+            stencil_sources(out, family, shard).unwrap_or_else(|| sources::watched(manifest_dir()));
+        let mut digest = common;
+        for source in &sources {
+            digest.add(source);
+        }
+        inputs.insert(family, digest);
+        watched.extend(sources);
+    }
+    watch(&watched);
+    inputs
 }
 
 /// Every Wasm routine is a row of each built variant, on every target but Apple AArch64 (`rows.rs` builds them there).

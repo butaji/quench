@@ -11,11 +11,13 @@ pub(super) fn rustc() -> PathBuf {
 
 /// One shard compile for one cpu: the arguments of its optimized compile (`args`, beyond its output and source), its
 /// instance files, and where its object's key and IR go. Its object is `OUT_DIR/objects/<key>.o` (`object`), the key
-/// read from its rows' unoptimized IR (`ir_key`) on every run.
+/// discovered from unoptimized IR when the input fingerprint changes.
 pub(super) struct Shard {
     pub(super) cpu: Option<&'static str>,
     pub(super) family: Family,
     pub(super) args: Vec<String>,
+    fingerprint: String,
+    history: cache::History,
     pub(super) envs: [(&'static str, PathBuf); 2],
     /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
     pub(super) weight: usize,
@@ -24,17 +26,24 @@ pub(super) struct Shard {
 }
 
 impl Shard {
-    /// Emits the shard's unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
+    /// On a cache miss, emits unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`ir_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
     pub(super) fn key(&self, shard: usize) -> String {
-        if inputs_unchanged()
-            && let Ok(key) = fs::read_to_string(self.stem.with_extension("key"))
-        {
-            let key = key.trim().to_string();
-            BUILT_KEYS.lock().unwrap().insert(key.clone());
-            return key;
-        }
+        let key = self
+            .history
+            .lookup(&self.fingerprint)
+            .map_or_else(|| self.discover(shard), str::to_owned);
+        let previous = self.history.record(&self.fingerprint, &key, |text| {
+            let _ = fs::write(self.stem.with_extension("key"), text);
+        });
+        let mut keep = BUILT_KEYS.lock().unwrap();
+        keep.insert(key.clone());
+        keep.extend(previous.map(str::to_owned));
+        key
+    }
+
+    fn discover(&self, shard: usize) -> String {
         let ll = self.stem.with_extension("ll");
         let status = self.emit_ir(shard, &ll);
         assert!(
@@ -44,13 +53,11 @@ impl Shard {
         );
         let text = fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
         let _ = fs::remove_file(&ll);
-        let key = cache::object_key(
+        cache::object_key(
             &rustc(),
             &self.args,
             &ir_key::closure(&text, bytes::is_row_name),
-        );
-        BUILT_KEYS.lock().unwrap().insert(key.clone());
-        key
+        )
     }
 
     /// Runs rustc on the shard's source, its own arguments less the optimization (`unoptimized_args`), to write its
@@ -59,14 +66,21 @@ impl Shard {
     fn emit_ir(&self, shard: usize, ll: &Path) -> std::process::ExitStatus {
         let peak_file = self.stem.with_extension("ir.peak");
         let peak = AtomicU64::new(0);
-        let run = || {
+        let run = |permit| {
             let mut command = shard_command();
             command
                 .args(unoptimized_args(&self.args))
-                .args(["--emit=llvm-ir", "-C", "opt-level=0", "-C", "no-prepopulate-passes", "-o"])
+                .args([
+                    "--emit=llvm-ir",
+                    "-C",
+                    "opt-level=0",
+                    "-C",
+                    "no-prepopulate-passes",
+                    "-o",
+                ])
                 .arg(ll)
                 .arg(SOURCE);
-            run_yielding(self, command, &peak)
+            run_yielding(self, command, &peak, permit)
         };
         let output = run_with_retries(shard, shard_memory_need(&peak_file), &run, &peak);
         let _ = fs::write(&peak_file, peak.load(Ordering::Relaxed).to_string());
@@ -76,8 +90,9 @@ impl Shard {
     /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.
     pub(super) fn was_built(&self) -> bool {
         let out = self.stem.parent().expect("OUT_DIR");
-        fs::read_to_string(self.stem.with_extension("key"))
-            .is_ok_and(|key| object(out, key.trim()).is_file())
+        self.history
+            .lookup(&self.fingerprint)
+            .is_some_and(|key| object(out, key).is_file())
     }
 }
 
@@ -140,6 +155,7 @@ pub(super) fn shard_job(
     shard: usize,
     family: Family,
     cpu: Option<&'static str>,
+    mut inputs: cache::Inputs,
     weight: usize,
 ) -> Shard {
     let name = cpu.unwrap_or("native");
@@ -156,13 +172,22 @@ pub(super) fn shard_job(
         (INSTANCES_VAR, instance_file(out, shard)),
         (CALL_ROWS_VAR, call_rows_file(out, shard)),
     ];
+    for (_, path) in &envs {
+        inputs.add(path);
+    }
+    let fingerprint = inputs.fingerprint(&rustc(), &args);
+    let stem = out.join(format!("rows_{name}_{shard}"));
+    let history =
+        cache::History::read(&fs::read_to_string(stem.with_extension("key")).unwrap_or_default());
     Shard {
+        history,
+        fingerprint,
         cpu,
         family,
         args,
         envs,
         weight,
-        stem: out.join(format!("rows_{name}_{shard}")),
+        stem,
     }
 }
 

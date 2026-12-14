@@ -3,11 +3,7 @@
 //! flags file's flags), and the closure of IR its rows reach (`ir_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{fs, path::Path, process::Command};
 
 /// Width of a `\x` escape: the backslash and the byte it escapes.
 const ESCAPE_WIDTH: usize = 2;
@@ -69,25 +65,96 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &str) -> String {
     format!("{:032x}", hash.0)
 }
 
-/// The digest of the inputs every shard key is made of at once: the toolchain, the target, the arguments of each
-/// variant's shard command, and the contents of every file in `files` (`inputs_key` in `build.rs`).
-pub fn inputs_key(rustc: &Path, args: &[String], files: &[PathBuf]) -> String {
-    let mut hash = Fnv::new();
-    hash.field(rustc.as_os_str().as_encoded_bytes());
-    hash.field(&toolchain(rustc));
-    hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
-    for arg in args {
-        hash.field(arg.as_bytes());
+/// Copy the family digest before appending a shard's two generated sources.
+/// This local fingerprint only decides whether to repeat IR discovery. Object
+/// identity still comes from the reachable IR and the actual rustc invocation.
+#[derive(Clone, Copy)]
+pub(super) struct Inputs(Fnv);
+
+impl Inputs {
+    pub(super) fn new() -> Self {
+        Self(Fnv::new())
     }
-    for file in files {
-        hash.field(file.as_os_str().as_encoded_bytes());
-        let bytes = fs::read(file).unwrap_or_default();
+
+    pub(super) fn add(&mut self, file: &Path) {
+        self.0.field(file.as_os_str().as_encoded_bytes());
+        let bytes = fs::read(file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
         match file.extension().and_then(|extension| extension.to_str()) {
-            Some("rs") => hash.field(&tokens(&bytes)),
-            _ => hash.field(&bytes),
+            Some("rs") => self.0.field(&tokens(&bytes)),
+            _ => self.0.field(&bytes),
         }
     }
-    format!("{:032x}", hash.0)
+
+    pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
+        let Self(Fnv(hash)) = self;
+        object_key(rustc, args, &format!("{hash:032x}"))
+    }
+}
+
+/// The last two input-to-object mappings cover an experiment and its rollback.
+/// Each line stands alone so an interrupted write can only lose cache hits.
+pub(super) struct History {
+    current: Option<Stamp>,
+    previous: Option<Stamp>,
+}
+
+struct Stamp {
+    inputs: String,
+    key: String,
+}
+
+impl Stamp {
+    fn parse(line: &str) -> Option<Self> {
+        let (inputs, key) = line.split_once(' ')?;
+        let digest = |s: &str| {
+            s.len() == u128::BITS as usize / 4 && s.bytes().all(|b| b.is_ascii_hexdigit())
+        };
+        (digest(inputs) && digest(key)).then(|| Self {
+            inputs: inputs.into(),
+            key: key.into(),
+        })
+    }
+}
+
+impl History {
+    pub(super) fn read(text: &str) -> Self {
+        let mut lines = text.lines().filter_map(Stamp::parse);
+        Self {
+            current: lines.next(),
+            previous: lines.next(),
+        }
+    }
+
+    pub(super) fn lookup(&self, inputs: &str) -> Option<&str> {
+        self.current
+            .iter()
+            .chain(&self.previous)
+            .find(|stamp| stamp.inputs == inputs)
+            .map(|stamp| stamp.key.as_str())
+    }
+
+    /// Keep the displaced object live even on a warm build. A hit on the
+    /// previous version promotes it, so the next edit evicts the older one.
+    pub(super) fn record(
+        &self,
+        inputs: &str,
+        key: &str,
+        write: impl FnOnce(String),
+    ) -> Option<&str> {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|stamp| stamp.inputs == inputs)
+        {
+            return self.previous.as_ref().map(|stamp| stamp.key.as_str());
+        }
+        let mut text = format!("{inputs} {key}");
+        if let Some(old) = &self.current {
+            text.push_str(&format!("\n{} {}", old.inputs, old.key));
+        }
+        write(text);
+        self.current.as_ref().map(|stamp| stamp.key.as_str())
+    }
 }
 
 /// A Rust source's tokens as text: its comments and runs of whitespace each one space, its literals as written. A
@@ -218,4 +285,65 @@ fn toolchain(rustc: &Path) -> Vec<u8> {
                 .unwrap_or_default()
         })
         .clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shard_keys_require_a_complete_matching_stamp() {
+        let input = "a".repeat(32);
+        let key = "b".repeat(32);
+        assert_eq!(
+            History::read(&format!("{input} {key}")).lookup(&input),
+            Some(key.as_str())
+        );
+        for stamp in [
+            key.clone(),
+            format!("{input} "),
+            format!("{input} 12"),
+            format!("{input} {}", "z".repeat(32)),
+            format!("{key} {key}"),
+        ] {
+            assert_eq!(History::read(&stamp).lookup(&input), None);
+        }
+    }
+
+    #[test]
+    fn rollback_promotes_the_previous_object_and_bounds_retention() {
+        let mut text = String::new();
+        for (input, hit, retained) in [
+            (1, false, None),
+            (2, false, Some(1)),
+            (2, true, Some(1)),
+            (1, true, Some(2)),
+            (3, false, Some(1)),
+            (2, false, Some(3)),
+        ] {
+            let history = History::read(&text);
+            let inputs = format!("{input:032x}");
+            let key = format!("{:032x}", input + 10);
+            assert_eq!(history.lookup(&inputs), hit.then_some(key.as_str()));
+            let old = history.record(&inputs, &key, |next| text = next);
+            assert_eq!(old, retained.map(|n| format!("{:032x}", n + 10)).as_deref());
+            assert!(text.lines().count() <= 2);
+        }
+    }
+
+    #[test]
+    fn generated_inputs_and_flags_distinguish_siblings() {
+        let compiler = Path::new("rustc");
+        let mut family = Inputs::new();
+        family.add(Path::new(file!()));
+        let mut left = family;
+        left.add(Path::new(file!()));
+        let key = left.fingerprint(compiler, &[]);
+        assert_ne!(key, family.fingerprint(compiler, &[]));
+        assert_ne!(
+            key,
+            left.fingerprint(compiler, &["--cfg=fixed_rows".into()])
+        );
+        assert_eq!(key, left.fingerprint(compiler, &[]));
+    }
 }

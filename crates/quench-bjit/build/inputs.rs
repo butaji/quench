@@ -1,42 +1,6 @@
-//! The inputs of the shard keys: the digest of every input a build's shards share, the watched sources, the built keys
-//! the store prunes by, and the rerun triggers.
+//! Stencil source dependencies and the local object store.
 
 use super::*;
-
-/// Whether every input of every shard is what the last finished build used (`inputs_key`): then each shard's key
-/// file is its key and no shard's IR needs emitting.
-pub(super) fn inputs_unchanged() -> bool {
-    INPUTS_UNCHANGED.load(Ordering::Relaxed)
-}
-
-pub(super) static INPUTS_UNCHANGED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Digest of every input the shard keys are made of at once: the watched sources, the generated instance and
-/// call-rows files of every shard, the flags, and the toolchain. Equal digests mean equal shard keys.
-pub(super) fn inputs_key(
-    out: &Path,
-    watched: &std::collections::BTreeSet<PathBuf>,
-    shards: usize,
-    variants: &[(&str, Option<&str>)],
-) -> String {
-    let mut files: Vec<PathBuf> = watched.iter().cloned().collect();
-    files.extend(EXTRA_WATCHED.iter().map(|extra| manifest_dir().join(extra)));
-    files.extend(
-        (0..shards).flat_map(|shard| [instance_file(out, shard), call_rows_file(out, shard)]),
-    );
-    let args: Vec<String> = variants
-        .iter()
-        .flat_map(|(_, cpu)| {
-            let mut args = base_args();
-            if let Some(cpu) = cpu {
-                args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
-            }
-            args
-        })
-        .collect();
-    cache::inputs_key(&rustc(), &args, &files)
-}
 
 /// The object of key `key` in this build's store.
 pub(super) fn object(out: &Path, key: &str) -> PathBuf {
@@ -51,8 +15,7 @@ pub(super) fn built_keys() -> std::collections::BTreeSet<String> {
     BUILT_KEYS.lock().unwrap().clone()
 }
 
-/// Deletes every object of the store that no shard of this build is, so it holds one build's objects. Another
-/// branch's objects come back from the shared cache.
+/// Retain at most two objects per active shard. Older builds can use the shared cache.
 pub(super) fn prune_objects(out: &Path, keep: &std::collections::BTreeSet<String>) {
     let Ok(entries) = fs::read_dir(out.join("objects")) else {
         return;
@@ -78,8 +41,8 @@ pub(super) fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
 
 /// The source files `family`'s shards are made of, as rustc reads them (`--emit=dep-info` under the family's cfgs
 /// and the instances of its shard `shard`, about a second: parse and expansion only), less the generated files under
-/// `out` (in each shard's key by content): the files whose contents are in the family's keys. The fixed family's
-/// set (every module) is the build script's rerun triggers. `None` where rustc cannot read the source, which falls
+/// `out` (in each shard's key by content): the files whose contents are in the family's keys. Their union is
+/// the set of source changes that rerun the build. `None` where rustc cannot read the source, which falls
 /// back to the `#[path]` graph.
 pub(super) fn stencil_sources(
     out: &Path,

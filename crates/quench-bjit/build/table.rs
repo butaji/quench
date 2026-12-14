@@ -204,9 +204,8 @@ fn hole(row: &str, symbol: &str, class: u8) -> (u8, u32) {
     (class, index)
 }
 
-/// The table of a target without stencils: the watched triggers, and every variant's table empty.
+/// A target or metadata check without stencils needs only empty tables.
 pub(super) fn write_empty_table(out: &Path, table: &Path) {
-    watch(&sources::watched(manifest_dir()));
     fs::write(
         table,
         VARIANTS
