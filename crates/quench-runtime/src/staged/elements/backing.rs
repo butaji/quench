@@ -348,7 +348,6 @@ pub(super) fn writable_array_backing<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let (record, header, length) = plain_array_parts(stage, record_base, base, miss)?;
     owned_unfrozen(stage, record, header, miss)?;
     let values = first_value(stage, header);
@@ -415,7 +414,6 @@ fn plain_array_parts<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word, S::Word)> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let edge = super::super::FactEdge::core_check_debt();
     let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
     let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);

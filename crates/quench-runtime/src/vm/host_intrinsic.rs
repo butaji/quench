@@ -3,6 +3,7 @@
 use super::exact_int::float_to_exact_int64;
 use super::wtf16::Units;
 use super::*;
+use crate::heap::ArrayElements;
 use crate::host::HostIntrinsic;
 use crate::staged::object_encoding::INLINE_PROPERTY_COUNT;
 use std::io::Write;

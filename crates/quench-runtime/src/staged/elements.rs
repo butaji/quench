@@ -22,7 +22,6 @@ use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 #[allow(unused_imports)]
 pub use super::double_view::{double_view, reloaded_double_view};
 use super::region::Region;
-pub(crate) use backing::array_header;
 pub use backing::{
     Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
     plain_array_of, record_backing, writable_backing,

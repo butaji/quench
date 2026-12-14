@@ -1,6 +1,6 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
-use super::property_writes::joined_referent;
+use super::property_writes::direct_referent;
 use super::*;
 use crate::typed_ir::Referent;
 

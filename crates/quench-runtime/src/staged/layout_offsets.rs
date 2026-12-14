@@ -76,15 +76,6 @@ pub(crate) const STRING_RECORD_HOLE: u32 = 1 << 24;
 /// A string id whose bits under the mask are the base is small: it names no string record.
 pub const SMALL_STRING_ID_MASK: u32 = !(STRING_RECORD_HOLE - 1);
 pub const SMALL_STRING_ID_BASE: u32 = STRING_RECORD_HOLE;
-/// The byte offsets from a backing's first value to its `len` and `others` words: the head
-/// `ArrayHeaderHead` is the backing's header, and its values follow it.
-pub const LENGTH_FROM_VALUES: i32 =
-    core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len) as i32
-        - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
-pub const OTHERS_FROM_VALUES: i32 =
-    core::mem::offset_of!(super::record_heads::ArrayHeaderHead, others) as i32
-        - size_of::<super::record_heads::ArrayHeaderHead>() as i32;
-
 /// The value encoding's constants under the stencil's names (`words::*`), each the runtime's own
 /// `staged::value_encoding` item. `ValueLayout` and `NarrowLayout` are that file's structs.
 pub(crate) use super::value_encoding::{NarrowLayout, ValueLayout};

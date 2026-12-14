@@ -5,6 +5,7 @@
 use super::super::element_arena::ElementArena;
 use super::super::extras_arena::{ExtrasArena, ExtrasRecord};
 use super::super::{
+    ObjectBrand, RareExtras,
     DescriptorHooks, Heap, NormalizedKey, Object, StackData, StructuredSerialization,
 };
 use super::widen_narrow_run;

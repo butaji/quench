@@ -5,8 +5,6 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
-use crate::heap::ELEMENT_RUN_LEN_OFFSET;
-use super::super::elements::from_values;
 use crate::typed_ir::Representation;
 
 /// Stores `value` at `slot` of the object record at `record`, whose shape the caller proved and

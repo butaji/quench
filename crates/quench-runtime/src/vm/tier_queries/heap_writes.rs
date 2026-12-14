@@ -2,6 +2,7 @@
 //! and the environment and object stores, each the heap's own tracked mutation.
 
 use super::*;
+use crate::heap::ArrayObject;
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
 impl Vm {

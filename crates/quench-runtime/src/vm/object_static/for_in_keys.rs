@@ -3,6 +3,7 @@
 //! skip its key's lookup (`ForInOwnKeys`).
 
 use super::*;
+use crate::heap::ArrayElements;
 use crate::staged::iteration::{
     FOR_IN_CURSOR, FOR_IN_EPOCH, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SHAPE,
     FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next,

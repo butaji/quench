@@ -1,5 +1,6 @@
 //! Heap access: array element access.
 
+use crate::heap::ArrayElements;
 use super::*;
 use crate::heap::ElementArena;
 

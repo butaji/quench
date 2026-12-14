@@ -1,7 +1,5 @@
 use crate::heap::extras_arena::ExtrasRead;
 use crate::heap::element_arena::ElementRead;
-use super::element_arena::ElementArena;
-use super::extras_arena::ExtrasArena;
 use super::{Cell, Heap};
 
 impl Cell {

@@ -8,7 +8,7 @@ use crate::heap::cell::{MAP_TAG, Native, SET_TAG};
 /// array's flag, a function's kind code, an iterator's codes and extension, a promise's codes and
 /// rare part, and a collection's tag. The core reads these codes as valid after this, so a restored
 /// heap whose codes fail is refused here, not decoded later.
-fn validate_restored_codes(heap: &Heap) -> SnapshotResult<()> {
+pub(super) fn validate_restored_codes(heap: &Heap) -> SnapshotResult<()> {
     match first_invalid_record(heap) {
         Some(message) => Err(SnapshotError(message.into())),
         None => Ok(()),

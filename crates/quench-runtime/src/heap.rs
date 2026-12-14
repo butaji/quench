@@ -132,7 +132,7 @@ pub(crate) mod box_slab;
 mod element_arena;
 mod environment_arena;
 pub use environment_arena::{EnvironmentRun, EnvironmentRuns, IN_PLACE_SLOTS_WORDS};
-pub(crate) use environment_arena::{EnvironmentRead, EnvironmentReader, SlotCopy};
+pub(crate) use environment_arena::EnvironmentRead;
 #[quench_macros::test_visible]
 pub(crate) use environment_arena::SPARSE_CLONE_MIN_SLOTS;
 mod collect_finish;
@@ -152,7 +152,7 @@ pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
 mod typed_view;
 pub(crate) use crate::staged::element_run_layout::{
-    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
+    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_HEADER_BYTES,
     ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE,
 };
 pub use array_elements::{
@@ -206,8 +206,8 @@ mod prototypes;
 pub use promise_abandoned::AbandonedHostContexts;
 pub use promise_host_context::StoredHostContext;
 pub use promise_record::{PromiseCell, PromiseReaction, PromiseRecord, PromiseState};
-pub use promise_rejection_state::{PromiseRejectionPhase, PromiseRejectionState};
-pub(crate) use promise_record::{FirstReaction, PendingReactions, PromiseRare, PromiseRareTable};
+pub use promise_rejection_state::PromiseRejectionState;
+pub(crate) use promise_record::{PendingReactions, PromiseRare, PromiseRareTable};
 mod budget;
 pub(crate) use budget::page_bytes;
 mod image_pages;
@@ -228,7 +228,6 @@ mod string_alloc;
 mod string_arena;
 mod string_record;
 pub(crate) use string_record::StringRecord;
-pub use crate::staged::layout_offsets::{LENGTH_FROM_VALUES, OTHERS_FROM_VALUES};
 use string_arena::StringArenas;
 mod string_atoms;
 pub use record_layouts::{
@@ -247,7 +246,7 @@ mod weak;
 pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view_epoch};
 pub use cell::*;
 pub(crate) use collection_entries::{
-    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, RECORD_WORDS, WeakMapEntries,
+    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, WeakMapEntries,
     WeakSetEntries, number_key_hash,
 };
 pub(crate) use element_arena::{ElementArena, ElementRead};

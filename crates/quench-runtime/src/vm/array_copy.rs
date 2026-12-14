@@ -283,7 +283,7 @@ impl Vm {
             .heap
             .array_elements_and_arena(array)
             .expect("matched an array above");
-        *slot = elements;
+        *slot = values;
         true
     }
 }

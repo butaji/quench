@@ -2,7 +2,7 @@
 //! and no method writes.
 
 use super::*;
-use crate::heap::{ArrayElements, EnvironmentScopeRef, MemoryPolicy, ScopeView, WasmGcRecord};
+use crate::heap::{ArrayElements, ArrayObject, EnvironmentScopeRef, MemoryPolicy, ScopeView, WasmGcRecord};
 use crate::staged::string_layout::StringBases;
 use crate::vm::wtf16::Units;
 

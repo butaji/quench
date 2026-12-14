@@ -22,7 +22,7 @@
 
 use crate::code_dependencies::{self as deps, DependentCode, space};
 use crate::heap::element_arena::ElementArena;
-use crate::heap::extras_arena::ExtrasArena;
+use crate::heap::extras_arena::{ExtrasArena, ExtrasRead};
 use std::rc::Rc;
 
 /// How often a global cell was written since it was created: written at most once, its value

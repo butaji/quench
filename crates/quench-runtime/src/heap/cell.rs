@@ -2,7 +2,6 @@ use super::element_arena::{ElementArena, ElementRead};
 use super::root::WeakHandle;
 use super::{
     ArrayElements, BufferBytes, PromiseCell, array_elements, array_proofs, dependencies, layouts,
-    thin_slice,
 };
 use super::{WeakMapEntries, WeakSetEntries};
 use crate::bytecode::Atom;
@@ -79,12 +78,8 @@ use crate::heap::side_arena::ArenaId;
 pub use environment_record::EnvironmentBindings;
 pub use environment_record::EnvironmentRecord;
 pub use environment_record::EnvironmentScope;
-pub use environment_record::{DecodedScope, EnvironmentScopeRef, OWNED_SCOPE_TAG, ScopeView};
-pub(crate) use crate::heap::{EnvironmentRun, IN_PLACE_SLOTS_WORDS};
-#[quench_macros::test_visible]
-pub(crate) use crate::heap::SPARSE_CLONE_MIN_SLOTS;
-use crate::heap::environment_arena::SPARSE_ENTRIES_START;
-use crate::heap::environment_arena::SPARSE_ENTRY_WORDS;
+pub use environment_record::{DecodedScope, EnvironmentScopeRef, ScopeView};
+pub(crate) use crate::heap::EnvironmentRun;
 pub(crate) use environment_slot::EnvironmentSlot;
 pub(crate) use environment_slot::EnvironmentSlotState;
 pub(crate) use environment_slot::SlotUse;
