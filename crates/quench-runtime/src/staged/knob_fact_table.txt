@@ -70,7 +70,7 @@ tier AHEAD_BODY_MAX_CODE_BYTES readers=crates/quench-compiled/src/compiled/admis
 tier ASSUMED_LOOP_TRIP readers=crates/quench-compiled/src/compiled/lane_unit/weights.rs,crates/quench-compiled/src/compiled/loop_model.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier BACKEDGE_BUDGET readers=crates/quench-compiled/src/compiled/osr_loop/loop_ops.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier FLOOR readers=crates/quench-bjit/src/numeric.rs,crates/quench-bjit/stencils/library.rs,crates/quench-bjit/stencils/numeric/math.rs,crates/quench-bjit/stencils/row_catalog.rs,crates/quench-runtime/src/vm/tier_policy.rs writers=crates/quench-runtime/src/vm/tier_policy/tables.rs
-tier HOT_LOOP_BACK_EDGES readers=crates/quench-runtime/src/vm/dispatch_frame.rs,crates/quench-runtime/src/vm/dispatch_frame/frame_pushes.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
+tier HOT_LOOP_BACK_EDGES readers=crates/quench-runtime/src/vm/tier_policy/promotion.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JIT_MAX_ARTIFACTS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JIT_MAX_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_COMPILED_MAX_INSTRUCTIONS readers=crates/quench-compiled/src/js_compiled.rs,crates/quench/src/aot/projection.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
@@ -113,9 +113,9 @@ tier REGEXP_NATIVE_MAX_CODE_BYTES readers=crates/quench-compiled/src/compiled/ad
 tier SPECULATION readers=crates/quench-compiled/src/compiled/site_posterior.rs,crates/quench-runtime/src/vm/tier_policy.rs writers=crates/quench-runtime/src/vm/tier_policy/speculation.rs
 tier STATIC_ROWS readers=crates/quench-compiled/src/compiled/base_body.rs,crates/quench-compiled/src/compiled/lane_unit/emit/constructors.rs,crates/quench-compiled/src/regexp_native.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier THREAD_BUDGET readers=crates/quench-compiled/src/compiled.rs,crates/quench-compiled/src/compiled/base_body/forms.rs,crates/quench-compiled/src/compiled/lane_compile/ahead.rs,crates/quench-compiled/src/compiled/wasm_threading.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier TIER0_BLOCKED_RUNS readers=crates/quench-runtime/src/vm/program_store/lane_views.rs,crates/quench-runtime/src/vm/tier0_promotion.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
+tier TIER0_BLOCKED_RUNS readers=crates/quench-runtime/src/vm/tier_policy/promotion.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier UNROLL_BUDGET readers=crates/quench-compiled/src/compiled.rs,crates/quench-compiled/src/compiled/base_body/forms.rs,crates/quench-compiled/src/compiled/lane_compile/ahead.rs,crates/quench-compiled/src/compiled/wasm_threading.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier WARMUP_RUNS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/tier0_promotion.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
+tier WARMUP_RUNS readers=crates/quench-runtime/src/vm/tier_policy/promotion.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT readers=crates/quench-compiled/src/compiled.rs,crates/quench-compiled/src/compiled/base_body/forms.rs,crates/quench-compiled/src/compiled/lane_compile/ahead.rs,crates/quench-compiled/src/compiled/wasm_compile.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier WASM_JIT_MAX_BASELINE_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier WASM_JIT_MAX_TIER_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs,crates/quench-runtime/src/vm/tier_policy/limits.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs

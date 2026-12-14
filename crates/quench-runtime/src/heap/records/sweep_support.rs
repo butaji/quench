@@ -8,7 +8,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[cfg(debug_assertions)]
     pub(super) fn debug_assert_swept(&self) {
         for (block_index, block) in self.blocks.iter().enumerate() {
-            for word_index in 0..BLOCK_WORDS {
+            for word_index in 0..block.occupied.len() {
                 let (occupied, marked, aged) = (
                     block.occupied[word_index],
                     block.marked[word_index],
