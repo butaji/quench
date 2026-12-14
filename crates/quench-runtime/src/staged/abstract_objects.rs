@@ -75,8 +75,8 @@ pub struct Objects {
     /// arguments, not yet entered (`Abstract::take_released`).
     entries: Vec<u32>,
     callbacks: crate::bitset::BitSet,
-    /// Slots initialized at every creation of a function's closures.
-    initialized: Vec<Option<crate::bitset::BitSet>>,
+    /// The one-instance cells initialized at every creation of a function's closures.
+    initialized: Vec<Option<Vec<super::abstract_bindings::Stored>>>,
     captures: HashMap<Site, Vec<super::abstract_bindings::Binding>>,
     /// The sites whose values left the activation that made them: handed to a call, returned, or
     /// written to a cell (`Abstract::leak`). Their closures prove nothing about their activation.

@@ -23,7 +23,7 @@ use crate::vm::native_rows::Made;
 struct Call {
     caller: u32,
     at: (u32, u32),
-    entry_edge: Option<u32>,
+    entry_edge: Option<(u32, u32)>,
     callee: Slot,
     known: Option<u32>,
     this: Option<Slot>,

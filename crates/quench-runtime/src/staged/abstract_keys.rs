@@ -375,7 +375,7 @@ impl AbstractFrame {
             && let Some(owner) = stage.field_owner(site, atom)
         {
             self.remember(Stored::Field(site, atom));
-            if stage.bindings().once == Some(owner) {
+            if stage.bindings().once.contains(owner as usize) {
                 return;
             }
         }

@@ -88,7 +88,7 @@ impl Abstract {
     /// The entry has no caller unless re-entered. Other bodies require
     /// a whole-program proof that no call inspects the count.
     pub fn unobserved_return_count(&self, function: u32) -> bool {
-        self.scalar_calls || self.bindings().once == Some(function)
+        self.scalar_calls || self.bindings().once.contains(function as usize)
     }
 
     /// The stage of an open-world solve of one function, as the interpreter runs it: the heap and

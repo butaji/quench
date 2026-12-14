@@ -9,6 +9,7 @@ use super::abstract_program::Location;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::{Constant, GlobalName, HostStepFrame, LocalStep};
+use crate::bitset::BitSet;
 use crate::bytecode::{Atom, Register};
 use crate::staged::program_set::ProgramSet;
 use crate::typed_ir::Type;
@@ -66,9 +67,9 @@ pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
     rounds: crate::dataflow::Widening<Binding>,
-    /// The function the solve enters once from its edge, while no call enters it again: its
-    /// environment's slots are one instance each, as a script's globals are.
-    pub(super) once: Option<u32>,
+    /// The functions the solve enters once, while no call enters them again: their environments'
+    /// slots are one instance each, as a script's globals are. One per file of a module solve.
+    pub(super) once: BitSet,
     bodies: Vec<activations::Body>,
     /// Whether the solve stored to an import binding, which an ES module never does (`Abstract::import_stored`).
     import_stored: bool,
@@ -80,6 +81,7 @@ impl Bindings {
     pub fn of(set: &ProgramSet<'_>) -> Self {
         Self {
             scopes: Scopes::of(set),
+            once: BitSet::new(set.function_count()),
             bodies: (0..set.function_count()).map(|_| activations::Body::default()).collect(),
             ..Self::default()
         }
@@ -89,7 +91,7 @@ impl Bindings {
 impl Abstract {
     /// Capture reads can refer to ancestors outside the entry's call graph.
     pub(super) fn prepare_scope(&mut self, set: &ProgramSet<'_>, index: usize) {
-        let external = self.bindings().once == Some(index as u32);
+        let external = self.bindings().once.contains(index);
         self.bindings_mut().scopes.prepare(set, index, external);
     }
 
@@ -124,7 +126,7 @@ impl Abstract {
     fn single(&self, binding: Binding) -> bool {
         match binding {
             Binding::Name(_) => true,
-            Binding::Slot { owner, .. } => self.bindings().once == Some(owner),
+            Binding::Slot { owner, .. } => self.bindings().once.contains(owner as usize),
         }
     }
 

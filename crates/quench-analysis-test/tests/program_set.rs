@@ -10,8 +10,10 @@ use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
 use quench_runtime::{Engine, ResidualProgram};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_objects::Objects;
-use quench_runtime::staged::abstract_program::{closure, solve_set};
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::abstract_program::{closure, solve_modules, solve_set};
+use quench_runtime::staged::abstract_stage::{Abstract, Site};
+use quench_runtime::staged::lifetime::{Lifetime, plans};
+use quench_runtime::typed_ir::Type;
 use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::{Allocation, Operation};
@@ -193,3 +195,45 @@ fn an_unlinked_import_is_its_own_binding() {
     let read = Scopes::of(&set).slot(set.global(1, 0), root_slot(&importer, "n"));
     assert_ne!(read, store, "without links the import is not the exporter's cell");
 }
+
+/// Every field has a place, as the storage gives it when the program compiles.
+fn every_field_placed(_: Site, _: u32) -> bool {
+    true
+}
+
+#[test]
+fn a_module_body_record_of_a_second_file_is_static() {
+    let (first, second) = (compile_module("export let n = 41;"), compile_module("var o = {x: 1};"));
+    let set = ProgramSet::new(vec![&first, &second]).expect("the files share a key rule");
+    let mut stage = Abstract::default();
+    let solved = solve_modules(&mut stage, &set, &[0, 1]);
+    let body = set.global(1, 0);
+    let lifetimes: Vec<Lifetime> = plans(&set, &stage, &solved, &every_field_placed)
+        .into_iter()
+        .filter(|plan| plan.owner() == Some(body))
+        .map(|plan| plan.lifetime())
+        .collect();
+    assert_eq!(lifetimes, [Lifetime::Static], "the second file's body makes its literal once per run");
+}
+
+/// File 0 stores its export on every path. File 1 calls a function that reads the import, so the read runs after
+/// file 0's body has returned.
+const STORES_EXPORT: &str = "export var n = 41;";
+const READS_IMPORT_IN_CALL: &str = "import { n } from './0'; export function read() { return n; } read();";
+
+#[test]
+fn an_import_stored_by_every_path_of_its_exporter_excludes_undefined() {
+    let (exporter, importer) = (compile_module(STORES_EXPORT), compile_module(READS_IMPORT_IN_CALL));
+    let files = [
+        LinkedFile::of(&exporter, Vec::new()).expect("the exporter links"),
+        LinkedFile::of(&importer, vec![0]).expect("the importer links"),
+    ];
+    let links = ModuleLinks::of(&files).expect("the import resolves to the exporter's cell");
+    let set = ProgramSet::new(vec![&exporter, &importer]).expect("the files share a key rule").with_links(links);
+    let mut stage = Abstract::default();
+    let solved = solve_modules(&mut stage, &set, &[0, 1]);
+    let read = set.global(1, named(&importer, "read") as u32);
+    let returned = solved[read as usize].as_ref().expect("read is solved").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "read returns {returned:?}");
+}
+

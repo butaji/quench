@@ -5,21 +5,22 @@ use super::super::abstract_bindings::{Binding, Stored};
 use super::*;
 
 impl Abstract {
-    /// Only slots of the single-entry environment have a stable identity.
+    /// Only slots of the run-once environments have a stable identity.
     /// An additional creation path can weaken an already released entry.
     #[cold]
     pub(super) fn closure_created(&mut self, function: u32, stored: &[Stored]) {
-        let Some(entry) = self.bindings().once else {
+        if self.bindings().once.is_empty() {
             return;
-        };
-        let mut slots = crate::bitset::BitSet::default();
-        for fact in stored {
-            if let Stored::Binding(Binding::Slot { owner, slot }) = *fact
-                && owner == entry
-            {
-                slots.insert_growing(usize::from(slot));
-            }
         }
+        let once = &self.bindings().once;
+        let facts: Vec<Stored> = stored
+            .iter()
+            .copied()
+            .filter(|fact| match fact {
+                Stored::Binding(Binding::Slot { owner, .. }) => once.contains(*owner as usize),
+                _ => false,
+            })
+            .collect();
         let objects = &mut self.objects;
         let index = function as usize;
         if index >= objects.initialized.len() {
@@ -27,28 +28,25 @@ impl Abstract {
         }
         match &mut objects.initialized[index] {
             Some(known) => {
-                if known.intersect_with(&slots) && objects.callbacks.contains(index) {
+                let before = known.len();
+                known.retain(|fact| facts.contains(fact));
+                if known.len() != before && objects.callbacks.contains(index) {
                     objects.entries.push(function);
                 }
             }
-            cell => *cell = Some(slots),
+            cell => *cell = Some(facts),
         }
     }
 
     /// Re-entry revokes the single-instance proof for every captured slot.
     pub(in crate::staged) fn callback_entry(&self, function: u32, frame: &mut AbstractFrame) {
-        let Some(owner) = self.bindings().once else {
+        if self.bindings().once.is_empty() {
+            return;
+        }
+        let Some(Some(facts)) = self.objects.initialized.get(function as usize) else {
             return;
         };
-        let Some(Some(slots)) = self.objects.initialized.get(function as usize) else {
-            return;
-        };
-        frame.stored.extend(slots.iter().map(|index| {
-            Stored::Binding(Binding::Slot {
-                owner,
-                slot: index as u16,
-            })
-        }));
+        frame.stored.extend(facts.iter().copied());
     }
 
     /// Hands `values` to code the solve does not see (a call it cannot resolve, a row it cannot
