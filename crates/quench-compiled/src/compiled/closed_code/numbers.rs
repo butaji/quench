@@ -68,6 +68,16 @@ pub fn optional_number(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value 
     staged::optional_number(builder, word)
 }
 
+/// An int32 as the int32-or-absent word (`staged::optional_of_int32`).
+pub fn optional_of_int32(builder: &mut Builder<'_>, int32: ir::Value) -> ir::Value {
+    staged::optional_of_int32(builder, int32)
+}
+
+/// `undefined`'s or `null`'s word as the int32-or-absent word (`staged::optional_of_absent`).
+pub fn optional_of_absent(builder: &mut Builder<'_>, word: ir::Value) -> ir::Value {
+    staged::optional_of_absent(builder, word)
+}
+
 /// A binary64 that holds an int32 or NaN for an absent value as the int32-or-absent word: `null`'s NaN
 /// (`ValueLayout::NULL_NUMBER`) as `ValueLayout::NULL_INT32`, any other NaN as `undefined`'s `ValueLayout::ABSENT_INT32`.
 pub fn optional_of_number(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
