@@ -21,6 +21,7 @@ representative! {
     CALL_SPREAD => CallSpread,
     DELETE_ROW => Delete,
     FORWARDED_CALL => CallForwardingArguments,
+    OBJECT_ROW => MakeObject,
     OBJECT_PAIR => MakeObject2,
     OBJECT_LITERAL_ROW => MakeObjectLiteral,
     SUPER_CONST_ARRAY_OBJECT => SuperConstArrayObject2,

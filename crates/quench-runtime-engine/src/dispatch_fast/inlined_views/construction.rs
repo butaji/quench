@@ -123,6 +123,7 @@ fn store_inlined_view(
                     false,
                     proper_tail_calls,
                     tiers,
+                    &|_| quench_runtime::staged::lifetime::Placement::Collector,
                 ))
             })?;
     // SAFETY: the program store keeps the view alive with its program.

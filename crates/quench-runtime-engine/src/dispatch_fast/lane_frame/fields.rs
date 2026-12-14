@@ -147,6 +147,11 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) const FLAG_LOCAL_RESULT: u8 = 21;
+/// `FLAG`s of an object allocation record whose site is placed in the running activation's region
+/// (`Placement::ActivationFrame`) or in static data (`Placement::StaticData`): the forms `allocation_forms` derives.
+/// Past every own-site value (at most 120) and below the comparison flags (200).
+pub(crate) const FLAG_ACTIVATION_FRAME: u8 = 150;
+pub(crate) const FLAG_STATIC_DATA: u8 = 151;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
         && (op == quench_runtime::staged::BINARY_ROW

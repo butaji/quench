@@ -7,16 +7,26 @@ use crate::vm::{ProgramId, Vm};
 
 impl Vm {
     /// The placement of the allocation at `pc` of `function` in `program`: the published columns' answer, else
-    /// `Placement::Collector`.
-    pub(crate) fn site_placement(&self, program: ProgramId, function: u32, pc: u32) -> Placement {
-        self.placements
-            .get(&(program, function))
-            .map_or(Placement::Collector, |columns| columns.at(function, pc))
+    /// `Placement::Collector`. A generator or async body is always on the collector (`placeable`).
+    pub fn site_placement(&self, program: ProgramId, function: u32, pc: u32) -> Placement {
+        match self.placements.get(&(program, function)) {
+            Some(columns) if self.placeable(program, function) => columns.at(function, pc),
+            _ => Placement::Collector,
+        }
+    }
+
+    /// Whether `function`'s allocations may take a placement: a generator or async body is always on the collector,
+    /// since its activation outlives the call that made it.
+    fn placeable(&self, program: ProgramId, function: u32) -> bool {
+        self.programs
+            .residual(program)
+            .and_then(|code| code.function_get(function as usize))
+            .is_some_and(|code| !(code.is_async || code.is_generator))
     }
 
     /// Applies `placement` to `value`, the object a site just allocated: a static object is pinned as a root, an
     /// activation's is recorded in the running activation's region, and a collector object is left as it is.
-    pub(crate) fn place_allocated(&mut self, placement: Placement, value: Value) -> Value {
+    pub fn place_allocated(&mut self, placement: Placement, value: Value) -> Value {
         match placement {
             Placement::Collector => {}
             Placement::StaticData => self.heap.pin_static(value),

@@ -34,6 +34,7 @@ pub(crate) fn view_in_lane<'a>(
     live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     sites: &[FieldSite],
     image: bool,
+    placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
         function,
@@ -47,6 +48,7 @@ pub(crate) fn view_in_lane<'a>(
         vm.programs.reports_on_drop(),
         vm.execution.proper_tail_calls,
         vm.programs.tiers(),
+        placement,
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution.interprets() {
@@ -69,6 +71,7 @@ pub(crate) fn view_in_lane<'a>(
     _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     _sites: &[FieldSite],
     _image: bool,
+    _placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
 ) -> LaneView {
     ahead_lane_view(code, constants, vm.programs.tiers())
 }
@@ -108,6 +111,7 @@ fn ahead_lane_view(
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
+        allocations: Box::new([]),
         speculative_registers: Box::new([]),
     }
 }

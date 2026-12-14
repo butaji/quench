@@ -73,6 +73,9 @@ pub enum Global {
     ObjectDescriptors = 8,
     /// An object's prototype or module links changed in place, without a shape change.
     PrototypeLinks = 9,
+    /// A function's allocation placements were (re)published: its allocation rows take the placement they name
+    /// (`Vm::retire_placements`), so every answer about a placement retires with it.
+    Placements = 10,
 }
 
 impl Dep {

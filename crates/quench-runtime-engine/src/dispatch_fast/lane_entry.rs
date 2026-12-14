@@ -147,6 +147,7 @@ impl Vm {
             .view_in_lane(program, function, |code, constants, kind, live, sites| {
                 crate::ahead_runner::view_in_lane(
                     self, function, code, constants, kind, live, sites, image,
+                    &|pc| self.site_placement(program, function, pc),
                 )
             })
     }

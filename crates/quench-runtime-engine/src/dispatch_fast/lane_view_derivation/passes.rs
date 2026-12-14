@@ -3,6 +3,8 @@
 use super::*;
 use crate::dispatch_fast::rewrite;
 
+#[path = "passes/allocations.rs"]
+mod allocations;
 #[path = "passes/hazards.rs"]
 mod hazards;
 #[path = "passes/state.rs"]
@@ -391,6 +393,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
             osr_rejections: osr_table(self.spec.osr_rejections),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
+            allocations: self.spec.allocations.into_boxed_slice(),
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,
