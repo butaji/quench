@@ -28,7 +28,7 @@ pub trait Dependency: Copy {
 }
 
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Dep(u32);
 
 impl Dep {
@@ -54,7 +54,7 @@ impl Generation {
 }
 
 /// A dependency at a generation: what a folded value rests on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Stamp {
     pub dependency: Dep,
     pub generation: Generation,

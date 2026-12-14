@@ -33,8 +33,10 @@
 use super::wasm_frame::{vector_read, vector_write};
 use super::{StencilMemory, StencilSimd, read, trap, write};
 use crate::staged::wasm_memory_vector::{load_vector, store_vector};
-use crate::staged::wasm_simd_lanes::{SimdOperator, shuffle as shuffle_bytes};
-use crate::staged::wasm_simd_rules::{selector_of, simd_scalar};
+use crate::staged::wasm_simd_lanes::SimdOperator;
+use crate::staged::wasm_simd_rules::{
+    WasmSimd, selector_of, simd_scalar, vector_constant, vector_move,
+};
 use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, hole64};
 
 /// The bits of operator `OP` on the operands: the operator's own body (`SimdOperator::bits`). A tag
@@ -68,7 +70,8 @@ pub(crate) unsafe fn unary<const OP: u32>(s: S) -> Out {
     Out::Next(s)
 }
 
-/// `D = shuffle(A, B)` by the sixteen byte indices in holes `HOLE_FOURTH` and `LAST_HOLE`.
+/// `D = shuffle(A, B)` by the sixteen byte indices in holes `HOLE_FOURTH` and `LAST_HOLE`: the
+/// stage's `vector_shuffle`, the one body the interpreter's shuffle runs too.
 #[inline(always)]
 pub(crate) unsafe fn shuffle(s: S) -> Out {
     unsafe {
@@ -76,19 +79,17 @@ pub(crate) unsafe fn shuffle(s: S) -> Out {
         let indices = (u128::from(hole64::<HOLE_FOURTH>())
             | (u128::from(hole64::<LAST_HOLE>()) << u64::BITS))
             .to_le_bytes();
-        vector_write::<0>(&s, shuffle_bytes(left, right, indices));
+        vector_write::<0>(&s, StencilSimd.vector_shuffle(indices, left, right));
     }
     Out::Next(s)
 }
 
-/// `D = ` the vector whose low word is hole `HOLE_A` and high word `HOLE_B`.
+/// `D = ` the vector whose low word is hole `HOLE_A` and high word `HOLE_B` (`vector_constant`).
 #[inline(always)]
 pub(crate) unsafe fn constant(s: S) -> Out {
     unsafe {
-        vector_write::<0>(
-            &s,
-            u128::from(hole64::<HOLE_A>()) | (u128::from(hole64::<HOLE_B>()) << u64::BITS),
-        );
+        let bits = u128::from(hole64::<HOLE_A>()) | (u128::from(hole64::<HOLE_B>()) << u64::BITS);
+        vector_write::<0>(&s, vector_constant(&mut StencilSimd, bits));
     }
     Out::Next(s)
 }
@@ -152,9 +153,9 @@ pub(crate) unsafe fn replace<const OP: u32>(s: S) -> Out {
     Out::Next(s)
 }
 
-/// `D = A`, a vector.
+/// `D = A`, a vector (`vector_move`).
 #[inline(always)]
 pub(crate) unsafe fn moves(s: S) -> Out {
-    unsafe { vector_write::<0>(&s, vector_read::<HOLE_A>(&s)) };
+    unsafe { vector_write::<0>(&s, vector_move(&mut StencilSimd, vector_read::<HOLE_A>(&s))) };
     Out::Next(s)
 }
