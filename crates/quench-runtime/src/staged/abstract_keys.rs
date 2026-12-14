@@ -259,33 +259,9 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
 }
 
 impl Abstract {
-    /// No instruction before a backward edge's target can execute twice
-    /// within an activation. Include handler and table edges in the proof.
-    pub(super) fn allocation_prefix(
-        &mut self,
-        index: u32,
-        blocks: &crate::compile::aot_facts::Blocks,
-    ) {
-        if self.bindings().once != Some(index) {
-            return;
-        }
-        self.bindings_mut().prefix = blocks
-            .targets
-            .iter()
-            .enumerate()
-            .flat_map(|(from, targets)| targets.iter().filter(move |&&to| to <= from))
-            .map(|&to| blocks.ranges[to].start)
-            .min()
-            .unwrap_or(usize::MAX);
-    }
-
-    pub(super) fn allocated_once(&self, owner: u32, pc: u32) -> bool {
-        self.bindings().once == Some(owner) && (pc as usize) < self.bindings().prefix
-    }
-
-    /// An ordinary data property of one record. Array indices can disappear
+    /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn single_field(&mut self, site: Site, atom: u32) -> bool {
+    fn field_owner(&mut self, site: Site, atom: u32) -> Option<u32> {
         use super::abstract_objects::Position;
         // The implicit prototype is created exactly once with its closure.
         // Releasing the closure exposes this object even without a field store.
@@ -293,18 +269,18 @@ impl Abstract {
             Position::Prototype(closure) => {
                 self.watch(Location::Object(closure));
                 if self.objects.released.contains(closure as usize) {
-                    return false;
+                    return None;
                 }
                 closure
             }
             _ => site,
         };
         let Position::Allocation(owner, pc) = self.sites[origin as usize].0 else {
-            return false;
+            return None;
         };
-        self.allocated_once(owner, pc)
+        (self.allocated_once(owner, pc)
             && !self.objects.released.contains(site as usize)
-            && self.data_field(site, atom)
+            && self.data_field(site, atom)).then_some(owner)
     }
 
     /// A field that can occupy one fixed slot without array or prototype
@@ -339,7 +315,7 @@ impl Abstract {
         atom: u32,
         stored: &[Stored],
     ) -> Option<Slot> {
-        let unique = stored.contains(&Stored::Field(site, atom)) && self.single_field(site, atom);
+        let unique = stored.contains(&Stored::Field(site, atom)) && self.field_owner(site, atom).is_some();
         let defined = self.objects.definite.contains(&(site, atom));
         let through_receiver = (defined || self.has_field(receiver, atom))
             && !self.objects.released.contains(site as usize)
@@ -368,10 +344,16 @@ impl AbstractFrame {
             return;
         }
         if let &[site] = stage.sites(base.value)
-            && stage.single_field(site, atom)
+            && let Some(owner) = stage.field_owner(site, atom)
         {
             self.remember(Stored::Field(site, atom));
-        } else if let Some(register) = object {
+            if stage.bindings().once == Some(owner) {
+                return;
+            }
+        }
+        // Receiver identity survives loss of a provisional site singleton.
+        // Keep this proof on the value from its first pass through a join.
+        if let Some(register) = object {
             self.mark_copies(stage, register, atom);
         } else {
             stage.mark_field(&mut self.this.value, atom);

@@ -21,6 +21,7 @@ struct Call<'a> {
     context: super::DecodeContext<'a>,
     caller: u32,
     at: (u32, u32),
+    entry_edge: Option<u32>,
     callee: Slot,
     known: Option<u32>,
     this: Option<Slot>,
@@ -103,20 +104,20 @@ fn invoke(
 fn enter(
     (stage, calls): (&mut Abstract, &mut Calls),
     program: &ResidualProgram,
-    (caller, this, passed): (u32, Slot, &Passed),
-    (callees, stored): (Vec<u32>, &[super::abstract_bindings::Stored]),
+    (call, this, passed): (&Call<'_>, Slot, &Passed),
+    callees: Vec<u32>,
 ) -> Slot {
     let mut returned = Slot::UNSET;
     for callee in callees {
         let source = calls.source(callee);
-        stage.entered_again(source);
+        stage.observe_call(source, call.entry_edge);
         let mut entry = entered(stage, program, (this, passed), source);
-        entry.stored.extend_from_slice(stored);
+        entry.stored.extend_from_slice(&call.stored);
         calls.enter(stage, program, callee, entry);
         calls.pass_extras(stage, program, callee, passed);
         let callers = &mut calls.callers[callee as usize];
-        if !callers.contains(&caller) {
-            callers.push(caller);
+        if !callers.contains(&call.caller) {
+            callers.push(call.caller);
         }
         returned = returned.join(stage, calls.returned[callee as usize]);
     }
@@ -193,8 +194,8 @@ fn script_call(
     let returned = enter(
         (stage, calls),
         program,
-        (call.caller, this, &passed),
-        (callees, &call.stored),
+        (&call, this, &passed),
+        callees,
     );
     let made = match call.this {
         Some(_) => returned,
@@ -236,7 +237,7 @@ fn native_call(
     if let Some(callback) = callbacks::of(natives) {
         let (callee, this, arguments) = callbacks::arguments(stage, callback, receiver, &passed);
         let at = call.at;
-        let call = Call { callee, known: None, this: Some(this), ..call };
+        let call = call.callback(callee, this);
         let returned = script_call((stage, calls), program, call, arguments);
         return callbacks::answer(stage, callback, (receiver, at), returned);
     }

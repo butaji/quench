@@ -74,3 +74,16 @@ fn only_proven_nil_fields_leave_a_table_empty() {
         assert_eq!(folded, empty, "{fields}");
     }
 }
+
+#[test]
+fn receiver_fields_survive_a_second_call_to_the_same_factory() {
+    let source = "local function make(key)
+        local t = {}
+        t.name = key
+        return t
+    end
+    local first = make('a')
+    local second = make('b')
+    return first.name";
+    assert_eq!(result(source), Type::language(quench_runtime::ValueType::String));
+}

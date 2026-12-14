@@ -61,3 +61,20 @@ fn a_join_cannot_borrow_the_address_of_another_path() {
         assert!(!stage.prototype_object(solved.returned), "{other}");
     }
 }
+
+#[test]
+fn a_fused_prototype_read_exposes_the_result_before_return() {
+    let source = "function step(){
+        function C(){} C.prototype.f = function(){return 42};
+        return C.prototype.f;
+    }";
+    let body = common::solved(source, "step");
+    let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
+    let function = program.function(common::named(&program, "step"));
+    let (pc, fused) = function.instructions().enumerate()
+        .find(|(_, op)| op.split_return().1).unwrap();
+    let row = fused.split_return().0;
+    let value = body.normal_result(pc, row, row.result_register()).unwrap();
+    assert_eq!(value, body.returned);
+    assert_eq!(value.ty, Type::language(quench_runtime::ValueType::Function));
+}

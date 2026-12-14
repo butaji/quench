@@ -374,3 +374,36 @@ fn two_closures_created_at_one_site_have_distinct_prototypes() {
     let read = common::solved(source, "entry").returned;
     assert!(Type::language(quench_runtime::ValueType::Undefined).is_subtype(read.ty), "{read:?}");
 }
+
+#[test]
+fn only_one_entry_edge_can_prove_a_callees_allocations_unique() {
+    let make = "function make(){
+        function C(){} C.prototype.read=function(){return 42};
+        return C.prototype.read;
+    }";
+    let function = Type::language(quench_runtime::ValueType::Function);
+    for (calls, single) in [
+        ("return make();", true),
+        ("var f = make(); return f;", true),
+        ("make(); return make();", false),
+        ("while (flag) { make(); flag=false; } return make();", false),
+        ("do { var f=make(); } while(flag); return f;", false),
+        ("function again(){make()} var f=make(); again(); return f;", false),
+        ("var f=make(); flag(make); return f;", false),
+    ] {
+        let source = format!("function entry(flag) {{ {make} {calls} }}");
+        let read = common::solved(&source, "entry").returned;
+        assert_eq!(read.ty == function, single, "{calls} {read:?}");
+    }
+}
+
+#[test]
+fn one_array_call_can_invoke_its_callback_repeatedly() {
+    let source = "function make() {
+        function C(){} C.prototype.read=function(){return 42};
+        return C.prototype.read;
+    }
+    [1,2].map(make);";
+    let read = solved_from_script(source, "make").returned;
+    assert!(Type::language(quench_runtime::ValueType::Undefined).is_subtype(read.ty), "{read:?}");
+}
