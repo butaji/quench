@@ -292,22 +292,22 @@ impl Abstract {
         }
     }
 
-    /// A literal of `site`'s shape holding `values`: each its atom's cell.
+    /// Populate the literal and prove whether its initial fields require no
+    /// stores. Only typed tables treat a nil field as an absent key.
     #[cold]
-    pub(super) fn literal(&mut self, record: Slot, site: u32, values: &[Slot]) {
-        let atoms = self
-            .objects
-            .literals
-            .get(site as usize)
-            .cloned()
-            .unwrap_or_default();
-        if atoms.len() != values.len() {
-            self.release(values.iter().copied());
-            return;
+    fn literal(&mut self, record: Slot, site: u32, values: impl ExactSizeIterator<Item = Slot>) -> bool {
+        let shape = site as usize;
+        if self.objects.literals.get(shape).map(Vec::len) != Some(values.len()) {
+            self.release(values);
+            return false;
         }
-        for (atom, value) in atoms.into_iter().zip(values) {
-            self.define(record, atom, *value);
+        let mut empty = self.objects.key_rule == crate::bytecode::KeyRule::TypedValue;
+        for (index, value) in values.enumerate() {
+            let atom = self.objects.literals[shape][index];
+            empty &= value.ty == Type::UNDEFINED;
+            self.define(record, atom, value);
         }
+        empty
     }
 }
 
@@ -324,20 +324,18 @@ impl AbstractFrame {
 
     /// The objects an allocation writes at once: a literal's registers as its atoms' cells.
     #[cold]
-    pub(super) fn fill(&self, stage: &mut Abstract, record: Slot, allocation: Allocation) {
+    fn fill(&self, stage: &mut Abstract, record: Slot, allocation: Allocation) -> bool {
         match allocation {
             Allocation::ObjectPair {
                 site,
                 first,
                 second,
             } => {
-                stage.literal(record, site, &[self.slot(first), self.slot(second)]);
+                return stage.literal(record, site, [first, second].into_iter().map(|r| self.slot(r)));
             }
             Allocation::ObjectLiteral { site, window } => {
-                let values: Vec<Slot> = (0..window.count)
-                    .map(|at| self.slot(window.base + at))
-                    .collect();
-                stage.literal(record, site, &values);
+                let values = (0..window.count).map(|at| self.slot(window.base + at));
+                return stage.literal(record, site, values);
             }
             Allocation::ArrayOf { elements, .. } => {
                 for register in elements.registers() {
@@ -349,6 +347,7 @@ impl AbstractFrame {
             }
             _ => {}
         }
+        allocation.empty_kind().is_some()
     }
 }
 
@@ -397,9 +396,6 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
         _proof: (),
     ) -> Option<AbstractValue> {
         let value = stage.allocate(self.at, allocation);
-        if let &[site] = stage.sites(value) && (allocation.empty_kind().is_some() || stage.static_descriptor(site)) {
-            self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
-        }
         let ty = match allocation {
             Allocation::Closure { function } => {
                 stage.closure_created(function, &self.stored);
@@ -411,7 +407,10 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             Allocation::Concat { .. } => Type::language(ValueType::String),
             _ => Type::language(ValueType::Object),
         };
-        self.fill(stage, Slot { value, ty }, allocation);
+        let empty = self.fill(stage, Slot { value, ty }, allocation);
+        if let &[site] = stage.sites(value) && (empty || stage.static_descriptor(site)) {
+            self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
+        }
         self.write(stage, destination, value, ty);
         Some(value)
     }

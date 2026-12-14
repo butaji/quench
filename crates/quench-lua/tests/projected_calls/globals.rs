@@ -56,3 +56,21 @@ fn parent_writes_revisit_an_earlier_lookup_in_a_callee() {
         return read()";
     assert_ne!(result(source), NIL);
 }
+
+#[test]
+fn only_proven_nil_fields_leave_a_table_empty() {
+    use super::{Effect, effects};
+    for (fields, empty) in [
+        ("n = nil", true),
+        ("x = nil, y = nil", true),
+        ("x = nil, y = nil, z = nil", true),
+        ("x = false, y = nil", false),
+        ("x = nil, y = 0, z = nil", false),
+        ("x = arg[1]", false),
+    ] {
+        let bodies = project(&format!("local t = {{ {fields} }} return t"));
+        let entry = bodies[0].as_ref().unwrap();
+        let folded = effects(entry).any(|effect| matches!(effect, Effect::EmptyRecord(_)));
+        assert_eq!(folded, empty, "{fields}");
+    }
+}

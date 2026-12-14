@@ -99,9 +99,16 @@ fn a_nested_entry_reads_its_ancestors_dead_zone() {
 }
 
 #[test]
-fn an_empty_array_and_an_empty_object_have_named_storage() {
+fn only_empty_literals_can_omit_initial_stores() {
     use quench_runtime::staged::abstract_frame::Effect;
-    for (literal, empty) in [("{}", true), ("[]", true), ("[1]", false), ("[,]", false)] {
+    for (literal, empty) in [
+        ("{}", true),
+        ("[]", true),
+        ("[1]", false),
+        ("[,]", false),
+        ("{a: void 0}", false),
+        ("{a: void 0, b: void 0}", false),
+    ] {
         let source = format!("function step(){{var x={literal}; x.n=42; return x.n}}");
         let solved = common::solved(&source, "step");
         let record = solved
