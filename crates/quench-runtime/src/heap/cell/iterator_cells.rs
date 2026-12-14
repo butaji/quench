@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::bitset::BitSet;
+use crate::heap::Heap;
+use crate::heap::side_arena::NO_PART;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ArrayFromAsyncAwait {
@@ -185,9 +187,10 @@ pub enum IteratorConsumer {
     Some,
 }
 
-/// An iterator's protocol caches, helper state and generator record: needed by
-/// helpers, wrapped iterators and generators, while built-in stepping only reads
-/// `source`, `kind`, `index` and `done`.
+/// An iterator's protocol caches and the ids of its helper state and generator record, which
+/// the heap's slabs hold (`Heap::iterator_helpers`, `Heap::generators`). Needed by helpers,
+/// wrapped iterators and generators, while built-in stepping only reads `source`, `kind`,
+/// `index` and `done`.
 #[quench_macros::test_visible]
 #[derive(Debug, Clone, Default)]
 pub struct IteratorExt {
@@ -195,13 +198,21 @@ pub struct IteratorExt {
     /// 2^32 elements, whose lengths reach 2^53 - 1.
     pub(crate) position_high: u32,
     pub(crate) next_method: Option<Value>,
-    pub(crate) helper: Option<Box<IteratorHelper>>,
+    /// The helper state in `Heap::iterator_helpers`; `NO_PART` for none.
+    pub(crate) helper: u32,
     /// Where `helper` is in its life; the record's `done` ends it.
     pub(crate) helper_phase: HelperPhase,
-    pub generator: Option<Box<crate::vm::activation::GeneratorRecord>>,
+    /// The generator record in `Heap::generators`; `NO_PART` for none.
+    pub generator: u32,
 }
 
 impl IteratorExt {
+    /// Whether the record is a generator's, which its `generator` id names.
+    #[inline]
+    pub fn has_generator(&self) -> bool {
+        self.generator != NO_PART
+    }
+
     /// The full position whose low half is the cell's `index`.
     #[inline]
     pub fn position(&self, low: u32) -> usize {
@@ -214,5 +225,47 @@ impl IteratorExt {
         let position = position as u64;
         *low = position as u32;
         self.position_high = (position >> u32::BITS) as u32;
+    }
+}
+
+impl Heap {
+    /// The helper state of iterator `value`, or `None` when it runs no helper.
+    pub(crate) fn iterator_helper(&self, value: Value) -> Option<&IteratorHelper> {
+        let id = self.iterator(value)?.ext.helper;
+        self.iterator_helpers.get(id)
+    }
+
+    /// `iterator_helper`, mutably.
+    pub(crate) fn iterator_helper_mut(&mut self, value: Value) -> Option<&mut IteratorHelper> {
+        let id = self.iterator(value)?.ext.helper;
+        self.iterator_helpers.get_mut(id)
+    }
+
+    /// The generator record of iterator `value`, or `None` when it is no generator's.
+    pub fn iterator_generator(
+        &self,
+        value: Value,
+    ) -> Option<&crate::vm::activation::GeneratorRecord> {
+        let id = self.iterator(value)?.ext.generator;
+        self.generators.get(id)
+    }
+
+    /// `iterator_generator`, mutably.
+    pub fn iterator_generator_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<&mut crate::vm::activation::GeneratorRecord> {
+        let id = self.iterator(value)?.ext.generator;
+        self.generators.get_mut(id)
+    }
+
+    /// Boxes `helper` in `iterator_helpers`, for an iterator record's `helper` id.
+    pub fn alloc_iterator_helper(&mut self, helper: IteratorHelper) -> u32 {
+        self.iterator_helpers.alloc(helper)
+    }
+
+    /// Boxes `record` in `generators`, for an iterator record's `generator` id.
+    pub fn alloc_generator(&mut self, record: crate::vm::activation::GeneratorRecord) -> u32 {
+        self.generators.alloc(record)
     }
 }

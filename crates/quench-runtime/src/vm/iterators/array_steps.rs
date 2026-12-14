@@ -207,10 +207,9 @@ impl Vm {
             }
             Some(record)
                 if record.kind() == IteratorKind::Generator
-                    && record
-                        .ext
-                        .generator
-                        .as_ref()
+                    && self
+                        .heap
+                        .iterator_generator(iterator)
                         .is_some_and(|generator| !generator.is_executing())
                     && self.proved_step_native(method, StepNative::GeneratorNext) =>
             {

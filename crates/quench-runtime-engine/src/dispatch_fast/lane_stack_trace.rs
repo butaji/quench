@@ -201,12 +201,7 @@ impl Vm {
             },
             _ => script.callee,
         };
-        self.heap_reads()
-            .iterator(owner)?
-            .ext
-            .generator
-            .as_deref()?
-            .windowed_frame()
+        self.heap_reads().iterator_generator(owner)?.windowed_frame()
     }
 
     /// The receiver the frame of `function` of `program` binds from its window's `this` over

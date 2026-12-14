@@ -3,12 +3,14 @@
 //! state a full collection leaves: every cell and record marked (old), nothing young or
 //! remembered, and pacing planned from the live count.
 
+use super::box_slab::BoxSlab;
 use super::cell::{read_promise_rare, read_rare_table, write_promise_rare, write_rare_table};
 use super::slab::{read_slab, write_slab};
 use super::side_arena::ArenaKind;
 use super::*;
-use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
+use crate::snapshot::{ArenaSection, Reader, Snap, SnapshotError, SnapshotResult, Writer};
 use crate::staged::record_heads::USER_FUNCTION_CODE;
+use crate::vm::activation::GeneratorRecord;
 use super::cell::{IteratorKind, MAP_TAG, Native, SET_TAG};
 
 impl Heap {
@@ -71,6 +73,12 @@ impl Heap {
     /// `read_record_spaces` reads them.
     fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let extras = &self.extras_arena;
+        // The slabs of the iterators' helper states and generator records come first: the
+        // iterator records name them by id.
+        self.iterator_helpers
+            .write_snapshot(writer, |writer, helper| helper.snap(writer))?;
+        self.generators
+            .write_snapshot(writer, |writer, record| record.snap(writer))?;
         write_records(writer, &self.iterator_records, |writer, record| {
             record.write_snapshot(writer, extras)
         })?;
@@ -196,6 +204,12 @@ impl Heap {
         let promise_rare = &heap.promise_rare;
         read_records(reader, &mut heap.promise_records, |reader| {
             PromiseCell::read_snapshot(reader, promise_rare)
+        })?;
+        heap.iterator_helpers = BoxSlab::read_snapshot(reader, |reader| {
+            <IteratorHelper as Snap>::unsnap(reader)
+        })?;
+        heap.generators = BoxSlab::read_snapshot(reader, |reader| {
+            <GeneratorRecord as Snap>::unsnap(reader)
         })?;
         read_records(
             reader,

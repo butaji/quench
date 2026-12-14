@@ -268,17 +268,12 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<(Value, bool, bool), JsError> {
-        match self.heap.iterator(this) {
-            Some(IteratorRecord { ext, .. }) if let Some(helper) = &ext.helper => {
-                match helper.as_ref() {
-                    IteratorHelper::RegExpStringMatchAll {
-                        input,
-                        global,
-                        unicode,
-                    } => Ok((*input, *global, *unicode)),
-                    _ => Err(self.type_error(p, "invalid RegExp string iterator".into())),
-                }
-            }
+        match self.heap.iterator_helper(this) {
+            Some(IteratorHelper::RegExpStringMatchAll {
+                input,
+                global,
+                unicode,
+            }) => Ok((*input, *global, *unicode)),
             _ => Err(self.type_error(p, "invalid RegExp string iterator".into())),
         }
     }

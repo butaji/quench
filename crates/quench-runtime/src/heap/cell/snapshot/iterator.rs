@@ -23,6 +23,8 @@ impl IteratorRecord {
             helper_phase,
             generator,
         } = ext;
+        // The helper state and generator record are in their slabs, written before the records:
+        // the record writes their ids.
         write_object(writer, extras, object)?;
         writer.value(*source);
         iterator_kind::write(writer, self.kind());
@@ -31,8 +33,9 @@ impl IteratorRecord {
         writer.u32(*position_high);
         writer.option_value(*next_method);
         helper_phase::write(writer, *helper_phase);
-        helper.snap(writer)?;
-        generator.snap(writer)
+        writer.u32(*helper);
+        writer.u32(*generator);
+        Ok(())
     }
 
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
@@ -46,8 +49,8 @@ impl IteratorRecord {
                 position_high: reader.u32()?,
                 next_method: reader.option_value()?,
                 helper_phase: helper_phase::read(reader)?,
-                helper: Snap::unsnap(reader)?,
-                generator: Snap::unsnap(reader)?,
+                helper: reader.u32()?,
+                generator: reader.u32()?,
             },
         })
     }

@@ -195,6 +195,8 @@ impl Heap {
             await_records: &mut self.await_records,
             v128_records: &mut self.v128_records,
             iterator_records: &mut self.iterator_records,
+            iterator_helpers: &mut self.iterator_helpers,
+            generators: &mut self.generators,
             collection_records: &mut self.collection_records,
             collection_arenas: &mut self.collection_arenas,
             array_records: &mut self.array_records,

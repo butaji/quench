@@ -2,9 +2,11 @@
 //! the survivors that a compaction or the young-run evacuation after the sweep needs
 //! (`collect_sweep`). The strings sweep beside them on a pool worker (`StoppedStringSweep`).
 
+use super::box_slab::BoxSlab;
 use super::collection_entries::CollectionArenas;
 use super::element_arena::ElementArena;
 use super::*;
+use crate::vm::activation::GeneratorRecord;
 
 /// What the record sweeps list for the phases after them.
 pub(super) struct SweepLists {
@@ -40,6 +42,10 @@ pub(super) struct StoppedRecordSweep<'a> {
     pub(super) await_records: &'a mut AwaitRecordSpace,
     pub(super) v128_records: &'a mut V128RecordSpace,
     pub(super) iterator_records: &'a mut IteratorRecordSpace,
+    /// The helper states and generator records the iterator records own by id: a dead
+    /// iterator releases its ids here.
+    pub(super) iterator_helpers: &'a mut BoxSlab<IteratorHelper>,
+    pub(super) generators: &'a mut BoxSlab<GeneratorRecord>,
     pub(super) collection_records: &'a mut CollectionRecordSpace,
     pub(super) collection_arenas: &'a mut CollectionArenas,
     pub(super) array_records: &'a mut ArrayRecordSpace,
@@ -175,7 +181,8 @@ impl StoppedRecordSweep<'_> {
             })
     }
 
-    /// The iterator records, which list their compact property ranges for a compaction.
+    /// The iterator records, which list their compact property ranges for a compaction. A dead
+    /// one releases its helper state and generator record.
     fn sweep_iterators(&mut self) -> (usize, usize) {
         let SweepFlags {
             full,
@@ -196,6 +203,9 @@ impl StoppedRecordSweep<'_> {
                 RecordSweep::Dead(_record_id, iterator) => {
                     self.properties
                         .release_ordinary(iterator.object.properties(self.extras));
+                    // The ids name the slabs' boxes, which these drop with the ids released.
+                    self.iterator_helpers.release(iterator.ext.helper);
+                    self.generators.release(iterator.ext.generator);
                 }
             })
     }

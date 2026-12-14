@@ -64,6 +64,8 @@ heap_reads! {
     fn function_shapes() -> crate::bitset::BitSet;
     /// An iterator's record (`Heap::iterator`).
     fn iterator(value: Value) -> Option<&'a crate::heap::IteratorRecord>;
+    /// An iterator's generator record (`Heap::iterator_generator`).
+    fn iterator_generator(value: Value) -> Option<&'a crate::vm::activation::GeneratorRecord>;
     /// An async function's await state (`Heap::await_state`).
     fn await_state(value: Value) -> Option<&'a crate::heap::AwaitState>;
     /// Whether `value` is a Set (`Heap::is_set`).

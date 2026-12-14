@@ -14,7 +14,7 @@ impl Vm {
     pub fn requests_in_place(&mut self, generator: Value) -> bool {
         let async_generator = matches!(
             self.heap.iterator(generator),
-            Some(record) if record.kind() == IteratorKind::AsyncGenerator && record.ext.generator.is_some()
+            Some(record) if record.kind() == IteratorKind::AsyncGenerator && record.ext.has_generator()
         );
         async_generator
             && self.generator_record_mut(generator).is_some_and(|record| {

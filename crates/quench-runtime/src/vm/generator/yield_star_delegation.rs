@@ -18,10 +18,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn yield_star_iterator(&self, generator: Value) -> Option<(Value, u16)> {
-        let record = match self.heap.iterator(generator) {
-            Some(IteratorRecord { ext, .. }) => ext.generator.as_ref()?,
-            _ => return None,
-        };
+        let record = self.heap.iterator_generator(generator)?;
         let continuation = record.continuation()?;
         let program = self.programs.get(continuation.frame.program)?;
         let function = program.function_get(continuation.frame.function as usize)?;

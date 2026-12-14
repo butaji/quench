@@ -1,4 +1,6 @@
 use super::*;
+use super::box_slab::BoxSlab;
+use crate::vm::activation::GeneratorRecord;
 
 /// The edges one cell contributes to a trace walk: its object's edges go through
 /// `Heap::object_children`, every other edge onto the work list.
@@ -235,7 +237,12 @@ impl Heap {
 
     /// An iterator's edges besides its object: its source, cached next method, helper
     /// state and suspended generator.
-    pub(super) fn iterator_edges(iterator: &IteratorRecord, work: &mut Vec<Value>) {
+    pub(super) fn iterator_edges(
+        iterator: &IteratorRecord,
+        helpers: &BoxSlab<IteratorHelper>,
+        generators: &BoxSlab<GeneratorRecord>,
+        work: &mut Vec<Value>,
+    ) {
         let IteratorExt {
             next_method,
             helper,
@@ -244,10 +251,10 @@ impl Heap {
         } = &iterator.ext;
         work.push(iterator.source);
         work.extend(*next_method);
-        if let Some(helper) = helper {
-            Self::iterator_helper_edges(helper.as_ref(), work);
+        if let Some(helper) = helpers.get(*helper) {
+            Self::iterator_helper_edges(helper, work);
         }
-        if let Some(record) = generator {
+        if let Some(record) = generators.get(*generator) {
             record.extend_roots(work);
         }
     }

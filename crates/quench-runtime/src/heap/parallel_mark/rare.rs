@@ -47,7 +47,7 @@ impl<'heap> ParallelMarkView<'heap> {
         // SAFETY: this view just marked the occupied record.
         let iterator = unsafe { self.iterators.get(id) };
         visit.object_children(value, &iterator.object, self.properties, &self.extras, &self.elements);
-        Heap::iterator_edges(iterator, visit.work);
+        Heap::iterator_edges(iterator, self.iterator_helpers, self.generators, visit.work);
         self.note_marked_key(value, visit.batch);
     }
 

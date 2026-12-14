@@ -84,9 +84,10 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let is_running = match self.heap.iterator(receiver) {
-            Some(record) if record.kind() == IteratorKind::Generator => {
-                record.ext.generator.as_ref().map(|generator| generator.is_executing())
-            }
+            Some(record) if record.kind() == IteratorKind::Generator => self
+                .heap
+                .iterator_generator(receiver)
+                .map(|record| record.is_executing()),
             _ => None,
         };
         let Some(is_running) = is_running else {

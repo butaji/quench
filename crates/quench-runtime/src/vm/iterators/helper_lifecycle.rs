@@ -20,6 +20,7 @@ impl Vm {
         let prototype = prototypes
             .map(|prototypes| prototypes.helper)
             .unwrap_or(self.proto.iterator_helper);
+        let helper = self.heap.alloc_iterator_helper(helper);
         let iterator = self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(prototype),
             source,
@@ -27,7 +28,7 @@ impl Vm {
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt {
-                helper: Some(Box::new(helper)),
+                helper,
                 ..Default::default()
             },
         });
@@ -56,9 +57,9 @@ impl Vm {
         let (source, state, running, done) = match self.heap.iterator(iterator) {
             Some(IteratorRecord {
                 source, done, ext, ..
-            }) if let Some(helper) = &ext.helper => (
+            }) if let Some(helper) = self.heap.iterator_helper(iterator) => (
                 *source, // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): read one enum {Plain, Helper(phase, helper), Done} and step the helper in place; this clone per step goes.
-                helper.as_ref().clone(),
+                helper.clone(),
                 ext.helper_phase == HelperPhase::Running,
                 *done,
             ),
@@ -168,8 +169,8 @@ impl Vm {
         let (done, running, started, active) = match self.heap.iterator(iterator) {
             Some(IteratorRecord {
                 source, done, ext, ..
-            }) if let Some(helper) = &ext.helper => {
-                let active = helper_open_iterators(helper.as_ref(), *source); // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): match the single enum {Plain, Helper(phase, helper), Done} and write the phase once; the double write here goes.
+            }) if let Some(helper) = self.heap.iterator_helper(iterator) => {
+                let active = helper_open_iterators(helper, *source); // AUDIT(TOD-2542 #38) open work order (do it, then delete this comment; never delete it unfixed): match the single enum {Plain, Helper(phase, helper), Done} and write the phase once; the double write here goes.
                 (
                     *done,
                     ext.helper_phase == HelperPhase::Running,
@@ -253,10 +254,8 @@ impl Vm {
     }
 
     pub(super) fn update_iterator_helper(&mut self, iterator: Value, state: IteratorHelper) {
-        if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(iterator)
-            && let Some(helper) = &mut ext.helper
-        {
-            **helper = state;
+        if let Some(helper) = self.heap.iterator_helper_mut(iterator) {
+            *helper = state;
         }
     }
 }

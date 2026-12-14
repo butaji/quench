@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::heap::ArenaEntries;
+use crate::heap::box_slab::BoxSlab;
 use crate::staged::record_heads::{KindWords, USER_FUNCTION_CODE};
 
 /// The `CollectionRecord::tag` of a Map.
@@ -90,11 +91,13 @@ impl IteratorRecord {
     }
 
     /// A suspended generator's program, which stays alive with it.
-    pub(crate) fn program_references(&self, mut visit: impl FnMut(ProgramId)) {
-        if let Some(continuation) = self
-            .ext
-            .generator
-            .as_ref()
+    pub(crate) fn program_references(
+        &self,
+        generators: &BoxSlab<crate::vm::activation::GeneratorRecord>,
+        mut visit: impl FnMut(ProgramId),
+    ) {
+        if let Some(continuation) = generators
+            .get(self.ext.generator)
             .and_then(|generator| generator.continuation())
         {
             visit(continuation.program());

@@ -23,12 +23,15 @@ mod rare;
 mod round;
 mod visit;
 
+use super::box_slab::BoxSlab;
 use super::collection_entries::CollectionReader;
+use crate::vm::activation::GeneratorRecord;
 use super::element_arena::{ElementRead, ElementReader};
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
-    FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
+    FunctionRecord, GcTraceKind, Heap, IteratorHelper, IteratorRecord, MarkBits, Object,
+    PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
     PromiseCell, PromiseRareTable, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord,
     mark_bits, mark_word_if_new, weak,
@@ -75,6 +78,10 @@ macro_rules! parallel_mark_view {
             string_parts: &'heap StringParts,
             /// The rare parts of promises, read by a promise's trace.
             promise_rare: &'heap PromiseRareTable,
+            /// The helper states and generator records iterators name (`IteratorExt`), read by an
+            /// iterator's trace.
+            iterator_helpers: &'heap BoxSlab<IteratorHelper>,
+            generators: &'heap BoxSlab<GeneratorRecord>,
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
             ephemerons: &'heap weak::EphemeronWork,
@@ -100,6 +107,8 @@ macro_rules! parallel_mark_view {
                     marks: &heap.marks,
                     string_parts: heap.string_parts.get_mut(),
                     promise_rare: &heap.promise_rare,
+                    iterator_helpers: &heap.iterator_helpers,
+                    generators: &heap.generators,
                     $($view: heap.$field.parallel_marks(),)*
                     ephemerons,
                     reads_closures,

@@ -176,17 +176,20 @@ impl Vm {
             done: false,
             ext: crate::heap::IteratorExt::default(),
         });
-        let Some(IteratorRecord { source, ext, .. }) = self.heap.iterator_mut(generator) else {
+        let Some(IteratorRecord { source, .. }) = self.heap.iterator_mut(generator) else {
             self.pool_frame(frame);
             return Err(JsError(
                 "generator allocation lost its iterator cell".into(),
             ));
         };
         *source = generator;
-        ext.generator = Some(Box::new(GeneratorRecord::new(
+        let record = self.heap.alloc_generator(GeneratorRecord::new(
             Continuation::suspend(frame, Completion::GeneratorStart, None, Value::UNDEFINED),
             realm,
-        )));
+        ));
+        if let Some(IteratorRecord { ext, .. }) = self.heap.iterator_mut(generator) {
+            ext.generator = record;
+        }
         Ok(generator)
     }
 

@@ -1,6 +1,7 @@
 //! The heap's state: the `Heap` struct, its record spaces, pacing and bookkeeping.
 
 use super::collection_entries::CollectionArenas;
+use super::box_slab::BoxSlab;
 use super::element_arena::ElementArena;
 use super::*;
 
@@ -17,6 +18,11 @@ pub struct Heap {
     pub(crate) promise_rare: Slab<PromiseRare>,
     pub(super) await_records: AwaitRecordSpace,
     pub(super) iterator_records: IteratorRecordSpace,
+    /// The helper states of iterators, by id (`IteratorExt::helper`), each boxed so its address
+    /// holds while the slab grows. A collection releases the dead iterator's.
+    pub(crate) iterator_helpers: BoxSlab<crate::heap::IteratorHelper>,
+    /// The generator records, by id (`IteratorExt::generator`); freed as `iterator_helpers` is.
+    pub(crate) generators: BoxSlab<crate::vm::activation::GeneratorRecord>,
     /// Maps and Sets: an object and its entries, with no legacy-slot form (`alloc_map`).
     pub(super) collection_records: CollectionRecordSpace,
     /// The side arenas the Map and Set entries' runs live in (`CollectionArenas`). Built by

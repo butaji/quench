@@ -1,3 +1,4 @@
+use super::box_slab::BoxSlab;
 use super::*;
 
 impl Heap {
@@ -21,6 +22,8 @@ impl Heap {
         self.free_by_slab.clear();
         self.free_slabs.clear();
         self.bump_bits = 0;
+        self.iterator_helpers = BoxSlab::default();
+        self.generators = BoxSlab::default();
         buffer_bytes::bump_view_epoch();
     }
     /// Zeroes the byte, pacing and collection counters.

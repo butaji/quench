@@ -124,6 +124,13 @@ impl Vm {
         let index = self.regexp_to_length_value(p, value)?;
         self.set_property_with_program_mode(p, matcher, atom, Value::number(index as f64), true)?;
         let flags = flags.host_string();
+        let helper = self
+            .heap
+            .alloc_iterator_helper(IteratorHelper::RegExpStringMatchAll {
+                input,
+                global: flags.contains('g'),
+                unicode: flags.contains('u') || flags.contains('v'),
+            });
         Ok(self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(self.proto.regexp_string_iterator),
             source: matcher,
@@ -131,11 +138,7 @@ impl Vm {
             index: 0,
             done: false,
             ext: crate::heap::IteratorExt {
-                helper: Some(Box::new(IteratorHelper::RegExpStringMatchAll {
-                    input,
-                    global: flags.contains('g'),
-                    unicode: flags.contains('u') || flags.contains('v'),
-                })),
+                helper,
                 ..Default::default()
             },
         }))

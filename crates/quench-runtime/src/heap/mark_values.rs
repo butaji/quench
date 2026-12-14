@@ -181,7 +181,7 @@ impl Heap {
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
-        Self::iterator_edges(iterator, ctx.work);
+        Self::iterator_edges(iterator, &self.iterator_helpers, &self.generators, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
