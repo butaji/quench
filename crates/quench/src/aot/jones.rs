@@ -34,15 +34,13 @@ pub(super) fn decide(
         Ok(order) => order,
         Err(gap) => return Ok(Verdict::Refused(gap.to_string())),
     };
-    if graph.files.len() != 1 {
-        let gap = closed_world::Gap::SeveralBodies {
-            bodies: order.len(),
-            files: graph.files.len(),
-        };
-        report["closed_world"] = json!({"initialization_order": &order});
-        return Ok(Verdict::Refused(gap.to_string()));
-    }
-    let built = residual::project(entry, target, residual::ProjectionScope::Offline)?.join();
+    let built = match graph.files.len() {
+        1 => residual::project(entry, target, residual::ProjectionScope::Offline)?.join(),
+        _ => {
+            report["closed_world"] = json!({"initialization_order": &order});
+            residual::project_graph(&order, graph, target, residual::ProjectionScope::Offline)?.join()
+        }
+    };
     residual_verdict(built, staged, work, report)
 }
 

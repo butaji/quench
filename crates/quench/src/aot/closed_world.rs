@@ -17,9 +17,6 @@ pub(super) enum Gap {
     /// A CommonJS file loads files: its `require` calls run in execution order, which the graph
     /// does not record.
     RequireOrder { from: PathBuf },
-    /// The graph has `files` source files but a residual program holds one module body and its
-    /// link records; the closed world initializes `bodies` bodies in order.
-    SeveralBodies { bodies: usize, files: usize },
     /// Initialization reaches a file that is still in progress. `files` lists the cycle in request order,
     /// starting at the file reached again. The engine cuts a cycle at the module in progress, and no
     /// residual program records where, so the closed world refuses the cycle rather than guess the cut.
@@ -38,11 +35,6 @@ impl std::fmt::Display for Gap {
                 formatter,
                 "require order: {} loads files at run time, in an order the graph does not record",
                 from.display()
-            ),
-            Self::SeveralBodies { bodies, files } => write!(
-                formatter,
-                "{files} source files: a residual program holds one module body and its link records, \
-                 and the closed world initializes {bodies} module bodies in order"
             ),
             Self::Cycle { files } => {
                 let cycle = files
