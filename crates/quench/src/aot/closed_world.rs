@@ -20,6 +20,10 @@ pub(super) enum Gap {
     /// The graph has `files` source files but a residual program holds one module body and its
     /// link records; the closed world initializes `bodies` bodies in order.
     SeveralBodies { bodies: usize, files: usize },
+    /// Initialization reaches a file that is still in progress. `files` lists the cycle in request order,
+    /// starting at the file reached again. The engine cuts a cycle at the module in progress, and no
+    /// residual program records where, so the closed world refuses the cycle rather than guess the cut.
+    Cycle { files: Vec<PathBuf> },
 }
 
 impl std::fmt::Display for Gap {
@@ -40,36 +44,53 @@ impl std::fmt::Display for Gap {
                 "{files} source files: a residual program holds one module body and its link records, \
                  and the closed world initializes {bodies} module bodies in order"
             ),
+            Self::Cycle { files } => {
+                let cycle = files
+                    .iter()
+                    .chain(files.first())
+                    .map(|file| file.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(" -> ");
+                write!(formatter, "cycle: {cycle} initializes itself, and the closed world does not cut a cycle")
+            }
         }
     }
 }
 
 /// The files `entry` initializes, in the order the engine evaluates them: each file's evaluation
-/// requests in source order, then the file itself. A file is entered once, so a cycle is cut where the
-/// engine cuts it, at the module that is already in progress.
+/// requests in source order, then the file itself. A file that is already complete is not entered
+/// again; a file reached while still in progress is a `Gap::Cycle`.
 pub(super) fn initialization_order(
     entry: &Path,
     graph: &DependencyGraph,
 ) -> Result<Vec<PathBuf>, Gap> {
-    let mut order = Vec::new();
-    let mut entered = BTreeSet::new();
-    initialize(entry, graph, &mut entered, &mut order)?;
-    Ok(order)
+    let mut walk = Walk::default();
+    initialize(entry, graph, &mut walk)?;
+    Ok(walk.order)
 }
 
-/// Appends `file` to `order` after the files its evaluation requests initialize.
-fn initialize(
-    file: &Path,
-    graph: &DependencyGraph,
-    entered: &mut BTreeSet<PathBuf>,
-    order: &mut Vec<PathBuf>,
-) -> Result<(), Gap> {
-    if !entered.insert(file.to_path_buf()) {
+/// The initialization walk: the files in progress, outermost first, the files complete, and the order.
+#[derive(Default)]
+struct Walk {
+    in_progress: Vec<PathBuf>,
+    completed: BTreeSet<PathBuf>,
+    order: Vec<PathBuf>,
+}
+
+/// Appends `file` to the walk's order after the files its evaluation requests initialize.
+fn initialize(file: &Path, graph: &DependencyGraph, walk: &mut Walk) -> Result<(), Gap> {
+    if walk.completed.contains(file) {
         return Ok(());
+    }
+    if let Some(start) = walk.in_progress.iter().position(|entered| entered == file) {
+        return Err(Gap::Cycle {
+            files: walk.in_progress[start..].to_vec(),
+        });
     }
     if loads_files(file, graph) {
         return Err(Gap::RequireOrder { from: file.to_path_buf() });
     }
+    walk.in_progress.push(file.to_path_buf());
     for request in graph.module_requests.get(file).into_iter().flatten() {
         // A builtin is a host module, not a file of the graph: it has no body to order.
         if request.phase != ModuleRequestPhase::Evaluation || is_builtin_specifier(&request.source) {
@@ -82,9 +103,11 @@ fn initialize(
                 from: file.to_path_buf(),
                 specifier: request.source.clone(),
             })?;
-        initialize(target, graph, entered, order)?;
+        initialize(target, graph, walk)?;
     }
-    order.push(file.to_path_buf());
+    walk.in_progress.pop();
+    walk.completed.insert(file.to_path_buf());
+    walk.order.push(file.to_path_buf());
     Ok(())
 }
 
