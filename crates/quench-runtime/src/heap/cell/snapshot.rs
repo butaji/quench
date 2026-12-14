@@ -8,7 +8,6 @@ mod extras;
 pub(in crate::heap) use extras::{read_rare_table, write_rare_table};
 pub(in crate::heap) use promise::{read_promise_rare, write_promise_rare};
 mod iterator;
-mod objects;
 mod promise;
 mod stack;
 mod suspension;
@@ -26,7 +25,6 @@ macro_rules! typed_array_kind_snapshot {
 for_each_typed_array!(typed_array_kind_snapshot);
 snapshot_enum!(prototype_lookup: PrototypeLookupState { Ordinary, Setup, Ready });
 snapshot_enum!(structured_serialization: StructuredSerialization { Ordinary, Forbidden, TransferRequired });
-snapshot_enum!(symbol_kind: SymbolKind { Public, HostPrivate });
 snapshot_enum!(lexical_binding_kind: crate::bytecode::LexicalBindingKind { Mutable, Immutable, FunctionName, PrivateName });
 
 /// The stack data tag of a call-site record, the third `StackData` variant.

@@ -68,7 +68,7 @@ impl Vm {
         }
         match self.heap.symbol_data(key) {
             // A host-private symbol names only an own property, which the general path reads.
-            Some(symbol) if symbol.kind != crate::heap::SymbolKind::HostPrivate => {
+            Some(symbol) if symbol.kind() != crate::heap::SymbolKind::HostPrivate => {
                 match self.heap.array(object) {
                     // No proof records an array's shape; the walk reads it as ordinary.
                     Some(_) => self.plain_property_get(object, PropertyKey::symbol(key)),

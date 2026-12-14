@@ -190,8 +190,8 @@ impl Vm {
 
     /// A new symbol (`Heap::alloc_symbol`).
     #[inline(always)]
-    pub fn allocate_symbol(&mut self, symbol: crate::heap::SymbolData) -> Value {
-        self.heap.alloc_symbol(symbol)
+    pub fn allocate_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.heap.alloc_symbol(description)
     }
 
     /// A new cell (`Heap::alloc`).

@@ -78,6 +78,22 @@ impl StringArenas {
         StringText::flat(KIND_WIDE, len, id.raw())
     }
 
+    /// Copies `text` into the arenas: ASCII narrow, anything else as UTF-16 units. Used for text
+    /// that Rust holds as `str` (symbol descriptions).
+    pub(crate) fn store_text(&self, text: &str) -> StringText {
+        if text.is_ascii() {
+            return self.store(Units::Ascii(text.as_bytes()));
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        self.store(Units::Wide(&wide))
+    }
+
+    /// The text of a flat run as a Rust string. The arenas hold only text that was valid Unicode
+    /// when stored (`store_text`), so nothing is lost.
+    pub(crate) fn text_string(&self, t: StringText) -> String {
+        String::from_utf8_lossy(&self.text(t).to_utf8()).into_owned()
+    }
+
     /// The units of a flat text, borrowed from its arena. A rope has none of its own: flatten it
     /// (`flatten`) before reading it. Reading a rope is a caller error (debug-asserted); in
     /// release it answers no units.

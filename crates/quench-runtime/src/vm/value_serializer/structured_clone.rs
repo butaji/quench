@@ -62,7 +62,7 @@ impl Vm {
         while let Some((target, _)) = self.proxy_parts(value) {
             value = target;
         }
-        if let Some(description) = self.heap.symbol_data(value) {
+        if let Some(description) = self.heap.symbol_description(value) {
             let description = description
                 .as_deref()
                 .map(|text| shorten(text.to_string(), DESCRIPTION_END, DESCRIPTION_END));

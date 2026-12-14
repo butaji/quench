@@ -10,7 +10,7 @@
 use super::super::collection_entries::CollectionArenas;
 use super::super::{
     ArenaEntries, ArenaEntry, CollectionRecord, EntriesView, EntriesViewMut, Heap, Object,
-    SymbolData, WasmGcRecord,
+    SymbolData, SymbolKind, WasmGcRecord,
 };
 use crate::value::Value;
 
@@ -278,18 +278,35 @@ impl Heap {
         Value::direct_wasm_gc(record_id)
     }
 
-    /// A new Symbol, as a symbol record. Its description is external bytes, charged as a
-    /// cell's are (`charge_allocation`), and uncharged when the record is swept.
+    /// A new public Symbol with `description`, as a symbol record. Its description's text is
+    /// stored in the string arenas and charged as external bytes, uncharged when swept.
     #[inline]
-    pub fn alloc_symbol(&mut self, symbol: SymbolData) -> Value {
-        let description = symbol
-            .description
-            .as_ref()
-            .map_or(0, |description| description.len());
-        self.charge_allocation(0, description);
+    pub fn alloc_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.alloc_symbol_of(description, SymbolKind::Public)
+    }
+
+    /// A new host-private Symbol with `description` (`alloc_symbol`, host-private).
+    #[inline]
+    pub(crate) fn alloc_host_private_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.alloc_symbol_of(description, SymbolKind::HostPrivate)
+    }
+
+    #[inline]
+    fn alloc_symbol_of(&mut self, description: Option<impl AsRef<str>>, kind: SymbolKind) -> Value {
+        let text = description.map(|text| self.string_arenas.store_text(text.as_ref()));
+        let symbol = SymbolData::new(text, kind);
+        self.charge_allocation(0, symbol.description_units());
         let Ok(record_id) = self.symbol_records.try_insert(symbol) else {
             panic!("symbol records exhausted: the symbol space holds 2^27 records");
         };
         Value::direct_symbol(record_id)
+    }
+
+    /// A Symbol's description as text: `Some(None)` for a symbol without one, `None` where
+    /// `value` is not a live symbol.
+    #[quench_macros::test_visible]
+    pub(crate) fn symbol_description(&self, value: Value) -> Option<Option<String>> {
+        let symbol = self.symbol_data(value)?;
+        Some(symbol.has_description().then(|| self.string_arenas.text_string(symbol.description)))
     }
 }

@@ -96,7 +96,7 @@ impl Vm {
             // A rejected base never invokes a property-key object's conversion hooks.
             let property = if self.is_object_like(key) {
                 None
-            } else if let Some(description) = self.heap.symbol_data(key) {
+            } else if let Some(description) = self.heap.symbol_description(key) {
                 Some(format!("Symbol({})", description.as_deref().unwrap_or("")))
             } else {
                 Some(self.to_string(p, key)?)

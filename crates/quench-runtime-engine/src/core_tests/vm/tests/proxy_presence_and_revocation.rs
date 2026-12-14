@@ -215,9 +215,9 @@ fn presence_operands(vm: &mut Vm, program: &ResidualProgram) -> (Value, Value) {
 fn presence_key(vm: &mut Vm, program: &ResidualProgram, case: PresenceCase) -> Value {
     if case.symbol {
         vm.heap
-            .alloc_symbol(quench_runtime::heap::SymbolData::public(Some(
+            .alloc_symbol(Some(
                 "entry".into(),
-            )))
+            ))
     } else if case.phase == "coercion" {
         let atom = vm.intern_atom("keyOperand");
         let factory = vm.own_property(vm.realm.globals, atom).unwrap();
@@ -278,7 +278,7 @@ fn assert_presence_ok(
     );
     assert_eq!(vm.heap.weak_value(handles[1]), Some(key));
     assert!(if symbol {
-        matches!(vm.heap.symbol_data(key),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="entry")
+        matches!(vm.heap.symbol_description(key).flatten(), Some(name) if name == "entry")
     } else {
         vm.heap
             .string(key)

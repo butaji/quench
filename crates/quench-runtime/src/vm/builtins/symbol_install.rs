@@ -18,9 +18,9 @@ impl Vm {
             let name = well_known.name();
             let value = self
                 .heap
-                .alloc_symbol(crate::heap::SymbolData::public(Some(format!(
+                .alloc_symbol(Some(format!(
                     "Symbol.{name}"
-                ))));
+                )));
             self.well_known_symbols.insert(well_known, value);
             self.set_named_constant(program, symbol, name, value)?;
         }

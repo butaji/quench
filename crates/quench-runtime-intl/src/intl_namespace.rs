@@ -88,9 +88,9 @@ impl Vm {
             .intl_number_format_prototypes
             .insert(global, prototype);
         let fallback_symbol =
-            self.allocate_symbol(quench_runtime::library_surface::SymbolData::public(Some(
+            self.allocate_symbol(Some(
                 "IntlLegacyConstructedSymbol".into(),
-            )));
+            ));
         self.realm
             .intrinsics
             .intl_number_format_fallback_symbols

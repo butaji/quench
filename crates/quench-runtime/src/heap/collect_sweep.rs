@@ -218,15 +218,14 @@ impl Heap {
     fn sweep_side_records(&mut self, full: bool, age: PromotionAge) -> usize {
         // An environment owns no arena storage; dropping a dead one frees its slots.
         let (environment_live, _) = self.environment_records.sweep(full, age, false, |_| {});
-        // A symbol owns no arena storage; a dead one releases its description, which
-        // `alloc_symbol` charged as external bytes.
+        // A dead symbol releases its description's run and the external bytes `alloc_symbol`
+        // charged for it.
+        let arenas = &self.string_arenas;
         let mut dead_description_bytes = 0;
         let (symbol_live, _) = self.symbol_records.sweep(full, age, false, |record| {
             if let RecordSweep::Dead(_record_id, symbol) = record {
-                dead_description_bytes += symbol
-                    .description
-                    .as_ref()
-                    .map_or(0, |description| description.len());
+                dead_description_bytes += symbol.description_units();
+                arenas.release(symbol.description);
             }
         });
         self.external_bytes = self.external_bytes.saturating_sub(dead_description_bytes);

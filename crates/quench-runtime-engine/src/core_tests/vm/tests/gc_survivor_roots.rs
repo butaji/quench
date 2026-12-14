@@ -76,7 +76,7 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
 fn symbol_shape_roots_follow_their_objects(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let symbol = vm
         .heap
-        .alloc_symbol(quench_runtime::heap::SymbolData::public(None));
+        .alloc_symbol(None::<&str>);
     let symbol_weak = vm.heap.weak_handle(symbol).unwrap();
     let symbol_shape = vm.transition_property_shape(0, PropertyKey::symbol(symbol));
     let first =

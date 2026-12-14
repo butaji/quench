@@ -49,11 +49,7 @@ impl Vm {
     /// The `description` of the symbol `object`, as a string value, or `undefined` for a symbol
     /// without one.
     fn symbol_chain_description(&mut self, object: Value) -> Value {
-        let description = self
-            .heap
-            .symbol_data(object)
-            .and_then(|symbol| symbol.description.as_deref())
-            .map(String::from);
+        let description = self.heap.symbol_description(object).flatten();
         description.map_or(Value::UNDEFINED, |text| {
             self.heap.alloc_string(text.as_str().into())
         })

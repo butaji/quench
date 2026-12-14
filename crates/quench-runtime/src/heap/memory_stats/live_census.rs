@@ -306,8 +306,7 @@ fn record_payload_bytes(heap: &Heap, identity: Value, flags: &DirectFlags) -> Op
             .map_or(0, WasmGcRecord::allocated_bytes)
     } else if flags.symbol {
         heap.symbol_data(identity)
-            .and_then(|symbol| symbol.description.as_ref())
-            .map_or(0, |description| description.len())
+            .map_or(0, SymbolData::description_units)
     } else if flags.iterator {
         heap.iterator(identity)
             .map_or(0, |iterator| iterator.object.allocated_extra_bytes(&heap.extras_arena))

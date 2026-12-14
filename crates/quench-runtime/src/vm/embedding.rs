@@ -67,12 +67,11 @@ impl Vm {
 
     pub(crate) fn embedding_symbol(&mut self, description: Option<String>) -> Value {
         self.heap
-            .alloc_symbol(crate::heap::SymbolData::public(description))
+            .alloc_symbol(description)
     }
 
     pub(crate) fn embedding_private_symbol(&mut self, description: Option<String>) -> Value {
-        self.heap
-            .alloc_symbol(crate::heap::SymbolData::host_private(description))
+        self.heap.alloc_host_private_symbol(description)
     }
 
     /// The ordinary object `{ [names[0]]: values[0], ... }` of the realm's `Object.prototype`

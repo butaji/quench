@@ -28,6 +28,7 @@ impl Heap {
             (ArenaKind::CollectionRecords, self.collection_records.image_bytes()),
             (ArenaKind::PromiseRecords, self.promise_records.image_bytes()),
             (ArenaKind::IteratorRecords, self.iterator_records.image_bytes()),
+            (ArenaKind::SymbolRecords, self.symbol_records.image_bytes()),
         ];
         writer.arena_sections(self.side_arenas(), &images);
         write_rare_table(writer, &self.extras_arena)?;
@@ -108,9 +109,7 @@ impl Heap {
         write_records(writer, &self.environment_records, |writer, record| {
             record.write_snapshot(writer, extras)
         })?;
-        write_records(writer, &self.symbol_records, |writer, record| {
-            record.write_snapshot(writer, extras)
-        })?;
+        write_image_index(writer, &self.symbol_records);
         write_image_index(writer, &self.string_records);
         // Every small string was written out above: each is kept as its text.
         write_records(writer, &self.small_strings, |writer, record| {
@@ -231,7 +230,7 @@ impl Heap {
             &mut heap.environment_records,
             EnvironmentRecord::read_snapshot,
         )?;
-        read_records(reader, &mut heap.symbol_records, SymbolData::read_snapshot)?;
+        read_image_index(reader, &mut heap.symbol_records, &images.symbols)?;
         heap.string_parts.get_mut().clear();
         read_image_index(reader, &mut heap.string_records, &images.strings)?;
         read_records(reader, &mut heap.small_strings, |reader| {
@@ -387,6 +386,7 @@ struct RecordSections {
     collections: ArenaSection,
     promises: ArenaSection,
     iterators: ArenaSection,
+    symbols: ArenaSection,
 }
 
 impl RecordSections {
@@ -399,6 +399,7 @@ impl RecordSections {
             collections: take_section(sections, ArenaKind::CollectionRecords)?,
             promises: take_section(sections, ArenaKind::PromiseRecords)?,
             iterators: take_section(sections, ArenaKind::IteratorRecords)?,
+            symbols: take_section(sections, ArenaKind::SymbolRecords)?,
         })
     }
 }
