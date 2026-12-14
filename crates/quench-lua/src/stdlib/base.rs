@@ -13,7 +13,7 @@ use std::io::Write;
 const HEX_BASE_MIN: i64 = 2;
 const HEX_BASE_MAX: i64 = 36;
 
-pub(super) const PRINT_ROW: HostRow = HostRow::AsciiLine;
+pub(super) const PRINT_ROW: HostRow = HostRow::AsciiOrIntegerLine;
 
 pub(crate) fn host_print(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     if let &[value] = args

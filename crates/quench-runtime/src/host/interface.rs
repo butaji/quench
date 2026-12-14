@@ -234,6 +234,10 @@ pub trait Host: core::any::Any {
         None
     }
 
+    /// Visit named methods installed on global tables. Undeclared members
+    /// remain unknown, including any constants installed alongside them.
+    fn global_methods(&self, _visit: &mut crate::staged::host_rows::MethodVisitor<'_>) {}
+
     /// Global closures whose bytecode is also available to the program.
     fn global_bodies(&self) -> &'static [crate::bytecode::GlobalBody] {
         &[]

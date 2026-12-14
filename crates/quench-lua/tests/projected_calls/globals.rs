@@ -87,3 +87,58 @@ fn receiver_fields_survive_a_second_call_to_the_same_factory() {
     return first.name";
     assert_eq!(result(source), Type::language(quench_runtime::ValueType::String));
 }
+
+#[test]
+fn ordered_integer_arguments_preserve_the_selected_operand() {
+    for (expression, expected) in [
+        ("math.max(42,10)", 42),
+        ("math.min(-8,-9)", -9),
+        ("math.min(7,4,6,2,5)", 2),
+        ("math.max(-4,0,0,-1)", 0),
+        ("math.max(3)", 3),
+    ] {
+        let bodies = project(&format!("return ({expression})"));
+        let root = bodies[0].as_ref().unwrap();
+        let range = root.returned.ty.int_range().unwrap();
+        assert_eq!((range.min, range.max), (expected, expected), "{expression}");
+        assert!(super::effects(root).any(|effect| matches!(effect, super::Effect::Alias(_))));
+    }
+}
+
+#[test]
+fn library_rows_require_an_intact_method_and_a_decided_comparison() {
+    for source in [
+        "return (math.max())",
+        "return (math.min({},{}))",
+        "return (math.max(arg[1], 1))",
+        "return (math.max('a','b'))",
+        "local m=math m.max=function() return 1 end return (math.max(2,3))",
+        "math[arg[1]]=nil return (math.min(2,3))",
+        "math={} return (math.max(2,3))",
+    ] {
+        let bodies = project(source);
+        let root = bodies[0].as_ref().unwrap();
+        assert!(!super::effects(root).any(|effect| matches!(effect, super::Effect::Alias(_))), "{source}");
+    }
+}
+
+#[test]
+fn an_integer_line_preserves_the_hosts_output_contract() {
+    for (arguments, direct) in [
+        ("42", true),
+        ("-1", true),
+        ("0", true),
+        ("42.0", false),
+        ("-0.0", false),
+        ("1.5", false),
+        ("1, 2", false),
+        ("true", false),
+        ("nil", false),
+        ("{}", false),
+    ] {
+        let bodies = project(&format!("print({arguments})"));
+        let root = bodies[0].as_ref().unwrap();
+        let line = super::effects(root).any(|effect| matches!(effect, super::Effect::Line));
+        assert_eq!(line, direct, "{arguments}");
+    }
+}

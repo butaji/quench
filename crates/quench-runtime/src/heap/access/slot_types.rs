@@ -1,8 +1,7 @@
 //! What a heap's slot representations record of the values its slots hold, and the
 //! admission a native writer's domain takes before it stores raw.
 use crate::heap::Heap;
-use crate::typed_ir::{SlotObservation, SlotType};
-use crate::typed_ir::Referent;
+use crate::typed_ir::{Referent, SlotObservation, SlotType};
 
 impl Heap {
     /// Admit a generated writer's domain before execution. Widening retires readers
@@ -40,27 +39,23 @@ impl Heap {
         let _widened = self.properties.note_slot_type(shape, slot, ty);
     }
 
-    #[quench_macros::test_visible]
-    /// The recorded content type; `Type::ANY` when tracking is disabled or the slot is absent.
-    pub(crate) fn slot_type(&self, shape: u32, slot: usize) -> crate::typed_ir::Type {
-        if !self.properties.tracks() || slot >= self.properties.shape_length(shape) {
-            return crate::typed_ir::Type::ANY;
-        }
-        self.properties.slot_observation(shape, slot).ty()
+    /// One observation supplies both the type and layout of a field. A missing
+    /// observation authorizes only a tagged value with no layout assumption.
+    pub(crate) fn slot_facts(&self, shape: u32, slot: usize) -> SlotObservation {
+        self.properties
+            .tracked_slot(shape, slot)
+            .unwrap_or_else(|| SlotObservation::new(SlotType::Tagged, Referent::Unseen))
     }
 
-    /// The layout every value of `slot` of `shape` is a direct object of, where one layout holds
-    /// them all; `None` when tracking is disabled, the slot is absent, or no single layout holds.
+    #[quench_macros::test_visible]
+    /// The recorded content type, or `Type::ANY` for an untracked or absent slot.
+    pub(crate) fn slot_type(&self, shape: u32, slot: usize) -> crate::typed_ir::Type {
+        self.slot_facts(shape, slot).ty()
+    }
+
+    /// The one layout of every direct object held in the slot, when known.
     pub fn slot_layout(&self, shape: u32, slot: usize) -> Option<u32> {
-        if !self.properties.tracks() || slot >= self.properties.shape_length(shape) {
-            return None;
-        }
-        let observed = self.properties.slot_observation(shape, slot);
-        match observed.referent() {
-            // A referent's shape whose objects changed layout in place names no layout any more.
-            Referent::Layout { shape, .. } if crate::heap::Object::layout_unstable(shape) => None,
-            _ => observed.layout(),
-        }
+        self.slot_facts(shape, slot).layout()
     }
 
     #[quench_macros::test_visible]
