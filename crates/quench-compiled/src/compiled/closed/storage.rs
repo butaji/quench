@@ -215,38 +215,33 @@ impl Storage {
         Ok(fields[at].1)
     }
 
+    /// The places of `site`'s named fields that keep a word, by atom: the variables of a record kept in registers.
+    pub fn field_places(&self, site: Site) -> Vec<(u32, Place)> {
+        self.fields_of(site)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|&(atom, place)| Some((atom, place?)))
+            .collect()
+    }
+
     /// Heap records and captured cells have the same initial value, `undefined` (`initial`).
     /// Zero-filled memory would encode an explicit null in a pointer slot, and 0 in a binary64 one.
     pub fn initialize(&self, builder: &mut super::Builder<'_>, site: Site, address: ir::Value) {
         let Some(fields) = self.fields_of(site) else {
             return;
         };
-        let mut missing = None;
         for place in fields.iter().filter_map(|(_, place)| *place) {
-            let value = match place.held {
-                Held::Word => *missing.get_or_insert_with(|| closed_code::absent(builder, Absent::Undefined)),
-                Held::Optional => {
-                    let absent = *missing.get_or_insert_with(|| closed_code::absent(builder, Absent::Undefined));
-                    closed_code::optional_of_absent(builder, absent)
-                }
-                Held::Float64 => closed_code::absent_number(builder, Absent::Undefined),
-                Held::Int32 | Held::Byte => continue,
-            };
-            super::field_write(builder, address, place, value);
+            if let Some(value) = initial_word(builder, place.held) {
+                super::field_write(builder, address, place, value);
+            }
         }
         // An element a literal has not defined yet is `undefined` too, since a collection may run before its definition.
         let Some(record) = self.records.get(site as usize) else {
             return;
         };
         if let Some(elements) = record.elements {
-            let value = match elements.held {
-                Held::Word => closed_code::absent(builder, Absent::Undefined),
-                Held::Optional => {
-                    let absent = closed_code::absent(builder, Absent::Undefined);
-                    closed_code::optional_of_absent(builder, absent)
-                }
-                Held::Float64 => closed_code::absent_number(builder, Absent::Undefined),
-                Held::Int32 | Held::Byte => return,
+            let Some(value) = initial_word(builder, elements.held) else {
+                return;
             };
             for index in 0..record.length {
                 let at = Place::word(record.words + index, elements.held);
@@ -295,6 +290,20 @@ impl Storage {
             place,
             widen,
         }))
+    }
+}
+
+/// The word a place of `held` starts with: `undefined`, as a record's fields and elements hold it before their first store.
+/// `None` where the place keeps no word `undefined` fits (an int32 or a byte).
+pub fn initial_word(builder: &mut super::Builder<'_>, held: Held) -> Option<ir::Value> {
+    match held {
+        Held::Word => Some(closed_code::absent(builder, Absent::Undefined)),
+        Held::Optional => {
+            let absent = closed_code::absent(builder, Absent::Undefined);
+            Some(closed_code::optional_of_absent(builder, absent))
+        }
+        Held::Float64 => Some(closed_code::absent_number(builder, Absent::Undefined)),
+        Held::Int32 | Held::Byte => None,
     }
 }
 

@@ -255,7 +255,8 @@ fn file_functions(
 ) -> Result<Vec<NativeFunction>, ProgramRefusal> {
     let (entry, solved) = solve(&mut stage, program, context);
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
-    let plans = lifetime::plans(&stage, &solved);
+    let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
+    let plans = lifetime::plans(program, &stage, &solved, &placed);
     let mut unit = FileUnit {
         image,
         file: FIRST_FILE,

@@ -4,10 +4,13 @@ use super::super::homes;
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::{Definer, solved};
-use quench_layers::engine::closed::{ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt};
+use quench_layers::engine::closed::{
+    ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, convert, held_rep, initial_word,
+};
+use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::{Register, WideInstruction};
-use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::bytecode::{Operand, Register, WideInstruction};
+use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
 use quench_runtime::staged::abstract_stage::Site;
 use quench_runtime::staged::lifetime::Placement;
 use quench_runtime::staged::sealed::Held;
@@ -23,7 +26,6 @@ impl Definer<'_, '_, '_> {
         instruction: WideInstruction,
         before: &Snapshot,
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
-        use quench_runtime::staged::abstract_frame::{Access, Effect};
         let Some(Effect::Field { base, atom, access }) = before.effect else {
             return Ok((None, None));
         };
@@ -61,7 +63,6 @@ impl Definer<'_, '_, '_> {
     /// literal's definition take the store and the write plans, and the row reads the one its operation uses. An
     /// access the solve does not bound takes none, and the row refuses it.
     pub(super) fn element_plans(&self, before: &Snapshot) -> Result<ElementPlans, String> {
-        use quench_runtime::staged::abstract_frame::Effect;
         let Some(Effect::Element { base, bounded: true, write }) = before.effect else {
             return Ok((None, None, None));
         };
@@ -110,7 +111,6 @@ impl Definer<'_, '_, '_> {
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         use quench_runtime::bytecode::{Decoder, FieldLayout, InstructionField};
-        use quench_runtime::staged::abstract_frame::Effect;
         if let Some(Effect::Open(slot)) = before.effect {
             let program = self.module.program;
             return Ok(program.function(solved(self.module, self.index)?.source as usize).plain_local(program, usize::from(slot)));
@@ -169,10 +169,11 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The same storage backs a literal and a constructor's receiver. The site's proven lifetime picks where its words
-    /// live (`Lifetime::placement`): static data, the activation's stack frame, or the arena.
+    /// live (`Lifetime::placement`): static data, the activation's stack frame, the arena, or variables.
     pub(super) fn record(&mut self, site: Site) -> ir::Value {
         let bytes = self.module.storage.bytes(site);
         let address = match self.module.plans[site as usize].lifetime().placement() {
+            Placement::Register => return self.declare_fields(site),
             Placement::StaticData => {
                 let data = self.module.static_record(site, bytes);
                 super::super::module::data_address(self.builder, data)
@@ -185,5 +186,67 @@ impl Definer<'_, '_, '_> {
         };
         self.module.storage.initialize(self.builder, site, address);
         address
+    }
+
+    /// The variables of a record `Placement::Register` keeps, in place of its memory: each named field's, declared here
+    /// and given the word its memory would start with (`initial_word`). The record's own word is a constant no row
+    /// reads, since every use of the record is a field access (`register_field`) or a copy of the word.
+    fn declare_fields(&mut self, site: Site) -> ir::Value {
+        for (atom, place) in self.module.storage.field_places(site) {
+            let rep = held_rep(place.held);
+            let Some(ty) = homes::machine(rep) else {
+                continue;
+            };
+            let variable = self.builder.declare_var(ty);
+            if let Some(value) = initial_word(self.builder, place.held) {
+                self.builder.def_var(variable, value);
+            }
+            self.fields.insert((site, atom), (variable, rep));
+        }
+        code::constant(self.builder, types::I64, 0)
+    }
+
+    /// A field access of a record kept in variables: a read defines its result from the field's variable, a store writes
+    /// the variable from its value's home. Whether `before`'s row was one. The proof of `Lifetime::Register` makes every
+    /// use of such a record one of these or a copy, so no row of it reaches memory.
+    pub(super) fn register_field(&mut self, before: &Snapshot) -> Result<bool, Missing> {
+        let Some(Effect::Field { base, atom, access }) = before.effect else {
+            return Ok(false);
+        };
+        let Some(site) = self.register_site(base) else {
+            return Ok(false);
+        };
+        let (variable, rep) = self.field_variable(site, atom)?;
+        match access {
+            Access::Read(destination, _) => {
+                let value = self.builder.use_var(variable);
+                self.write(destination, value, rep, before)?;
+            }
+            Access::Store(source) => {
+                let (builder, mut homes) = self.registers(before);
+                let (word, held) = homes
+                    .read(builder, Operand::register(source))
+                    .ok_or(Missing::NoWordOperand)?;
+                let converted = convert(builder, word, held, rep).map_err(|held| Missing::Conversion { held, rep })?;
+                builder.def_var(variable, converted);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The site a field base names, where that site's records are kept in variables: its base names no other site.
+    fn register_site(&self, base: Slot) -> Option<Site> {
+        let stage = self.module.stage();
+        match *stage.sites(base.value) {
+            [site] if self.module.plans[site as usize].lifetime().placement() == Placement::Register => Some(site),
+            _ => None,
+        }
+    }
+
+    /// The variable and representation holding field `atom` of `site`'s record (`declare_fields`).
+    fn field_variable(&self, site: Site, atom: u32) -> Result<(Variable, Rep), Missing> {
+        self.fields.get(&(site, atom)).copied().ok_or_else(|| Missing::NoRegisterField {
+            name: self.module.program.atoms.get(atom as usize).unwrap_or("?").to_owned(),
+        })
     }
 }
