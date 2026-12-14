@@ -26,3 +26,17 @@ pub fn b_jit_exits(code: CompiledCode, exits: usize, rows: usize) {
         code.function, code.head
     );
 }
+
+/// The b-jit's row exits of `function`'s code by row kind (`QUENCH_BJIT_EXIT_KINDS`): which rows keep
+/// the exit edges `b_jit_exits` counts, as guards that leave, helper statuses and fast-arm misses, so
+/// each kind's facts can be proved at its edge.
+pub fn b_jit_exit_kinds(function: u32, kinds: &std::collections::BTreeMap<&str, [usize; 3]>) {
+    if !quench_runtime::trace::Channel::Jones.on() {
+        return;
+    }
+    for (kind, [guards, statuses, misses]) in kinds.iter().filter(|(_, counts)| counts.iter().any(|n| *n > 0)) {
+        eprintln!(
+            "QUENCH_BJIT_EXIT_KINDS function={function} row={kind} guards={guards} statuses={statuses} misses={misses}"
+        );
+    }
+}
