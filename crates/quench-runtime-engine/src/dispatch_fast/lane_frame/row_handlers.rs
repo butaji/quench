@@ -248,7 +248,7 @@ script_handler! {
             sibling!(general, r, ip, view)
         }
         let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
-        let Some(operation) = row_step!(decode OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
+        let Some(operation) = fields.decode() else { sibling!(general, r, ip, view) };
         let step = if const { operator_frame_row(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
             let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
             frame.general = false;
@@ -258,7 +258,7 @@ script_handler! {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_REGISTERS>(cx, r, ip, i, view);
             frame.operators = None;
             frame.operands_int = true;
-            row_step!(LaneFields::<OP, FLAG_REGISTERS>::OPCODE, &mut Concrete::new(std::ptr::null()), &mut frame, operation)
+            step_row::<OP, _>(&mut Concrete::new(std::ptr::null()), &mut frame, operation)
         };
         match step {
             Step::Value(value) => {

@@ -175,7 +175,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                 },
             )
         } else {
-            row_step!(decode OP, FLAG_UNREAD, fields)
+            fields.decode()
         };
         let Some(operation) = decoded else {
             sibling!(general_step_in_lane, r, ip, view)
@@ -207,7 +207,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         } else {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);
-            row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation)
+            step_row::<OP, _>(&mut stage, &mut frame, operation)
         };
         // A Number relation decides a double itself, so no miss sees it: it notes its operand pair where
         // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none.
