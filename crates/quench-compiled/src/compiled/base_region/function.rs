@@ -137,10 +137,10 @@ pub struct BodySpec<'a> {
     /// The type each entry register held when the compile observed it, by register (a register past the slice
     /// is no observation: `Type::ANY`).
     pub seen: &'a [Type],
-    /// What each of the spanned instructions' sites saw of its operands (`OperandKinds`), from the
-    /// header: which variant of row an arithmetic or comparison site takes (`variant_of`) and whether it is
-    /// widened. Empty where nothing was recorded.
-    pub kinds: &'a [OperandKinds],
+    /// The specialization of each of the spanned instructions' sites to the kinds it saw of its operands
+    /// (`OperandKinds::of_specialization`), from the header: which variant of row an arithmetic or comparison site takes
+    /// (`variant_of`) and whether it is widened. Empty where nothing was recorded.
+    pub kinds: &'a [quench_rows::specialization::Specialization],
     /// The typed array kind each spanned instruction's interpreter record observed, from the header
     /// (`Observation::typed_rows`); empty where nothing was recorded.
     pub typed: &'a [Option<quench_runtime::tier_surface::TypedArrayKind>],

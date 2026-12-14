@@ -1,9 +1,9 @@
 //! The calls a closed function makes: plain, protected by a handler, through a class set's dispatch table.
 use super::*;
 use crate::compiled::emit_machine::of_in_lane;
-use crate::compiled::slow_paths::EngineEntry;
 use quench_emit::Builder;
 use quench_runtime::staged::closed_access::{RECORD_WORD_BYTES, store_record};
+use super::memory::slot_address;
 
 /// Calls `callee` with `arguments`: its results.
 pub fn call(
@@ -38,29 +38,4 @@ fn passed(
     ));
     store_record(builder, slot, of_in_lane(pointer), arguments);
     vec![slot_address(builder, pointer, slot)]
-}
-
-/// Calls the function a class set's dispatch table `table` (one address per class from `lowest` on) holds for the
-/// class word `word` (the set is exact, so the word indexes an entry): one load and one indirect call.
-pub fn table_call(
-    builder: &mut Builder<'_>,
-    (table, lowest): (ir::Value, i64),
-    word: ir::Value,
-    signature: cranelift_codegen::ir::SigRef,
-    arguments: &[ir::Value],
-) -> Vec<ir::Value> {
-    let pointer = builder.func().dfg.value_type(table);
-    let flags = cranelift_codegen::ir::MemFlagsData::trusted()
-        .with_readonly()
-        .with_can_move();
-    quench_runtime::staged::closed_access::table_call(
-        builder,
-        EngineEntry::CompiledEntry,
-        flags,
-        (table, lowest),
-        i64::from(pointer.bytes()),
-        word,
-        signature,
-        arguments,
-    )
 }

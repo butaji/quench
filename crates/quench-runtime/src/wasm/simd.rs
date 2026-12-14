@@ -8,8 +8,6 @@ use crate::staged::wasm_emit;
 pub use crate::staged::wasm_simd_lanes::SimdOperator;
 pub use crate::staged::wasm_simd_rules::SimdKernel;
 
-pub(crate) use crate::staged::wasm_simd_rules::{bits_of, value_of};
-
 /// The wasmparser operator of each SIMD operator, generated from the operator list: a lane
 /// operator's lane immediate is read from the instruction.
 macro_rules! wasm_operators {
@@ -25,18 +23,6 @@ macro_rules! wasm_operators {
     };
 }
 crate::staged::wasm_simd_lanes::simd_operator_list!(wasm_operators);
-
-impl SimdOperator {
-    /// The operator on `left` and `right` at the `WasmValue` boundary: the bits body, typed by the
-    /// kernel's result.
-    pub(crate) fn apply(self, left: WasmValue, right: Option<WasmValue>, index: u8) -> WasmValue {
-        let right = right.map_or(0, bits_of);
-        value_of(
-            Self::KERNELS[self as usize].result,
-            self.bits(bits_of(left), right, index),
-        )
-    }
-}
 
 /// The bytes a shuffle selects from: both operands'.
 const SHUFFLE_SOURCE_BYTES: usize = V128_BYTES * 2;

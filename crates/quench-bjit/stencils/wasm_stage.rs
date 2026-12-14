@@ -8,8 +8,7 @@ use crate::staged::machine::MachineStage;
 use crate::staged::wasm::Width;
 use crate::staged::wasm_concrete::{ConcreteWasm, delegated, scalar_stage};
 use crate::staged::wasm_float::{
-    Float, Truncation, copysign_bits, saturated, truncation_limits, unsigned_to_f32,
-    unsigned_to_f64, widen,
+    Float, Truncation, saturated, truncation_limits, unsigned_to_f32, unsigned_to_f64, widen,
 };
 use crate::staged::wasm_instance::{Storage, WasmInstance};
 use crate::staged::wasm_memory::{Access, WasmMemory, WasmMemoryGrow, WasmMemoryWrite};
@@ -325,21 +324,12 @@ impl MachineStage for ConstantFree {
         constant(width: Width, value: i64) -> u64;
         operate(operator: Binary, width: Width, left: u64, right: u64) -> u64;
         operate_unary(operator: Unary, width: Width, value: u64) -> u64;
+        operate_float(operator: FloatBinary, float: Float, left: u64, right: u64) -> u64;
         operate_float_unary(operator: FloatUnary, float: Float, value: u64) -> u64;
         float_unordered(float: Float, left: u64, right: u64) -> u64;
         float_constant(float: Float, bits: u64) -> u64;
         select(flag: u64, taken: u64, other: u64) -> u64;
         trap_when(flag: u64, trap: WasmTrap) -> Result<(), WasmTrap>;
-    }
-
-    /// `ConcreteWasm::operate_float`, with CopySign as the sign-bit operation (`copysign_bits`):
-    /// `f64::copysign` lowers to a sign-mask constant.
-    #[inline(always)]
-    fn operate_float(&mut self, operator: FloatBinary, float: Float, left: u64, right: u64) -> u64 {
-        match operator {
-            FloatBinary::CopySign => copysign_bits(float, left, right),
-            _ => ConcreteWasm.operate_float(operator, float, left, right),
-        }
     }
 
     /// `ConcreteWasm::truncation_overflows`, with the bounds from bits. `trunc` is `roundsd` on the

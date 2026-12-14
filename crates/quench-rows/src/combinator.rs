@@ -36,7 +36,8 @@ impl Combinator {
     pub const fn leaf(row: RowRef) -> Self {
         Combinator::Leaf(row)
     }
-    /// Sequential composition, normalized so `seq` is associative (right-nested) and `Id` is its unit.
+    /// Sequential composition: the documented name is `compose` (a free function below); this is its definition.
+    /// Normalized so `seq` is associative (right-nested) and `Id` is its unit.
     pub fn seq(first: Combinator, then: Combinator) -> Self {
         match (first, then) {
             (Combinator::Id, row) | (row, Combinator::Id) => row,
@@ -101,6 +102,11 @@ impl Combinator {
     }
 }
 
+/// `first`, then `then`: the algebra's composition, the one `Combinator::seq` defines.
+pub fn compose(first: Combinator, then: Combinator) -> Combinator {
+    Combinator::seq(first, then)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +120,11 @@ mod tests {
         assert_eq!(left, right);
         assert_eq!(Combinator::seq(Combinator::id(), a.clone()), a);
         assert_eq!(Combinator::seq(a.clone(), Combinator::id()), a);
+    }
+
+    #[test]
+    fn compose_is_seq() {
+        assert_eq!(compose(leaf(1), leaf(3)), Combinator::seq(leaf(1), leaf(3)));
     }
 
     #[test]

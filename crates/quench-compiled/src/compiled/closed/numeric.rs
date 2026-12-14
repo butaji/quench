@@ -53,33 +53,19 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             .all(|operand| self.object_or_null(operand))
     }
     /// Two numbers compare in int32 where both are, else in binary64; two addresses (or `null`) or two
-    /// booleans by their words: all by the operands' Static representations.
+    /// booleans by their words: the pair's facts decide it (`staged::compare::pair_fact`).
     fn static_operands(
         &mut self,
         stage: &mut Emit<'_, '_>,
         [left, right]: [Operand; 2],
     ) -> Option<staged::compare::PairFact> {
-        use staged::compare::PairFact;
         let (Some((_, left)), Some((_, right))) =
             (self.operand(stage, left), self.operand(stage, right))
         else {
             return None;
         };
-        let numbers = [left, right]
-            .iter()
-            .all(|rep| matches!(rep, Rep::Int32 | Rep::Float64 | Rep::Optional));
-        if numbers && self.plans.absence == Absence::Equal {
-            return Some(PairFact::Absent);
-        }
-        match (left, right) {
-            (Rep::Int32, Rep::Int32) => Some(PairFact::Number(staged::Domain::Int32)),
-            (
-                Rep::Int32 | Rep::Float64 | Rep::Optional,
-                Rep::Int32 | Rep::Float64 | Rep::Optional,
-            ) => Some(PairFact::Number(staged::Domain::Float64)),
-            (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
-            _ => None,
-        }
+        let absent_equal = self.plans.absence == Absence::Equal;
+        staged::compare::pair_fact(pair_held(left), pair_held(right), absent_equal)
     }
     /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`).
     fn absent_equal(
@@ -89,12 +75,13 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         strict: bool,
     ) -> Option<ir::Value> {
         let mut number = |operand| {
-            Some(match self.operand(stage, operand)? {
-                (word, Rep::Int32) => stage.i32_to_f64(word),
-                (word, Rep::Float64) => word,
-                (word, Rep::Optional) => closed_code::optional_as_number(stage.builder, word),
-                _ => return None,
-            })
+            let (word, rep) = self.operand(stage, operand)?;
+            Some(staged::closed_numbers::number_of(
+                stage.machine(),
+                word,
+                number_held(rep)?,
+                staged::closed_numbers::Reading::Distinct,
+            ))
         };
         let (left, right) = (number(operands[0])?, number(operands[1])?);
         Some(closed_code::absent_equal(
@@ -138,18 +125,12 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         operand: Operand,
         _miss: ir::Block,
     ) -> Option<Float64<ir::Value>> {
-        let word = match self.operand(stage, operand)? {
-            (word, Rep::Int32) => stage.i32_to_f64(word),
-            (word, Rep::Float64) if self.plans.absence == Absence::NullZero => {
-                closed_code::null_as_zero(stage.builder, word)
-            }
-            (word, Rep::Float64) => word,
-            (word, Rep::Optional) if self.plans.absence == Absence::NullZero => {
-                closed_code::optional_null_zero(stage.builder, word)
-            }
-            (word, Rep::Optional) => closed_code::optional_number(stage.builder, word),
-            _ => return None,
+        let (word, rep) = self.operand(stage, operand)?;
+        let reading = match self.plans.absence {
+            Absence::NullZero => staged::closed_numbers::Reading::Zero,
+            Absence::Nan | Absence::Equal => staged::closed_numbers::Reading::Nan,
         };
+        let word = staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, reading);
         Some(Float64::by_fact(word, NumberFact::float64_home()))
     }
     fn prove_number(
@@ -221,4 +202,26 @@ pub fn number(
         }
         _ => Err(Residue),
     }
+}
+
+/// The representation a compared operand's word holds, as the pair's facts name it (`staged::compare::pair_fact`).
+fn pair_held(rep: Rep) -> staged::compare::Held {
+    match rep {
+        Rep::Int32 => staged::compare::Held::Int32,
+        Rep::Float64 => staged::compare::Held::Float64,
+        Rep::Optional => staged::compare::Held::Optional,
+        Rep::Word => staged::compare::Held::Word,
+        Rep::Byte => staged::compare::Held::Byte,
+        Rep::Static => staged::compare::Held::Other,
+    }
+}
+
+/// The Number representation of an operand's word, or `None` where its representation is no Number.
+fn number_held(rep: Rep) -> Option<staged::closed_numbers::NumberHeld> {
+    Some(match rep {
+        Rep::Int32 => staged::closed_numbers::NumberHeld::Int32,
+        Rep::Float64 => staged::closed_numbers::NumberHeld::Float64,
+        Rep::Optional => staged::closed_numbers::NumberHeld::Optional,
+        Rep::Word | Rep::Byte | Rep::Static => return None,
+    })
 }

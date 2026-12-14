@@ -16,6 +16,8 @@ pub(super) const PROGRAM_TEXT: Dep = Dep::new(0);
 pub(super) const OPERAND_KINDS: Dep = Dep::new(1);
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
 pub(super) const LAYOUT_FORMS: Dep = Dep::new(2);
+/// What a site's operand feedback (the kinds its int32 row declined) rests on: the feedback byte, which only gains bits.
+pub(crate) const OPERAND_FEEDBACK: Dep = Dep::new(3);
 
 /// Where the accumulator field sits in a leaf's form, above its site byte (`RowKind::quickened`).
 const ACC_SHIFT: u32 = u8::BITS;
@@ -33,18 +35,18 @@ pub(super) struct NoForm;
 
 /// The edge where a function's sites are observed: the heap's registry stamps what they prove.
 #[derive(Clone, Copy)]
-pub(super) struct SiteEdge<'heap> {
+pub(crate) struct SiteEdge<'heap> {
     reads: HeapReads<'heap>,
     function: FunctionId,
 }
 
 impl<'heap> SiteEdge<'heap> {
-    pub(super) fn new(reads: HeapReads<'heap>, function: u32) -> Self {
+    pub(crate) fn new(reads: HeapReads<'heap>, function: u32) -> Self {
         Self { reads, function: FunctionId(function) }
     }
 
     /// The specialization of the site at `pc` to `fact`, where what it saw (`seen`) has it, resting on `dependency`.
-    pub(super) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
+    pub(crate) fn observe(self, pc: usize, dependency: Dep, fact: SiteFact, seen: Observed) -> Option<Specialization> {
         let site = Instr { function: self.function, pc: u32::try_from(pc).ok()? };
         Edge::scope(|edge| observe(edge, self.reads.specializations(), site, dependency, fact, &seen))
     }
