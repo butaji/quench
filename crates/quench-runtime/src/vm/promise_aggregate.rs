@@ -9,10 +9,7 @@ impl Vm {
         values: Vec<Value>,
     ) -> Result<Value, JsError> {
         let Some(keys) = keys else {
-            return Ok(self.heap.alloc_new_array(
-                Self::empty_object(self.proto.array),
-                values,
-            ));
+            return Ok(self.heap.alloc_array_of(self.proto.array, &values));
         };
         let result = self.heap.alloc_object(Self::empty_object(Value::NULL));
         for (key, value) in keys.into_iter().zip(values) {
@@ -35,10 +32,7 @@ impl Vm {
         errors: Vec<Value>,
     ) -> Result<Value, JsError> {
         let array_prototype = self.array_prototype_for_realm(self.realm.globals);
-        let errors = self.heap.alloc_new_array(
-            Self::empty_object(array_prototype),
-            errors,
-        );
+        let errors = self.heap.alloc_array_of(array_prototype, &errors);
         let errors = self.heap.root(errors);
         let result = (|| {
             let message = self.heap.alloc_string("All promises were rejected".into());

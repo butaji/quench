@@ -94,7 +94,7 @@ impl Heap {
     /// The property storage of `object` in its wide form, widening a narrow run as `object_mut`
     /// does: a storage form change that no dependency reads.
     pub(crate) fn widened_property_storage(&mut self, object: Value) -> Option<ValueVec> {
-        self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.properties(extras))
+        self.widened_object_arenas(object)
+            .map(|(object, _, extras, _)| object.properties(extras))
     }
 }

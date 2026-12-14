@@ -65,12 +65,6 @@ impl Heap {
         self.alloc_admitted_array(object, prototype)
     }
 
-    /// `alloc_fresh_array` of `prototype` and a run of the element arena holding `values`.
-    pub(crate) fn alloc_fresh_values(&mut self, prototype: Value, values: &[Value]) -> Value {
-        let elements = ArrayElements::from_slice(&mut self.element_arena, values);
-        self.alloc_fresh_array(prototype, elements)
-    }
-
     #[inline]
     pub(crate) fn alloc_fresh_inline_array(
         &mut self,

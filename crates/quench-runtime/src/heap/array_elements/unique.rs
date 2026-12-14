@@ -3,12 +3,6 @@
 use super::*;
 
 impl UniqueElements {
-    /// The number of values the unique run holds.
-    #[inline(always)]
-    pub(crate) fn len(&self, arena: &ElementArena) -> usize {
-        self.0.len(arena)
-    }
-
     /// The unique run's values, as a slice of this array's arena run.
     #[inline(always)]
     pub(crate) fn values<'a>(&'a self, arena: &'a impl ElementRead) -> &'a [Value] {

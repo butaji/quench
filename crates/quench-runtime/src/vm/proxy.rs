@@ -120,10 +120,7 @@ impl Vm {
                     if !vm.is_function(trap) {
                         return Err(vm.type_error(p, "proxy apply trap is not callable".into()));
                     }
-                    let arguments = vm.heap.alloc_new_array(
-                        Self::empty_object(vm.proto.array),
-                        args.to_vec(),
-                    );
+                    let arguments = vm.heap.alloc_array_of(vm.proto.array, args);
                     return vm.call_value(p, trap, handler, &[target, this, arguments]);
                 }
                 vm.call_value(p, target, this, args)
@@ -145,10 +142,7 @@ impl Vm {
         if !self.is_function(trap) {
             return Err(self.type_error(p, "proxy construct trap is not callable".into()));
         }
-        let arguments = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            args.to_vec(),
-        );
+        let arguments = self.heap.alloc_array_of(self.proto.array, args);
         let result = self.call_value(p, trap, handler, &[target, arguments, new_target])?;
         if !self.is_object_like(result) {
             return Err(self.type_error(p, "proxy construct trap must return an object".into()));

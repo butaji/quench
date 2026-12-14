@@ -207,10 +207,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let stack = self.heap.alloc_object(Self::empty_object(prototype));
         let root = self.heap.root(stack);
-        let entries = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            entries,
-        );
+        let entries = self.heap.alloc_array_of(self.proto.array, entries.as_ref());
         let entries_atom = self.intern_atom(ENTRIES);
         let disposed_atom = self.intern_atom(DISPOSED);
         self.set_property(stack, entries_atom, entries)?;

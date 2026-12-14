@@ -22,10 +22,7 @@ impl Vm {
                         return Ok(());
                     }
                 };
-                let environment = vm.heap.alloc_new_array(
-                    Self::empty_object(vm.proto.array),
-                    vec![generator, iterator, Value::number(f64::from(destination))],
-                );
+                let environment = vm.heap.alloc_array_of(vm.proto.array, &[generator, iterator, Value::number(f64::from(destination))]);
                 let start =
                     vm.native_with_env(Native::AsyncGeneratorDelegateReturnStart, environment);
                 let completion = vm.promise_then(p, awaited, start, Value::UNDEFINED)?;
@@ -63,10 +60,7 @@ impl Vm {
                     return Ok(());
                 }
             };
-            let environment = vm.heap.alloc_new_array(
-                Self::empty_object(vm.proto.array),
-                vec![generator, promise],
-            );
+            let environment = vm.heap.alloc_array_of(vm.proto.array, &[generator, promise]);
             let natives = [
                 Native::AsyncGeneratorReturnFulfilled,
                 Native::AsyncGeneratorReturnRejected,

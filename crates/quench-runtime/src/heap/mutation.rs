@@ -81,17 +81,8 @@ impl super::Heap {
         })
     }
 
-    /// The object `value`, widened as `object_mut` widens it, with the property and extras arenas
-    /// borrowed apart (`object_and_arena_mut`).
-    pub(crate) fn widened_object_and_arena(
-        &mut self,
-        value: Value,
-    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena)> {
-        self.object_mut(value)?;
-        self.object_and_arena_mut(value)
-    }
-
-    /// `widened_object_and_arena` with the element arena too, for a change that may take extras.
+    /// The object `value`, widened as `object_mut` widens it, with the property, extras and
+    /// element arenas borrowed apart (`object_arenas_mut`).
     pub(crate) fn widened_object_arenas(
         &mut self,
         value: Value,

@@ -212,9 +212,7 @@ impl Vm {
         adapter: bool,
         async_from_sync: bool,
     ) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            vec![
+        self.heap.alloc_array_of(self.proto.array, &[
                 generator,
                 Value::number(f64::from(destination)),
                 Value::number(if throwing { 1.0 } else { 0.0 }),
@@ -224,8 +222,7 @@ impl Vm {
                 } else {
                     Value::FALSE
                 },
-            ],
-        )
+            ])
     }
 
     /// A failed delegation step: an async-from-sync delegate's failure settles the request's promise

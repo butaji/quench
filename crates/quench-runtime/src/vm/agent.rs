@@ -48,10 +48,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let agent = self.object();
         for (method, name, length) in AGENT_METHODS {
-            let state = self.heap.alloc_new_array(
-                Self::empty_object(self.proto.array),
-                vec![Value::number(*method as u8 as f64)],
-            );
+            let state = self.heap.alloc_array_of(self.proto.array, &[Value::number(*method as u8 as f64)]);
             let function = self.native_with_env(Native::Test262Agent, state);
             self.set_builtin_function_name(function, name)?;
             self.define_native_length(function, *length);

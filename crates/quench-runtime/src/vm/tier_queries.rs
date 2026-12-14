@@ -6,7 +6,7 @@
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
@@ -266,17 +266,6 @@ impl Vm {
         let (elements, arena) = object.ordinary_elements_for_store()?;
         let elements = crate::vm::index::mutable_array_elements(elements, arena);
         Some((elements.as_mut_ptr(arena), elements.len(arena)))
-    }
-
-    /// The elements of the record array `value` for an in-place store of `stored`, unlogged
-    /// (`Heap::record_array_store_mut_unlogged`).
-    #[inline(always)]
-    pub fn record_array_store_mut_unlogged(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<&mut ArrayObject> {
-        self.heap.record_array_store_mut_unlogged(value, stored)
     }
 
     /// The elements of the record array `value` for an unlogged in-place store of `stored`, with

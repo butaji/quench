@@ -67,10 +67,7 @@ impl Vm {
         self.heap.release_root(target_root);
         let (prototype, length, name) = metadata?;
         let this = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let bound_args = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            args.get(1..).unwrap_or_default().to_vec(),
-        );
+        let bound_args = self.heap.alloc_array_of(self.proto.array, args.get(1..).unwrap_or_default());
         // `name` is "bound " and the target's name, interned as a builtin's name is.
         let name_atom = self.intern_atom(&format!("bound {name}"));
         let name = self.heap.alloc_string(self.atom_value(name_atom));

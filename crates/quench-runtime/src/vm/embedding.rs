@@ -23,10 +23,7 @@ impl Vm {
     pub(crate) fn create_embedding_array(&mut self, values: &[RootId]) -> Result<Value, JsError> {
         self.embedding_program()?;
         let elements = self.embedding_arguments(values)?;
-        Ok(self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            elements,
-        ))
+        Ok(self.heap.alloc_array_of(self.proto.array, &elements))
     }
 
     pub(crate) fn create_embedding_exception(

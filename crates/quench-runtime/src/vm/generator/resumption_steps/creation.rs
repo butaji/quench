@@ -122,10 +122,7 @@ impl Vm {
             frame.locals[index] = args.get(index).copied().unwrap_or(Value::UNDEFINED);
         }
         if function.rest {
-            frame.locals[fixed] = self.heap.alloc_new_array(
-                Self::empty_object(self.proto.array),
-                args.get(fixed..).unwrap_or_default().to_vec(),
-            );
+            frame.locals[fixed] = self.heap.alloc_array_of(self.proto.array, args.get(fixed..).unwrap_or_default());
         }
     }
 
@@ -140,10 +137,7 @@ impl Vm {
         context: CallContext,
     ) -> Result<(), JsError> {
         let mapped = function.arguments_are_mapped();
-        let arguments = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.object),
-            args.to_vec(),
-        );
+        let arguments = self.heap.alloc_array_of(self.proto.object, args);
         frame.locals[usize::from(slot)] = arguments;
         self.initialize_arguments_object(arguments, context.callee(), args, mapped)?;
         if function.arguments_alias_parameters() {
