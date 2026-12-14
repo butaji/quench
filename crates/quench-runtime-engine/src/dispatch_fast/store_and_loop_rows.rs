@@ -141,14 +141,16 @@ script_handler! {
     /// path at an instruction outside its subset; a run its entry guards decline runs the header.
     pub(super) fn loop_jump_miss<>(cx, r, ip, i, view) {
         let site = i.loop_site();
-        if site.diagnostics {
-            site.counters.lane_backedge_count
-                .set(site.counters.lane_backedge_count.get().saturating_add(1));
-        }
         // SAFETY: the site records the distance to a validated jump target.
         let header = unsafe { ip.byte_offset(site.jump) };
         let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Jump(site));
-        if loop_edge_step(&mut frame) {
+        let before = site.taken.get();
+        let continued = loop_edge_step(&mut frame);
+        if site.diagnostics && site.taken.get() == before {
+            let extra = &site.counters.uncounted_backedges;
+            extra.set(extra.get().saturating_add(1));
+        }
+        if continued {
             next!(cx, r, header, Carried::script_in(cx, view))
         }
         let Some(attempt) = frame.loop_turn() else {

@@ -9,6 +9,24 @@
 #[cfg(not(stencil_build))]
 use crate::typed_ir::BindingTime;
 
+/// The call forms a frame can plan. Select the smallest protocol before
+/// monomorphization so the always-inliner never expands impossible arms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallForms {
+    /// Every call takes the frame's activation or helper path.
+    Helper,
+    /// Direct script calls with a register, known target or resolved getter.
+    Script,
+    /// Also supports native callees, methods and paths through `this`.
+    General,
+}
+
+impl CallForms {
+    pub(super) const fn general(self) -> bool {
+        matches!(self, Self::General)
+    }
+}
+
 /// A native function a call enters directly: its entry, and whether it runs beside the lane's
 /// activations (`Native::runs_beside_activations`), which stay frameless around such a call.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

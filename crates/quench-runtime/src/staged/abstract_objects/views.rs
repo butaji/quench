@@ -1,15 +1,18 @@
 //! Views share the original allocation's backing across arbitrary windows.
+mod elements;
 use super::*;
 use crate::heap::TypedArrayKind;
 use crate::staged::abstract_frame::Effect;
 use crate::staged::abstract_host::numbers::exact_number;
 use crate::vm::typed_array::accessors::{geometry_getter, geometry_value};
 use crate::vm::typed_array_construct::buffer_views::{aligned_offset, view_length};
+use elements::Initial;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::staged) struct View {
     pub(in crate::staged) backing: Site,
     offset: usize,
+    initial: Initial,
     pub(in crate::staged) length: Option<usize>,
 }
 
@@ -39,6 +42,7 @@ impl Abstract {
     #[cold]
     pub(in crate::staged) fn new_view(
         &mut self,
+        context: crate::staged::DecodeContext<'_>,
         at: (u32, u32),
         callee: Slot,
         args: &[Slot],
@@ -46,15 +50,14 @@ impl Abstract {
         let kind = self.view_constructor(callee)?;
         let (source, offset, length) = match args {
             [] => (None, 0, Some(0)),
-            [size] if size.ty.is_subtype(Type::NUMBER) => {
-                let length = index(*size).filter(|n| {
-                    n.checked_mul(kind.width())
-                        .is_some_and(|b| i32::try_from(b).is_ok())
-                });
-                (None, 0, length)
-            }
-            [buffer, rest @ ..] => self.window(kind.width(), *buffer, rest)?,
+            [size] if size.ty.is_subtype(Type::NUMBER) => (None, 0, index(*size)),
+            [source, rest @ ..] => self.object_view(context, kind, *source, rest)?,
         };
+        // Virtual allocations stay within the signed index domain.
+        let length = length.filter(|&n| {
+            kind.byte_length(n)
+                .is_some_and(|b| i32::try_from(b).is_ok())
+        });
         let position = Position::View(at.0, at.1, kind.native(), source);
         let site = self.site_at(position, Allocation::Empty);
         let backing =
@@ -62,6 +65,7 @@ impl Abstract {
         self.join_view(
             site,
             View {
+                initial: self.initial_elements(args),
                 backing,
                 offset,
                 length,
@@ -74,19 +78,35 @@ impl Abstract {
         Some((effect, self.view_record(site)))
     }
 
-    fn window(
+    fn object_view(
         &mut self,
-        width: usize,
-        buffer: Slot,
+        context: crate::staged::DecodeContext<'_>,
+        kind: TypedArrayKind,
+        source: Slot,
         rest: &[Slot],
     ) -> Option<(Option<Site>, usize, Option<usize>)> {
-        if buffer.ty != Type::language(ValueType::Object) {
+        if source.ty != Type::language(ValueType::Object) {
             return None;
         }
-        let &[backing] = self.sites(buffer.value) else {
+        let &[site] = self.sites(source.value) else {
             return None;
         };
-        let bytes = self.backing_bytes(backing)?;
+        if let Position::View(_, _, native, _) = self.sites[site as usize].0 {
+            // A typed source copies its internal elements into a new backing.
+            // Its public length, iterator and any extra arguments are ignored.
+            self.watch(Location::Structure(site));
+            let view = *self.objects.views.get(&site)?;
+            self.backing_bytes(view.backing)?;
+            if !kind.same_content_type(TypedArrayKind::of_constructor(native)?) {
+                return None;
+            }
+            return Some((None, 0, Some(view.length?)));
+        }
+        if !matches!(self.sites[site as usize].0, Position::Backing(_)) {
+            return Some((None, 0, Some(self.numeric_list(context, site, kind)?)));
+        }
+        let width = kind.width();
+        let bytes = self.backing_bytes(site)?;
         let (offset, requested) = match rest {
             [] => (0, None),
             [offset] => (index(*offset)?, None),
@@ -95,7 +115,65 @@ impl Abstract {
         };
         let offset = aligned_offset(width, offset).ok()?;
         let length = view_length(width, offset, bytes, requested, false).ok()?;
-        Some((Some(backing), offset, Some(length)))
+        Some((Some(site), offset, Some(length)))
+    }
+
+    /// The literal producer proved full initialization. Only an unchanged
+    /// list of Numbers can skip snapshotting before element conversion.
+    fn numeric_list(
+        &mut self,
+        context: crate::staged::DecodeContext<'_>,
+        site: Site,
+        kind: TypedArrayKind,
+    ) -> Option<usize> {
+        self.watch(Location::Object(site));
+        if kind.is_bigint()
+            || self.objects.modified.contains(site as usize)
+            || self.objects.released.contains(site as usize)
+            || self.objects.links.contains_key(&site)
+        {
+            return None;
+        }
+        let length = self.numeric_literal_length(context, site)?;
+        let prototype = self.holder_site(Holder::ArrayPrototype);
+        self.watch(Location::ArrayIteration);
+        if self.objects.unknown_array_iteration || !self.pristine(prototype) {
+            return None;
+        }
+        self.objects.view_inputs.insert_growing(site as usize);
+        Some(length)
+    }
+
+    /// Inspect a constant run only on first demand. Register definitions
+    /// already joined their element types and proved presence separately.
+    #[cold]
+    fn numeric_literal_length(
+        &mut self,
+        context: crate::staged::DecodeContext<'_>,
+        site: Site,
+    ) -> Option<usize> {
+        match self.allocation(site) {
+            Allocation::ConstArray { constant, count } => {
+                let length = usize::from(count);
+                let numeric = self.objects.view_inputs.contains(site as usize)
+                    || (0..length).all(|i| {
+                        context
+                            .constant(constant as usize + i)
+                            .and_then(|c| c.value.as_number())
+                            .is_some()
+                    });
+                numeric.then_some(length)
+            }
+            Allocation::Array {
+                one_based: false, ..
+            } => {
+                let length = self.dense_at(site)?;
+                let ty = self.own(site, ELEMENTS).ty;
+                (length == 0 || (ty != Type::NEVER && ty.is_subtype(Type::NUMBER)))
+                    .then_some(length as usize)
+            }
+            _ => None,
+        }
     }
 
     fn backing_bytes(&mut self, backing: Site) -> Option<usize> {
@@ -111,11 +189,7 @@ impl Abstract {
             return None;
         }
         let kind = TypedArrayKind::of_constructor(native)?;
-        self.objects
-            .views
-            .get(&root)?
-            .length?
-            .checked_mul(kind.width())
+        kind.byte_length(self.objects.views.get(&root)?.length?)
     }
 
     fn view_record(&mut self, site: Site) -> Slot {
@@ -127,7 +201,10 @@ impl Abstract {
 
     fn join_view(&mut self, site: Site, view: View) {
         let old = self.objects.views.entry(site).or_insert(view);
-        if old.length.is_some() && *old != view {
+        if old.initial != view.initial {
+            old.initial = Initial::Unknown;
+        }
+        if old.length.is_some() && (old.length != view.length || old.offset != view.offset) {
             old.length = None;
             self.changed(Location::Object(site));
         }
@@ -136,6 +213,7 @@ impl Abstract {
     pub(in crate::staged) fn backing(&self, site: Site) -> Option<Site> {
         match self.sites[site as usize].0 {
             Position::Backing(_) => Some(site),
+            _ if self.objects.view_inputs.contains(site as usize) => Some(site),
             _ => Some(self.objects.views.get(&site)?.backing),
         }
     }

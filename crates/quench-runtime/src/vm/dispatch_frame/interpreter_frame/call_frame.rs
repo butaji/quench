@@ -7,6 +7,8 @@ impl crate::staged::GlobalFrame<Concrete> for InterpreterFrame<'_> {}
 impl crate::staged::EnvironmentFrame<Concrete> for InterpreterFrame<'_> {}
 
 impl crate::staged::CallFrame<Concrete> for InterpreterFrame<'_> {
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Helper;
+
     /// The call's general form, run by the VM on the running activation (`Vm::call_form_step`). Its
     /// completion is a result the frame defines (`Step::Value`, the row's edge follows), or the step
     /// the call ends in (`pushed`, the activation or tail call the run stops on, or a return); a raise

@@ -176,7 +176,7 @@ pub(super) unsafe fn delete_value_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let plain = base.direct_object_index().is_some()
-        && vm.heap_reads().string(key).is_some()
+        && vm.heap_reads().is_string(key)
         && vm
             .object_data(base)
             .is_some_and(|data| {

@@ -48,7 +48,7 @@ pub struct ConstructPlan {
     pub callee_layout: (u32, usize),
     pub prototype: Value,
     pub shape: u32,
-    /// The receiver's header (`ConstructPlan::derive_header`): of inline storage when its
+    /// The receiver's header (`ConstructPlan::finish`): of inline storage when its
     /// fields fit the inline slots, else of an arena run.
     pub header: InlineObjectHeader,
     pub kind: ConstructPlanKind,
@@ -63,7 +63,7 @@ pub struct ConstructPlan {
     /// Fields whose store computes a Number from its parameter (`InitializerValue::Numeric`),
     /// one bit per field index, each with `operators` and the constant in `fallbacks` at it.
     pub computed: PlanFieldMask,
-    /// Each field's class, derived from the masks with the header (`derive_header`), so a
+    /// Each field's class, derived from the masks with the header (`finish`), so a
     /// construction walks one dense array.
     pub classes: [FieldClass; CONSTRUCT_PLAN_FIELDS],
     pub operators: [u8; CONSTRUCT_PLAN_FIELDS],

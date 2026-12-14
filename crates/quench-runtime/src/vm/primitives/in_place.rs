@@ -49,18 +49,9 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Value> {
-        if !matches!(
-            native,
-            Native::StringSlice | Native::StringSubstring | Native::StringSubstr
-        ) {
-            return None;
-        }
-        let string = self.heap.string(receiver)?;
-        let flat = string.existing_flat()?;
-        let length = flat.view().len() as i64;
-        let range = in_place_range(native, length, args)?;
-        let text = flat.substring(range);
-        Some(self.heap.alloc_string(text))
+        self.heap.alloc_string_slice(receiver, |units| {
+            in_place_range(native, units.len() as i64, args)
+        })
     }
 }
 

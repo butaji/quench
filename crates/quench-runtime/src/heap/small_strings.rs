@@ -273,16 +273,50 @@ impl Heap {
     /// measures the units takes.
     #[inline(always)]
     pub fn flat_text(&self, value: Value) -> Option<FlatText<'_>> {
-        let record_id = value.direct_string_index()?;
-        if let Some(local) = small_string_local(record_id) {
-            // SAFETY: string Values come only from allocation and stay live while reachable.
+        let id = value.direct_string_index()?;
+        // SAFETY: the value keeps its record live.
+        Some(unsafe { self.flat_text_by_id(id) })
+    }
+
+    /// # Safety
+    /// The id must belong to a live string.
+    #[inline]
+    unsafe fn flat_text_by_id(&self, id: u32) -> FlatText<'_> {
+        if let Some(local) = small_string_local(id) {
+            // SAFETY: the caller holds the small string live.
             let record = unsafe { self.write_out_small_string(local) };
-            return Some(FlatText::Small(Rc::clone(
-                &record.text().expect("written above"),
-            )));
+            return FlatText::Small(Rc::clone(&record.text().expect("written above")));
         }
-        // SAFETY: as above.
-        Some(FlatText::Record(unsafe { self.record_units(record_id) }))
+        // SAFETY: the caller holds the string live.
+        FlatText::Record(unsafe { self.record_units(id) })
+    }
+
+    /// Establish both string identities before requesting either text. Equal
+    /// identities decide even a pair of deferred strings without writing them out.
+    #[inline]
+    fn compare_strings<R>(
+        &self,
+        left: Value,
+        right: Value,
+        identical: R,
+        compare: impl FnOnce(Units<'_>, Units<'_>) -> R,
+    ) -> Option<R> {
+        let (a, b) = (left.direct_string_index()?, right.direct_string_index()?);
+        if a == b {
+            return Some(identical);
+        }
+        // SAFETY: both values name live strings. Neither read calls guest code
+        // or collects, and each view retains its storage through the comparison.
+        let (a, b) = unsafe { (self.flat_text_by_id(a), self.flat_text_by_id(b)) };
+        Some(compare(a.units(), b.units()))
+    }
+
+    pub(crate) fn strings_equal(&self, left: Value, right: Value) -> Option<bool> {
+        self.compare_strings(left, right, true, |a, b| a == b)
+    }
+
+    pub(crate) fn string_order(&self, left: Value, right: Value) -> Option<std::cmp::Ordering> {
+        self.compare_strings(left, right, std::cmp::Ordering::Equal, |a, b| a.cmp(&b))
     }
 
     /// The text of the parts of `record`, each part written out first.

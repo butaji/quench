@@ -104,7 +104,7 @@ impl Vm {
     /// The length of a string primitive, in UTF-16 code units: its own `length`, which no
     /// prototype can shadow.
     pub fn string_length(&self, value: Value) -> Option<usize> {
-        self.heap.string(value).map(|string| string.len())
+        crate::staged::string_length::concrete_string_length(&self.heap, value)
     }
 
     /// Whether the object `target` has an own element or indexed descriptor at `index`.

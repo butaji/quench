@@ -18,7 +18,7 @@
 //! `concrete_*`); the u-jit's lane frame emits them. `ret` completes an activation with a register.
 //! A native's entry is `native_call`.
 
-use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
+use super::plan::{CallEntry, CallForms, CalleeKind, DirectPlan, NativeId, WordList};
 use super::protocol::{complete_call, fill_call};
 use super::{
     Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, Passed, PropertyFrame,
@@ -58,14 +58,8 @@ pub struct Entered<W, M> {
 /// The call hooks of a frame. Each defaults to a frame with no direct entry, whose every call is
 /// the VM's own.
 pub trait CallFrame<S: Stage>: Frame<S> {
-    /// Type-level facts of the call forms the frame's sites and plans can name: a frame whose sites never
-    /// name a form has no instance of that form's arm at all, rather than an instance LLVM copies in whole
-    /// (its always-inliner runs before any folding) and only then folds away. A native callee
-    /// (`CalleeKind::Native`), a receiver read through a property path (`Receiver::This { path: Some(_) }`),
-    /// and a method callee (`Callee::Method`).
-    const NATIVE_CALLEES: bool = true;
-    const THIS_PATHS: bool = true;
-    const METHOD_CALLEES: bool = true;
+    /// The forms that `call_entry` can select, including the site's receiver.
+    const CALL_FORMS: CallForms = CallForms::General;
 
     /// How the call of `site` reaches its callee, by what the frame fixed.
     #[inline]
@@ -353,8 +347,13 @@ pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     site: Invocation,
 ) -> Step<S::Word, F::Control> {
     let direct = match frame.call_entry(&site) {
+        CallEntry::Direct(_) | CallEntry::Inline(_)
+            if const { matches!(F::CALL_FORMS, CallForms::Helper) } =>
+        {
+            unreachable!("helper-only frame supplied a direct plan")
+        }
         CallEntry::Direct(plan) | CallEntry::Inline(plan) => match plan.kind {
-            CalleeKind::Native(native) if const { F::NATIVE_CALLEES } => {
+            CalleeKind::Native(native) if const { F::CALL_FORMS.general() } => {
                 super::native_call::enter_native(stage, frame, miss, &site, (plan, native))
             }
             CalleeKind::Native(_) => None,

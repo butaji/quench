@@ -71,7 +71,7 @@ impl Vm {
         if let Some(prototype) = self.cell_record_proto(object) {
             return ControlFlow::Continue(prototype);
         }
-        if let Some(length) = self.heap.string(object).map(|v| v.len()) {
+        if let Some(length) = self.string_length(object) {
             return self.string_chain_step(p, object, atom, length);
         }
         match self.heap.get(object) {

@@ -6,7 +6,7 @@
 //! share their semantics. The planner admits a row only where its site's feedback makes a decline rare
 //! (`function::feedback_admits`).
 
-pub(crate) use crate::compiled::lane_words::direct_operation;
+pub(crate) use crate::compiled::lane_words::{ArrayEffect, direct_operation};
 use super::operand_feedback::{OperandClass, OperandKinds};
 use super::*;
 use crate::compiled::LANE_CALL_COMPLETED;
@@ -30,7 +30,7 @@ pub(crate) fn admits(
         return false;
     };
     let Some(operation) = direct_operation(instruction) else {
-        return false;
+        return ArrayEffect::decode(instruction).is_some();
     };
     match direct_run::direct_feedback(&operation, instruction) {
         Some(DirectFeedback::Unconditional) => true,
@@ -59,7 +59,15 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
         return None;
     }
     let instruction = raw.without_return();
-    let operation = direct_operation(instruction)?;
+    let Some(operation) = direct_operation(instruction) else {
+        let effect = ArrayEffect::decode(instruction)?;
+        // Allocation can move heap bases. Use the same frame and refresh as a lane step.
+        return Some(unsafe {
+            super::vm_steps::stepped(cx as usize as u64, |inner| {
+                super::value_steps::activation_literal_step(inner, effect)
+            })
+        });
+    };
     // SAFETY: the running lane's context.
     let (vm, frame, program) = unsafe { (&mut *(*cx).vm, (*cx).frame(), &*(*cx).code) };
     if let Some((value, base, ..)) = direct_run::set_field_store(Some(&operation)) {

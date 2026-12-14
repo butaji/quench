@@ -280,6 +280,12 @@ fn native_effect(
 /// not see (`Abstract::release`), and it returns any word.
 #[cold]
 fn released(stage: &mut Abstract, call: &Call<'_>, passed: &Passed) -> Slot {
+    // Unseen code can replace %ArrayIteratorPrototype%.next without
+    // receiving a reference to any of the arrays whose iteration it changes.
+    if !stage.objects.unknown_array_iteration {
+        stage.objects.unknown_array_iteration = true;
+        stage.changed(super::abstract_program::Location::ArrayIteration);
+    }
     stage.release([call.callee].into_iter().chain(call.this).chain(passed.values()));
     Slot::ANY
 }

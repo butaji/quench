@@ -60,13 +60,15 @@ pub struct Objects {
     key_rule: crate::bytecode::KeyRule,
     pub(super) views: HashMap<Site, views::View>,
     pub(super) virtual_views: crate::bitset::BitSet,
+    pub(super) view_inputs: crate::bitset::BitSet,
     pub(super) exposed_view_prototype: bool,
+    pub(super) unknown_array_iteration: bool,
     rest: HashMap<Site, Vec<Slot>>,
     pub(super) cells: BTreeMap<(Site, u32), Slot>,
     rounds: crate::dataflow::Widening<(Site, u32)>,
     pub(super) links: HashMap<Site, Slot>,
     descriptors: crate::bitset::BitSet,
-    modified: crate::bitset::BitSet,
+    pub(super) modified: crate::bitset::BitSet,
     /// The atoms every record of a site holds as its own from its making on (a literal's shape,
     /// its definitions): a read of one is its own cell's alone.
     pub(super) definite: HashSet<(Site, u32)>,
@@ -350,7 +352,7 @@ impl AbstractFrame {
                 }
             }
             Allocation::ConstArray { .. } | Allocation::Template { .. } => {
-                stage.named_store(record, ELEMENTS, Slot::ANY);
+                stage.store_property(record, ELEMENTS, Slot::ANY, true);
             }
             _ => {}
         }
@@ -438,7 +440,7 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
             value: array,
             ty: Type::language(ValueType::Object),
         };
-        stage.named_store(array, ELEMENTS, value);
+        stage.store_property(array, ELEMENTS, value, true);
         Some(())
     }
 }

@@ -114,3 +114,75 @@ fn releasing_a_window_invalidates_siblings_and_root() {
         assert_eq!(common::solved(&source, "f").returned.value.word.as_constant(), None);
     }
 }
+
+#[test]
+fn copies_take_element_count_from_the_source_window() {
+    for (expression, expected) in [
+        ("b.length", 3),
+        ("b.byteOffset", 0),
+        ("b.byteLength", 24),
+        ("new Uint8Array(b.buffer).length", 24),
+    ] {
+        let source = format!("function f() {{
+            const a = new Uint16Array(new Uint8Array(32).buffer, 4, 3);
+            const b = new Float64Array(a, -1, -1);
+            return {expression};
+        }}");
+        common::returns(&source, "f", expected);
+    }
+}
+
+#[test]
+fn copies_require_matching_numeric_content_even_when_empty() {
+    for expression in [
+        "new Float32Array(new BigInt64Array(0))",
+        "new BigUint64Array(new Uint8Array(4))",
+    ] {
+        let source = format!("function f() {{ return {expression}.length; }}");
+        assert_eq!(common::solved(&source, "f").returned.value.word.as_constant(), None);
+    }
+    common::returns("function f() { return new BigUint64Array(new BigInt64Array(3)).length; }", "f", 3);
+}
+
+#[test]
+fn dense_number_literals_supply_their_element_count() {
+    for literal in ["[1,2,3,4]", "[1.5,-2,0,3]", "[x,x,x,x]"] {
+        let source = format!("function f() {{ const x = 1; return new Float32Array({literal}).byteLength; }}");
+        common::returns(&source, "f", 16);
+    }
+}
+
+#[test]
+fn observable_list_initialization_cannot_supply_dimensions() {
+    for code in [
+        "return new Float32Array([1,,3]).length;",
+        "return new Float32Array([1,{},3]).length;",
+        "return new BigInt64Array([1,2]).length;",
+        "const a = [1,2,3]; a.length = 1; return new Int32Array(a).length;",
+        "const a = [1,2,3]; a[0] = {}; return new Int32Array(a).length;",
+        "Array.prototype[Symbol.iterator] = f; return new Int32Array([1,2,3]).length;",
+        "Object.getPrototypeOf([][Symbol.iterator]()).next = f; return new Int32Array([1,2]).length;",
+        "Object.defineProperty(Array.prototype, Symbol.iterator, {value: f}); return new Int32Array([1,2]).length;",
+        "const a = [1,2,3]; a[Symbol.iterator] = f; return new Int32Array(a).length;",
+    ] {
+        let body = common::solved(&format!("function f() {{ {code} }}"), "f");
+        assert_eq!(body.returned.value.word.as_constant(), None, "{code}");
+    }
+}
+
+#[test]
+fn only_proven_indices_get_numeric_homes() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    for (expression, home) in [
+        ("new Uint8Array(1)[0]", Some(NumberHeld::Int32)),
+        ("new Int32Array(3)[2]", Some(NumberHeld::Int32)),
+        ("new Uint32Array(3)[2]", Some(NumberHeld::Float64)),
+        ("new Float32Array(3)[2]", Some(NumberHeld::Float64)),
+        ("new Uint8Array(1)[1]", None),
+        ("new Int32Array(1)[x]", None),
+        ("new BigInt64Array(1)[0]", None),
+    ] {
+        let source = format!("function f(x) {{ return {expression}; }}");
+        assert_eq!(common::solved(&source, "f").returned.number_held(), home, "{expression}");
+    }
+}

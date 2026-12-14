@@ -97,7 +97,8 @@ pub struct LoopSite {
 /// diagnostics report and the tier model reads.
 #[derive(Default)]
 pub struct LoopSiteCounters {
-    pub lane_backedge_count: std::cell::Cell<u64>,
+    /// Visits to the jump handler that did not advance the site's admission count.
+    pub uncounted_backedges: std::cell::Cell<u64>,
     pub native_entry_attempts: std::cell::Cell<u64>,
     pub native_region_runs: std::cell::Cell<u64>,
     /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
@@ -257,6 +258,12 @@ impl LoopSite {
 }
 
 impl LoopSite {
+    /// Warm jumps already advance `taken` on the fast path. Only the remaining
+    /// jumps need a separate count once diagnostics are requested.
+    pub fn lane_backedges(&self) -> u64 {
+        u64::from(self.taken.get()).saturating_add(self.counters.uncounted_backedges.get())
+    }
+
     /// Whether the model has admitted the compile.
     #[inline]
     pub fn is_hot(&self) -> bool {
