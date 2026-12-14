@@ -310,7 +310,7 @@ impl Vm {
         }
         if self
             .object_data(object)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             return Some(
                 self.module_namespace_value(p, object, atom)

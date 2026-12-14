@@ -389,7 +389,7 @@ impl Vm {
     fn active_global_values(&self) -> Option<u32> {
         self.heap
             .object(self.realm.globals)
-            .and_then(crate::heap::Object::global_values)
+            .and_then(|object| object.global_values(self.heap.extras_arena()))
     }
 
     /// A compiled Script's global declaration instantiation: its lexical names may not

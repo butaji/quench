@@ -347,10 +347,10 @@ impl Heap {
         }
     }
 
-    pub(super) fn cell_payload_bytes(cell: &Cell) -> usize {
+    pub(super) fn cell_payload_bytes(cell: &Cell, extras: &ExtrasArena) -> usize {
         let object_extra_bytes = cell
             .object()
-            .map_or(0, |object| object.allocated_extra_bytes());
+            .map_or(0, |object| object.allocated_extra_bytes(extras));
         object_extra_bytes
             + match cell {
                 Cell::WasmObject { .. }

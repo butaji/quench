@@ -445,7 +445,7 @@ impl Vm {
         } else if self.symbol_property(receiver, key).is_none()
             && !self
                 .object_data(receiver)
-                .is_some_and(Object::is_extensible)
+                .is_some_and(|object| object.is_extensible(self.heap.extras_arena()))
         {
             return Ok(false);
         }

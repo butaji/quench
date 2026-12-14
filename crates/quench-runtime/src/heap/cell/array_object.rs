@@ -19,6 +19,7 @@ impl ArrayObject {
         prototype: Value,
         elements: super::ArrayElements,
         extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
     ) -> Self {
         // The layout depends on the prototype alone: the last one's is kept, so a run of new
         // arrays (every literal of one realm) interns nothing.
@@ -37,7 +38,7 @@ impl ArrayObject {
             }
         } else {
             let mut object = Object::from_header(meta, 0, 0);
-            object.initialize_properties(ValueVec::new(), extras);
+            object.initialize_properties(ValueVec::new(), extras, arena);
             // SAFETY: as above.
             unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (meta, object.layout) };
             object
@@ -66,7 +67,12 @@ impl ArrayObject {
         Some(Self { object })
     }
 
-    pub fn new(mut object: Object, elements: super::ArrayElements, extras: &mut ExtrasArena) -> Self {
+    pub fn new(
+        mut object: Object,
+        elements: super::ArrayElements,
+        extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
+    ) -> Self {
         // Without extras before or after, the array form is a function of the object's layout
         // alone (its payload ends as the empty position): the last ones are kept.
         #[thread_local]
@@ -90,7 +96,7 @@ impl ArrayObject {
             object.payload = u64::from(EMPTY_POSITION);
             return Self::attach(object, elements, extras);
         }
-        let object = Self::array_form(object, extras);
+        let object = Self::array_form(object, extras, arena);
         if plain && !object.has_extras() {
             debug_assert_eq!({ object.payload }, u64::from(EMPTY_POSITION));
             // SAFETY: as above.
@@ -100,7 +106,7 @@ impl ArrayObject {
     }
 
     /// `object` in the array form `new` gives it.
-    pub(super) fn array_form(mut object: Object, extras: &mut ExtrasArena) -> Object {
+    pub(super) fn array_form(mut object: Object, extras: &mut ExtrasArena, arena: &mut ElementArena) -> Object {
         // Read as a plain object until its storage takes the array form below.
         object.set_meta(object.meta() & !OBJECT_ARRAY);
         // Array objects keep named properties in the arena; a fresh object has none inline.
@@ -114,11 +120,11 @@ impl ArrayObject {
             let mut properties = ValueVec::new();
             properties.set_auxiliary(current.auxiliary());
             properties.preserve_integrity_from(current);
-            object.initialize_properties(properties, extras);
+            object.initialize_properties(properties, extras, arena);
         }
         // An array without extras holds no property store (`set_storage_position`).
         if !object.has_extras() && object.array_store_needs_extras(object.payload as u32) {
-            object.extras_mut(extras);
+            object.extras_mut(extras, arena);
         }
         object.set_meta(object.meta() | OBJECT_ARRAY);
         object

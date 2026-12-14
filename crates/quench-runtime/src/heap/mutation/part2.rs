@@ -15,12 +15,12 @@ impl Mutation<'_> {
 
     /// Drops the cached descriptor hooks, so the next read computes them again.
     pub fn drop_descriptor_hooks(&mut self) {
-        self.object.drop_descriptor_hooks(self.extras);
+        self.object.drop_descriptor_hooks(self.extras, self.elements);
     }
 
     /// Brands the object a module namespace, which makes it exotic.
     pub fn set_module_namespace(&mut self) {
-        self.object.set_module_namespace(self.extras);
+        self.object.set_module_namespace(self.extras, self.elements);
     }
 
     /// Replaces the bindings a module namespace reads its exports from.
@@ -40,12 +40,12 @@ impl Mutation<'_> {
 
     /// Records which descriptor kinds the object now holds: side, indexed and length.
     pub fn mark_descriptors(&mut self, index: bool, length: bool) {
-        self.object.mark_side_descriptors(self.extras);
+        self.object.mark_side_descriptors(self.extras, self.elements);
         if index {
-            self.object.mark_indexed_descriptors(self.extras);
+            self.object.mark_indexed_descriptors(self.extras, self.elements);
         }
         if length {
-            self.object.mark_length_descriptor(self.extras);
+            self.object.mark_length_descriptor(self.extras, self.elements);
         }
     }
 
@@ -60,19 +60,19 @@ impl Heap {
     /// Sets the boxed primitive of a fresh object, a metadata write no code reads yet.
     pub(crate) fn set_fresh_boxed_primitive(&mut self, object: Value, value: Value) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_boxed_primitive(extras, value))
+            .map(|(object, _, extras, _)| object.set_boxed_primitive(extras, value))
     }
 
     /// Marks a fresh object as raw JSON, a metadata write no code reads yet.
     pub(crate) fn set_fresh_raw_json(&mut self, object: Value) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_raw_json(extras))
+            .map(|(object, _, extras, _)| object.set_raw_json(extras))
     }
 
     /// Brands a fresh object a module namespace, a metadata write no code reads yet.
     pub(crate) fn set_fresh_module_namespace(&mut self, object: Value) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_module_namespace(extras))
+            .map(|(object, _, extras, _)| object.set_module_namespace(extras))
     }
 
     /// Sets the export bindings of a fresh namespace, a metadata write no code reads yet.
@@ -82,7 +82,7 @@ impl Heap {
         bindings: Vec<(Atom, ProgramId, u16)>,
     ) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_module_bindings(extras, bindings))
+            .map(|(object, _, extras, _)| object.set_module_bindings(extras, bindings))
     }
 
     /// Sets the deferred module of a fresh namespace, a metadata write no code reads yet.
@@ -92,6 +92,6 @@ impl Heap {
         module: ModuleSource,
     ) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_deferred_module(extras, Some(module)))
+            .map(|(object, _, extras, _)| object.set_deferred_module(extras, Some(module)))
     }
 }

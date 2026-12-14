@@ -166,7 +166,7 @@ impl Vm {
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
         let value = if self
             .object_data(target)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             self.module_namespace_value(p, target, atom)?
         } else {
@@ -180,7 +180,7 @@ impl Vm {
             .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
         let writable = self
             .object_data(target)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
             || attributes.writable;
         Ok(Some((
             value,

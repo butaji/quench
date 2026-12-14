@@ -230,7 +230,7 @@ impl Vm {
             let result = self.heap.root_value(result_root).unwrap();
             if self
                 .heap
-                .grow_array_elements(result, |elements| elements.push(value))
+                .grow_array_elements(result, |elements, arena| elements.push(value))
                 .is_none()
             {
                 unreachable!("fresh copy target remains an array");

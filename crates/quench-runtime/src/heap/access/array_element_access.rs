@@ -1,12 +1,19 @@
 //! Heap access: array element access.
 
 use super::*;
+use crate::heap::ElementArena;
 
 impl Heap {
     /// The arena every array's element run lives in: the reads of `ArrayElements` take it.
     #[inline(always)]
     pub fn element_arena(&self) -> &ElementArena {
         &self.element_arena
+    }
+
+    /// The element arena for a write: `ArrayElements::set` and `remove` take it mutably.
+    #[inline(always)]
+    pub(crate) fn element_arena_mut(&mut self) -> &mut ElementArena {
+        &mut self.element_arena
     }
 
     /// `record_array_mut` for a store of `stored` into the array's elements.

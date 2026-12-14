@@ -211,7 +211,7 @@ impl Heap {
     #[inline]
     pub(super) fn prototype_flagged(&self, prototype: Value) -> bool {
         self.object(prototype)
-            .is_none_or(Object::was_used_as_prototype)
+            .is_none_or(|object| object.was_used_as_prototype(self.extras_arena))
     }
 
     /// The record of `object`, an ordinary object's only allocation, charged as one allocation

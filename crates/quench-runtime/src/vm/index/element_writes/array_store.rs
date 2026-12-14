@@ -89,7 +89,7 @@ impl Vm {
     /// Whether a frozen object, or a non-extensible one that lacks the index, refuses a store.
     fn integrity_refuses_store(&self, object: Value, existing: bool) -> bool {
         let integrity = self.object_data(object);
-        integrity.is_some_and(Object::is_frozen)
+        integrity.is_some_and(|object| object.is_frozen(self.heap.extras_arena()))
             || integrity.is_some_and(|object| !object.is_extensible(self.heap.extras_arena())) && !existing
     }
 
@@ -244,7 +244,7 @@ impl Vm {
             {
                 return;
             }
-            self.heap.grow_elements(object, |elements| {
+            self.heap.grow_elements(object, |elements, arena| {
                 elements.resize(slot + 1, Value::DELETED);
                 elements.set(slot, value);
             });

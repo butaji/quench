@@ -5,7 +5,7 @@ use super::{Value, Vm};
 impl Vm {
     /// Append an own data element to an unexposed dense array. No guest code runs.
     pub(super) fn append_fresh_array_element(&mut self, array: Value, value: Value) -> usize {
-        let Some(length) = self.heap.grow_array_elements(array, |elements| {
+        let Some(length) = self.heap.grow_array_elements(array, |elements, arena| {
             elements.push(value);
             elements.len()
         }) else {

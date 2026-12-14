@@ -182,7 +182,7 @@ impl Vm {
             .chain(
                 self.heap
                     .object(target)
-                    .and_then(Object::sparse)
+                    .and_then(|object| object.sparse(self.heap.extras_arena()))
                     .into_iter()
                     .flat_map(|sparse| {
                         sparse
@@ -204,7 +204,7 @@ impl Vm {
     fn described_indices(&self, target: Value) -> Vec<usize> {
         if !self
             .object_data(target)
-            .is_some_and(Object::has_indexed_descriptors)
+            .is_some_and(|object| object.has_indexed_descriptors(self.heap.extras_arena()))
         {
             return Vec::new();
         }
@@ -237,7 +237,7 @@ impl Vm {
         // `insert_descriptor` marks every object it records an index-keyed entry for.
         if !self
             .object_data(target)
-            .is_some_and(Object::has_indexed_descriptors)
+            .is_some_and(|object| object.has_indexed_descriptors(self.heap.extras_arena()))
         {
             return None;
         }
@@ -280,7 +280,7 @@ impl Vm {
         if self.heap.array(target).is_some()
             && !self
                 .object_data(target)
-                .is_some_and(Object::is_arguments_object)
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             atoms.push(self.atom.length);
         }
@@ -290,7 +290,7 @@ impl Vm {
     pub(super) fn array_is_integrity_level(&self, target: Value, freeze: bool) -> bool {
         if self
             .object_data(target)
-            .is_some_and(Object::is_arguments_object)
+            .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return true;
         }
@@ -348,7 +348,7 @@ impl Vm {
                 current,
             )
         });
-        let extensible = self.object_data(target).is_some_and(Object::is_extensible);
+        let extensible = self.object_data(target).is_some_and(|object| object.is_extensible(self.heap.extras_arena()));
         if !descriptor.compatible_with(current_record, extensible, |a, b| self.same_value(a, b)) {
             return None;
         }
@@ -430,7 +430,7 @@ impl Vm {
     }
 
     fn clear_present_array_index(&mut self, target: Value, index: usize) {
-        let slot = index - self.heap.object(target).map_or(0, Object::array_origin);
+        let slot = index - self.heap.object(target).map_or(0, |object| object.array_origin(self.heap.extras_arena(), self.heap.element_arena()));
         let dense = self
             .heap
             .indexed_element_len(target)

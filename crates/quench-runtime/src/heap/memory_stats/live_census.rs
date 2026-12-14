@@ -273,7 +273,7 @@ fn live_payload_bytes(
     string: Option<&JsString>,
 ) -> usize {
     if flags.object {
-        object_record.map_or(0, Object::allocated_extra_bytes)
+        object_record.map_or(0, |object| object.allocated_extra_bytes(heap.extras_arena()))
     } else if let Some(array) = array {
         array.allocated_extra_bytes()
             + array
@@ -284,7 +284,7 @@ fn live_payload_bytes(
     } else if let Some(string) = string {
         string.existing_capacity()
     } else {
-        cell.map_or(0, Heap::cell_payload_bytes)
+        cell.map_or(0, |cell| Heap::cell_payload_bytes(cell, heap.extras_arena()))
     }
 }
 

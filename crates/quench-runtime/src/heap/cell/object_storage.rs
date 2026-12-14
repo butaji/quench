@@ -74,10 +74,14 @@ impl Object {
     }
 
     /// The object's rare extras for a change, made empty on first use.
-    pub(crate) fn rare_mut<'a>(&mut self, arena: &'a mut ExtrasArena) -> &'a mut RareExtras {
+    pub(crate) fn rare_mut<'a>(
+        &mut self,
+        arena: &'a mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) -> &'a mut RareExtras {
         let id = match self.extras_id() {
             Some(id) => id,
-            None => self.install_extras(arena),
+            None => self.install_extras(arena, elements),
         };
         arena.rare_mut(id)
     }
@@ -220,6 +224,7 @@ impl Object {
     pub(super) fn store_inline_values(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         values: [Value; INLINE_PROPERTY_COUNT],
     ) {
         // An array keeps no inline storage (`Heap::initialize_object_properties`).
@@ -229,7 +234,7 @@ impl Object {
         } else if let Some(word) = Self::pack_inline(values) {
             self.payload = word;
         } else {
-            self.extras_mut(extras).inline_properties = values;
+            self.extras_mut(extras, elements).inline_properties = values;
         }
     }
 
@@ -242,14 +247,15 @@ impl Object {
         properties: ValueVec,
         inline_properties: [Value; INLINE_PROPERTY_COUNT],
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> Self {
         let mut object = Self::from_header(Self::encode_proto(proto), 0, 0);
-        object.initialize_properties(properties, extras);
+        object.initialize_properties(properties, extras, elements);
         // A new object has no extras: its payload word holds the values when each is narrow.
         if properties.has_inline_property_storage() {
             match Self::pack_inline(inline_properties) {
                 Some(word) => object.payload = word,
-                None => object.extras_mut(extras).inline_properties = inline_properties,
+                None => object.extras_mut(extras, elements).inline_properties = inline_properties,
             }
         }
         object
@@ -529,12 +535,13 @@ impl Object {
     pub(super) fn set_inline_property_wide(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         slot: usize,
         value: Value,
     ) {
         let mut values = self.inline_values(extras);
         values[slot] = value;
-        self.store_inline_values(extras, values);
+        self.store_inline_values(extras, elements, values);
     }
 
     pub(crate) fn replace_property_storage(
@@ -543,13 +550,14 @@ impl Object {
         inline_properties: [Value; INLINE_PROPERTY_COUNT],
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> ValueVec {
         let previous = self.properties(extras);
         properties.preserve_integrity_from(previous);
         self.set_properties(properties, arena, extras);
         // Arena storage keeps its position in the payload word (or the extras) instead.
         if properties.has_inline_property_storage() {
-            self.store_inline_values(extras, inline_properties);
+            self.store_inline_values(extras, elements, inline_properties);
         }
         previous
     }
@@ -562,12 +570,13 @@ impl Object {
         properties: ValueVec,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> ValueVec {
         let previous = self.properties(extras);
         self.set_properties(properties, arena, extras);
         if properties.has_inline_property_storage() {
             let values = source.inline_values(extras);
-            self.store_inline_values(extras, values);
+            self.store_inline_values(extras, elements, values);
         }
         previous
     }

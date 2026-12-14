@@ -85,14 +85,6 @@ impl Object {
         // `with_property_storage` of empty inline storage, written out as `with_inline_values`
         // does: one header word, one intern.
         let object = Self::with_inline_values(proto, 0, &[]).expect("undefined is narrow");
-        debug_assert!({
-            let slow = std::mem::ManuallyDrop::new(Self::with_property_storage(
-                proto,
-                ValueVec::inline_property_storage(0),
-                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-            ));
-            slow.layout == object.layout && { slow.payload } == { object.payload }
-        });
         object
     }
 
@@ -295,16 +287,22 @@ impl Object {
         properties: ValueVec,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
     ) {
         arena.note_shape_transition(self.shape(), properties.auxiliary());
         self.note_shape_layout_change();
-        self.initialize_properties(properties, extras);
+        self.initialize_properties(properties, extras, elements);
     }
 
     /// Construction before publication has no shape dependents.
     #[inline(always)]
-    pub(super) fn initialize_properties(&mut self, properties: ValueVec, extras: &mut ExtrasArena) {
-        self.materialize_inline_array_elements();
+    pub(super) fn initialize_properties(
+        &mut self,
+        properties: ValueVec,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) {
+        self.materialize_inline_array_elements(elements);
         let (start, auxiliary) = properties.into_parts();
         // Exotic access is a fact of the object, not of the storage that replaces its own.
         // A storage change ends the object's constancy (`note_constant_write`): its readers
@@ -327,7 +325,7 @@ impl Object {
             self.set_header(meta, (auxiliary & !crate::value_vec::STORAGE_FORM) | form);
         } else {
             self.set_header(flags | (start & VALUE_VEC_INTEGRITY_BITS), auxiliary);
-            self.set_storage_position(extras, position);
+            self.set_storage_position(extras, elements, position);
             if properties.is_narrow() {
                 // Only a plain object's values take a narrow run: its payload is the position.
                 debug_assert!(!self.has_extras() && self.meta() & OBJECT_ARRAY == 0);
@@ -504,11 +502,16 @@ impl Object {
     }
 
     #[inline]
-    pub(super) fn set_storage_position(&mut self, records: &mut ExtrasArena, position: u32) {
+    pub(super) fn set_storage_position(
+        &mut self,
+        records: &mut ExtrasArena,
+        elements: &mut ElementArena,
+        position: u32,
+    ) {
         if let Some(record) = self.extras_mut_existing(records) {
             record.arena_start = position;
         } else if self.meta() & OBJECT_ARRAY != 0 && self.array_store_needs_extras(position) {
-            self.extras_mut(records).arena_start = position;
+            self.extras_mut(records, elements).arena_start = position;
         } else {
             self.payload = u64::from(position);
         }

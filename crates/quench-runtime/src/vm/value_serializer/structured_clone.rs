@@ -72,7 +72,7 @@ impl Vm {
             return self.function_description(value);
         }
         let to_string = self.data_property(value, "toString");
-        if self.object_data(value).is_some_and(Object::has_error_data)
+        if self.object_data(value).is_some_and(|object| object.has_error_data(self.heap.extras_arena()))
             || native_function_is(self, to_string, Native::ErrorToString)
         {
             return self.error_description(value);
@@ -153,14 +153,14 @@ impl Vm {
     pub(super) fn class_name(&self, value: Value) -> &'static str {
         if self
             .object_data(value)
-            .is_some_and(Object::is_arguments_object)
+            .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return "Arguments";
         }
         if let Some((brand, _)) = self.boxed_primitive_data(value) {
             return boxed_class_name(brand);
         }
-        if self.object_data(value).is_some_and(Object::has_error_data) {
+        if self.object_data(value).is_some_and(|object| object.has_error_data(self.heap.extras_arena())) {
             return "Error";
         }
         self.heap_class_name(value)

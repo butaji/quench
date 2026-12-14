@@ -99,7 +99,7 @@ impl Vm {
                 || self
                     .heap
                     .array(target)
-                    .is_some_and(crate::heap::ArrayObject::is_one_based)
+                    .is_some_and(|array| array.is_one_based(self.heap.extras_arena(), self.heap.element_arena()))
                 || matches!(self.heap.get(target), Some(Cell::TypedArray { .. })))
     }
 

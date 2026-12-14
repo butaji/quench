@@ -186,7 +186,7 @@ impl Object {
     }
 
     #[quench_macros::test_visible]
-    pub(crate) fn mark_as_prototype(&mut self, extras: &mut ExtrasArena) {
+    pub(crate) fn mark_as_prototype(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         if !self.was_used_as_prototype(extras) {
             // A prototype's elements answer its dependents' reads: no proof replaces them.
             super::array_proofs::retire_array_storage_proofs();
@@ -194,6 +194,7 @@ impl Object {
             self.rare_mut(extras).prototype_lookup = PrototypeLookupState::Setup;
             self.mark_element_fact(
                 extras,
+                elements,
                 ElementFacts::PROTOTYPE | ElementFacts::OBSERVED_VALUES,
             );
         }
@@ -291,8 +292,8 @@ impl Object {
     /// ordinary object that recorded it: it is extensible, and no arguments object or module
     /// namespace, whose exotic own properties its shape does not describe.
     #[inline(always)]
-    pub(crate) fn admits_cached_add(&self) -> bool {
-        self.is_extensible() && !self.has_exotic_access()
+    pub(crate) fn admits_cached_add(&self, extras: &ExtrasArena) -> bool {
+        self.is_extensible(extras) && !self.has_exotic_access()
     }
     /// Whether the object's property access is not the ordinary one its shape describes: an
     /// arguments object, a module namespace or a proxy's own object. A header bit, so fast
@@ -311,8 +312,8 @@ impl Object {
         self.extras(extras)
             .map_or(ElementFacts(0), |record| ElementFacts(record.element_facts))
     }
-    pub(crate) fn mark_element_fact(&mut self, extras: &mut ExtrasArena, bit: u8) {
-        self.extras_mut(extras).element_facts |= bit;
+    pub(crate) fn mark_element_fact(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, bit: u8) {
+        self.extras_mut(extras, elements).element_facts |= bit;
     }
     #[inline]
     pub(crate) fn is_frozen(&self, extras: &ExtrasArena) -> bool {
@@ -375,10 +376,10 @@ impl Object {
         self.element_facts(extras)
             .has(ElementFacts::INDEXED_DESCRIPTORS)
     }
-    pub(crate) fn mark_indexed_descriptors(&mut self, extras: &mut ExtrasArena) {
+    pub(crate) fn mark_indexed_descriptors(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         self.note_prototype_layout_change(extras);
         super::array_proofs::retire_array_storage_proofs();
-        self.mark_element_fact(extras, ElementFacts::INDEXED_DESCRIPTORS);
+        self.mark_element_fact(extras, elements, ElementFacts::INDEXED_DESCRIPTORS);
     }
     /// Whether the object ever held sparse elements (`mark_sparse_elements`).
     #[inline(always)]
@@ -386,15 +387,15 @@ impl Object {
         self.element_facts(extras)
             .has(ElementFacts::SPARSE_ELEMENTS)
     }
-    pub(crate) fn mark_sparse_elements(&mut self, extras: &mut ExtrasArena) {
-        self.mark_element_fact(extras, ElementFacts::SPARSE_ELEMENTS);
+    pub(crate) fn mark_sparse_elements(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
+        self.mark_element_fact(extras, elements, ElementFacts::SPARSE_ELEMENTS);
     }
     pub(crate) fn has_length_descriptor(&self, extras: &ExtrasArena) -> bool {
         self.element_facts(extras)
             .has(ElementFacts::LENGTH_DESCRIPTOR)
     }
-    pub(crate) fn mark_length_descriptor(&mut self, extras: &mut ExtrasArena) {
-        self.mark_element_fact(extras, ElementFacts::LENGTH_DESCRIPTOR);
+    pub(crate) fn mark_length_descriptor(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
+        self.mark_element_fact(extras, elements, ElementFacts::LENGTH_DESCRIPTOR);
     }
     /// Whether the VM's descriptor table may hold an entry for this object: lookups of an
     /// object without one need not probe the table.
@@ -405,9 +406,9 @@ impl Object {
     }
     /// A prototype's side descriptors can name keys its shape lacks, which retires the
     /// proofs (its subject's, `ChainCell`) that found them absent.
-    pub(crate) fn mark_side_descriptors(&mut self, extras: &mut ExtrasArena) {
+    pub(crate) fn mark_side_descriptors(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         self.note_prototype_layout_change(extras);
-        self.mark_element_fact(extras, ElementFacts::SIDE_DESCRIPTORS);
+        self.mark_element_fact(extras, elements, ElementFacts::SIDE_DESCRIPTORS);
     }
     pub(crate) fn is_raw_json(&self, extras: &ExtrasArena) -> bool {
         self.brand(extras) == ObjectBrand::RawJson

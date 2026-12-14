@@ -123,7 +123,7 @@ impl Vm {
         let host_private = key
             .symbol_value()
             .is_some_and(|symbol| self.is_host_private_symbol(symbol));
-        host_private || self.object_data(target).is_some_and(Object::is_extensible)
+        host_private || self.object_data(target).is_some_and(|object| object.is_extensible(self.heap.extras_arena()))
     }
 
     /// Reconfigures the name of a configurable function `target` when its key is redefined

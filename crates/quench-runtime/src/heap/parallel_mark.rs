@@ -29,12 +29,13 @@ use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
     FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
-    PromiseCell, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord, mark_bits,
+    PromiseCell, PushedProtos, SlotArena, SmallParts, StringRecord, SymbolData, WasmGcRecord, mark_bits,
     mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use super::element_arena::ElementArena;
+use super::string_parts::StringParts;
 use super::extras_arena::ExtrasArena;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};

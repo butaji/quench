@@ -13,20 +13,20 @@ impl Heap {
         address: usize,
     ) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_external_address(extras, address))
+            .map(|(object, _, extras, _)| object.set_external_address(extras, address))
     }
 
     /// Marks the fresh object `object` as an arguments object: a metadata write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_object(&mut self, object: Value) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_arguments_object(extras))
+            .map(|(object, _, extras, _)| object.set_arguments_object(extras))
     }
 
     /// Records that the fresh arguments object `object` maps its first `count` parameters: a metadata
     /// write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_map(&mut self, object: Value, count: usize) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_arguments_map(extras, count))
+            .map(|(object, _, extras, _)| object.set_arguments_map(extras, count))
     }
 }
 

@@ -34,7 +34,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(array, |elements| elements.extend_from_slice(values))
+            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(values))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -134,7 +134,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(this, |elements| elements.extend_from_slice(args))
+            .grow_array_elements(this, |elements, arena| elements.extend_from_slice(args))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -180,7 +180,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(this, |elements| elements.push(value))
+            .grow_array_elements(this, |elements, arena| elements.push(value))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -239,7 +239,7 @@ impl Vm {
             && index <= crate::staged::object_encoding::INLINE_PROPERTY_COUNT
             && self
                 .heap
-                .grow_array_elements(array, |elements| {
+                .grow_array_elements(array, |elements, arena| {
                     while elements.len() < index {
                         elements.push(Value::DELETED);
                     }
@@ -267,7 +267,7 @@ impl Vm {
         self.heap.push_double_element(array, stored)
             || self
                 .heap
-                .grow_array_elements(array, |elements| elements.push(stored))
+                .grow_array_elements(array, |elements, arena| elements.push(stored))
                 .is_some()
     }
 
@@ -290,7 +290,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(array, |elements| elements.extend_from_slice(values))
+            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(values))
             .is_none()
         {
             unreachable!("matched an array above");

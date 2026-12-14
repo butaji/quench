@@ -65,7 +65,7 @@ impl Vm {
         };
         let keyed = self
             .object_data(value)
-            .is_some_and(Object::is_structured_transfer_forbidden);
+            .is_some_and(|object| object.is_structured_transfer_forbidden(self.heap.extras_arena()));
         if shared {
             return Detach::NotArrayBuffer;
         }

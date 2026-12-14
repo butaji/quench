@@ -51,7 +51,7 @@ impl Vm {
         let _stack = self.enter_stack()?;
         if self
             .object_data(value)
-            .is_some_and(Object::is_arguments_object)
+            .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return Err(self.uncloneable_with(program, hooks, value));
         }

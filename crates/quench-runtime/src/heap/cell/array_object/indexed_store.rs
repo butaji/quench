@@ -34,7 +34,7 @@ impl Object {
         arena: &mut ElementArena,
     ) -> &'a mut super::ArrayElements {
         if !array {
-            return &mut self.extras_mut(extras).elements;
+            return &mut self.extras_mut(extras, arena).elements;
         }
         if self.is_inline_array_elements() {
             self.materialize_inline_array_elements(arena);

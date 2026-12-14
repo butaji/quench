@@ -200,7 +200,7 @@ unsafe impl Sync for ElementArena {}
 impl ElementArena {
     /// A new arena holding the two empty runs, or `None` where the system refuses its range.
     pub(crate) fn new() -> Option<Self> {
-        let mut words = SideArena::new()?;
+        let words = SideArena::new()?;
         let empty = words.alloc(ELEMENT_RUN_HEADER_WORDS as u32)?;
         let one_based = words.alloc(ELEMENT_RUN_HEADER_WORDS as u32)?;
         debug_assert!(empty == EMPTY_RUN.id() && one_based == EMPTY_ONE_BASED_RUN.id());

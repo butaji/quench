@@ -19,7 +19,7 @@ impl Vm {
             atom.and_then(|atom| self.property_attributes(holder, PropertyKey::string(atom)));
         if self.own_element_present(holder, index) {
             let attributes = named.unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
-            let frozen = self.object_data(holder).is_some_and(Object::is_frozen);
+            let frozen = self.object_data(holder).is_some_and(|object| object.is_frozen(self.heap.extras_arena()));
             return Some(PropertyAttributes {
                 writable: attributes.writable && !frozen,
                 ..attributes

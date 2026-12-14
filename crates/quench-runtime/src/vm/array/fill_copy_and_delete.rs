@@ -188,7 +188,7 @@ impl Vm {
         if self.heap.array(object).is_some()
             && !self
                 .object_data(object)
-                .is_some_and(Object::is_arguments_object)
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             if self
                 .property_attributes(object, PropertyKey::string(atom))

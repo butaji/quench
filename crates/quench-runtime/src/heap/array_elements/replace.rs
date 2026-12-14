@@ -92,7 +92,7 @@ impl ArrayElements {
         // wide holes they were before the double kind: a hole's word is the same in both kinds
         // and `others` counts each hole in both, so only the flag changes. The running lane's
         // proofs read the flag, so they retire first.
-        if other(value) == 0 && arena.header(self.run).others as usize == self.len(arena) {
+        if other(value) == 0 && arena.header(self.run).others() as usize == self.len(arena) {
             super::super::array_proofs::retire_array_storage_proofs();
             arena.header_mut(self.run).len &= !DOUBLE_LEN;
             // SAFETY: `UniqueElements` is a transparent wrapper; the run is now this array's own and wide.

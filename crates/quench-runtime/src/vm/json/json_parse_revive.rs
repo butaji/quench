@@ -43,7 +43,7 @@ impl Vm {
 
     pub(in crate::vm) fn json_is_raw_json(&self, args: &[Value]) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let is_raw = self.object_data(value).is_some_and(Object::is_raw_json);
+        let is_raw = self.object_data(value).is_some_and(|object| object.is_raw_json(self.heap.extras_arena()));
         Ok(if is_raw { Value::TRUE } else { Value::FALSE })
     }
     #[quench_macros::test_visible]

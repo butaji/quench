@@ -1,6 +1,7 @@
 //! Heap access: object record lookup.
 
 use super::*;
+use crate::heap::ElementArena;
 
 impl Heap {
     /// Return live JavaScript objects whose internal prototype chain contains `prototype`.
@@ -286,7 +287,7 @@ impl Heap {
     /// Records the depth of the window that an `arguments` object's element writes find their
     /// parameter at (`Object::set_window_depth`).
     pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
-        if let Some((object, _, extras)) = self.widened_object_and_arena(arguments) {
+        if let Some((object, _, extras, _)) = self.widened_object_and_arena(arguments) {
             object.set_window_depth(extras, depth);
         }
     }

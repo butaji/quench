@@ -32,7 +32,7 @@ impl Vm {
     /// backing is narrow or double.
     pub(super) fn array_read_view(&self, this: Value) -> Option<std::borrow::Cow<'_, [Value]>> {
         self.array_search_elements(this)
-            .map(crate::heap::ArrayElements::values_cow)
+            .map(|elements| elements.values_cow(self.heap.element_arena()))
     }
 
     /// Searches `range` of `array` for `search`, from its end when `reverse`. Nothing in the

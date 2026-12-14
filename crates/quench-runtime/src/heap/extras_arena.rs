@@ -176,7 +176,9 @@ impl ExtrasArena {
     /// The caller owns the copy's `elements` run: this arena does not count its owners.
     pub(crate) fn duplicate(&mut self, id: ArenaId<ExtrasRecord>) -> Option<ArenaId<ExtrasRecord>> {
         let copy_id = self.alloc()?;
-        let mut record = *self.record(id);
+        // SAFETY: an `ExtrasRecord` is words with no `Drop`; the copy's `elements` run is the
+        // caller's to own, as the doc above says, so this bitwise copy counts no owner.
+        let mut record = unsafe { std::ptr::read(self.record(id)) };
         record.rare = NO_PART;
         if let Some(rare) = self.rare(id).cloned() {
             let index = self.rare.take()?;

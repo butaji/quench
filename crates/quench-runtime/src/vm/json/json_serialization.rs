@@ -333,7 +333,7 @@ impl Vm {
     }
 
     pub(super) fn json_raw_text(&self, value: Value) -> Option<String> {
-        if !self.object_data(value).is_some_and(Object::is_raw_json) {
+        if !self.object_data(value).is_some_and(|object| object.is_raw_json(self.heap.extras_arena())) {
             return None;
         }
         let raw = self.lookup_atom("rawJSON")?;

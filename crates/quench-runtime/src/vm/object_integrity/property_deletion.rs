@@ -170,7 +170,7 @@ impl Vm {
             && self.heap.array(target).is_some()
             && !self
                 .object_data(target)
-                .is_some_and(Object::is_arguments_object)
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return Some(Value::FALSE);
         }

@@ -2,7 +2,7 @@
 
 use super::Mutation;
 use crate::heap::array_proofs::retire_array_storage_proofs;
-use crate::heap::{ArrayElements, Heap, INLINE_PROPERTY_COUNT, SparseElements};
+use crate::heap::{Heap, INLINE_PROPERTY_COUNT, SparseElements};
 use crate::value::Value;
 use crate::value_vec::ValueVec;
 
@@ -42,7 +42,7 @@ impl<'o> Mutation<'o> {
     /// The object's sparse part for a change, made present and marked (`Object::sparse_mut`).
     pub(crate) fn sparse_elements(&mut self) -> &mut SparseElements {
         self.object.note_prototype_elements_change(self.extras);
-        self.object.mark_sparse_elements(self.extras);
+        self.object.mark_sparse_elements(self.extras, self.elements);
         self.object.sparse_mut(self.extras)
     }
 
@@ -61,7 +61,7 @@ impl<'o> Mutation<'o> {
     /// Marks the object as a prototype (`Object::mark_as_prototype`), which retires what reads its
     /// layout and elements.
     pub(crate) fn mark_as_prototype(&mut self) {
-        self.object.mark_as_prototype(self.extras);
+        self.object.mark_as_prototype(self.extras, self.elements);
     }
 
     /// Unmaps the argument `index` from its parameter, retiring the array storage proofs as
@@ -79,6 +79,6 @@ impl Heap {
     /// does: a storage form change that no dependency reads.
     pub(crate) fn widened_property_storage(&mut self, object: Value) -> Option<ValueVec> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.properties(extras))
+            .map(|(object, _, extras, _)| object.properties(extras))
     }
 }

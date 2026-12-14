@@ -186,7 +186,7 @@ impl Vm {
             return self.proxy_is_extensible(p, source, target, handler);
         }
         Ok(Self::integrity_bool(
-            self.object_data(source).is_some_and(Object::is_extensible),
+            self.object_data(source).is_some_and(|object| object.is_extensible(self.heap.extras_arena())),
         ))
     }
 
@@ -268,7 +268,7 @@ impl Vm {
         ) || self.heap.wasm_gc(source).is_some()
             || self
                 .object_data(source)
-                .is_some_and(Object::is_module_namespace)
+                .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
             || self.has_lazy_data_properties(source)
         {
             return self.set_integrity_level(p, source, freeze);
@@ -327,7 +327,7 @@ impl Vm {
             )
             || self
                 .object_data(source)
-                .is_some_and(Object::is_module_namespace)
+                .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
             || self.has_lazy_data_properties(source)
         {
             return self.test_integrity_level(p, source, freeze);

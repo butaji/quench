@@ -210,7 +210,7 @@ impl Vm {
             && atom == self.atom.length
             && !self
                 .object_data(object)
-                .is_some_and(Object::is_arguments_object)
+                .is_some_and(|object| object.is_arguments_object(self.heap.extras_arena()))
         {
             return self.define_array_length(p, object, descriptor).map(Some);
         }
@@ -225,7 +225,7 @@ impl Vm {
         }
         if self
             .object_data(object)
-            .is_some_and(Object::is_module_namespace)
+            .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             return self
                 .define_namespace_property(p, object, atom, descriptor)

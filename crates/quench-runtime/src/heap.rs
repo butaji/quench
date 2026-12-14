@@ -148,8 +148,7 @@ mod store_gate;
 mod typed_view;
 #[allow(unused_imports)]
 pub use array_elements::{
-    ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES, LEN_FLAGS_MASK,
-    LENGTH_FROM_VALUES, Origin, OTHERS_FROM_VALUES, OTHERS_UNKNOWN,
+    ArrayElements, DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, Origin, OTHERS_UNKNOWN,
     UniqueElements,
 };
 use typed_view::TypedViewTable;

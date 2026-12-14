@@ -8,7 +8,7 @@ impl Heap {
     /// Marks the object `object` as not transferable by structured clone, a host marker no compiled code reads.
     pub(crate) fn forbid_structured_transfer(&mut self, object: Value) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.forbid_structured_transfer(extras))
+            .map(|(object, _, extras, _)| object.forbid_structured_transfer(extras))
     }
 
     /// Sets the structured-serialization policy of `object`, a host marker that no compiled code reads.
@@ -18,7 +18,7 @@ impl Heap {
         policy: StructuredSerialization,
     ) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras)| object.set_structured_serialization(extras, policy))
+            .map(|(object, _, extras, _)| object.set_structured_serialization(extras, policy))
     }
 }
 
@@ -52,7 +52,7 @@ impl Mutation<'_> {
 
     /// The elements for an in-place store by a loop region: `None` unless they are ordinary, no
     /// prototype's dependents read them and their backing is owned alone.
-    pub(crate) fn ordinary_elements_for_store(&mut self) -> Option<(&mut ArrayElements, &mut ElementArena)> {
+    pub(crate) fn ordinary_elements_for_store(&mut self) -> Option<(&mut ArrayElements, &mut crate::heap::ElementArena)> {
         if !self.object.holds_ordinary_elements(self.extras)
             || self.object.was_used_as_prototype(self.extras)
         {

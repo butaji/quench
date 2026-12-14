@@ -234,7 +234,7 @@ impl Vm {
         if let Some(atom) = key_atom
             && self
                 .object_data(current)
-                .is_some_and(Object::is_module_namespace)
+                .is_some_and(|object| object.is_module_namespace(self.heap.extras_arena()))
         {
             self.evaluate_deferred_namespace_for_key(
                 p,

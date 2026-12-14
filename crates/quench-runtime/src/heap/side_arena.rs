@@ -22,7 +22,7 @@ use std::ptr::NonNull;
 /// # Safety
 /// The implementor holds no pointer, reference, `Box`, `Rc`, `Vec`, function pointer or other
 /// address, directly or in a field, and every bit pattern its arena can hold is valid.
-pub(crate) unsafe trait Relocatable: Copy + 'static {}
+pub(crate) unsafe trait Relocatable: 'static {}
 
 // SAFETY: plain integers hold no address.
 unsafe impl Relocatable for u8 {}

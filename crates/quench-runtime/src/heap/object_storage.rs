@@ -21,7 +21,7 @@ impl Heap {
         properties: ValueVec,
         inline: [Value; INLINE_PROPERTY_COUNT],
     ) -> Object {
-        Object::with_property_storage(proto, properties, inline, &mut self.extras_arena)
+        Object::with_property_storage(proto, properties, inline, &mut self.extras_arena, &mut self.element_arena)
     }
 
     /// Inline into the literal-pair paths (`Vm::object_pair`): as a call, its frame cost ~21
@@ -181,24 +181,25 @@ impl Heap {
     /// object records, which name the referents of the values they hold.
     pub(super) fn visit_live_objects(
         &mut self,
-        mut visit: impl FnMut(&Object, &mut ValueArena, &ObjectRecordSpace),
+        mut visit: impl FnMut(&Object, &mut ValueArena, &ExtrasArena, &ObjectRecordSpace),
     ) {
         let properties = &mut self.properties;
+        let extras = &self.extras_arena;
         let records = &self.object_records;
-        records.for_each_live(|_, object| visit(object, properties, records));
+        records.for_each_live(|_, object| visit(object, properties, extras, records));
         self.array_records
-            .for_each_live(|_, array| visit(array, properties, records));
+            .for_each_live(|_, array| visit(array, properties, extras, records));
         self.function_records
-            .for_each_live(|_, function| visit(&function.object, properties, records));
+            .for_each_live(|_, function| visit(&function.object, properties, extras, records));
         self.promise_records
-            .for_each_live(|_, promise| visit(&promise.object, properties, records));
+            .for_each_live(|_, promise| visit(&promise.object, properties, extras, records));
         self.iterator_records
-            .for_each_live(|_, iterator| visit(&iterator.object, properties, records));
+            .for_each_live(|_, iterator| visit(&iterator.object, properties, extras, records));
         self.collection_records
-            .for_each_live(|_, collection| visit(&collection.object, properties, records));
+            .for_each_live(|_, collection| visit(&collection.object, properties, extras, records));
         for slot in self.slots.iter() {
             if let Some(object) = slot.cell.as_ref().and_then(Cell::object) {
-                visit(object, properties, records);
+                visit(object, properties, extras, records);
             }
         }
     }
