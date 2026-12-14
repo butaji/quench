@@ -3,6 +3,7 @@
 use super::{WasmTrap, WasmType, WasmValue};
 use crate::bytecode::Register;
 use crate::staged::wasm_emit;
+use crate::staged::wasm_memory_vector;
 use std::ops::Range;
 
 /// The registers a store reserves with its value and its address, until both are read.
@@ -111,50 +112,36 @@ macro_rules! define_memory_loads {
 memory_load_list!(define_memory_loads);
 
 /// The loads of the scalar rows run `staged::wasm_memory`'s access (`Access::of_load`); the
-/// vector rows, whose widening and splatting are SIMD semantics, decode their own bytes.
+/// vector rows' bytes and value are `staged::wasm_memory_vector`'s rule, keyed by the tag.
 macro_rules! loads {
-    ($value:ident; scalar { $($scalar:ident, $swidth:ty;)+ } vector { $($name:ident, $word:ty => $result:expr;)+ }) => {
+    (scalar { $($scalar:ident, $swidth:ty;)+ } vector { $($name:ident;)+ }) => {
         impl MemoryLoad {
             #[inline(always)] pub const fn from_tag(tag: u32) -> Option<Self> { if (tag as usize) < Self::ALL.len() { Some(Self::ALL[tag as usize]) } else { None } }
             pub(super) fn from_wasm(op: &wasmparser::Operator<'_>) -> Option<(Self, wasmparser::MemArg)> {
                 match op { $(wasmparser::Operator::$scalar { memarg } => Some((Self::$scalar, *memarg)),)+ $(wasmparser::Operator::$name { memarg } => Some((Self::$name, *memarg)),)+ _ => None }
             }
-            #[inline(always)] pub(crate) const fn width(self) -> usize { match self { $(Self::$scalar => std::mem::size_of::<$swidth>(),)+ $(Self::$name => std::mem::size_of::<$word>(),)+ } }
+            #[inline(always)] pub(crate) const fn width(self) -> usize { match self { $(Self::$scalar => std::mem::size_of::<$swidth>(),)+ _ => wasm_memory_vector::vector_load(self as u32).bytes } }
             /// The value of a vector load of the zero-extended lane `word` (its `width` bytes, the
-            /// staged lane load), the widening, splatting or zeroing the load's own semantics.
+            /// staged lane load), the widening, splatting or zeroing the staged rule.
             #[inline(always)]
             pub(crate) fn vector_of_word(self, word: u64) -> WasmValue {
                 match self {
                     $(Self::$scalar)|+ => unreachable!("a scalar load has an access"),
-                    $(Self::$name => {
-                        let $value = word as $word;
-                        $result
-                    },)+
+                    _ => WasmValue::V128(wasm_memory_vector::vector_load(self as u32).value(word)),
                 }
             }
         }
     }
 }
-loads! { word;
+loads! {
     scalar {
         I32Load, i32; I64Load, i64; F32Load, u32; F64Load, u64;
         I32Load8S, i8; I32Load8U, u8; I32Load16S, i16; I32Load16U, u16;
         I64Load8S, i8; I64Load8U, u8; I64Load16S, i16; I64Load16U, u16; I64Load32S, i32; I64Load32U, u32;
     }
     vector {
-        V128Load, u128 => WasmValue::V128(word as u128);
-        V128Load8x8S, u64 => super::simd::SimdOperator::I16x8ExtendLowI8x16S.apply(WasmValue::V128(u128::from(word)), None, 0);
-        V128Load8x8U, u64 => super::simd::SimdOperator::I16x8ExtendLowI8x16U.apply(WasmValue::V128(u128::from(word)), None, 0);
-        V128Load16x4S, u64 => super::simd::SimdOperator::I32x4ExtendLowI16x8S.apply(WasmValue::V128(u128::from(word)), None, 0);
-        V128Load16x4U, u64 => super::simd::SimdOperator::I32x4ExtendLowI16x8U.apply(WasmValue::V128(u128::from(word)), None, 0);
-        V128Load32x2S, u64 => super::simd::SimdOperator::I64x2ExtendLowI32x4S.apply(WasmValue::V128(u128::from(word)), None, 0);
-        V128Load32x2U, u64 => super::simd::SimdOperator::I64x2ExtendLowI32x4U.apply(WasmValue::V128(u128::from(word)), None, 0);
-        V128Load8Splat, u8 => super::simd::SimdOperator::I8x16Splat.apply(WasmValue::I32(word as i32), None, 0);
-        V128Load16Splat, u16 => super::simd::SimdOperator::I16x8Splat.apply(WasmValue::I32(word as i32), None, 0);
-        V128Load32Splat, u32 => super::simd::SimdOperator::I32x4Splat.apply(WasmValue::I32(word as i32), None, 0);
-        V128Load64Splat, u64 => super::simd::SimdOperator::I64x2Splat.apply(WasmValue::I64(word as i64), None, 0);
-        V128Load32Zero, u32 => WasmValue::V128(u128::from(word));
-        V128Load64Zero, u64 => WasmValue::V128(u128::from(word));
+        V128Load; V128Load8x8S; V128Load8x8U; V128Load16x4S; V128Load16x4U; V128Load32x2S; V128Load32x2U;
+        V128Load8Splat; V128Load16Splat; V128Load32Splat; V128Load64Splat; V128Load32Zero; V128Load64Zero;
     }
 }
 
