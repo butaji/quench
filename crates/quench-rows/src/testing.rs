@@ -1,0 +1,99 @@
+//! Test-only rows, tables and projections, shared by the law and lifecycle tests. `Relabel` is a real projection, not
+//! an identity: it renames every leaf's opcode, so the functor laws it is checked against are not vacuous. It is
+//! sealed the way every projection is: through `quench_stack::projection!`, never a hand-written `Sealed`.
+
+use core::convert::Infallible;
+
+use crate::projection::{Facts, Projection};
+use crate::region::{FunctionId, Program, Region};
+use crate::{Combinator, Cost, Effects, RowRef, RowTable, Tier};
+
+/// Opcode 3 writes the heap, 4 reads it, the rest are pure; a call costs 10, a guard 2.
+pub struct Table;
+
+impl RowTable for Table {
+    fn cost(&self, row: RowRef) -> Cost {
+        Cost::ir(u64::from(row.op))
+    }
+    fn effects(&self, row: RowRef) -> Effects {
+        match row.op {
+            3 => Effects::WRITES_HEAP,
+            4 => Effects::READS_HEAP,
+            _ => Effects::PURE,
+        }
+    }
+    fn guard_cost(&self, _: u32) -> Cost {
+        Cost::ir(2)
+    }
+    fn call_cost(&self) -> Cost {
+        Cost::ir(10)
+    }
+}
+
+pub fn leaf(op: u16) -> Combinator {
+    Combinator::leaf(RowRef::new(op, 0))
+}
+
+/// A facts source that proves nothing.
+pub struct NoFacts;
+
+impl Facts for NoFacts {
+    fn holds(&self, _: u32) -> bool {
+        false
+    }
+}
+
+/// A one-function program whose only region is `rows`.
+pub fn program(rows: Combinator) -> Program {
+    Program { regions: vec![Region::straight(rows)], entry: FunctionId(0) }
+}
+
+/// The one straight-line block of a residual made by `Relabel::project`.
+pub fn body(residual: &Program) -> Combinator {
+    residual.region(FunctionId(0)).blocks[0].clone()
+}
+
+/// `rows` with every leaf's opcode renamed (a functor over `Combinator`).
+pub fn relabel(rows: &Combinator) -> Combinator {
+    match rows {
+        Combinator::Id => Combinator::id(),
+        Combinator::Leaf(row) => Combinator::leaf(RowRef::new(row.op.wrapping_add(1), row.form)),
+        Combinator::Seq(a, b) => Combinator::seq(relabel(a), relabel(b)),
+        Combinator::Guard { fact, row } => Combinator::guard(*fact, relabel(row)),
+        Combinator::Kernel { trip, trips, body } => Combinator::kernel(*trip, *trips, relabel(body)),
+        Combinator::Call(function) => Combinator::call(*function),
+    }
+}
+
+fn relabel_region(region: &Region) -> Region {
+    Region { blocks: region.blocks.iter().map(relabel).collect(), edges: region.edges.clone() }
+}
+
+/// The projection under test: residuals are whole programs, so every entry point has one type to return.
+pub struct Relabel;
+
+quench_stack::projection!(Relabel => Concrete);
+
+impl Projection for Relabel {
+    const TIER: Tier = Tier::Interp;
+    type Residual = Program;
+    type Refusal = Infallible;
+
+    fn project(&mut self, rows: &Combinator, _: &impl Facts) -> Result<Program, Infallible> {
+        Ok(program(relabel(rows)))
+    }
+    fn project_region(&mut self, region: &Region, _: &impl Facts) -> Result<Program, Infallible> {
+        Ok(Program { regions: vec![relabel_region(region)], entry: FunctionId(0) })
+    }
+    fn project_program(&mut self, program: &Program, _: &impl Facts) -> Result<Program, Infallible> {
+        let regions = program.regions.iter().map(relabel_region).collect();
+        Ok(Program { regions, entry: program.entry })
+    }
+}
+
+/// `rows` projected by `Relabel`, then its body.
+pub fn project(rows: &Combinator) -> Combinator {
+    let mut relabel = Relabel;
+    let Ok(residual) = relabel.project(rows, &NoFacts);
+    body(&residual)
+}

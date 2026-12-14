@@ -7,8 +7,8 @@
 //!   made only at an edge (`Edge::check`), so a residual cannot check again what an edge proved.
 //! - A **combinator** (`combinator`) composes rows: `seq` (fusion), `guard` (a row under a proven fact, a quickened
 //!   form) and `kernel` (a loop body over a trip fact). Rows and combinators form a category: `seq` is associative,
-//!   `id` is its unit, and cost and effects are additive along it, so a fused row costs what its parts cost and
-//!   carries what they carry, by construction.
+//!   `id` is its unit, and cost is additive along it. Effects are ordered: `trace` (`trace` module) keeps the steps in
+//!   order, `commutes_with` decides reordering, and `effects` is only the union of the trace.
 //! - A **projection** (`projection`) is a tier: the only input it takes is a combinator over rows plus the facts it
 //!   may assume. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
 //!   handler outside a projection does not type.
@@ -23,6 +23,12 @@ pub mod image;
 pub mod projection;
 pub mod region;
 pub mod row;
+pub mod trace;
+
+#[cfg(test)]
+mod laws;
+#[cfg(test)]
+mod testing;
 
 pub use binding::{Dyn, Edge, Fact, Proven, Stable, Static};
 pub use combinator::Combinator;
@@ -32,3 +38,4 @@ pub use image::{RowImage, Shape};
 pub use projection::{Projection, Tier};
 pub use region::{BlockId, FunctionId, Point, Program, Region};
 pub use row::{RowRef, RowTable};
+pub use trace::{Step, Trace};

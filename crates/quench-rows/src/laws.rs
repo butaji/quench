@@ -1,0 +1,124 @@
+//! The laws of the row algebra as typed tests: the functor laws of a projection, the category laws of `seq`, and the
+//! laws of ordered traces (`then` is associative with `pure` as identity; order is kept; commuting is decided).
+
+use crate::region::FunctionId;
+use crate::testing::{Table, leaf, project};
+use crate::trace::{Step, Trace};
+use crate::{Combinator, Effects};
+
+fn samples() -> Vec<Combinator> {
+    vec![
+        Combinator::id(),
+        leaf(1),
+        leaf(3),
+        leaf(4),
+        Combinator::guard(9, leaf(4)),
+        Combinator::kernel(0, 10, leaf(3)),
+        Combinator::call(FunctionId(1)),
+        Combinator::seq(leaf(4), leaf(3)),
+    ]
+}
+
+#[test]
+fn projection_is_a_functor_over_seq() {
+    for a in samples() {
+        for b in samples() {
+            let fused = project(&Combinator::seq(a.clone(), b.clone()));
+            assert_eq!(fused, Combinator::seq(project(&a), project(&b)));
+        }
+    }
+}
+
+#[test]
+fn projection_preserves_the_identity() {
+    assert_eq!(project(&Combinator::id()), Combinator::id());
+}
+
+#[test]
+fn seq_is_associative_and_id_is_its_unit() {
+    for a in samples() {
+        assert_eq!(Combinator::seq(Combinator::id(), a.clone()), a);
+        assert_eq!(Combinator::seq(a.clone(), Combinator::id()), a);
+        for b in samples() {
+            for c in samples() {
+                let left = Combinator::seq(Combinator::seq(a.clone(), b.clone()), c.clone());
+                let right = Combinator::seq(a.clone(), Combinator::seq(b.clone(), c.clone()));
+                assert_eq!(left, right);
+            }
+        }
+    }
+}
+
+#[test]
+fn trace_then_is_associative_with_pure_as_identity() {
+    for a in samples() {
+        let (ta, tb, tc) = (a.trace(&Table), leaf(4).trace(&Table), leaf(3).trace(&Table));
+        let left = ta.clone().then(tb.clone()).then(tc.clone());
+        let right = ta.clone().then(tb.clone().then(tc.clone()));
+        assert_eq!(left, right);
+        assert_eq!(Trace::pure().then(ta.clone()), ta);
+        assert_eq!(ta.clone().then(Trace::pure()), ta);
+    }
+}
+
+#[test]
+fn a_seq_traces_to_the_concatenation_of_its_parts() {
+    for a in samples() {
+        for b in samples() {
+            let joined = Combinator::seq(a.clone(), b.clone()).trace(&Table);
+            assert_eq!(joined, a.trace(&Table).then(b.trace(&Table)));
+        }
+    }
+}
+
+#[test]
+fn order_is_kept_write_then_read_is_not_read_then_write() {
+    let write_read = Combinator::seq(leaf(3), leaf(4)).trace(&Table);
+    let read_write = Combinator::seq(leaf(4), leaf(3)).trace(&Table);
+    assert_ne!(write_read, read_write);
+    assert_eq!(write_read.steps(), &[Step::Atom(Effects::WRITES_HEAP), Step::Atom(Effects::READS_HEAP)]);
+    // The union forgets the order, which is why it is only a summary.
+    assert_eq!(write_read.summary(), read_write.summary());
+}
+
+#[test]
+fn a_write_and_a_read_never_commute_in_either_order() {
+    let (write, read) = (leaf(3).trace(&Table), leaf(4).trace(&Table));
+    assert!(!write.commutes_with(&read));
+    assert!(!read.commutes_with(&write));
+    assert!(!write.commutes_with(&write));
+}
+
+#[test]
+fn reads_commute_and_the_pure_trace_commutes_with_anything() {
+    let read = leaf(4).trace(&Table);
+    assert!(read.commutes_with(&read));
+    assert!(Trace::pure().commutes_with(&leaf(3).trace(&Table)));
+    assert!(leaf(1).trace(&Table).commutes_with(&leaf(3).trace(&Table)));
+}
+
+#[test]
+fn allocation_throw_control_and_exit_never_commute() {
+    let pure = Trace::pure();
+    for never in [Effects::ALLOCATES, Effects::MAY_THROW, Effects::CONTROL, Effects::MAY_EXIT] {
+        assert!(!Trace::of(Step::Atom(never)).commutes_with(&pure));
+        assert!(!Trace::of(Step::Atom(never)).commutes_with(&Trace::of(Step::Atom(never))));
+    }
+    assert!(!Combinator::guard(9, leaf(1)).trace(&Table).commutes_with(&leaf(1).trace(&Table)));
+}
+
+#[test]
+fn a_kernel_is_one_loop_step_and_a_call_one_opaque_step() {
+    let body = Combinator::seq(leaf(3), leaf(4));
+    let kernel = Combinator::kernel(0, 10, body).trace(&Table);
+    let loop_effects = Effects::WRITES_HEAP.union(Effects::READS_HEAP).union(Effects::CONTROL);
+    assert_eq!(kernel.steps(), &[Step::Loop(loop_effects)]);
+    let call = Combinator::call(FunctionId(1)).trace(&Table);
+    assert!(matches!(call.steps(), [Step::Opaque(_)]));
+}
+
+#[test]
+fn a_guard_exit_comes_before_its_row() {
+    let guarded = Combinator::guard(9, leaf(3)).trace(&Table);
+    assert_eq!(guarded.steps(), &[Step::Atom(Effects::MAY_EXIT), Step::Atom(Effects::WRITES_HEAP)]);
+}
