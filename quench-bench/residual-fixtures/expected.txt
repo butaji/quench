@@ -140,6 +140,9 @@ missing_global.lua yes|0|present|aot
 class_method.js|0|=node|aot
 static_method.js|0|=node|aot
 captured_constant.js|0|=node|aot
+math_constants.js|0|=node|aot
+math_operands.js|0|=node|aot
+math_operands.js a b|0|=node|aot
 class_prototypes.js|0|=node|aot
 shared_method.lua|0|ready|aot
 shared_method.js|0|=node|aot

@@ -112,6 +112,7 @@ mod line_terminators;
 pub mod module_identity;
 /// `toFixed` and `toPrecision` text, shared with the AOT image.
 mod number_format;
+pub use number_format::inspect_number;
 /// `Number::toString(number, radix)` text, shared with the AOT image.
 mod number_radix;
 /// Number::toString's layout, shared with the AOT image, and the image's shortest digits, which the VM writes by

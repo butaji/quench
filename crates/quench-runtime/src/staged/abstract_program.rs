@@ -338,7 +338,7 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
             Effect::ReturnWindow { .. } | Effect::TimeValue | Effect::Clock | Effect::Pack(Some(_)) | Effect::Virtual => true,
             Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
             | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
-            | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
+            | Effect::Math { .. } | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
             | Effect::Environment { .. } | Effect::Field { .. } => true,
         })
 }
