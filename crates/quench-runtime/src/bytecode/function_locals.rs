@@ -92,6 +92,12 @@ impl Function {
         self.arguments_are_mapped() && !self.unaliased_arguments
     }
 
+    /// Parameters copied directly from argument positions, before any rest array.
+    #[inline]
+    pub(crate) fn fixed_parameters(&self) -> usize {
+        usize::from(self.params) - usize::from(self.rest)
+    }
+
     /// Parameters an activation binds into frame locals.
     #[inline]
     pub(crate) const fn local_parameter_count(&self) -> u16 {

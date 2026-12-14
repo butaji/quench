@@ -95,6 +95,35 @@ impl Host for LuaHost {
         registry::runs_beside_activations(index)
     }
 
+    fn global_bodies(&self) -> &'static [quench_runtime::bytecode::GlobalBody] {
+        base_pcall::GLOBAL_BODIES
+    }
+
+    fn global_strings(&self) -> &'static [(&'static str, &'static str)] {
+        GLOBAL_STRINGS
+    }
+
+    fn script_arguments(&self) -> Option<&'static str> {
+        Some(ARG_TABLE_NAME)
+    }
+
+    fn function_row(&self, index: usize) -> Option<quench_runtime::staged::host_rows::HostRow> {
+        use quench_runtime::staged::host_rows::HostRow;
+        match index {
+            i if i == PRINT_ID.0 as usize => Some(base::PRINT_ROW),
+            i if i == LOAD_ID.0 as usize => Some(HostRow::LiteralChunk),
+            i if i == ERROR_ID.0 as usize => Some(HostRow::Raise),
+            i if i == registry::RET_TAIL_ID.0 as usize => Some(HostRow::ReturnTrailing),
+            i if i == TONUMBER_ID.0 as usize => Some(HostRow::ParseNumber(&base::NUMBER_PARSER)),
+            _ => match self.host_function_intrinsic(index)? {
+                HostIntrinsic::SetMetaDescriptor => Some(HostRow::SetDescriptor {
+                    index: METAMETHOD_NAMES[quench_runtime::MetaHook::Index as usize],
+                }),
+                intrinsic => HostRow::result_channel(intrinsic),
+            },
+        }
+    }
+
     fn host_function_intrinsic(&self, index: usize) -> Option<HostIntrinsic> {
         registry::host_intrinsic(index)
     }
@@ -102,11 +131,13 @@ impl Host for LuaHost {
     fn initialize(cx: &mut NativeContext<'_>) -> Result<(), RootedError> {
         cx.register_meta_hooks(METAMETHOD_NAMES);
         let globals = cx.global_object();
-        let g_key = cx.string_rooted("_G");
+        let g_key = cx.string_rooted(crate::compiler::GLOBAL_ENV_NAME);
         cx.raw_set(globals, g_key, globals)?;
-        let ver_key = cx.string_rooted(VERSION_NAME);
-        let ver_val = cx.string_rooted(VERSION);
-        cx.raw_set(globals, ver_key, ver_val)?;
+        for &(name, text) in GLOBAL_STRINGS {
+            let key = cx.string_rooted(name);
+            let value = cx.string_rooted(text);
+            cx.raw_set(globals, key, value)?;
+        }
         install_arg_table(cx, globals)?;
         base_pcall::install_yieldable_pcall_xpcall(cx, globals)?;
         math::install_math(cx, globals)?;
@@ -125,6 +156,7 @@ pub const ARG_TABLE_NAME: &str = "arg";
 /// residual image reads as a constant (`builtins::lua_value`).
 pub const VERSION_NAME: &str = "_VERSION";
 pub const VERSION: &str = "Lua 5.4";
+pub(crate) const GLOBAL_STRINGS: &[(&str, &str)] = &[(VERSION_NAME, VERSION)];
 
 fn install_arg_table(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let arg_len = cx.host_as::<LuaHost>().script_args.len();

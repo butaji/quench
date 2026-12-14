@@ -31,16 +31,56 @@ mod words;
 /// methods do not run.
 pub struct GuidedFrame<'f, F> {
     pub inner: &'f mut F,
-    /// The abstract half of each register: what the facts know before the row; rows' writes update it.
-    pub slots: Vec<Slot>,
+    input: fn(&F, Register) -> Slot,
+    registers: usize,
+    // A single-result row needs no allocation. Only additional distinct
+    // destinations need a table, independent of the function's register count.
+    first: Option<(Register, Slot)>,
+    extra: rustc_hash::FxHashMap<Register, Slot>,
 }
 
-impl<F> GuidedFrame<'_, F> {
-    /// The abstract value of `register`: its slot's, or TOP past the frame.
+impl<'f, F> GuidedFrame<'f, F> {
+    /// Read the immutable input facts lazily. The provider must keep answering
+    /// the entry facts even after the inner frame emits a definition.
+    pub fn new(inner: &'f mut F, registers: usize, input: fn(&F, Register) -> Slot) -> Self {
+        Self {
+            inner,
+            input,
+            registers,
+            first: None,
+            extra: Default::default(),
+        }
+    }
+
+    pub fn slot(&self, register: Register) -> Slot {
+        if usize::from(register) >= self.registers {
+            return Slot::ANY;
+        }
+        if let Some((first, slot)) = &self.first {
+            if *first == register {
+                return *slot;
+            }
+            if let Some(slot) = self.extra.get(&register) {
+                return *slot;
+            }
+        }
+        (self.input)(self.inner, register)
+    }
+
+    fn set_slot(&mut self, register: Register, slot: Slot) {
+        if usize::from(register) >= self.registers {
+            return;
+        }
+        match self.first {
+            Some((first, _)) if first != register => {
+                self.extra.insert(register, slot);
+            }
+            _ => self.first = Some((register, slot)),
+        }
+    }
+
     fn slot_value(&self, register: Register) -> AbstractValue {
-        self.slots
-            .get(usize::from(register))
-            .map_or(AbstractValue::TOP, |slot| slot.value)
+        self.slot(register).value
     }
 
     /// The abstract value an operand read answers: a register's slot, else TOP.
@@ -52,32 +92,18 @@ impl<F> GuidedFrame<'_, F> {
 
     /// `register` is written `value`: its type stays where the value does.
     fn write_slot(&mut self, register: Register, value: AbstractValue) {
-        if let Some(slot) = self.slots.get_mut(usize::from(register)) {
-            let ty = match slot.value == value {
-                true => slot.ty,
-                false => Type::ANY,
-            };
-            *slot = Slot { value, ty };
-        }
+        let old = self.slot(register);
+        let ty = if old.value == value { old.ty } else { Type::ANY };
+        self.set_slot(register, Slot { value, ty });
     }
 
-    /// `register` is defined by the inner frame, which wrote it without this frame: any word, any type.
     fn define_slot(&mut self, register: Register) {
-        if let Some(slot) = self.slots.get_mut(usize::from(register)) {
-            *slot = Slot::ANY;
-        }
+        self.set_slot(register, Slot::ANY);
     }
 
-    /// `destination` takes `source`'s slot whole; the value it copies.
     fn copy_slot(&mut self, destination: Register, source: Register) -> AbstractValue {
-        let copied = self
-            .slots
-            .get(usize::from(source))
-            .copied()
-            .unwrap_or(Slot::ANY);
-        if let Some(slot) = self.slots.get_mut(usize::from(destination)) {
-            *slot = copied;
-        }
+        let copied = self.slot(source);
+        self.set_slot(destination, copied);
         copied.value
     }
 }
@@ -338,6 +364,14 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         self.inner
             .truthiness(stage.inner(), register)
             .map(top_cond::<S>)
+    }
+    fn truthiness_under(
+        &mut self,
+        stage: &mut Guided<S>,
+        register: Register,
+        rule: crate::staged::TruthRule,
+    ) -> Option<GuidedCond<S>> {
+        self.inner.truthiness_under(stage.inner(), register, rule).map(top_cond::<S>)
     }
     fn branch(&mut self, stage: &mut Guided<S>, condition: GuidedCond<S>) -> Self::Control {
         self.inner.branch(stage.inner(), inner_cond::<S>(condition))

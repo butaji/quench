@@ -204,6 +204,16 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     ) -> Option<super::super::compare::PairFact> {
         None
     }
+    /// Equality of text values or a pointer and a sentinel in the frame's representation.
+    #[cfg(not(stencil_build))]
+    fn pointer_equal(
+        &mut self,
+        _stage: &mut S,
+        _operands: [Operand; 2],
+        _strict: bool,
+    ) -> Option<S::Cond> {
+        None
+    }
     /// The equality of two numbers each of which may be absent (`PairFact::Absent`), strict or loose: a frame that
     /// reports that fact holds the words that tell `undefined`, `null` and the numbers apart.
     #[cfg(not(stencil_build))]

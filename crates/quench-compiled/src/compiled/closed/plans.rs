@@ -153,9 +153,10 @@ pub struct ClosedPlans {
     pub field: Option<FieldAt>,
     pub store: Option<StoreAt>,
     pub call: bool,
+    pub unobserved_return_count: bool,
     pub generic: bool,
-    /// The Number operation a numeric operator is on its operands' facts (`NumericFrame::number_by_facts`).
-    pub number: Option<NumberOperation>,
+    /// The only use of this exact sum observes its low 32 bits.
+    pub truncated_sum: bool,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
@@ -248,10 +249,6 @@ impl ClosedPlans {
     /// The value and representation a field read defines, where this plan reads one (a step's word
     /// that the row did not define itself).
     pub(super) fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
-        // A Number row defines its destination itself, in the representation of its domain.
-        if self.number.is_some() {
-            return None;
-        }
         match self.element_read {
             Some(
                 ElementAt::Sealed(place)

@@ -38,6 +38,7 @@ pub struct Abstract {
     /// Whether a store grew a cell since the driver last asked (`Abstract::grew`): the store is
     /// shared by every function, so a growth re-runs the readers.
     grew: bool,
+    pub(super) readers: super::abstract_program::Readers,
     /// Whether a row the stage does not run (an unresolved step that writes the heap) may have
     /// written any cell: every load then reads any word of its width.
     escaped: bool,
@@ -64,23 +65,22 @@ pub struct Abstract {
     /// The global names the host of a closed program binds, sorted (`Abstract::close_host`): a
     /// read of a name neither the program nor the host binds raises.
     pub(super) host_names: Option<Vec<Box<str>>>,
+    pub(super) scalar_calls: bool,
+    pub(super) bare: Option<super::abstract_host::Bare>,
 }
 
 crate::projection!(Abstract => Emit);
 
 impl Abstract {
+    /// The entry has no caller unless re-entered. Other bodies require
+    /// a whole-program proof that no call inspects the count.
+    pub fn unobserved_return_count(&self, function: u32) -> bool {
+        self.scalar_calls || self.bindings().once == Some(function)
+    }
+
     /// The stage of an open-world solve of one function, as the interpreter runs it: the heap and
     /// every callee are the rest of the program's, so every load and every call result is any
     /// word (`escape`). With `speculate`, counter steps are Stable int32 facts (`speculate`).
-    /// The stage of a closed program whose host binds exactly the global names `names` (its
-    /// global object's own names, the realm's included).
-    #[cold]
-    pub fn close_host(&mut self, names: impl IntoIterator<Item = String>) {
-        let mut names: Vec<Box<str>> = names.into_iter().map(String::into_boxed_str).collect();
-        names.sort_unstable();
-        self.host_names = Some(names);
-    }
-
     #[cold]
     pub fn open(speculate: bool) -> Self {
         let mut stage = Self {
@@ -129,6 +129,8 @@ impl Abstract {
     /// Starts the solve of `program`: its bindings, none stored yet.
     #[cold]
     pub fn bind_program(&mut self, program: &crate::ResidualProgram) {
+        self.scalar_calls = false;
+        self.bind_globals(program);
         self.bindings = super::abstract_bindings::Bindings::of(program);
         self.objects = super::abstract_objects::Objects::of(program);
     }
@@ -160,37 +162,6 @@ impl Abstract {
     /// What the allocation of `site` makes.
     pub fn allocation(&self, site: Site) -> super::Allocation {
         self.sites[site as usize].1
-    }
-
-    /// The word naming a fresh record of `site`.
-    pub fn record_of(&mut self, site: Site, word: AbstractWord) -> AbstractValue {
-        AbstractValue {
-            word,
-            points: Points::record(self.sets.one(site), 0),
-            reals: Reals::ANY,
-            ints: IntRange::FULL,
-        }
-    }
-
-    /// The sites `value` may name.
-    pub fn sites(&self, value: AbstractValue) -> &[Site] {
-        self.sets.members(value.points.set())
-    }
-
-    /// The values either of two paths reaches.
-    pub fn join(&mut self, a: AbstractValue, b: AbstractValue) -> AbstractValue {
-        if a.word.is_bottom() {
-            return b;
-        }
-        if b.word.is_bottom() {
-            return a;
-        }
-        AbstractValue {
-            word: a.word.join(b.word),
-            points: self.sets.join(a.points, b.points),
-            reals: a.reals().hull(b.reals()),
-            ints: a.ints.join(b.ints),
-        }
     }
 
     /// Runs `arm` as an arm that may not run.

@@ -33,6 +33,23 @@ impl<W, P> Operation<W, P> {
         }
     }
 
+    /// Both halves of projection decode the same row with their respective
+    /// allocation and name proofs. A zero-result return still carries the
+    /// ordinary register value. Only its count needs the general VM path.
+    pub fn decode_projected(
+        instruction: WideInstruction,
+        context: DecodeContext<'_>,
+        (allocation, name): (P, P),
+        unobserved_count: bool,
+    ) -> Option<Self> {
+        match instruction.op().staged()? {
+            Decoder::Literal => Self::decode_literal(instruction, allocation),
+            Decoder::Proved => Self::decode_load_name(instruction, name),
+            Decoder::Flow if unobserved_count => Self::flow(instruction, context),
+            _ => Self::decode(instruction, context),
+        }
+    }
+
     /// The Wasm operations of `decode`, by their catalog decoder `decoder` (one of the Wasm decoders): each reads
     /// its record's wide fields, and the state, memory and vector decoders the table of `context` too.
     #[inline(always)]
@@ -216,6 +233,15 @@ impl<W, P> Operation<W, P> {
     /// (`Fields`): the one flow decoder, the bytecode's and the lane's alike.
     #[inline(always)]
     pub fn decode_flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
+        // General returns must settle the count in Vm::settle_return_count.
+        if instruction.op() == Op::Return && instruction.wide().returns_no_values() {
+            return None;
+        }
+        Self::flow(instruction, context)
+    }
+
+    #[inline(always)]
+    fn flow<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
         Some(match instruction.op() {
             Op::Await | Op::Yield | Op::YieldStar => {
                 return Self::decode_suspend(instruction.wide());
@@ -235,11 +261,6 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_a(),
             },
             Op::Nop => Self::Nop,
-            // A `Return` of no values settles the value count, which only the tiers' general
-            // returns do (`Vm::settle_return_count`).
-            Op::Return if instruction.wide().returns_no_values() => {
-                return None;
-            }
             _ => Self::Return {
                 source: instruction.register_a(),
             },

@@ -94,9 +94,9 @@ impl RegionFacts {
 /// names, and in the others too, until an instruction defines them.
 fn entry_frame(registers: usize, entry_live: &dyn Fn(usize) -> bool) -> AbstractFrame {
     let mut frame = AbstractFrame::new(registers, Slot::ANY);
-    for (register, slot) in frame.slots.iter_mut().enumerate() {
+    for register in 0..registers {
         if entry_live(register) {
-            *slot = Slot::ANY;
+            frame.slots[register] = Slot::ANY;
         }
     }
     frame

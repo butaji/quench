@@ -1,0 +1,221 @@
+//! A pure index descriptor makes the same link as Vm::attach_descriptor.
+//! Only a proven, immutable table redirect can disappear. An ordinary
+//! property read still needs its own proof that the link was installed.
+use super::super::Invocation;
+use super::super::abstract_frame::Effect;
+use super::*;
+
+/// The receiver's must fact. The actual parent is joined across all installs.
+const LINK: u32 = u32::MAX - 3;
+
+impl AbstractFrame {
+    #[cold]
+    pub(super) fn set_descriptor(
+        &mut self,
+        stage: &mut Abstract,
+        program: &ResidualProgram,
+        site: &Invocation,
+        args: &[Slot],
+        (callee, index): (Slot, &str),
+    ) -> Option<(Effect, Slot)> {
+        let [target, descriptor] = args else {
+            return None;
+        };
+        let source = site.arguments.registers(&program.method_arguments).next()?;
+        let receiver = stage.plain_table(*target)?;
+        let (meta, parent) = stage.index_descriptor(*descriptor, index)?;
+        if parent.ty == Type::NEVER {
+            // The call producing the parent has not returned yet. A load
+            // through this edge must wait for that summary too.
+            stage.install(receiver, meta, Slot::UNSET);
+            self.mark_copies(stage, source, LINK);
+            return Some((Effect::Callee(callee), Slot::UNSET));
+        }
+        let prototype = stage.plain_table(parent)?;
+        if prototype == receiver || stage.objects.links.contains_key(&prototype) {
+            return None;
+        }
+        stage.install(receiver, meta, parent);
+        self.mark_copies(stage, source, LINK);
+        Some((Effect::Alias(source), self.slot(source)))
+    }
+
+    #[cold]
+    pub(in crate::staged) fn mark_copies(
+        &mut self,
+        stage: &mut Abstract,
+        register: Register,
+        atom: u32,
+    ) {
+        stage.mark_field(&mut self.slots[usize::from(register)].value, atom);
+        for &copy in self.copies.group(&register) {
+            if copy != register {
+                stage.mark_field(&mut self.slots[usize::from(copy)].value, atom);
+            }
+        }
+    }
+}
+
+impl Abstract {
+    /// Typed lookup stops at the end of the explicit descriptor chain.
+    /// Only program tables have this rule. Host and realm objects retain
+    /// their own declarations even when represented by an empty record.
+    pub(in crate::staged) fn typed_table(&self, site: Site) -> bool {
+        let (position, allocation) = self.sites[site as usize];
+        self.objects.key_rule == crate::bytecode::KeyRule::TypedValue
+            && matches!(position, Position::Allocation(..))
+            && matches!(
+                allocation,
+                Allocation::Empty
+                    | Allocation::ObjectPair { .. }
+                    | Allocation::ObjectLiteral { .. }
+                    | Allocation::Array { .. }
+            )
+    }
+
+    fn local_record(&mut self, slot: Slot) -> Option<Site> {
+        if self.escaped() || slot.ty != Type::language(ValueType::Object) {
+            return None;
+        }
+        let &[site] = self.sites(slot.value) else {
+            return None;
+        };
+        self.watch(Location::Object(site));
+        if self.objects.released.contains(site as usize) {
+            return None;
+        }
+        matches!(self.sites[site as usize].0, Position::Allocation(..)).then_some(site)
+    }
+
+    fn plain_table(&mut self, slot: Slot) -> Option<Site> {
+        let site = self.local_record(slot)?;
+        // Initial data fields do not change the semantics of installing
+        // a redirect. Only a missing own field can use the parent.
+        let allocation = self.allocation(site);
+        match allocation {
+            Allocation::ObjectLiteral { .. } | Allocation::ObjectPair { .. } => Some(site),
+            _ => allocation.empty_kind().map(|_| site),
+        }
+    }
+
+    /// Vm::sequence_border reads text and raw table storage without
+    /// invoking guest code. An unknown descriptor can instead call a
+    /// length hook with the receiver and return any word.
+    pub(in crate::staged) fn sequence_type(&mut self, operand: Slot) -> Type {
+        if operand.ty == Type::NEVER {
+            return Type::NEVER;
+        }
+        if operand.ty == Type::language(ValueType::String)
+            || self
+                .plain_table(operand)
+                .is_some_and(|site| !self.objects.links.contains_key(&site))
+        {
+            return Type::NUMBER;
+        }
+        self.release([operand]);
+        Type::ANY
+    }
+
+    fn index_descriptor(&mut self, slot: Slot, index: &str) -> Option<(Site, Slot)> {
+        let site = self.local_record(slot)?;
+        let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else {
+            return None;
+        };
+        let &[key] = self.objects.literals.get(shape as usize)?.as_slice() else {
+            return None;
+        };
+        if self.objects.modified.contains(site as usize)
+            || &**self.objects.names.get(key as usize)? != index
+        {
+            return None;
+        }
+        Some((site, self.own(site, key)))
+    }
+
+    /// The literal's sole field lives in the abstract link. Its identity can
+    /// still be observed, so it keeps an address. A runtime read without a
+    /// folded answer cannot obtain a sealed place for the omitted field.
+    pub(super) fn static_descriptor(&mut self, site: Site) -> bool {
+        if !matches!(self.allocation(site), Allocation::ObjectLiteral { .. }) {
+            return false;
+        }
+        self.watch(Location::Object(site));
+        self.objects.descriptors.contains(site as usize)
+            && !self.objects.modified.contains(site as usize)
+            && !self.objects.released.contains(site as usize)
+    }
+
+    fn install(&mut self, site: Site, descriptor: Site, parent: Slot) {
+        if self.objects.descriptors.insert_growing(descriptor as usize) {
+            self.changed(Location::Object(descriptor));
+        }
+        let old = self
+            .objects
+            .links
+            .get(&site)
+            .copied()
+            .unwrap_or(Slot::UNSET);
+        let new = old.join(self, parent);
+        if new != old || !self.objects.links.contains_key(&site) {
+            self.objects.links.insert(site, new);
+            self.changed(Location::Object(site));
+        }
+    }
+
+    /// A missing own cell may use an inherited closure. Dynamic inherited
+    /// data would need an actual parent address, so leave it unresolved.
+    pub(super) fn delegated_load(
+        &mut self,
+        base: Slot,
+        site: Site,
+        atom: u32,
+        stored: &[super::super::abstract_bindings::Stored],
+        seen: &mut Vec<Site>,
+    ) -> Slot {
+        let Some(parent) = self.objects.links.get(&site).copied() else {
+            return self.site_load(site, atom, seen);
+        };
+        if !matches!(self.sites[site as usize].0, Position::Allocation(..)) {
+            return self.site_load(site, atom, seen);
+        }
+        let own = self.own(site, atom);
+        if self.objects.released.contains(site as usize) || !self.has_field(base.value, LINK) {
+            return Slot::ANY;
+        }
+        if parent.ty == Type::NEVER {
+            return Slot::UNSET;
+        }
+        if own != Slot::UNSET {
+            return Slot::ANY;
+        }
+        self.inherited_method(parent, atom, stored, seen)
+    }
+
+    fn inherited_method(
+        &mut self,
+        parent: Slot,
+        atom: u32,
+        stored: &[super::super::abstract_bindings::Stored],
+        seen: &mut Vec<Site>,
+    ) -> Slot {
+        let Some(at) = self.plain_table(parent) else {
+            return Slot::ANY;
+        };
+        if self.objects.links.contains_key(&at) {
+            return Slot::ANY;
+        }
+        let inherited = self.own(at, atom);
+        if super::super::abstract_program::closure(self, inherited).is_none() {
+            return Slot::ANY;
+        }
+        if self
+            .initialized_field(parent.value, at, atom, stored)
+            .is_none()
+        {
+            // The closure may not have been installed yet. Include the
+            // ordinary lookup miss so only a proven target becomes Direct.
+            return self.site_load(at, atom, seen);
+        }
+        inherited
+    }
+}

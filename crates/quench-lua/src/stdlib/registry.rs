@@ -200,6 +200,12 @@ const _: () = assert!(bytes_eq(
     b"tonumber"
 ));
 /// `error`, whose raise of a text a projection builds as an error record (`base::host_error`).
+pub(crate) const RET_TAIL_ID: HostFunctionId = HostFunctionId(1);
+const _: () = assert!(bytes_eq(
+    LUA_HOST_FUNCTIONS[RET_TAIL_ID.0 as usize].name.as_bytes(),
+    b"__qlua_ret_tail"
+));
+
 pub const ERROR_ID: HostFunctionId = HostFunctionId(15);
 
 const _: () = assert!(bytes_eq(LUA_HOST_FUNCTIONS[ERROR_ID.0 as usize].name.as_bytes(), b"error"));

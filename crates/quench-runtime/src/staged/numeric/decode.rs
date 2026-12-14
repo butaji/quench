@@ -9,16 +9,17 @@ fn arithmetic_operation(
     operation: NumberArithmetic,
     mode: ArithmeticMode,
     destination: Register,
-    left: Operand,
-    right: Operand,
+    [left, right]: [Operand; 2],
     domain: Domain,
+    truncated_sum: bool,
 ) -> NumberOperation {
-    let overflow =
-        if domain == Domain::Int32 || (mode == ArithmeticMode::Exact && operation.integral()) {
-            Overflow::Exit
-        } else {
-            Overflow::Widen
-        };
+    let overflow = if truncated_sum {
+        Overflow::Wrap
+    } else if domain == Domain::Int32 || (mode == ArithmeticMode::Exact && operation.integral()) {
+        Overflow::Exit
+    } else {
+        Overflow::Widen
+    };
     let zero = if domain == Domain::Int32 && mode != ArithmeticMode::Exact {
         NegativeZero::Exit
     } else {
@@ -53,9 +54,9 @@ pub fn binary_operation(
             operation,
             mode,
             destination,
-            left,
-            right,
+            [left, right],
             Domain::Float64,
+            false,
         ));
     }
     if operator == binary_operator::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
@@ -189,21 +190,49 @@ pub(crate) fn binary64_value<S: NumericStage>(
 }
 
 
-/// `binary_operation` for two operands an int32 constant decides: add, subtract and multiply in
-/// `Int32`, leaving at an overflow and at a negative zero (or ignoring negative zero under `Exact`),
-/// and the remainder in `Int32`, leaving at a zero divisor and a negative zero. A division has no int32
-/// result, and the other operators are `binary_operation`'s own.
-#[inline(always)]
-fn remainder_mode_for_operator(operator: u32) -> Option<ArithmeticMode> {
-    if operator == binary_operator::Remainder {
-        Some(ArithmeticMode::Canonical)
-    } else if operator == BINARY_OP_FLOOR_REMAINDER {
-        Some(ArithmeticMode::Exact)
-    } else {
-        None
+/// The decoded row, specialized by operand and destination representations.
+/// A proven truncating use of an exact sum observes only its low word.
+impl NumberOperation {
+    #[inline]
+    pub fn by_facts(self, int32: impl Fn(Operand) -> bool, truncated_sum: bool) -> Self {
+        let fits = |dst, left, right| {
+            int32(Operand::register(dst)) && int32(left) && int32(right)
+        };
+        match self {
+            Self::Arithmetic(op) if op.operation.integral() => {
+                let wrap = truncated_sum && op.operation.additive();
+                if !wrap && !fits(op.destination, op.left, op.right) {
+                    return self;
+                }
+                arithmetic_operation(
+                    op.operation, op.mode, op.destination, [op.left, op.right], Domain::Int32, wrap,
+                )
+            }
+            Self::Remainder(mut op) if fits(op.destination, op.left, op.right) => {
+                op.domain = Domain::Int32;
+                Self::Remainder(op)
+            }
+            Self::IncDec(op) => Self::IncDec(op.by_result(int32, truncated_sum)),
+            _ => self,
+        }
     }
 }
 
+impl IncDecOperation {
+    /// Updates select their overflow behavior from the result alone. The
+    /// increment row checks the source representation when it reads it.
+    #[inline]
+    fn by_result(mut self, int32: impl Fn(Operand) -> bool, truncated: bool) -> Self {
+        if truncated {
+            self.overflow = Overflow::Wrap;
+        } else if !int32(Operand::register(self.destination)) {
+            self.overflow = Overflow::Widen;
+        }
+        self
+    }
+}
+
+/// A lane whose input and result words are all int32 uses the same specialization.
 #[inline(always)]
 pub fn int32_binary_operation(
     operator: u32,
@@ -211,27 +240,5 @@ pub fn int32_binary_operation(
     left: Operand,
     right: Operand,
 ) -> Option<NumberOperation> {
-    let int32 = match ArithmeticMode::from_operator(operator) {
-        Some((NumberArithmetic::Divide, _)) => None,
-        Some((operation, mode)) => Some(arithmetic_operation(
-            operation,
-            mode,
-            destination,
-            left,
-            right,
-            Domain::Int32,
-        )),
-        None => remainder_mode_for_operator(operator).map(|mode| {
-            NumberOperation::Remainder(RemainderOperation {
-                destination,
-                left,
-                right,
-                domain: Domain::Int32,
-                zero: NegativeZero::Exit,
-                divisor_nonzero: false,
-                mode,
-            })
-        }),
-    };
-    int32.or_else(|| binary_operation(operator, destination, left, right))
+    binary_operation(operator, destination, left, right).map(|op| op.by_facts(|_| true, false))
 }

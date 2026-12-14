@@ -6,33 +6,41 @@
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
 use super::abstract_calls::realize;
-use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot, TableEntries};
+use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
 use super::int32_facts::Int32Facts;
 use super::abstract_program::Calls;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
 use crate::bytecode::{
-    ControlEdge, Decoder, ResidualProgram, Successors, WideInstruction,
+    ControlEdge, ResidualProgram, Successors, WideInstruction,
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
-use crate::dataflow::{self, Dataflow, widens_at};
+use crate::dataflow;
+
+mod propagation;
+mod results;
+type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
+pub use results::{Count, Extra};
 use std::cell::RefCell;
 
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
 /// reaches it) and the join of every word it returns.
 #[derive(Clone)]
 pub struct Solved {
+    /// Source function whose rows produced this summary. Several residual
+    /// bodies can share it, including its scopes and allocation sites.
+    pub source: u32,
+    /// The same block boundaries used to propagate the facts.
+    pub leaders: crate::bitset::BitSet,
     pub entries: Vec<Option<AbstractFrame>>,
-    /// Which registers hold an int32 before each instruction at the fixpoint, and which
-    /// instructions a path reaches. Bits, not frames: a frame per instruction is the solve's
-    /// largest allocation by far and its readers want only these.
+    /// Reachability and int32 proofs at the fixpoint.
     pub int32: Int32Facts,
-    /// The frame before each instruction at the fixpoint (`None` where no path reaches it), which the closed
-    /// projection reads (`solve`, with a program); the open solve keeps none, since its readers want only `int32`.
-    pub before: Vec<Option<AbstractFrame>>,
+    /// Entry facts for each reachable instruction. Open solves omit these.
+    pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
+    pub count: Count,
     /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
     /// solve derived through them holds until the interpreter retires the speculation.
     pub speculated: Vec<u32>,
@@ -48,66 +56,61 @@ pub fn solve_open(
     context: DecodeContext<'_>,
     (index, entry): (u32, AbstractFrame),
 ) -> Solved {
-    let code: Vec<WideInstruction> = function.instructions().collect();
-    solve_code(stage, function, &code, context, (index, entry), None)
+    Body::new(function, context).solve(stage, context, (index, entry), None)
 }
 
-/// The solve runs once per compilation, off the per-operation path (`#[cold]` here and on the
-/// driver's other allocating steps).
-///
-/// Solves function `index` of `program` from the frame `entry` over the shared `stage`, its calls
-/// realized against the program's `calls` (`abstract_calls::realize`).
-#[cold]
-pub(super) fn solve(
-    (stage, calls): (&mut Abstract, &mut Calls),
-    program: &ResidualProgram,
-    context: DecodeContext<'_>,
-    (index, entry): (u32, AbstractFrame),
-) -> Solved {
-    let function = program.function(index as usize);
-    let code: Vec<WideInstruction> = function.instructions().collect();
-    solve_code(
-        stage,
-        function,
-        &code,
-        context,
-        (index, entry),
-        Some((program, index, calls)),
-    )
+/// Function data independent of the incoming frame and shared store.
+/// A closed solve prepares it when a function first becomes reachable.
+pub(super) struct Body {
+    code: Vec<WideInstruction>,
+    blocks: Blocks,
+    constants: Constants,
+    masks: LiveMasks,
 }
 
-/// The solve of `function`'s `code` from `entry`, its calls realized against `program` where
-/// given, else any word.
-#[cold]
-fn solve_code<'a>(
-    stage: &'a mut Abstract,
-    function: &crate::bytecode::Function,
-    code: &'a [WideInstruction],
-    context: DecodeContext<'a>,
-    (index, entry): (u32, AbstractFrame),
-    program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
-) -> Solved {
-    let blocks = Blocks::of(&Successors::of_code(function), code.len());
-    let entry = AbstractFrame {
-        constants: constants(code, context),
-        at: (index, 0),
-        ..entry
-    };
-    let mut flow = Flow::new(code, context, blocks, stage, entry);
-    if program.is_some() {
-        flow.before = vec![None; code.len()];
+impl Body {
+    #[cold]
+    pub(super) fn new(function: &crate::bytecode::Function, context: DecodeContext<'_>) -> Self {
+        let code: Vec<_> = function.instructions().collect();
+        let blocks = Blocks::of(&Successors::of_code(function), code.len());
+        let constants = constants(&code, context);
+        Self { code, blocks, constants, masks: LiveMasks::new() }
     }
-    flow.program = program;
-    let entries = dataflow::solve(&mut flow);
-    let mut speculated = flow.speculated;
-    speculated.sort_unstable();
-    speculated.dedup();
-    Solved {
-        entries,
-        int32: flow.int32,
-        before: flow.before,
-        returned: flow.returned,
-        speculated,
+
+    /// Re-run the rows with fresh propagation state on each visit.
+    #[cold]
+    pub(super) fn solve(
+        &self,
+        stage: &mut Abstract,
+        context: DecodeContext<'_>,
+        (index, entry): (u32, AbstractFrame),
+        program: Option<(&ResidualProgram, u32, &mut Calls)>,
+    ) -> Solved {
+        stage.allocation_prefix(index, &self.blocks);
+        let entry = AbstractFrame {
+            constants: self.constants.clone(),
+            at: (index, 0),
+            ..entry
+        };
+        let mut flow = Flow::new(self, context, stage, entry);
+        if program.is_some() {
+            flow.before = vec![None; self.code.len()];
+            flow.program = program;
+        }
+        let entries = dataflow::solve(&mut flow);
+        let mut speculated = flow.speculated;
+        speculated.sort_unstable();
+        speculated.dedup();
+        Solved {
+            source: index,
+            leaders: self.blocks.leaders.clone(),
+            entries,
+            int32: flow.int32,
+            before: flow.before,
+            returned: flow.returned,
+            count: flow.count,
+            speculated,
+        }
     }
 }
 
@@ -115,16 +118,21 @@ fn solve_code<'a>(
 /// holds its constant table (`ArithFrame::constant_operand`).
 #[cold]
 fn constants(code: &[WideInstruction], context: DecodeContext<'_>) -> Constants {
-    let operands = code
-        .iter()
-        .flat_map(|instruction| [instruction.operand_b(), instruction.operand_c()]);
-    let pooled: Vec<usize> = operands
-        .filter_map(|operand| operand.constant_index())
-        .map(usize::from)
-        .collect();
-    let mut typed = vec![None; pooled.iter().max().map_or(0, |&last| last + 1)];
-    for index in pooled {
-        typed[index] = context.constant(index);
+    use crate::bytecode::InstructionField;
+    let mut typed = Vec::new();
+    for instruction in code {
+        for &field in InstructionField::ALL {
+            let Some(index) = instruction.operand_in(field).and_then(|op| op.constant_index()) else {
+                continue;
+            };
+            let index = usize::from(index);
+            if index >= typed.len() {
+                typed.resize(index + 1, None);
+            }
+            if typed[index].is_none() {
+                typed[index] = context.constant(index);
+            }
+        }
     }
     Constants(typed.into())
 }
@@ -133,20 +141,17 @@ fn constants(code: &[WideInstruction], context: DecodeContext<'_>) -> Constants 
 struct Flow<'a> {
     code: &'a [WideInstruction],
     context: DecodeContext<'a>,
-    blocks: Blocks,
-    block_of: Vec<usize>,
+    blocks: &'a Blocks,
     stage: RefCell<&'a mut Abstract>,
     entry: AbstractFrame,
     /// The blocks each block's last transfer sends to, and the frame it sends each.
     edges: Vec<Vec<usize>>,
     sent: Vec<Vec<AbstractFrame>>,
     returned: Slot,
-    /// The int32 facts before each instruction at the block's last transfer, which at the
-    /// fixpoint ran from the block's final entry.
+    count: Count,
+    masks: &'a LiveMasks,
     int32: Int32Facts,
-    /// The frame before each instruction at the block's last transfer, kept for a closed solve alone
-    /// (`Solved::before`).
-    before: Vec<Option<AbstractFrame>>,
+    before: Vec<Option<Snapshot>>,
     /// The program, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
     /// The instructions whose rows took a Stable fact (`Solved::speculated`).
@@ -156,28 +161,25 @@ struct Flow<'a> {
 impl<'a> Flow<'a> {
     #[cold]
     fn new(
-        code: &'a [WideInstruction],
+        body: &'a Body,
         context: DecodeContext<'a>,
-        blocks: Blocks,
         stage: &'a mut Abstract,
         entry: AbstractFrame,
     ) -> Self {
-        let mut block_of = vec![0; code.len() + 1];
-        for (block, range) in blocks.ranges.iter().enumerate() {
-            block_of[range.clone()].fill(block);
-        }
+        let Body { code, blocks, masks, .. } = body;
         let count = blocks.ranges.len();
         let int32 = Int32Facts::new(code.len(), entry.slots.len());
         Self {
             code,
             context,
             blocks,
-            block_of,
             stage: RefCell::new(stage),
             entry,
             edges: vec![Vec::new(); count],
             sent: vec![Vec::new(); count],
             returned: Slot::UNSET,
+            count: Count::Pending,
+            masks,
             int32,
             before: Vec::new(),
             program: None,
@@ -200,7 +202,7 @@ impl<'a> Flow<'a> {
             frame.at.1 = pc as u32;
             self.int32.record(pc, frame);
             if let Some(before) = self.before.get_mut(pc) {
-                *before = Some(frame.clone());
+                *before = Some(Snapshot::from(&*frame));
             }
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
             self.literal_filled(frame, pc, end);
@@ -213,23 +215,9 @@ impl<'a> Flow<'a> {
             } else if missed {
                 self.missed_int(frame, pc);
             }
-            match (frame.called.take(), self.program.as_mut()) {
-                (Some(site), Some((program, caller, calls))) => realize(
-                    (self.stage.get_mut(), calls),
-                    program,
-                    (*caller, frame),
-                    site,
-                ),
-                // An open world's callee is the rest of the program's: it returns any word.
-                (Some(site), None) => {
-                    frame.write(
-                        self.stage.get_mut(),
-                        site.result,
-                        AbstractValue::TOP,
-                        crate::typed_ir::Type::ANY,
-                    );
-                }
-                (None, _) => {}
+            self.realize_effect(pc, frame);
+            if self.no_return(pc) {
+                return Some(AbstractControl::Raise(self.code[pc].result_register()));
             }
         }
         control
@@ -284,14 +272,7 @@ impl<'a> Flow<'a> {
             Some(AbstractControl::Branch(condition)) => {
                 self.branch_edges(block, out, condition, &mut push)
             }
-            Some(AbstractControl::Return(register)) => {
-                let slot = out
-                    .slots
-                    .get(usize::from(register))
-                    .copied()
-                    .unwrap_or(Slot::ANY);
-                self.returned = self.returned.join(self.stage.get_mut(), slot);
-            }
+            Some(AbstractControl::Return(register)) => self.record_return(out, register),
             Some(AbstractControl::Raise(_)) => {}
             Some(AbstractControl::Table(entries)) => {
                 self.table_edges(block, out, entries, &mut push)
@@ -313,9 +294,9 @@ impl<'a> Flow<'a> {
         push: &mut impl FnMut(usize, AbstractFrame),
     ) {
         let end = self.blocks.ranges[block].end;
-        let target = self.block_of[self.code[end - 1].jump_target() as usize];
+        let target = self.blocks.block_of[self.code[end - 1].jump_target() as usize];
         for (taken, edge, to) in [
-            (AbstractCond::False, Edge::Following, self.block_of[end]),
+            (AbstractCond::False, Edge::Following, self.blocks.block_of[end]),
             (AbstractCond::True, Edge::Target, target),
         ] {
             if condition != taken.not() {
@@ -339,7 +320,7 @@ impl<'a> Flow<'a> {
             .filter(|(index, _)| entries.contains(*index));
         for (index, entry) in picks {
             push(
-                self.block_of[entry],
+                self.blocks.block_of[entry],
                 refined(out, Edge::Entry(index as u32)),
             );
         }
@@ -427,7 +408,11 @@ fn row(
     (instruction, following): (WideInstruction, &[WideInstruction]),
     context: DecodeContext<'_>,
 ) -> Option<AbstractControl> {
-    let stepped = decoded((instruction, following), context)
+    // In a bare realm the primary result is defined even for zero results
+    // (nil). Analyze that channel separately. Emit still needs the count
+    // proof computed from all reachable effects after convergence.
+    let discard = stage.bare.is_some() || stage.unobserved_return_count(frame.at.0);
+    let stepped = decoded((instruction, following), context, discard)
         .map(|operation| super::step(stage, frame, operation))
         // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the
         // Equality row's, as a tier's equality row takes it.
@@ -474,12 +459,9 @@ fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideIns
 fn decoded(
     (instruction, following): (WideInstruction, &[WideInstruction]),
     context: DecodeContext<'_>,
+    discard: bool,
 ) -> Option<Operation<AbstractValue, ()>> {
-    let staged = match instruction.op().staged() {
-        Some(Decoder::Literal) => Operation::decode_literal(instruction, ()),
-        Some(Decoder::Proved) => Operation::decode_load_name(instruction, ()),
-        _ => Operation::decode(instruction, context),
-    };
+    let staged = Operation::decode_projected(instruction, context, ((), ()), discard);
     staged.or_else(|| {
         let (destination, allocation) = super::Allocation::decode(instruction, following)?;
         Some(Operation::Allocate {
@@ -488,55 +470,4 @@ fn decoded(
             proof: (),
         })
     })
-}
-
-impl Dataflow for Flow<'_> {
-    type State = AbstractFrame;
-
-    fn blocks(&self) -> usize {
-        self.blocks.ranges.len()
-    }
-    fn edges(&self, block: usize) -> &[usize] {
-        &self.edges[block]
-    }
-    fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
-        (block == 0).then(|| self.entry.clone())
-    }
-    fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
-        into.join(&mut self.stage.borrow_mut(), incoming)
-    }
-    /// The join of the frames reaching a block along `from`'s `index`th edge. An edge running back
-    /// (to a block at or before `from`) closes a cycle: once the join there has grown
-    /// `WIDENING_ROUNDS` times, every word that grows again widens, so each cycle settles in
-    /// finitely many rounds. A forward join only hulls, so a range a branch proved on each arm
-    /// survives where the arms meet.
-    fn join_edge_at(
-        &self,
-        from: usize,
-        index: usize,
-        _out: &AbstractFrame,
-        into: &mut AbstractFrame,
-    ) -> bool {
-        let back = self.edges(from)[index] <= from;
-        // Only a growth past `WIDENING_ROUNDS` widens, so only then is the frame before it kept.
-        let widens = back && widens_at(into.rounds + 1);
-        let before = widens.then(|| into.slots.clone());
-        let grew = self.join(into, &self.sent[from][index]);
-        if grew {
-            into.rounds += 1;
-            if let Some(before) = before {
-                into.widen(&before);
-            }
-        }
-        grew
-    }
-    fn transfer(&mut self, block: usize, state: &AbstractFrame) -> AbstractFrame {
-        let mut frame = state.clone();
-        let control = self.run(block, &mut frame);
-        self.send(block, state, &frame, control);
-        frame
-    }
-    fn transfer_edge_at(&self, block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
-        self.sent[block][index].clone()
-    }
 }

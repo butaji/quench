@@ -152,7 +152,7 @@ impl Vm {
         if let Some(slot) = existing {
             self.write_shape_slot(target, prop_key, slot, value);
         } else {
-            let _ = self.create_shape_data_property(
+            let _ = self.add_named_data_property(
                 target,
                 prop_key,
                 value,

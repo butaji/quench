@@ -33,6 +33,11 @@ pub(crate) fn locate(text: &str) -> Option<DataLiteral> {
         at += 1;
     }
     let length = crate::vm::json_literal_length(&text[at..])?;
+    // An empty container already has the placeholder's syntax. Keep its
+    // ordinary allocation row and avoid copying the script or parsing twice.
+    if bytes[at + 1..at + length - 1].iter().all(u8::is_ascii_whitespace) {
+        return None;
+    }
     Some(DataLiteral {
         start: u32::try_from(at).ok()?,
         substituted: substitute(text, at..at + length),

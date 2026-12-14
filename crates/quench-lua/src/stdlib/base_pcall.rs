@@ -2,23 +2,31 @@
 
 use crate::compiler::compile_chunk;
 use quench_runtime::bytecode::{
-    Atom, CallResult, CodeBuffer, FunctionDraft, Handler, KeyRule, ProgramBuilder,
+    Atom, CallResult, CodeBuffer, FunctionDraft, GlobalBody, Handler, KeyRule, ProgramBuilder,
     RETURN_ONE_VALUE, ThrownValueSlot, Window,
 };
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::{NativeContext, RootId, RootedError};
+
+pub(crate) const GLOBAL_BODIES: &[GlobalBody] = &[
+    GlobalBody { name: "pcall", draft: pcall },
+    GlobalBody { name: "xpcall", draft: xpcall },
+];
 
 /// Instantiates yieldable bytecode `pcall`, `xpcall`, and `ipairs` iterator helper into globals.
 pub(crate) fn install_yieldable_pcall_xpcall(
     cx: &mut NativeContext<'_>,
     globals: RootId,
 ) -> Result<(), RootedError> {
-    let pcall_fn = build_pcall_closure(cx)?;
-    let xpcall_fn = build_xpcall_closure(cx)?;
-    let kp = cx.string_rooted("pcall");
-    cx.raw_set(globals, kp, pcall_fn)?;
-    let kx = cx.string_rooted("xpcall");
-    cx.raw_set(globals, kx, xpcall_fn)?;
+    for binding in GLOBAL_BODIES {
+        let mut builder = ProgramBuilder::new(KeyRule::TypedValue, format!("=({})", binding.name));
+        add_wrapper_fn(&mut builder);
+        let draft = (binding.draft)(&mut builder);
+        builder.add_function(draft);
+        let closure = instantiate_closure(cx, builder)?;
+        let key = cx.string_rooted(binding.name);
+        cx.raw_set(globals, key, closure)?;
+    }
 
     let ipairs_src = br#"
 return function(t, i)
@@ -113,13 +121,11 @@ fn make_catch(start: u32, end: u32, target: u32, reg: u16) -> Handler {
     }
 }
 
-fn build_pcall_closure(cx: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let mut b = ProgramBuilder::new(KeyRule::TypedValue, "=(pcall)");
-    add_wrapper_fn(&mut b);
+fn pcall(b: &mut ProgramBuilder) -> FunctionDraft {
     let mut c1 = CodeBuffer::default();
-    emit_pcall_body(&mut b, &mut c1);
+    emit_pcall_body(b, &mut c1);
     let (code, wide) = c1.into_parts();
-    b.add_function(FunctionDraft {
+    FunctionDraft {
         parent: Some(0),
         params: PCALL_PARAMS,
         locals: PCALL_LOCALS,
@@ -135,8 +141,7 @@ fn build_pcall_closure(cx: &mut NativeContext<'_>) -> Result<RootId, RootedError
         code,
         wide,
         ..Default::default()
-    });
-    instantiate_closure(cx, b)
+    }
 }
 
 fn emit_pcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
@@ -159,13 +164,11 @@ fn emit_pcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
     emit_ret_call(c, s2, a_ret, cu, cf);
 }
 
-fn build_xpcall_closure(cx: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let mut b = ProgramBuilder::new(KeyRule::TypedValue, "=(xpcall)");
-    add_wrapper_fn(&mut b);
+fn xpcall(b: &mut ProgramBuilder) -> FunctionDraft {
     let mut c1 = CodeBuffer::default();
-    emit_xpcall_body(&mut b, &mut c1);
+    emit_xpcall_body(b, &mut c1);
     let (code, wide) = c1.into_parts();
-    b.add_function(FunctionDraft {
+    FunctionDraft {
         parent: Some(0),
         params: XPCALL_PARAMS,
         locals: XPCALL_LOCALS,
@@ -189,8 +192,7 @@ fn build_xpcall_closure(cx: &mut NativeContext<'_>) -> Result<RootId, RootedErro
         code,
         wide,
         ..Default::default()
-    });
-    instantiate_closure(cx, b)
+    }
 }
 
 fn emit_xpcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {

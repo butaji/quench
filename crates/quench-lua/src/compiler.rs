@@ -22,7 +22,7 @@ use quench_runtime::bytecode::{
     Atom, FunctionDraft, KeyRule, LocalRegister, ProgramBuilder, RETURN_ONE_VALUE, Register,
     ResidualProgram,
 };
-pub use chunks::literal_chunk;
+pub use quench_runtime::staged::host_rows::literal_chunk;
 pub(crate) use scope::INTERNAL_HELPER_PREFIX;
 use scope::{FnState, LabelDef, PendingGoto, VarStorage};
 
@@ -51,7 +51,7 @@ fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<Resid
     compiler.prog.set_source_text(lossless_line_text(input));
     let (main_id, draft) = compiler.compile_main(block)?;
     compiler.prog.define_function(main_id, draft);
-    compiler.prog.build_validated()
+    compiler.finish_program()
 }
 
 /// Compiles Lua source bytes into a factory returning `(env) -> chunk(...)`.
@@ -91,7 +91,7 @@ pub fn compile_chunk_with_custom_env(
     compiler.fn_stack.pop();
     compiler.cur_fn = 0;
     compiler.finish_current_function(None)?;
-    compiler.prog.build_validated()
+    compiler.finish_program()
 }
 
 fn lossless_line_text(input: &[u8]) -> String {
@@ -113,6 +113,12 @@ impl Compiler {
             error: None,
             literal_chunks: Vec::new(),
         }
+    }
+
+    fn finish_program(mut self) -> Result<ResidualProgram, String> {
+        self.prog.intern_global_strings(crate::stdlib::GLOBAL_STRINGS);
+        self.prog.intern_global_bodies(crate::stdlib::base_pcall::GLOBAL_BODIES);
+        self.prog.build_validated()
     }
 
     fn fn_mut(&mut self) -> &mut FnState {

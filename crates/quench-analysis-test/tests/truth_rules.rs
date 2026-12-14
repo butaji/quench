@@ -1,0 +1,154 @@
+//! Branch facts from the same rows that the closed projection specializes.
+use quench_runtime::ValueType;
+use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+use quench_runtime::staged::abstract_stage::{Abstract, AbstractValue};
+use quench_runtime::staged::{self, Edge, Operation, TruthRule};
+use quench_runtime::typed_ir::{IntRange, Type};
+
+type Row = Operation<AbstractValue, ()>;
+
+fn jump(truth: TruthRule, taken: bool) -> Row {
+    Row::JumpIf {
+        register: 0,
+        taken,
+        truth,
+    }
+}
+
+fn branch(slot: Slot, truth: TruthRule, taken: bool) -> AbstractFrame {
+    let mut frame = AbstractFrame::new(1, Slot::ANY);
+    frame.slots.fill(slot);
+    let _ = staged::step(&mut Abstract::default(), &mut frame, jump(truth, taken));
+    frame
+}
+
+#[test]
+fn zero_folds_in_opposite_directions_under_the_two_truth_rules() {
+    let zero = Slot::of_ints(IntRange::singleton(0));
+    let lua = TruthRule::NullishOrFalse;
+    let js = TruthRule::Coercive;
+    for (rule, taken) in [(lua, true), (js, false)] {
+        let frame = branch(zero, rule, taken);
+        assert!(matches!(
+            jump(rule, taken).specialized(frame.effect),
+            Row::Jump
+        ));
+        let frame = branch(zero, rule, !taken);
+        assert!(matches!(
+            jump(rule, !taken).specialized(frame.effect),
+            Row::Nop
+        ));
+    }
+}
+
+#[test]
+fn a_numeric_default_excludes_absence_only_on_the_present_edge() {
+    let missing = Type::language(ValueType::Undefined);
+    let slot = Slot::of_type(Type::NUMBER.join(missing));
+    for taken in [true, false] {
+        let frame = branch(slot, TruthRule::NullishOrFalse, taken);
+        assert!(frame.effect.is_none());
+        assert_eq!(frame.refinements.len(), 2);
+        for &(reg, ty, edge) in &frame.refinements {
+            let mut successor = frame.clone();
+            successor.narrow(reg, ty);
+            let present = (edge == Edge::Target) == taken;
+            assert_eq!(
+                successor.slots[0].ty,
+                if present { Type::NUMBER } else { missing }
+            );
+        }
+    }
+}
+
+#[test]
+fn stored_and_fused_comparisons_agree_on_unboxed_numbers() {
+    use quench_runtime::bytecode::Operand;
+    use quench_runtime::staged::abstract_frame::Effect;
+    use quench_runtime::staged::{Comparison, Step};
+    use quench_runtime::typed_ir::Reals;
+
+    let mut stage = Abstract::default();
+    let mut frame = AbstractFrame::new(3, Slot::ANY);
+    let [left, right] = [0, 1].map(Operand::register);
+    frame.slots[0] = Slot::of_ints(IntRange::singleton(42));
+    for n in [41, 42] {
+        frame.slots[1] = Slot::of_reals(Reals::of_ints(IntRange::singleton(n)));
+        for negated in [true, false] {
+            let comparison = Comparison::ValueEquality { negated };
+            let store = Row::Binary {
+                destination: 2,
+                left,
+                right,
+                operator: comparison.operator().unwrap(),
+            };
+            let jump = Row::CompareJump {
+                left,
+                right,
+                comparison,
+                negate: false,
+            };
+            frame.effect = None;
+            let expected = (n == 42) != negated;
+            let result = staged::step(&mut stage, &mut frame, store);
+            assert!(matches!(result, Step::Value(_)));
+            let bits = frame.slots[2].value.word.as_constant();
+            assert_eq!(bits, Some(u64::from(expected)));
+            let _ = staged::step(&mut stage, &mut frame, jump);
+            assert!(matches!(frame.effect, Some(Effect::Branch(taken)) if taken == expected));
+        }
+    }
+}
+
+fn compare_constant(left: Slot, right: quench_runtime::Value, expected: bool) {
+    use quench_runtime::bytecode::Operand;
+    use quench_runtime::staged::abstract_frame::{Constants, Effect};
+    use quench_runtime::staged::{Comparison, Constant};
+    let mut frame = AbstractFrame::new(1, Slot::ANY);
+    frame.slots[0] = left;
+    frame.constants = Constants([Some(Constant::untyped(right))].into());
+    for negated in [false, true] {
+        let row = Row::CompareJump {
+            left: Operand::register(0),
+            right: Operand::constant(0).unwrap(),
+            comparison: Comparison::ValueEquality { negated },
+            negate: false,
+        };
+        frame.effect = None;
+        let _ = staged::step(&mut Abstract::default(), &mut frame, row);
+        assert!(
+            matches!(frame.effect, Some(Effect::Branch(taken)) if taken == (expected != negated))
+        );
+    }
+}
+
+#[test]
+fn integral_float_literals_use_the_proven_numeric_domain() {
+    use quench_runtime::Value;
+    for n in [i32::MIN, 0, 42, i32::MAX] {
+        let left = Slot::of_ints(IntRange::singleton(n));
+        for f in [f64::from(n), -0.0, f64::from(n) + 0.5] {
+            compare_constant(
+                left,
+                Value::from_float_bits64(f.to_bits()),
+                f64::from(n) == f,
+            );
+        }
+    }
+}
+
+#[test]
+fn tagged_and_computed_booleans_have_the_same_equality() {
+    use quench_runtime::Value;
+    for left in [false, true] {
+        for bits in [u64::from(left), Value::boolean(left).to_bits()] {
+            let slot = Slot {
+                value: AbstractValue::constant(bits),
+                ty: Type::language(ValueType::Boolean),
+            };
+            for right in [false, true] {
+                compare_constant(slot, Value::boolean(right), left == right);
+            }
+        }
+    }
+}

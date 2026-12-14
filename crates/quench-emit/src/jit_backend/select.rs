@@ -65,6 +65,10 @@ fn branches(function: &ir::Function, head: ir::Block) -> bool {
 /// the next round; the first round with none left is kept. The skipped heads only grow, so the rounds end.
 #[quench_macros::test_visible]
 pub(super) fn after_branches(function: &mut ir::Function) -> bool {
+    // A short circuit needs both a head and a second conditional test.
+    if function.layout.blocks().filter(|&head| branches(function, head)).nth(1).is_none() {
+        return false;
+    }
     let mut skipped = Vec::new();
     loop {
         let mut trial = function.clone();
@@ -86,6 +90,9 @@ pub(super) fn after_branches(function: &mut ir::Function) -> bool {
 // Delete by: a row's Emit projection through the emit driver (quench-compiled, `compiled/emit_machine`) should own the branch layout.
 #[quench_macros::test_visible]
 pub(super) fn convert(function: &mut ir::Function) -> usize {
+    if !function.layout.blocks().any(|head| branches(function, head)) {
+        return 0;
+    }
     // Replacing two arm edges by one head edge only reduces join indegrees.
     // The original CFG therefore remains conservative for single-entry tests.
     let used = used_values(function);
