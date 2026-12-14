@@ -100,7 +100,7 @@ impl Heap {
         let vector = data.properties(extras);
         if !vector.has_inline_property_storage() {
             properties.set(vector, slot, value);
-        } else if !data.store_inline_narrow(extras, slot, value) {
+        } else if !data.store_inline_narrow(extras, elements, slot, value) {
             self.property_set(object, slot, value);
         }
     }

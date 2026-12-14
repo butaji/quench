@@ -14,7 +14,7 @@ impl<'o> Mutation<'o> {
         self.object.note_value_write(self.extras, slot);
         let vector = self.object.properties(self.extras);
         if vector.has_inline_property_storage()
-            && self.object.store_inline_narrow(self.extras, slot, value)
+            && self.object.store_inline_narrow(self.extras, self.elements, slot, value)
         {
             Ok(())
         } else {
@@ -36,7 +36,7 @@ impl<'o> Mutation<'o> {
     #[cfg(test)]
     pub(crate) fn set_inline_property(&mut self, slot: usize, value: Value) {
         self.object.note_value_write(self.extras, slot);
-        self.object.set_inline_property(self.extras, slot, value);
+        self.object.set_inline_property(self.extras, self.elements, slot, value);
     }
 
     /// The object's sparse part for a change, made present and marked (`Object::sparse_mut`).

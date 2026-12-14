@@ -78,7 +78,7 @@ impl Vm {
             return false;
         };
         if array.is_inline_elements()
-            || array.is_one_based(self.heap.element_arena())
+            || array.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
             || !array.holds_ordinary_elements(self.heap.extras_arena())
             || !array
                 .elements(self.heap.extras_arena())

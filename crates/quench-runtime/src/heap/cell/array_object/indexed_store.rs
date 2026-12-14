@@ -108,8 +108,9 @@ impl Object {
     pub(crate) fn sparse_mut<'a>(
         &'a mut self,
         extras: &'a mut ExtrasArena,
+        elements: &mut ElementArena,
     ) -> &'a mut crate::heap::SparseElements {
-        self.rare_mut(extras)
+        self.rare_mut(extras, elements)
             .sparse
             .get_or_insert_with(Box::default)
     }

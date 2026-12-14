@@ -80,7 +80,8 @@ impl StoppedRecordSweep<'_> {
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
         let dispose = |_record_id: RecordId, object: &Object| {
-            object.release_storage(self.properties, self.extras)
+            object.release_storage(self.properties, self.extras, self.element_arena);
+            false
         };
         self.object_records.sweep_disposing(
             flags.full,
@@ -240,6 +241,9 @@ impl StoppedRecordSweep<'_> {
     /// Sweeps the array records: the disposal of the dead ones, and the listing of the survivors
     /// (`list_surviving_array`).
     fn sweep_array_records(&mut self) -> (usize, usize) {
+        // A dead array's backing and extras record are released once the sweep has listed the
+        // survivors: both read the arenas while it runs, and only shared borrows are taken here.
+        let mut dead = Vec::new();
         let dispose = |_record_id: RecordId, array: &ArrayObject| {
             // An empty array without extras releases nothing (`ArrayObject::owns_nothing`).
             if array.owns_nothing() {
@@ -248,15 +252,12 @@ impl StoppedRecordSweep<'_> {
             let extras: &ExtrasArena = &*self.extras;
             *self.payload_bytes = self
                 .payload_bytes
-                .saturating_sub(array_payload_bytes(array, extras));
+                .saturating_sub(array_payload_bytes(array, extras, self.element_arena));
             self.properties.release_ordinary(array.properties(extras));
-            array.release_backing(extras, self.element_arena);
-            if let Some(record) = array.extras_id() {
-                self.extras.release(record);
-            }
+            dead.push((array.backing_run(extras), array.extras_id()));
             false
         };
-        self.array_records.sweep_disposing(
+        let counts = self.array_records.sweep_disposing(
             self.flags.full,
             self.flags.age,
             true,
@@ -267,10 +268,20 @@ impl StoppedRecordSweep<'_> {
                     &mut *self.live_payload_bytes,
                     self.flags,
                     &*self.extras,
+                    &*self.element_arena,
                     record,
                 )
             },
-        )
+        );
+        for (run, record) in dead {
+            if let Some(run) = run {
+                self.element_arena.release(run);
+            }
+            if let Some(record) = record {
+                self.extras.release(record);
+            }
+        }
+        counts
     }
 }
 
@@ -282,18 +293,19 @@ fn list_surviving_array(
     live_payload_bytes: &mut usize,
     flags: SweepFlags,
     extras: &ExtrasArena,
+    arena: &ElementArena,
     record: RecordSweep<'_, ArrayObject>,
 ) {
     let RecordSweep::Keep(record_id, array) = record else {
         return;
     };
     if flags.full {
-        *live_payload_bytes += array_payload_bytes(array, extras);
+        *live_payload_bytes += array_payload_bytes(array, extras, arena);
     }
     if let Some(elements) = array.elements_if_backed(extras) {
-        if elements.is_young() {
+        if elements.is_young(arena) {
             lists.young_arrays.push(record_id);
-        } else if flags.full && elements.may_narrow() {
+        } else if flags.full && elements.may_narrow(arena) {
             lists.narrowable_arrays.push(record_id);
         }
     }

@@ -189,8 +189,8 @@ impl Vm {
         let is_array = data.is_array();
         self.own_state_decides_index(holder, data)
             || self.heap.sparse_length(holder).is_some()
-            || (0..data.element_len_where(self.heap.extras_arena(), self.heap.element_arena(), is_array)).any(|slot| {
-                data.element_at_where(is_array, slot)
+            || (0..data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena())).any(|slot| {
+                data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
                     .is_some_and(|value| !value.is_deleted())
             })
     }

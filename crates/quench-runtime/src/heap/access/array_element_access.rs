@@ -62,11 +62,11 @@ impl Heap {
     /// Two objects never share arena storage: sweeping either would free the other's values.
     pub(crate) fn copy_property_storage(&mut self, source: &Object, target: Value) -> bool {
         self.admit_object_contents(source);
-        let Some((object, properties, extras)) = self.object_and_arena_mut(target) else {
+        let Some((object, properties, extras, elements)) = self.object_arenas_mut(target) else {
             return false;
         };
         let storage = properties.duplicate(source.properties(extras));
-        let previous = object.copy_property_storage_from(source, storage, properties, extras);
+        let previous = object.copy_property_storage_from(source, storage, properties, extras, elements);
         properties.release(previous);
         true
     }
@@ -166,6 +166,24 @@ impl Heap {
     /// append: out of line it cost each `push` 30 more instructions (V8-v7 DeltaBlue,
     /// Callgrind, once retiring array storage proofs grew `ArrayObject::elements_mut`).
     #[inline(always)]
+    /// The elements of the array `value` for a change, with the element arena they live in.
+    pub(crate) fn array_elements_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<(&mut super::super::ArrayElements, &mut ElementArena)> {
+        let record_id = value.direct_array_index()?;
+        let Self {
+            array_records,
+            extras_arena,
+            element_arena,
+            ..
+        } = self;
+        // SAFETY: a direct-array Value names a live array record; `&mut self` is exclusive.
+        let array = unsafe { array_records.get_live_mut(record_id) };
+        let elements = array.elements_mut(extras_arena, element_arena);
+        Some((elements, element_arena))
+    }
+
     pub(crate) fn grow_array_elements<R>(
         &mut self,
         array: Value,

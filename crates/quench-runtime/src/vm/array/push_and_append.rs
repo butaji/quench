@@ -153,7 +153,7 @@ impl Vm {
         let Some(array) = self.heap.array(this) else {
             return false;
         };
-        let one_based = array.is_one_based(self.heap.element_arena());
+        let one_based = array.is_one_based(self.heap.extras_arena(), self.heap.element_arena());
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
@@ -197,7 +197,7 @@ impl Vm {
         if index >= MAX_ARRAY_LENGTH {
             return false;
         }
-        let one_based = self.heap.array(array).is_some_and(|object| object.is_one_based(self.heap.element_arena()));
+        let one_based = self.heap.array(array).is_some_and(|object| object.is_one_based(self.heap.extras_arena(), self.heap.element_arena()));
         let stored = if one_based && value.is_undefined() { Value::DELETED } else { value };
         if let Some(done) = self.try_define_inline_literal(array, index, stored) {
             return done;

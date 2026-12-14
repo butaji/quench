@@ -66,10 +66,10 @@ impl Heap {
     fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let extras = &self.extras_arena;
         write_records(writer, &self.iterator_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer)
         })?;
         write_records(writer, &self.collection_records, |writer, record| {
-            record.write_snapshot(writer, extras)
+            record.write_snapshot(writer)
         })?;
         write_records(writer, &self.environment_records, |writer, record| {
             record.write_snapshot(writer, extras)
@@ -223,10 +223,10 @@ impl Heap {
         for prototype in prototypes {
             let watch = self.dependencies.watch();
             let subject = watch.subject().expect("a new watch names its subject");
-            let (object, extras) = self
+            let (object, extras, elements) = self
                 .prototype_object_mut(prototype)
                 .expect("a restored prototype");
-            object.watch_as(extras, watch);
+            object.watch_as(extras, elements, watch);
             known.push((prototype, subject));
         }
         self.prototypes = known;
@@ -289,7 +289,7 @@ impl Heap {
         let mut payload = 0;
         self.for_each_cell(|cell| payload += cell.payload_bytes());
         self.array_records.for_each_live(|_, array| {
-            payload += external::array_payload_bytes(array, &self.extras_arena)
+            payload += external::array_payload_bytes(array, &self.extras_arena, &self.element_arena)
         });
         self.collection_records
             .for_each_live(|_, collection| payload += collection.payload_bytes());

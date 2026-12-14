@@ -88,7 +88,7 @@ impl Vm {
         let stack_atom = self.intern_atom("stack");
         let error = self.heap.root_value(error_root).unwrap();
         let stack = self.get_property(program, error, stack_atom)?;
-        if let Some(stack) = self.heap.string(stack).cloned() {
+        if let Some(stack) = self.heap.string(stack) {
             put_varint(output, u64::from(error_tag::STACK));
             put_string(output, stack.units());
         }

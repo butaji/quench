@@ -35,7 +35,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         let search_value = args.first().copied().unwrap_or(Value::UNDEFINED);

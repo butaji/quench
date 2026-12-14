@@ -201,14 +201,14 @@ impl Vm {
                 .filter(|read| !matches!(read, ChainRead::Exotic(_)));
         }
         if let Some(array) = self.heap.array(target)
-            && !array.is_one_based(self.heap.element_arena())
+            && !array.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
         {
             let index =
                 super::super::object_static::array_index(self.heap.string(key)?.host_string());
             if let Some(index) = index {
                 // A present dense element is an own data property; any other index is the general read's.
                 let element = array
-                    .element_at(self.heap.element_arena(), index as usize)
+                    .element_at(index as usize, self.heap.extras_arena(), self.heap.element_arena())
                     .filter(|element| !element.is_deleted());
                 return element.map(ChainRead::Value);
             }

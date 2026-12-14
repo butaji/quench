@@ -143,7 +143,7 @@ impl Vm {
         if matches!(native, Native::StringAt | Native::StringCodePointAt) {
             return self.string_position_native(p, native, this, args);
         }
-        let Some(receiver) = self.heap.string(this).cloned() else {
+        let Some(receiver) = self.heap.string(this) else {
             return Err(JsError("string method receiver is not a string".into()));
         };
         match native {

@@ -116,7 +116,7 @@ impl Vm {
         let source = self
             .programs
             .constant(program, site.pattern_constant as usize)
-            .and_then(|value| self.heap.string(value).cloned())
+            .and_then(|value| self.heap.string(value))
             .ok_or_else(|| JsError::validation("RegExp literal pattern is not a string".into()))?;
         let flags_text = self
             .programs

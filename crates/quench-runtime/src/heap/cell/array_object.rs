@@ -5,6 +5,7 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
+use crate::heap::element_arena::ElementRun;
 
 mod indexed_store;
 
@@ -255,12 +256,10 @@ impl ArrayObject {
             || self.object.payload == super::array_elements::empty_one_based_run_word()
     }
 
-    /// Gives up the backing this array owns (`ArrayElements::release`): its extras record's, or
-    /// else its payload word's. Inline elements own none.
-    pub(crate) fn release_backing(&self, extras: &ExtrasArena, arena: &mut ElementArena) {
-        if !self.is_inline_elements() {
-            arena.release(self.elements(extras).run());
-        }
+    /// The run of the backing this array owns (released with `ElementArena::release`): its extras
+    /// record's, or else its payload word's. Inline elements own none.
+    pub(crate) fn backing_run(&self, extras: &ExtrasArena) -> Option<ElementRun> {
+        (!self.is_inline_elements()).then(|| self.elements(extras).run())
     }
 
     /// `ArrayElements::survive_nursery`: the same values, so no proof or dependent retires.

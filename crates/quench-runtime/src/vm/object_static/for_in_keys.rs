@@ -194,7 +194,7 @@ impl Vm {
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
         let object =
-            self.heap.fresh_array(self.proto.array, ArrayElements::from_slice(&elements));
+            self.heap.alloc_fresh_values(self.proto.array, &elements);
         self.heap.alloc_array(object)
     }
 

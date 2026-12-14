@@ -14,7 +14,7 @@ impl Vm {
         key: Value,
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
         if let (Some(atom), Some(name)) =
-            (self.string_key_atom(key), self.heap.string(key).cloned())
+            (self.string_key_atom(key), self.heap.string(key))
         {
             // A lazy data property is an accessor whose getter is its member: only a property
             // found as one needs its group materialized and the lookup made again.
@@ -54,7 +54,7 @@ impl Vm {
                 .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
             return Ok(Some((value, attributes)));
         }
-        let (Some(atom), Some(key)) = (self.string_key_atom(key), self.heap.string(key).cloned())
+        let (Some(atom), Some(key)) = (self.string_key_atom(key), self.heap.string(key))
         else {
             unreachable!("ToPropertyKey returns a string or symbol")
         };

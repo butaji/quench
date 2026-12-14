@@ -134,10 +134,10 @@ impl Vm {
                 Value::boolean(await_result),
             ],
         );
-        let Some(elements) = self.heap.array_elements_mut(entries) else {
+        let Some((elements, arena)) = self.heap.array_elements_mut(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
-        let mut values = elements.to_vec();
+        let mut values = elements.to_vec(arena);
         values.push(entry);
         *elements = values.into();
         Ok(())
@@ -151,10 +151,10 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_open_stack(p, stack)?;
         let entries = self.stack_entries(stack)?;
-        let Some(elements) = self.heap.array_elements_mut(entries) else {
+        let Some((elements, arena)) = self.heap.array_elements_mut(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
-        let moved = std::mem::take(elements);
+        let moved = std::mem::replace(elements, crate::heap::ArrayElements::EMPTY);
         let disposed_atom = self.intern_atom(DISPOSED);
         self.set_property(stack, disposed_atom, Value::TRUE)?;
         let constructor = self.native_value(if async_stack {
@@ -225,10 +225,10 @@ impl Vm {
         }
         self.set_property(stack, disposed_atom, Value::TRUE)?;
         let entries = self.stack_entries(stack)?;
-        let Some(elements) = self.heap.array_elements_mut(entries) else {
+        let Some((elements, arena)) = self.heap.array_elements_mut(entries) else {
             return Err(JsError("DisposableStack entries are invalid".into()));
         };
-        Ok(Some(std::mem::take(elements)))
+        Ok(Some(std::mem::replace(elements, crate::heap::ArrayElements::EMPTY)))
     }
 
     fn stack_entries(&mut self, stack: Value) -> Result<Value, JsError> {

@@ -243,7 +243,7 @@ impl Vm {
             return None;
         }
         let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(self.heap.element_arena())
+        if !arr.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
             || arr.has_indexed_descriptors(self.heap.extras_arena())
@@ -264,7 +264,7 @@ impl Vm {
     /// frozen or sealed state; anything else is the host's to run.
     fn plain_one_based_sequence(&self, tbl: Value) -> Option<usize> {
         let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(self.heap.element_arena())
+        if !arr.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
             || arr.has_indexed_descriptors(self.heap.extras_arena())
@@ -275,7 +275,7 @@ impl Vm {
             return None;
         }
         let border = usize::try_from(self.raw_sequence_border(tbl)).ok()?;
-        (border == arr.element_len(self.heap.element_arena())).then_some(border)
+        (border == arr.element_len(self.heap.extras_arena(), self.heap.element_arena())).then_some(border)
     }
 
     /// `table.remove(t, pos)` of a plain sequence with `1 <= pos <= #t`: the element at `pos` is
@@ -295,7 +295,7 @@ impl Vm {
         if index >= len {
             return None;
         }
-        let elements = self.heap.array_elements_mut(tbl)?;
+        let (elements, arena) = self.heap.array_elements_mut(tbl)?;
         let taken = super::index::mutable_array_elements(elements).remove(self.heap.element_arena(), self.heap.element_arena(), index);
         Some(self.set_return_values(&[hole_as_undefined(taken)]))
     }
@@ -323,7 +323,7 @@ impl Vm {
         let values: Vec<Value> = (start..=end)
             .map(|index| {
                 let slot = usize::try_from(index - FIRST_ONE_BASED).unwrap_or(0);
-                hole_as_undefined(arr.element_at(self.heap.element_arena(), slot).unwrap_or(Value::UNDEFINED))
+                hole_as_undefined(arr.element_at(slot, self.heap.extras_arena(), self.heap.element_arena()).unwrap_or(Value::UNDEFINED))
             })
             .collect();
         Some(self.set_return_values(&values))
@@ -338,7 +338,7 @@ impl Vm {
     fn build_concat_one_based_bytes(&self, args: &[Value]) -> Option<Vec<u8>> {
         let &tbl = args.first()?;
         let arr = self.heap.array(tbl)?;
-        if !arr.is_one_based(self.heap.element_arena())
+        if !arr.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
             || self.has_metatable(arr)
             || self.heap.object_has_value_keys(tbl)
             || self.heap.sparse_length(tbl).is_some()
@@ -395,7 +395,7 @@ impl Vm {
     ) -> Option<Vec<u8>> {
         let start = usize::try_from(i_start).ok()?.checked_sub(1)?;
         let end = usize::try_from(i_end).ok()?;
-        if end > arr.element_len(self.heap.element_arena()) {
+        if end > arr.element_len(self.heap.extras_arena(), self.heap.element_arena()) {
             return None;
         }
         let mut out = Vec::new();
@@ -403,7 +403,7 @@ impl Vm {
             if slot > start {
                 out.extend_from_slice(sep);
             }
-            let elem = arr.element_at(self.heap.element_arena(), slot).filter(|v| !v.is_deleted())?;
+            let elem = arr.element_at(slot, self.heap.extras_arena(), self.heap.element_arena()).filter(|v| !v.is_deleted())?;
             if let Some(text) = self.heap.flat_text(elem) {
                 let Units::Ascii(bytes) = text.units() else {
                     return None;

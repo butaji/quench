@@ -31,7 +31,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let descriptor = self.object_get_own_property_descriptor(p, &[object, key])?;
         if self.descriptor_flag(descriptor, self.atom.runtime.enumerable)
-            && let Some(name) = self.heap.string(key).cloned()
+            && let Some(name) = self.heap.string(key)
         {
             names.push(self.intern_js_atom(&name));
         }

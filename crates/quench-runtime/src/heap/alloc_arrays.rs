@@ -27,15 +27,23 @@ impl Heap {
         self.alloc_admitted_array(object, prototype)
     }
 
-    /// `alloc_array` of `ArrayObject::new(object, elements)`, with the object's extras taken from the arena.
+    /// The error object `proto` names, allocated with its extras (`Object::error`).
+    pub(crate) fn alloc_error_object(&mut self, proto: Value) -> Value {
+        let object = Object::error(proto, &mut self.extras_arena, &mut self.element_arena);
+        self.alloc_object(object)
+    }
+
+    /// `alloc_array` of `ArrayObject::new(object, elements)`, where `elements` are copied into a
+    /// run of the element arena, with the object's extras taken from the arena.
     #[inline(always)]
-    pub(crate) fn alloc_new_array(&mut self, object: Object, elements: impl Into<ArrayElements>) -> Value {
-        let array = self.new_array(object, elements);
+    pub(crate) fn alloc_new_array(&mut self, object: Object, values: impl AsRef<[Value]>) -> Value {
+        let array = self.new_array(object, values);
         self.alloc_array(array)
     }
 
-    /// `ArrayObject::new` of `object` and `elements`, with the extras arena this heap owns.
-    pub(crate) fn new_array(&mut self, object: Object, elements: impl Into<ArrayElements>) -> ArrayObject {
+    /// `ArrayObject::new` of `object` and a run of the element arena holding `values`.
+    pub(crate) fn new_array(&mut self, object: Object, values: impl AsRef<[Value]>) -> ArrayObject {
+        let elements = ArrayElements::from_slice(&mut self.element_arena, values.as_ref());
         ArrayObject::new(object, elements, &mut self.extras_arena, &mut self.element_arena)
     }
 
@@ -50,6 +58,12 @@ impl Heap {
     pub(crate) fn alloc_fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> Value {
         let object = ArrayObject::fresh(prototype, elements, &mut self.extras_arena, &mut self.element_arena);
         self.alloc_admitted_array(object, prototype)
+    }
+
+    /// `alloc_fresh_array` of `prototype` and a run of the element arena holding `values`.
+    pub(crate) fn alloc_fresh_values(&mut self, prototype: Value, values: &[Value]) -> Value {
+        let elements = ArrayElements::from_slice(&mut self.element_arena, values);
+        self.alloc_fresh_array(prototype, elements)
     }
 
     #[inline]
@@ -69,7 +83,7 @@ impl Heap {
     #[inline(always)]
     pub(super) fn alloc_admitted_array(&mut self, object: ArrayObject, prototype: Value) -> Value {
         self.mark_prototype(prototype);
-        self.charge_array_payload(array_payload_bytes(&object, &self.extras_arena));
+        self.charge_array_payload(array_payload_bytes(&object, &self.extras_arena, &self.element_arena));
         let Some(record_id) = self.array_records.bump_id(&mut self.allocated) else {
             panic!("array records exhausted: the array space holds 2^30 records");
         };

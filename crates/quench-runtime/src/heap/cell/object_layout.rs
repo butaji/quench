@@ -234,8 +234,8 @@ impl Object {
     }
 
     /// This prototype's subject in its heap's dependency table (`Heap::mark_prototype`).
-    pub(crate) fn watch_as(&mut self, extras: &mut ExtrasArena, watch: super::dependencies::Watch) {
-        self.rare_mut(extras).watch = watch;
+    pub(crate) fn watch_as(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, watch: super::dependencies::Watch) {
+        self.rare_mut(extras, elements).watch = watch;
     }
 
     #[quench_macros::test_visible]

@@ -169,7 +169,7 @@ impl Vm {
         if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
             return None;
         }
-        let name = self.heap.string(key).cloned()?;
+        let name = self.heap.string(key)?;
         match Self::typed_array_index_key(name.host_string()) {
             super::object_descriptors::TypedArrayIndexKey::Index(index) => Some(
                 self.typed_array_length(object)

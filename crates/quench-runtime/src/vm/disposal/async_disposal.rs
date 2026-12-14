@@ -98,7 +98,7 @@ impl Vm {
     }
 
     fn set_async_disposal_state_value(&mut self, state: Value, slot: usize, value: Value) {
-        if let Some(elements) = self.heap.array_elements_mut(state) {
+        if let Some((elements, arena)) = self.heap.array_elements_mut(state) {
             let mut updated = elements.to_vec();
             updated[slot] = value;
             *elements = updated.into();

@@ -21,6 +21,7 @@
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
 use crate::code_dependencies::{self as deps, DependentCode, space};
+use crate::heap::element_arena::ElementArena;
 use crate::heap::extras_arena::ExtrasArena;
 use std::rc::Rc;
 
@@ -296,9 +297,9 @@ fn note_new_write(table: u32, cell: GlobalCell, mutable: &mut Vec<u64>) {
 
 impl super::Object {
     /// This global object's table (`global_values`), made on first use.
-    pub(crate) fn global_values_table(&mut self, extras: &mut ExtrasArena) -> u32 {
-        self.mark_element_fact(extras, super::ElementFacts::OBSERVED_VALUES);
-        self.rare_mut(extras)
+    pub(crate) fn global_values_table(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) -> u32 {
+        self.mark_element_fact(extras, elements, super::ElementFacts::OBSERVED_VALUES);
+        self.rare_mut(extras, elements)
             .global_values
             .get_or_insert_with(GlobalValues::new)
             .table
@@ -309,9 +310,9 @@ impl super::Object {
     /// declaration whenever code first reads it (`global_value_fact`); a binding known `Mutable`
     /// notes nothing.
     #[inline]
-    pub(crate) fn note_global_binding_write(&mut self, extras: &mut ExtrasArena, index: u32) {
-        self.mark_element_fact(extras, super::ElementFacts::OBSERVED_VALUES);
-        self.rare_mut(extras)
+    pub(crate) fn note_global_binding_write(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, index: u32) {
+        self.mark_element_fact(extras, elements, super::ElementFacts::OBSERVED_VALUES);
+        self.rare_mut(extras, elements)
             .global_values
             .get_or_insert_with(GlobalValues::new)
             .note_binding_write(index);

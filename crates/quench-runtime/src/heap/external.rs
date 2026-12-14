@@ -18,10 +18,14 @@ impl Cell {
 
 /// Element storage an array owns.
 #[inline]
-pub(super) fn array_payload_bytes(array: &super::ArrayObject, extras: &ExtrasArena) -> usize {
+pub(super) fn array_payload_bytes(
+    array: &super::ArrayObject,
+    extras: &ExtrasArena,
+    arena: &ElementArena,
+) -> usize {
     array
         .elements_if_backed(extras)
-        .map_or(0, super::ArrayElements::value_bytes)
+        .map_or(0, |elements| arena.value_bytes(elements.run()).len())
 }
 
 impl Heap {

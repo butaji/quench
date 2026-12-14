@@ -25,11 +25,11 @@ impl Vm {
         // An array with extras (named properties) has its elements' length too, unless it
         // ever held sparse elements, whose length the side table keeps.
         if let Some(object) = self.heap.record_array(target)
-            && !object.is_one_based(self.heap.element_arena())
+            && !object.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
             && (!object.has_extras()
                 || (!object.has_sparse_elements(self.heap.extras_arena()) && !object.is_arguments_object(self.heap.extras_arena())))
         {
-            return Some(object.element_len(self.heap.element_arena()));
+            return Some(object.element_len(self.heap.extras_arena(), self.heap.element_arena()));
         }
         self.own_array_length_general(target)
     }
@@ -41,8 +41,8 @@ impl Vm {
             Some(object) => object,
             None => self.heap.array(target)?,
         };
-        let dense_len = object.element_len(self.heap.element_arena());
-        (!object.is_arguments_object(self.heap.extras_arena()) && !object.is_one_based(self.heap.element_arena())).then(|| {
+        let dense_len = object.element_len(self.heap.extras_arena(), self.heap.element_arena());
+        (!object.is_arguments_object(self.heap.extras_arena()) && !object.is_one_based(self.heap.extras_arena(), self.heap.element_arena())).then(|| {
             self.heap
                 .sparse_length(target)
                 .unwrap_or(0)
@@ -77,11 +77,11 @@ impl Vm {
         if !dense || !writable_length {
             return None;
         }
-        let elements = self
+        let (elements, arena) = self
             .heap
             .array_elements_mut(object)
             .expect("dense array guard");
-        let first = super::index::mutable_array_elements(elements).remove(self.heap.element_arena(), self.heap.element_arena(), 0);
+        let first = super::index::mutable_array_elements(elements, arena).remove(arena, 0);
         Some(if first.is_deleted() {
             Value::UNDEFINED
         } else {
@@ -172,9 +172,9 @@ impl Vm {
             .flat_map(|data| {
                 let is_array = data.is_array();
                 let origin = usize::from(is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena()));
-                let len = data.element_len_where(self.heap.extras_arena(), self.heap.element_arena(), is_array);
+                let len = data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena());
                 (0..len).filter_map(move |slot| {
-                    data.element_at_where(is_array, slot)
+                    data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
                         .is_some_and(|value| !value.is_deleted())
                         .then_some(slot + origin)
                 })

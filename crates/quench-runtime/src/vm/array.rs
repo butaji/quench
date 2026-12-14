@@ -39,7 +39,7 @@ impl Vm {
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
         let value = self.heap.array(array).and_then(|object| {
             object
-                .element_at(self.heap.element_arena(), index)
+                .element_at(index, self.heap.extras_arena(), self.heap.element_arena())
                 .filter(|value| !value.is_deleted())
                 .or_else(|| {
                     self.heap
@@ -74,7 +74,7 @@ impl Vm {
     pub fn dense_array_length(&self, this: Value) -> Option<usize> {
         let object = self.heap.array(this)?;
         if object.holds_ordinary_elements(self.heap.extras_arena()) {
-            return Some(object.element_len(self.heap.element_arena()));
+            return Some(object.element_len(self.heap.extras_arena(), self.heap.element_arena()));
         }
         if object.has_indexed_descriptors(self.heap.extras_arena())
             || object.is_frozen(self.heap.extras_arena())
@@ -84,7 +84,7 @@ impl Vm {
         {
             return None;
         }
-        let length = object.element_len(self.heap.element_arena());
+        let length = object.element_len(self.heap.extras_arena(), self.heap.element_arena());
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
         if object.has_length_descriptor(self.heap.extras_arena())
             && self

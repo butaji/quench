@@ -74,7 +74,7 @@ impl Heap {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let object = unsafe { self.object_records.get_live_mut(record_id) };
-            widen_narrow_run(object, &mut self.properties, &mut self.extras_arena);
+            widen_narrow_run(object, &mut self.properties, &mut self.extras_arena, &mut self.element_arena);
             return Some(object);
         }
         self.object_mut_other(value)
@@ -287,7 +287,7 @@ impl Heap {
     /// Records the depth of the window that an `arguments` object's element writes find their
     /// parameter at (`Object::set_window_depth`).
     pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
-        if let Some((object, _, extras, _)) = self.widened_object_and_arena(arguments) {
+        if let Some((object, _, extras, elements)) = self.widened_object_and_arena(arguments) {
             object.set_window_depth(extras, depth);
         }
     }
@@ -320,8 +320,8 @@ impl Heap {
     ) -> Option<()> {
         let (object, _, extras) = self.widened_object_and_arena(value)?;
         object.mutation(extras).set_prototype(Value::NULL);
-        object.set_module_namespace(extras);
-        object.set_module_bindings(extras, bindings);
+        object.set_module_namespace(extras, elements);
+        object.set_module_bindings(extras, elements, bindings);
         object
             .mutation(extras)
             .set_integrity(crate::heap::mutation::Integrity::Extensible(false));

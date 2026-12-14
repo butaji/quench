@@ -17,10 +17,17 @@ impl Object {
     /// extras in `extras`. Inline values hold no arena words; without extras the payload word is
     /// the storage position alone, upper half zero (`plain_storage_start`).
     #[inline(always)]
-    pub(crate) fn release_storage(&self, values: &mut ValueArena, extras: &mut ExtrasArena) {
+    pub(crate) fn release_storage(
+        &self,
+        values: &mut ValueArena,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+    ) {
         // An array's sweep releases its properties (`ValueArena::release_ordinary`).
         debug_assert!(!self.is_array());
         if let Some(id) = self.extras_id() {
+            let run = std::mem::replace(&mut extras.record_mut(id).elements, ArrayElements::EMPTY);
+            run.release(elements);
             extras.release(id);
         }
         if self.meta() & OBJECT_INLINE_STORAGE != 0 {
@@ -343,11 +350,12 @@ impl Object {
     pub(crate) fn set_inline_property(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         slot: usize,
         value: Value,
     ) {
         // A cached slot past the inline values is a caller bug, not a reason to panic here.
-        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, slot, value) {
+        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, elements, slot, value) {
             self.set_inline_property_wide(extras, slot, value);
         }
     }
@@ -359,6 +367,7 @@ impl Object {
     pub(crate) fn store_inline_narrow(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         slot: usize,
         value: Value,
     ) -> bool {
@@ -371,7 +380,7 @@ impl Object {
             }
             (false, None) => false,
             (true, _) => {
-                self.set_inline_property_wide(extras, slot, value);
+                self.set_inline_property_wide(extras, elements, slot, value);
                 true
             }
         }
@@ -384,7 +393,6 @@ impl Object {
     /// value into a free inline slot, or any value into its arena range's spare capacity.
     #[inline(always)]
     pub(crate) fn admits_plain_append(&self, slot: usize, value: Value) -> bool {
-        debug_assert!(self.admits_cached_add());
         if self.has_extras() {
             return false;
         }
@@ -400,7 +408,6 @@ impl Object {
     /// reserved that run (`Heap::reserve_receiver_run`).
     #[inline(always)]
     pub(crate) fn admits_reserved_append(&self, properties: &ValueArena, slot: usize) -> bool {
-        debug_assert!(self.admits_cached_add());
         !self.has_extras()
             && self.meta() & OBJECT_INLINE_STORAGE == 0
             && properties.reserved_room(self.properties_plain(), slot + 1)

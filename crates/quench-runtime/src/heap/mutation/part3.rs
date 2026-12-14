@@ -8,7 +8,7 @@ impl Heap {
     /// Marks the object `object` as not transferable by structured clone, a host marker no compiled code reads.
     pub(crate) fn forbid_structured_transfer(&mut self, object: Value) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras, _)| object.forbid_structured_transfer(extras))
+            .map(|(object, _, extras, elements)| object.forbid_structured_transfer(extras, elements))
     }
 
     /// Sets the structured-serialization policy of `object`, a host marker that no compiled code reads.
@@ -18,19 +18,19 @@ impl Heap {
         policy: StructuredSerialization,
     ) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras, _)| object.set_structured_serialization(extras, policy))
+            .map(|(object, _, extras, elements)| object.set_structured_serialization(extras, elements, policy))
     }
 }
 
 impl Mutation<'_> {
     /// Notes a write to the global binding at `index` of this global object.
     pub(crate) fn note_global_binding_write(&mut self, index: u32) {
-        self.object.note_global_binding_write(self.extras, index);
+        self.object.note_global_binding_write(self.extras, self.elements, index);
     }
 
     /// Readies this object's prototype lookup state when it is used as a prototype.
     pub(crate) fn prepare_prototype_lookup(&mut self) {
-        self.object.prepare_prototype_lookup(self.extras);
+        self.object.prepare_prototype_lookup(self.extras, self.elements);
     }
 
     /// Deletes the present dense element at `slot`, in place when the elements allow it.

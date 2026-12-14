@@ -155,7 +155,7 @@ impl Vm {
             && self
                 .heap
                 .array(object)
-                .is_some_and(|array| !array.is_one_based(self.heap.element_arena()) && !array.is_arguments_object(self.heap.extras_arena()))
+                .is_some_and(|array| !array.is_one_based(self.heap.extras_arena(), self.heap.element_arena()) && !array.is_arguments_object(self.heap.extras_arena()))
     }
 
     /// The store of `set_field_uncached` to an array's length.

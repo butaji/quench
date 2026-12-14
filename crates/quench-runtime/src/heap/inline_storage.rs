@@ -1,5 +1,6 @@
 //! An object's inline property values leaving their payload word for the arena.
 use super::cell::Object;
+use super::element_arena::ElementArena;
 use super::extras_arena::ExtrasArena;
 use super::{Heap, ValueArena};
 use crate::Value;
@@ -17,7 +18,7 @@ impl Heap {
         let Some(values) = data.inline_properties(extras).filter(|_| length > 0) else {
             return;
         };
-        widen_inline_storage(data, properties, extras, data.shape(), length, 0, values[0]);
+        widen_inline_storage(data, properties, extras, elements, data.shape(), length, 0, values[0]);
     }
 
     #[cold]
@@ -26,7 +27,7 @@ impl Heap {
             .object_and_arena_mut(object)
             .expect("property owner is an object");
         let length = properties.len(data.properties(extras));
-        widen_inline_storage(data, properties, extras, data.shape(), length, slot, value);
+        widen_inline_storage(data, properties, extras, elements, data.shape(), length, slot, value);
     }
 }
 
@@ -36,6 +37,7 @@ pub(super) fn widen_inline_storage(
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
     shape: u32,
     length: usize,
     slot: usize,
@@ -49,6 +51,7 @@ pub(super) fn widen_inline_storage(
         [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
         properties,
         extras,
+        elements,
     );
     properties.release(previous);
 }

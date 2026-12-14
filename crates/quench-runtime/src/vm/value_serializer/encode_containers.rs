@@ -272,7 +272,7 @@ impl Vm {
         let mut outcome = Ok(());
         for key_root in keys {
             let key = self.heap.root_value(*key_root).unwrap();
-            let Some(name) = self.heap.string(key).cloned() else {
+            let Some(name) = self.heap.string(key) else {
                 continue;
             };
             let atom = self.intern_js_atom(&name);

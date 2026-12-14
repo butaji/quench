@@ -13,33 +13,33 @@ impl Heap {
         address: usize,
     ) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras, _)| object.set_external_address(extras, address))
+            .map(|(object, _, extras, elements)| object.set_external_address(extras, elements, address))
     }
 
     /// Marks the fresh object `object` as an arguments object: a metadata write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_object(&mut self, object: Value) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras, _)| object.set_arguments_object(extras))
+            .map(|(object, _, extras, elements)| object.set_arguments_object(extras, elements))
     }
 
     /// Records that the fresh arguments object `object` maps its first `count` parameters: a metadata
     /// write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_map(&mut self, object: Value, count: usize) -> Option<()> {
         self.widened_object_and_arena(object)
-            .map(|(object, _, extras, _)| object.set_arguments_map(extras, count))
+            .map(|(object, _, extras, elements)| object.set_arguments_map(extras, elements, count))
     }
 }
 
 impl Mutation<'_> {
     /// Sets the stack slot that an error or call site's `stack` accessor reads at each access.
     pub fn set_stack_data(&mut self, data: StackData) {
-        self.object.set_stack_data(self.extras, data);
+        self.object.set_stack_data(self.extras, self.elements, data);
     }
 
     /// The table of the global values code reads from this object, made on first use; a read
     /// that folds a value from it then holds the table's cells.
     pub fn observe_global_values(&mut self) -> u32 {
-        self.object.global_values_table(self.extras)
+        self.object.global_values_table(self.extras, self.elements)
     }
 
     /// Overwrites the present dense element `index` with `value`, copying a shared backing first.

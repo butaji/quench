@@ -341,7 +341,7 @@ impl CellRelease<'_> {
             self.abandoned_contexts.abandon(&promise.record);
         }
         if let Some(object) = cell.object() {
-            object.release_storage(self.properties, self.extras);
+            object.release_storage(self.properties, self.extras, self.element_arena);
         }
     }
 }

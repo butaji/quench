@@ -26,8 +26,12 @@ fn regrow<T: Relocatable>(
     len: u32,
 ) -> u32 {
     let new = alloc_run(arena, capacity);
-    let kept = run_of(arena, old, old_len)[..len as usize].to_vec();
-    run_of_mut(arena, new, capacity)[..len as usize].copy_from_slice(&kept);
+    let from = run_of(arena, old, old_len)[..len as usize].as_ptr();
+    let to = run_of_mut(arena, new, capacity)[..len as usize].as_mut_ptr();
+    // SAFETY: `old` and `new` are distinct runs of `arena`, each holding at least `len` values,
+    // and no reallocation happens between taking the pointers and the copy. A relocatable value
+    // is plain words, so the bits move whole, and `release_run` then frees the old run unread.
+    unsafe { std::ptr::copy_nonoverlapping(from, to, len as usize) };
     release_run(arena, old, old_len);
     new
 }

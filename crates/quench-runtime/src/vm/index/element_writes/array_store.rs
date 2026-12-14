@@ -62,7 +62,7 @@ impl Vm {
             value
         };
         let replaces = data
-            .element_at_where(is_array, slot)
+            .element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
             .is_some_and(|present| !present.is_deleted());
         if replaces {
             self.replace_dense_element(object, slot, stored);
@@ -76,8 +76,8 @@ impl Vm {
         let is_array = data.is_array();
         let dense_present = index
             .checked_sub(usize::from(is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena())))
-            .filter(|&slot| slot < data.element_len_where(self.heap.extras_arena(), self.heap.element_arena(), is_array))
-            .and_then(|slot| data.element_at_where(is_array, slot))
+            .filter(|&slot| slot < data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena()))
+            .and_then(|slot| data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena()))
             .is_some_and(|value| !value.is_deleted());
         dense_present
             || self
@@ -119,7 +119,7 @@ impl Vm {
         if one_based && value.is_undefined() {
             return self.inherited_index_unclaimed(object, index);
         }
-        if slot < data.element_len_where(self.heap.extras_arena(), self.heap.element_arena(), is_array) {
+        if slot < data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena()) {
             !data.is_arguments_object(self.heap.extras_arena())
                 && self.inherited_index_unclaimed(object, index)
                 && self.set_array_element(object, index, value)
@@ -145,7 +145,7 @@ impl Vm {
             return false;
         };
         if !data
-            .element_at_where(is_array, slot)
+            .element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
             .is_some_and(|present| !present.is_deleted())
         {
             return false;
@@ -193,7 +193,7 @@ impl Vm {
         } else {
             value
         };
-        let dense_len = data.element_len_where(self.heap.extras_arena(), self.heap.element_arena(), is_array);
+        let dense_len = data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena());
         if slot < dense_len {
             self.store_in_dense_range(object, index, slot, stored);
             return true;

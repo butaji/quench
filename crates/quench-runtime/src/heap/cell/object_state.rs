@@ -6,9 +6,9 @@ use crate::heap::mutation::Integrity;
 
 impl Object {
     /// Presence of [[ErrorData]] is the unforgeable Error brand.
-    pub(crate) fn error(proto: Value, extras: &mut ExtrasArena) -> Self {
+    pub(crate) fn error(proto: Value, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
         let mut object = Self::new(proto);
-        object.rare_mut(extras).brand = ObjectBrand::Error;
+        object.rare_mut(extras, elements).brand = ObjectBrand::Error;
         object
     }
 
@@ -16,9 +16,10 @@ impl Object {
     pub(crate) fn set_structured_serialization(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         policy: StructuredSerialization,
     ) {
-        self.rare_mut(extras).structured_serialization = policy;
+        self.rare_mut(extras, elements).structured_serialization = policy;
     }
 
     pub(crate) fn structured_serialization(&self, extras: &ExtrasArena) -> StructuredSerialization {
@@ -28,8 +29,8 @@ impl Object {
             })
     }
 
-    pub(crate) fn forbid_structured_transfer(&mut self, extras: &mut ExtrasArena) {
-        self.rare_mut(extras).structured_transfer_forbidden = true;
+    pub(crate) fn forbid_structured_transfer(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
+        self.rare_mut(extras, elements).structured_transfer_forbidden = true;
     }
 
     pub(crate) fn is_structured_transfer_forbidden(&self, extras: &ExtrasArena) -> bool {
@@ -47,8 +48,8 @@ impl Object {
         self.rare(extras)?.boxed_primitive
     }
 
-    pub(crate) fn set_boxed_primitive(&mut self, extras: &mut ExtrasArena, value: Value) {
-        self.rare_mut(extras).boxed_primitive = Some(value);
+    pub(crate) fn set_boxed_primitive(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, value: Value) {
+        self.rare_mut(extras, elements).boxed_primitive = Some(value);
     }
 
     /// A function's creation realm when it is not the main realm (`FunctionRecord::realm_override`).
@@ -56,16 +57,16 @@ impl Object {
         self.rare(extras)?.function_realm
     }
 
-    pub(crate) fn set_function_realm_override(&mut self, extras: &mut ExtrasArena, realm: Value) {
-        self.rare_mut(extras).function_realm = Some(realm);
+    pub(crate) fn set_function_realm_override(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, realm: Value) {
+        self.rare_mut(extras, elements).function_realm = Some(realm);
     }
 
     pub(crate) fn stack_data<'a>(&'a self, extras: &'a ExtrasArena) -> Option<&'a StackData> {
         self.rare(extras)?.stack_data.as_ref()
     }
 
-    pub(crate) fn set_stack_data(&mut self, extras: &mut ExtrasArena, data: StackData) {
-        self.rare_mut(extras).stack_data = Some(data);
+    pub(crate) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
+        self.rare_mut(extras, elements).stack_data = Some(data);
     }
 
     /// Visit internal primitive data, private-name homes and captured stack roots.
@@ -122,9 +123,10 @@ impl Object {
     pub(crate) fn set_descriptor_hooks(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         hooks: DescriptorHooks,
     ) {
-        self.rare_mut(extras).descriptor_hooks = Some(hooks);
+        self.rare_mut(extras, elements).descriptor_hooks = Some(hooks);
     }
 
     pub(crate) fn drop_descriptor_hooks(&mut self, extras: &mut ExtrasArena) {
@@ -141,6 +143,7 @@ impl Object {
     pub(crate) fn value_key_set(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         norm: NormalizedKey,
         key: Value,
         value: Value,
@@ -154,7 +157,7 @@ impl Object {
             }
             return;
         }
-        let rare = self.rare_mut(extras);
+        let rare = self.rare_mut(extras, elements);
         rare.value_keys
             .get_or_insert_with(Box::default)
             .set(norm, key, value);
@@ -191,7 +194,7 @@ impl Object {
             // A prototype's elements answer its dependents' reads: no proof replaces them.
             super::array_proofs::retire_array_storage_proofs();
             self.note_global_layout_change(extras);
-            self.rare_mut(extras).prototype_lookup = PrototypeLookupState::Setup;
+            self.rare_mut(extras, elements).prototype_lookup = PrototypeLookupState::Setup;
             self.mark_element_fact(
                 extras,
                 elements,
@@ -205,9 +208,9 @@ impl Object {
             .is_some_and(|rare| rare.prototype_lookup == PrototypeLookupState::Ready)
     }
 
-    pub(crate) fn prepare_prototype_lookup(&mut self, extras: &mut ExtrasArena) {
+    pub(crate) fn prepare_prototype_lookup(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         if self.was_used_as_prototype(extras) {
-            self.rare_mut(extras).prototype_lookup = PrototypeLookupState::Ready;
+            self.rare_mut(extras, elements).prototype_lookup = PrototypeLookupState::Ready;
         }
     }
 
@@ -348,12 +351,12 @@ impl Object {
         self.arguments_map(extras)?.contains(index).then_some(index)
     }
     /// Maps the first `count` arguments to the parameters of the same index.
-    pub(crate) fn set_arguments_map(&mut self, extras: &mut ExtrasArena, count: usize) {
+    pub(crate) fn set_arguments_map(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, count: usize) {
         super::array_proofs::retire_array_storage_proofs();
-        self.rare_mut(extras).arguments_map = Some(BitSet::from_fn(count, |_| true));
+        self.rare_mut(extras, elements).arguments_map = Some(BitSet::from_fn(count, |_| true));
     }
-    pub(crate) fn set_arguments_object(&mut self, extras: &mut ExtrasArena) {
-        self.rare_mut(extras).brand = ObjectBrand::Arguments;
+    pub(crate) fn set_arguments_object(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
+        self.rare_mut(extras, elements).brand = ObjectBrand::Arguments;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
     /// Whether the object's elements are ordinary and all dense, as `dense_array_length`
@@ -413,15 +416,15 @@ impl Object {
     pub(crate) fn is_raw_json(&self, extras: &ExtrasArena) -> bool {
         self.brand(extras) == ObjectBrand::RawJson
     }
-    pub(crate) fn set_raw_json(&mut self, extras: &mut ExtrasArena) {
-        self.rare_mut(extras).brand = ObjectBrand::RawJson;
+    pub(crate) fn set_raw_json(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
+        self.rare_mut(extras, elements).brand = ObjectBrand::RawJson;
     }
 
     pub(crate) fn external_address(&self, extras: &ExtrasArena) -> Option<usize> {
         self.rare(extras)?.external_address
     }
-    pub(crate) fn set_external_address(&mut self, extras: &mut ExtrasArena, address: usize) {
-        let extras = self.rare_mut(extras);
+    pub(crate) fn set_external_address(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, address: usize) {
+        let extras = self.rare_mut(extras, elements);
         extras.external_address = Some(address);
         extras.structured_serialization = StructuredSerialization::Forbidden;
     }
@@ -440,8 +443,8 @@ impl Object {
         object
     }
     #[quench_macros::test_visible]
-    pub(crate) fn set_module_namespace(&mut self, extras: &mut ExtrasArena) {
-        self.rare_mut(extras).brand = ObjectBrand::ModuleNamespace;
+    pub(crate) fn set_module_namespace(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
+        self.rare_mut(extras, elements).brand = ObjectBrand::ModuleNamespace;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
     pub(crate) fn module_bindings<'a>(&'a self, extras: &'a ExtrasArena) -> &'a [(Atom, ProgramId, u16)] {
@@ -451,9 +454,10 @@ impl Object {
     pub(crate) fn set_module_bindings(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         bindings: Vec<(Atom, ProgramId, u16)>,
     ) {
-        self.rare_mut(extras).module_bindings = bindings;
+        self.rare_mut(extras, elements).module_bindings = bindings;
     }
     #[inline]
     pub(crate) fn deferred_module<'a>(&'a self, extras: &'a ExtrasArena) -> Option<&'a crate::ModuleSource> {
@@ -462,9 +466,10 @@ impl Object {
     pub(crate) fn set_deferred_module(
         &mut self,
         extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
         module: Option<crate::ModuleSource>,
     ) {
-        self.rare_mut(extras).deferred_module = module;
+        self.rare_mut(extras, elements).deferred_module = module;
     }
     pub(crate) fn allocated_extra_bytes(&self, extras: &ExtrasArena) -> usize {
         self.extras(extras)

@@ -191,7 +191,7 @@ impl Vm {
             .get(&(self.realm.globals, Native::RangeError))
             .copied()
             .unwrap_or(Value::NULL);
-        let object = self.heap.alloc_object(Object::error(prototype));
+        let object = self.heap.alloc_error_object(prototype);
         let message = self
             .heap
             .alloc_string(crate::stack::STACK_EXHAUSTED_MESSAGE.into());
