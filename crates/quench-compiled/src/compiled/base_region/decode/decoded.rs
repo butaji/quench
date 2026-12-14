@@ -143,14 +143,14 @@ pub struct Decoded {
     /// identity guard): a Stable fact the code takes (`held_holders`), so the function's identity is
     /// not recycled while the code runs.
     pub holder: Option<u32>,
-    /// The Stable cell of the global member the row folds (`GlobalRead::NativeMember`'s `cell`, or a held object's read): its fact is
-    /// subscribed by the body (`Stitched::push`), and its realm proved once (`globals::held_realm`).
     /// The slot type the fact store proves of a site read's one own flat entry (`decode::fields::cached_read`): a
     /// Number type or the direct-object family, which the code holds as a dependency (`held_slot_types`), and a
     /// widening of the slot retires it over. A Number read's inline-cache row then delivers the word to a pinned
     /// double with no tag test (`plan::ic_plan`); an object read's destination is a direct object after it
     /// (`proofs::typed_object`). Kept only where that row runs and the code makes no call (`repr::keep_typed_reads`).
     pub typed: Option<quench_runtime::code_dependencies::SlotDependency>,
+    /// The Stable cell of the global member the row folds (`GlobalRead::NativeMember`'s `cell`, or a held object's read): its fact is
+    /// subscribed by the body (`Stitched::push`), and its realm proved once (`globals::held_realm`).
     pub cell: Option<quench_runtime::vm::global_facts::StableCell>,
     /// Every path proves the inline-cache access's receiver of its entry's shape (`proofs::prove`): the row
     /// reads or writes the slot with no guard.
