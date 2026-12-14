@@ -242,43 +242,22 @@ const fn jumps_or_branches(op: Op) -> bool {
 }
 
 /// Whether the pair `a`, `b` is admissible by row facts: `b` reads a register `a` writes (`has_result_register`),
-/// `b` is a jump or a branch, or both are moves or pure loads.
+/// `b` is a jump or a branch, both are moves or pure loads, or `a` writes no register (a store) and `b` is a move or a
+/// pure load, whose register effects `a` cannot disturb.
 pub const fn fusion_rule(a: Op, b: Op) -> bool {
     (a.has_result_register() && reads_a_register(b))
         || jumps_or_branches(b)
         || (is_move_or_load(a) && is_move_or_load(b))
+        || (!a.has_result_register() && is_move_or_load(b))
 }
 
-/// The pairs of `FUSED_ROWS` that no row fact admits (`fusion_rule`), reported rather than asserted: each is a store
-/// (to a capture, a Wasm memory or an element) that writes no register, then a row that reads no register it wrote.
-const UNADMITTED_PAIRS: [(Op, Op); 5] = [
-    (Op::StoreCapture, Op::LoadCapture),
-    (Op::WasmI32Store, Op::Move),
-    (Op::WasmI32Store8, Op::Move),
-    (Op::WasmI32Store16, Op::Move),
-    (Op::SetIndex, Op::Move),
-];
-
-/// Whether `a`, `b` is one of `UNADMITTED_PAIRS`.
-const fn is_unadmitted(a: Op, b: Op) -> bool {
-    let mut k = 0;
-    while k < UNADMITTED_PAIRS.len() {
-        let (x, y) = UNADMITTED_PAIRS[k];
-        if x as u16 == a as u16 && y as u16 == b as u16 {
-            return true;
-        }
-        k += 1;
-    }
-    false
-}
-
-/// Whether every `FUSED_ROWS` entry is admitted by `fusion_rule` or is one of `UNADMITTED_PAIRS`.
+/// Whether every `FUSED_ROWS` entry is admitted by `fusion_rule`.
 const fn every_pair_admitted() -> bool {
     let mut pair = 0;
     while pair < FUSED_ROW_COUNT {
         let (a, b, _) = FUSED_ROWS[pair];
         let (first, second) = (row_op(a), row_op(b));
-        if !fusion_rule(first, second) && !is_unadmitted(first, second) {
+        if !fusion_rule(first, second) {
             return false;
         }
         pair += 1;
@@ -286,27 +265,7 @@ const fn every_pair_admitted() -> bool {
     true
 }
 
-/// Whether each `UNADMITTED_PAIRS` pair fails `fusion_rule`, so that the list does not go stale.
-const fn unadmitted_pairs_fail_rule() -> bool {
-    let mut k = 0;
-    while k < UNADMITTED_PAIRS.len() {
-        let (x, y) = UNADMITTED_PAIRS[k];
-        if fusion_rule(x, y) {
-            return false;
-        }
-        k += 1;
-    }
-    true
-}
-
-const _: () = assert!(
-    every_pair_admitted(),
-    "a FUSED_ROWS pair fails fusion_rule and is not listed in UNADMITTED_PAIRS"
-);
-const _: () = assert!(
-    unadmitted_pairs_fail_rule(),
-    "an UNADMITTED_PAIRS pair passes fusion_rule: remove it from the list"
-);
+const _: () = assert!(every_pair_admitted(), "a FUSED_ROWS pair fails fusion_rule");
 
 /// The adjacent opcode pairs a tier runs as one generated record (`dispatch_fast::fused_rows`):
 /// row `.0` then row `.1`, with no dispatch between them. Each is a pair of generated rows the
