@@ -31,12 +31,7 @@ pub(super) fn scalarize(
     if stage.objects.views.is_empty() || stage.objects.exposed_view_prototype || stage.escaped() {
         return;
     }
-    let mut keep = BitSet::new(stage.sites.len());
-    for (&site, length) in &stage.objects.views {
-        if length.is_some() && !stage.objects.released.contains(site as usize) {
-            keep.insert(site as usize);
-        }
-    }
+    let mut keep = candidates(stage);
     let mut edits = Vec::new();
     for (index, body) in solved.iter().enumerate() {
         let Some(body) = body else { continue };
@@ -53,6 +48,16 @@ pub(super) fn scalarize(
         }
     }
     stage.objects.virtual_views = keep;
+}
+
+fn candidates(stage: &Abstract) -> BitSet {
+    let mut keep = BitSet::new(stage.sites.len());
+    for (&site, length) in &stage.objects.views {
+        if length.is_some() && !stage.objects.released.contains(site as usize) {
+            keep.insert(site as usize);
+        }
+    }
+    keep
 }
 
 fn reject(stage: &Abstract, keep: &mut BitSet, slot: Slot) {
@@ -73,6 +78,9 @@ fn check_body(
         return false;
     }
     reject(stage, keep, body.returned);
+    if let Some(thrown) = body.exits.abrupt {
+        reject(stage, keep, thrown);
+    }
     for (pc, instruction) in function.instructions().enumerate() {
         let Some(row) = &body.before[pc] else {
             continue;

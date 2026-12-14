@@ -54,3 +54,18 @@ fn exact_realm_reads_supply_the_immediate_to_emit() {
         );
     }
 }
+
+#[test]
+fn observing_the_backing_revokes_only_that_views_dimensions() {
+    let source = "function f() {
+        const a = new Uint32Array(7);
+        const b = new Uint32Array(9);
+        const size = a.byteLength;
+        const backing = a.buffer;
+        return size;
+    }";
+    let result = common::solved(source, "f").returned;
+    assert_eq!(result.value.word.as_constant(), None);
+    let other = source.replace("a.buffer", "b.buffer");
+    common::returns(&other, "f", 28);
+}

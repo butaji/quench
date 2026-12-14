@@ -259,6 +259,7 @@ fn fixed_view_only_observed_through_geometry_leaves_constants() {
 fn a_view_escape_cannot_authorize_elision() {
     for observation in [
         "return a;",
+        "throw a;",
         "return a.buffer;",
         "a[0] = 5; return a.length;",
         "return a[0];",
@@ -270,4 +271,13 @@ fn a_view_escape_cannot_authorize_elision() {
             |row| matches!(row.effect, Some(Effect::FreshView(_)))
         ), "{observation}");
     }
+}
+
+#[test]
+fn an_alias_only_carrying_a_view_to_a_getter_needs_no_storage() {
+    let bodies = project("function f(){ const a = new Int16Array(9); const b = a; return b.byteLength; } f();");
+    let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+    let effects = || body.before.iter().flatten().filter_map(|row| row.effect);
+    assert!(effects().any(|e| matches!(e, Effect::Constant(n) if n.as_number() == Some(18.0))));
+    assert!(!effects().any(|e| matches!(e, Effect::FreshView(_))));
 }

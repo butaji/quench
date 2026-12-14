@@ -15,6 +15,16 @@ impl Abstract {
         }
     }
 
+    fn view_constructor(&self, callee: Slot) -> Option<TypedArrayKind> {
+        if callee.ty != Type::language(ValueType::Function) {
+            return None;
+        }
+        let &[id] = self.sites(callee.value) else {
+            return None;
+        };
+        self.view_kind(self.sites[id as usize].0)
+    }
+
     #[cold]
     pub(in crate::staged) fn new_view(
         &mut self,
@@ -22,13 +32,7 @@ impl Abstract {
         callee: Slot,
         args: &[Slot],
     ) -> Option<(Effect, Slot)> {
-        if callee.ty != Type::language(ValueType::Function) {
-            return None;
-        }
-        let &[id] = self.sites(callee.value) else {
-            return None;
-        };
-        let kind = self.view_kind(self.sites[id as usize].0)?;
+        let kind = self.view_constructor(callee)?;
         let length = match args {
             [] => Some(0),
             [size] if size.ty.is_subtype(Type::NUMBER) => {
@@ -86,6 +90,12 @@ impl Abstract {
         let kind = TypedArrayKind::of_constructor(native)?;
         length.checked_mul(kind.width())?;
         let getter = geometry_getter(name)?;
-        geometry_value(getter, kind, 0, Some(length))
+        let value = geometry_value(getter, kind, 0, Some(length));
+        if value.is_none() {
+            // A buffer reference can detach the backing through another
+            // alias. Wake this site's dimension readers before reusing it.
+            self.join_view(site, None);
+        }
+        value
     }
 }
