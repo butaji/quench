@@ -45,9 +45,21 @@ pub trait Projection: Sealed {
     type Residual;
     /// Why a combinator has no residual on this tier yet (a row with no projection here): data, never a fallback path.
     type Refusal;
-    fn project(&mut self, rows: &Combinator, facts: &impl Facts) -> Result<Self::Residual, Self::Refusal>;
+    fn project(
+        &mut self,
+        rows: &Combinator,
+        facts: &impl Facts,
+    ) -> Result<Self::Residual, Self::Refusal>;
     /// A region (a JIT's loop or body region): its blocks projected with their edges.
-    fn project_region(&mut self, region: &Region, facts: &impl Facts) -> Result<Self::Residual, Self::Refusal>;
+    fn project_region(
+        &mut self,
+        region: &Region,
+        facts: &impl Facts,
+    ) -> Result<Self::Residual, Self::Refusal>;
     /// A whole closed program (AOT): every function's region, facts per point.
-    fn project_program(&mut self, program: &Program, facts: &impl Facts) -> Result<Self::Residual, Self::Refusal>;
+    fn project_program(
+        &mut self,
+        program: &Program,
+        facts: &impl Facts,
+    ) -> Result<Self::Residual, Self::Refusal>;
 }

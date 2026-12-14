@@ -18,7 +18,11 @@ pub enum Combinator {
     /// `row` where `fact` holds: the fact is proven at the edge where it is cheaper than the guard, else checked once.
     Guard { fact: u32, row: Box<Combinator> },
     /// `body` repeated over a trip fact (`trip` names it; `trips` is its static estimate for cost).
-    Kernel { trip: u32, trips: u64, body: Box<Combinator> },
+    Kernel {
+        trip: u32,
+        trips: u64,
+        body: Box<Combinator>,
+    },
     /// A call of a program's function (`region::Program`): its cost and effects are its region's, which the projection
     /// that sees the whole program reads; alone it is a call's.
     Call(FunctionId),
@@ -43,10 +47,17 @@ impl Combinator {
         Combinator::Call(function)
     }
     pub fn guard(fact: u32, row: Combinator) -> Self {
-        Combinator::Guard { fact, row: Box::new(row) }
+        Combinator::Guard {
+            fact,
+            row: Box::new(row),
+        }
     }
     pub fn kernel(trip: u32, trips: u64, body: Combinator) -> Self {
-        Combinator::Kernel { trip, trips, body: Box::new(body) }
+        Combinator::Kernel {
+            trip,
+            trips,
+            body: Box::new(body),
+        }
     }
 
     /// The cost of running this combinator once, from the one row table: additive along `seq`.
@@ -69,7 +80,9 @@ impl Combinator {
             Combinator::Seq(a, b) => a.effects(table) | b.effects(table),
             Combinator::Guard { row, .. } => row.effects(table) | Effects::MAY_EXIT,
             Combinator::Kernel { body, .. } => body.effects(table) | Effects::CONTROL,
-            Combinator::Call(_) => Effects::CONTROL | Effects::MAY_THROW | Effects::READS_HEAP | Effects::WRITES_HEAP,
+            Combinator::Call(_) => {
+                Effects::CONTROL | Effects::MAY_THROW | Effects::READS_HEAP | Effects::WRITES_HEAP
+            }
         }
     }
 
@@ -98,7 +111,11 @@ mod tests {
             Cost::ir(u64::from(row.op))
         }
         fn effects(&self, row: RowRef) -> Effects {
-            if row.op == 3 { Effects::WRITES_HEAP } else { Effects::PURE }
+            if row.op == 3 {
+                Effects::WRITES_HEAP
+            } else {
+                Effects::PURE
+            }
         }
         fn guard_cost(&self, _: u32) -> Cost {
             Cost::ir(2)

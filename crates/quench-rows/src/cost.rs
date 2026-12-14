@@ -16,14 +16,18 @@ impl Cost {
     }
     /// `self` run `times` times (a kernel body over its trip count).
     pub const fn times(self, times: u64) -> Self {
-        Self { ir: self.ir.saturating_mul(times) }
+        Self {
+            ir: self.ir.saturating_mul(times),
+        }
     }
 }
 
 impl Add for Cost {
     type Output = Cost;
     fn add(self, other: Cost) -> Cost {
-        Cost { ir: self.ir.saturating_add(other.ir) }
+        Cost {
+            ir: self.ir.saturating_add(other.ir),
+        }
     }
 }
 
@@ -45,7 +49,12 @@ pub const fn order_holds(m: &Measured) -> bool {
         Some(aot) => aot.ir <= ujit,
         None => true,
     };
-    bjit <= interp && ujit <= bjit && aot_holds && default <= interp && default <= bjit && default <= ujit
+    bjit <= interp
+        && ujit <= bjit
+        && aot_holds
+        && default <= interp
+        && default <= bjit
+        && default <= ujit
 }
 
 /// The index of the first bench that breaks the tier order, if any.

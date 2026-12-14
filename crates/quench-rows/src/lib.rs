@@ -15,20 +15,26 @@
 //!
 //! This crate depends on nothing of the runtime: facts, rows, projections and the runtime depend inward on it.
 
+pub mod admission;
 pub mod binding;
 pub mod combinator;
 pub mod cost;
 pub mod effects;
+pub mod evidence;
 pub mod image;
 pub mod projection;
 pub mod region;
 pub mod row;
+pub mod specialization;
 
+pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
 pub use binding::{Dyn, Edge, Fact, Proven, Stable, Static};
 pub use combinator::Combinator;
 pub use cost::Cost;
 pub use effects::Effects;
+pub use evidence::{Affected, Entry, EntryId, Evidence, Plan, Registry, Stale, Subject};
 pub use image::{RowImage, Shape};
 pub use projection::{Projection, Tier};
-pub use region::{BlockId, FunctionId, Point, Program, Region};
+pub use region::{BlockId, FunctionId, Instr, Point, Program, Region};
 pub use row::{RowRef, RowTable};
+pub use specialization::{Observed, Site, SiteFact, Specialization};

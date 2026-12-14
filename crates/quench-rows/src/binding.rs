@@ -36,13 +36,23 @@ pub struct Stable<T, D: Dependency> {
 
 impl<T, D: Dependency> Stable<T, D> {
     /// `value` under `dependency`, promoted by the fact an edge proved of it.
-    pub fn promote<F: Fact<Subject = T>>(value: Dyn<T>, proof: Proven<'_, F>, dependency: D) -> Self {
+    pub fn promote<F: Fact<Subject = T>>(
+        value: Dyn<T>,
+        proof: Proven<'_, F>,
+        dependency: D,
+    ) -> Self {
         let _ = proof;
-        Self { value: value.0, dependency }
+        Self {
+            value: value.0,
+            dependency,
+        }
     }
     /// A static value is stable under any dependency.
     pub fn lift(value: Static<T>, dependency: D) -> Self {
-        Self { value: value.0, dependency }
+        Self {
+            value: value.0,
+            dependency,
+        }
     }
     pub fn get(&self) -> &T {
         &self.value
@@ -84,11 +94,16 @@ pub struct Edge<'edge> {
 impl<'edge> Edge<'edge> {
     /// Runs `body` with an edge: the proofs it makes cannot leave it (`'edge`).
     pub fn scope<R>(body: impl for<'e> FnOnce(&Edge<'e>) -> R) -> R {
-        body(&Edge { _scope: PhantomData })
+        body(&Edge {
+            _scope: PhantomData,
+        })
     }
     /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
     pub fn check<F: Fact>(&self, fact: F, subject: &F::Subject) -> Option<Proven<'edge, F>> {
-        fact.holds(subject).then_some(Proven { fact, _edge: PhantomData })
+        fact.holds(subject).then_some(Proven {
+            fact,
+            _edge: PhantomData,
+        })
     }
 }
 
