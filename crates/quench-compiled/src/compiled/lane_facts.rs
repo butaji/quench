@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::compiled::tier_policy::PRIOR_BYTECODES;
-use quench_rows::cost::pick;
+use quench_rows::depth::{Depth, DepthCap};
 
 /// Whether `code` jumps backward: it has a loop, whose iterations repay any entry.
 pub fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) -> bool {
@@ -60,17 +60,18 @@ impl LoopWork {
 }
 
 impl EntryWork {
-    /// Whether the work repays an entry of `tier`'s body: the tier is the cheapest of the interpreter's
-    /// run of the work and its own (`Priors::interpreted_cost`, `Priors::compiled_cost`, `cost::pick`). A
-    /// native call, or every compile admitted (`Tiers::admits_all`), leaves no interpreted run to
-    /// weigh, so the tier is the only candidate. Unmeasured loops saturate the work: the tier wins.
+    /// Whether the work repays an entry of `tier`'s body: its runs (the ops one entry executes, its length
+    /// and its loops' bytecodes) reach the threshold from the interpreter to the tier's depth
+    /// (`cost::next_depth`). A native call, or every compile admitted (`Tiers::admits_all`), forces the tier.
+    /// Unmeasured loops saturate the runs: the tier wins.
     pub fn amortizes(self, tiers: &Tiers, tier: crate::compiled::admission::Tier) -> bool {
-        let work = (self.length as u64).saturating_add(self.loop_work.bytecodes());
-        let compiled = tiers.priors.compiled_cost(tier, work);
-        let both = [tiers.priors.interpreted_cost(work), compiled];
-        let forced = self.calls || tiers.admits_all;
-        let candidates = if forced { &both[1..] } else { &both[..] };
-        pick(candidates) == compiled.tier
+        if self.calls || tiers.admits_all {
+            return true;
+        }
+        let runs = (self.length as u64).saturating_add(self.loop_work.bytecodes());
+        let depth = super::tier_model::depth_of(tier);
+        let (table, prices) = super::tier_model::pricing(&tiers.priors);
+        quench_rows::cost::next_depth(&table, &prices, Depth::Zero, runs, DepthCap(depth)) == depth
     }
 }
 
@@ -104,21 +105,13 @@ fn calls_itself(direct: &[DirectCallee], function: u32) -> bool {
 /// optimizing compile now that it has run `entries` times (`tier_model::optimizes`).
 pub fn optimizes_quick_body(
     tiers: &Tiers,
-    caller: &crate::compiled::lane_interface::LaneView,
-    length: u64,
+    _caller: &crate::compiled::lane_interface::LaneView,
+    _length: u64,
     entries: u32,
-    ir: usize,
-    memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
+    _ir: usize,
+    _memo: &std::cell::RefCell<quench_runtime::vm::specializations::Specializations>,
 ) -> bool {
-    super::tier_model::optimizes(
-        tiers,
-        &super::tier_model::Observed {
-            length,
-            loop_work: crate::compiled::lane_interface::lane_view_loop_work(caller, memo),
-            entries,
-            ir,
-        },
-    )
+    super::tier_model::optimizes(tiers, entries)
 }
 
 /// The calls a plan keeps are its caller's facts and the demand for their callees' bodies: a

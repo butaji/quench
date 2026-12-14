@@ -45,7 +45,7 @@ pub(super) struct CliScan {
     pub(super) input: Option<SharedInput>,
     pub(super) eval_source: Option<String>,
     pub(super) print: bool,
-    pub(super) jit_mode: Option<quench_runtime::JitMode>,
+    pub(super) depth_cap: Option<quench_runtime::DepthCap>,
     pub(super) guest_arguments: Vec<String>,
 }
 
@@ -69,7 +69,7 @@ impl CliScan {
             input: None,
             eval_source: None,
             print: false,
-            jit_mode: None,
+            depth_cap: None,
             guest_arguments: Vec::new(),
         }
     }
@@ -99,10 +99,10 @@ impl CliScan {
 
     fn jit_flag(&mut self, args: &[String], index: usize) -> Result<Option<Scanned>, String> {
         let flag = args[index].as_str();
-        if !quench_runtime::JitMode::is_flag(flag) {
+        if !quench_runtime::jit_mode::is_flag(flag) {
             return Ok(None);
         }
-        if let Err(message) = quench_runtime::JitMode::select(&mut self.jit_mode, flag) {
+        if let Err(message) = quench_runtime::jit_mode::select(&mut self.depth_cap, flag) {
             return Ok(Some(Scanned::Exit(cli_usage_error(&message))));
         }
         Ok(Some(Scanned::Next(1)))

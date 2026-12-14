@@ -16,7 +16,10 @@ usage: calibrate-costs.py [--table PATH] [--plan] [--dry-run] [KIND@N=PATH ...]
 A kind whose program, unit count or run is missing keeps its current value and is reported.
 The table's seeds stay in its header comment: they record where the numbers started.
 Speculation kinds, RegionEntry, CompilePerIr and PlanPerIr have no micro program wired here yet;
-CompileWallShare is a per-mille share, not Ir, and is never rewritten.
+CompileWallShare is a per-mille share, not Ir, and is never rewritten. The per-depth promotion kinds
+(CompilePerOpStencil, CompilePerOpFull: a compile's Ir per op; BytesPerOpStencil, BytesPerOpFull: resident
+bytes per op) have no micro program either: their seeds derive from ir_per_bytecode, PlanPerIr,
+CompilePerIr and the lane body's code bytes per instruction (cost_table.txt's header).
 """
 import argparse
 import os

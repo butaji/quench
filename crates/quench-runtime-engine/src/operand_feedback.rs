@@ -13,6 +13,10 @@
 //! and a site that stayed int32 holds `OperandKinds::NONE`: all int32, or never run. The interpreter
 //! records it in every mode, JIT tiers or not. Readers combine it with what they sampled
 //! (`Vm::region_operand_specializations`).
+//!
+//! Termination (law 2): a byte climbs the rungs `NONE` < exact (one kind) < small (at most four kinds, the shape-set
+//! bound) < Dyn (every kind), one rung per gain. A gain past a small set goes straight to Dyn (`observe`), so a site
+//! gains at most three times (the lattice height) and retires its readers at most three times.
 
 use super::quickening::OPERAND_FEEDBACK;
 use super::*;
@@ -33,20 +37,39 @@ pub(crate) fn has_operand_feedback(op: Op) -> bool {
     quench_runtime::staged::meaning::records_operand_feedback(op) || op.compares_and_jumps()
 }
 
+/// The lattice's rungs, by the number of kinds a byte holds: `NONE` (never declined), exact (one kind), small (at most
+/// `SMALL_KINDS`, the shape-set bound), and Dyn (more, which `observe` collapses to every kind). Indexed by `count_ones`.
+const RUNG_BY_KINDS: [usize; u8::BITS as usize + 1] = [0, 1, 2, 2, 2, 3, 3, 3, 3];
+/// The most kinds a byte of each rung may gain to: a gain past it collapses to Dyn. A small set admits none, so it is
+/// the rung's last step, and a site gains at most `RUNGS - 1` times (law 2).
+const ADMITTED_KINDS: [u32; RUNGS] = [SMALL_KINDS, SMALL_KINDS, NO_GAIN, u8::BITS];
+/// The rungs of the lattice: `NONE`, exact, small and Dyn.
+const RUNGS: usize = 4;
+/// The most kinds a small set holds.
+const SMALL_KINDS: u32 = 4;
+/// The kinds a small set admits beyond itself: none, so its next gain is Dyn.
+const NO_GAIN: u32 = 0;
+/// Dyn: every kind, which no gain changes.
+const DYN: OperandKinds = OperandKinds(u8::MAX);
+
 /// The same monotone transition admits declared, arithmetic and element facts.
-/// A site whose classification has settled never inspects another operand. A byte that gains a
-/// bit retires the code that read site `site` (`retire_site_feedback`); a steady site writes nothing.
+/// A site whose classification has settled never inspects another operand. A gain moves the byte up one rung
+/// (`RUNG_BY_KINDS`), or straight to Dyn past a small set (`ADMITTED_KINDS`), and retires the code that read site
+/// `site` (`retire_site_feedback`); a steady site writes nothing. So a site retires at most `RUNGS - 1` times.
 #[inline]
 fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() -> OperandKinds) {
     let seen = cell.get();
     if seen.settled() {
         return;
     }
-    let next = seen.union(fact());
-    if next != seen {
-        cell.set(next);
-        retire_site_feedback(site);
+    let joined = seen.union(fact());
+    if joined == seen {
+        return;
     }
+    let rung = RUNG_BY_KINDS[seen.0.count_ones() as usize];
+    let next = if joined.0.count_ones() <= ADMITTED_KINDS[rung] { joined } else { DYN };
+    cell.set(next);
+    retire_site_feedback(site);
 }
 
 /// The feedback owner (`SpecializedRegion::site_owner`) of the record at `ip` in the active region.

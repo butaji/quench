@@ -6,8 +6,7 @@
 //! never a controller.
 
 use crate::jit_mode::Tier;
-use quench_rows::cost::{CostKind, CostTable, TierCost};
-use quench_rows::projection::Tier as RowTier;
+use quench_rows::cost::{CostKind, CostTable};
 
 mod limits;
 mod modes;
@@ -63,8 +62,8 @@ pub struct Stitch {
     pub max_depth: usize,
 }
 
-/// Parts per thousand, the unit of a prior's share.
-pub const PER_MILLE: u64 = 1000;
+/// Parts per thousand, the unit of a prior's share (the cost table's `PER_MILLE`).
+pub use quench_rows::cost::PER_MILLE;
 
 /// The numbers the tier model starts from, each a statement about the world until the engine's own
 /// measurements replace it (`tier-decision-rule-v1`): nothing here is fitted to a benchmark row. The
@@ -220,38 +219,10 @@ impl Tiers {
 }
 
 impl Priors {
-    /// The interpreter's cost of one run of `work` bytecodes of a lane body: `InterpPerBytecode` each.
-    /// The interpreter enters the lane's own run free, so it has no entry cost.
-    pub fn interpreted_cost(&self, work: u64) -> TierCost {
-        TierCost {
-            tier: RowTier::Interp,
-            per_run: work.saturating_mul(self.costs.get(CostKind::InterpPerBytecode)),
-            entry: 0,
-            compile: 0,
-            runs: 1,
-        }
-    }
-
-    /// The cost of one run of `work` bytecodes of the lane body `tier` compiles: its per-bytecode work
-    /// (`BasePerBytecode` for a stencil body, `AheadPerBytecode` for a Cranelift body, which the AOT image
-    /// shares), and each entry's crossing (`BodyEntry`, the one entry driver's). The compile is not a lane
-    /// body's cost here: it is paid by the program's own thread and priced by the compile model.
-    ///
-    /// Break-even against the interpreter, with `i` and `b` the interpreter's and the body's per-bytecode
-    /// Ir: the body wins once `work x (i - b) > BodyEntry`, so the work must exceed `BodyEntry / (i - b)`.
-    /// A tie goes to the interpreter.
-    pub fn compiled_cost(&self, tier: Tier, work: u64) -> TierCost {
-        let (tier, kind) = match tier {
-            Tier::Base => (RowTier::BJit, CostKind::BasePerBytecode),
-            Tier::Ahead => (RowTier::Aot, CostKind::AheadPerBytecode),
-        };
-        TierCost {
-            tier,
-            per_run: work.saturating_mul(self.costs.get(kind)),
-            entry: self.costs.get(CostKind::BodyEntry),
-            compile: 0,
-            runs: 1,
-        }
+    /// The table the promotion rule prices with (`quench_rows::cost::threshold`): the calibrated rows, with the
+    /// compile's wall share set to `wall` per mille (`compile_wall_permille`: a second core waits for less).
+    pub fn priced(&self, wall: u64) -> CostTable {
+        self.costs.with(CostKind::CompileWallShare, wall)
     }
 }
 

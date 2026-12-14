@@ -111,29 +111,36 @@ fn run_entry_body(
     }
 }
 
+/// The one resume lookup: the live lane body of `function` and the resume stub that re-enters it at `pc`
+/// (`LaneMethod::resumes`), with the view it belongs to. `None` where the interpreter runs `pc`.
+/// Every resume of a suspended activation makes it (`resume_frame_in_lane`).
+pub(crate) fn resume_target_in_lane<'a>(
+    cx: *mut LaneContext,
+    function: u32,
+    pc: usize,
+    leased: &'a mut Option<std::rc::Rc<crate::compiled::LaneMethod>>,
+) -> Option<(&'a LaneView, &'a crate::compiled::LaneMethod, usize)> {
+    // SAFETY: the context's views table lives as long as its program entry.
+    let own = unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    let method = entry_method(own, leased)?;
+    let stub = method
+        .resumes
+        .stub(pc as u32)
+        .filter(|_| method._code.is_some())?;
+    Some((own, method, stub))
+}
+
 /// Continues the materialized frame `frame` at its resume point on the lane. The target is the resume stub of the
-/// function's live lane body at that pc (`LaneMethod::resumes`), found as a call finds the body (`entry_method`),
-/// where the body's frame holds the room it runs in; else the interpreter record (`enter_frame_in_lane`).
+/// function's live lane body at that pc (`resume_target_in_lane`), where the body's frame holds the room it runs in;
+/// else the interpreter record (`enter_frame_in_lane`).
 pub(crate) fn resume_frame_in_lane(cx: *mut LaneContext, frame: usize) -> Resumed {
     let vm = unsafe { vm(cx) };
     let function = vm.frames[frame].function;
     let pc = vm.frames[frame].pc;
-    // SAFETY: the context's views table lives as long as its program entry.
-    let Some(own) = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-    else {
-        return enter_frame_in_lane(cx, frame, pc);
-    };
     let mut leased = None;
-    let Some(method) = entry_method(own, &mut leased) else {
-        return enter_frame_in_lane(cx, frame, pc);
-    };
-    let Some(stub) = method
-        .resumes
-        .stub(pc as u32)
-        .filter(|_| method._code.is_some())
-    else {
+    let Some((own, method, stub)) = resume_target_in_lane(cx, function, pc, &mut leased) else {
         return enter_frame_in_lane(cx, frame, pc);
     };
     let (r, ip, _) = frame_state_in_lane(cx, frame, pc);

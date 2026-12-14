@@ -36,7 +36,7 @@ fn expected_after_replacement() -> String {
 #[test]
 fn a_global_math_replaced_in_a_hot_loop_is_the_one_the_next_calls_run() {
     let (output, _) =
-        quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::BaseOnly, || {
+        quench_runtime::jit_mode::with_mode(quench_runtime::DepthCap::B_JIT, || {
             osr_run(
                 "var fake = { floor: function (x) { return 1000; } };
          function run(n) {
@@ -58,7 +58,7 @@ fn a_global_math_replaced_in_a_hot_loop_is_the_one_the_next_calls_run() {
 #[test]
 fn a_math_member_replaced_in_a_hot_loop_is_the_one_the_next_calls_run() {
     let (output, _) =
-        quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::BaseOnly, || {
+        quench_runtime::jit_mode::with_mode(quench_runtime::DepthCap::B_JIT, || {
             osr_run(
                 "function run(n) {
            var s = 0;
@@ -80,7 +80,7 @@ fn a_math_member_replaced_in_a_hot_loop_is_the_one_the_next_calls_run() {
 #[test]
 fn a_global_math_replaced_by_a_function_called_in_a_hot_loop_is_the_one_the_next_calls_run() {
     let (output, _) =
-        quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::BaseOnly, || {
+        quench_runtime::jit_mode::with_mode(quench_runtime::DepthCap::B_JIT, || {
             osr_run(
                 "var fake = { floor: function (x) { return 1000; } };
          function swap() { Math = fake; }
@@ -103,7 +103,7 @@ fn a_global_math_replaced_by_a_function_called_in_a_hot_loop_is_the_one_the_next
 #[test]
 fn a_math_member_replaced_by_a_function_called_in_a_hot_loop_is_the_one_the_next_calls_run() {
     let (output, _) =
-        quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::BaseOnly, || {
+        quench_runtime::jit_mode::with_mode(quench_runtime::DepthCap::B_JIT, || {
             osr_run(
                 "function swap() { Math.floor = function (x) { return 1000; }; }
          function run(n) {

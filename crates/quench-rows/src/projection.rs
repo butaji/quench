@@ -19,6 +19,18 @@ pub enum Tier {
 }
 
 impl Tier {
+    /// The depth the tier specializes at; `None` for `Default`, a policy that chooses a depth per function.
+    pub const fn depth(self) -> Option<crate::depth::Depth> {
+        use crate::depth::Depth;
+        match self {
+            Tier::Default => None,
+            Tier::Interp => Some(Depth::Zero),
+            Tier::BJit => Some(Depth::Stencil),
+            Tier::UJit => Some(Depth::Full),
+            Tier::Aot => Some(Depth::Closed),
+        }
+    }
+
     /// The projection of the staged rows the tier is; `None` for `Default`, which routes among the others.
     pub const fn projection(self) -> Option<quench_stack::projection::Projection> {
         use quench_stack::projection::Projection as P;

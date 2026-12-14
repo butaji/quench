@@ -272,6 +272,7 @@ pub(crate) mod space {
 
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.
 pub fn retire_site_feedback(site: u32) {
+    crate::vm::cost_facts::count_invalidation();
     retire(space::SITE_FEEDBACK, site);
 }
 

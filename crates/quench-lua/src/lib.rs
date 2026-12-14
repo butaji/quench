@@ -9,7 +9,7 @@ mod numeric_for;
 pub mod parser;
 pub mod stdlib;
 
-use quench_runtime::{EntryRuntime, ExecutionMode, JitMode, Runtime, Teardown};
+use quench_runtime::{DepthCap, EntryRuntime, ExecutionMode, Runtime, Teardown, jit_mode};
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -40,13 +40,13 @@ pub fn execute_bytes(
     input: &[u8],
     source_name: &str,
     script_args: Vec<String>,
-    mode: JitMode,
+    mode: DepthCap,
 ) -> Result<(), String> {
     execute_chunk(
         input,
         source_name,
         script_args,
-        mode.install_process_mode(),
+        jit_mode::install(mode),
         Teardown::Free,
     )
 }
@@ -72,7 +72,7 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     };
-    let mode = mode.install_process_mode();
+    let mode = jit_mode::install(mode);
     let entry = remaining.split_first();
     let script_args = entry.map_or(&[][..], |(_, tail)| tail);
     for (index, code) in evals.iter().enumerate() {
@@ -124,7 +124,7 @@ fn read_source_bytes(path: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Borrow source and arguments until a chunk actually needs an owned host.
-type CliArgs<'a> = (JitMode, Vec<&'a str>, &'a [String]);
+type CliArgs<'a> = (DepthCap, Vec<&'a str>, &'a [String]);
 
 fn parse_cli_args(mut args: &[String]) -> Result<Option<CliArgs<'_>>, String> {
     let mut mode = None;
@@ -137,8 +137,8 @@ fn parse_cli_args(mut args: &[String]) -> Result<Option<CliArgs<'_>>, String> {
                 break;
             }
             "-" => break,
-            flag if JitMode::is_flag(flag) => {
-                JitMode::select(&mut mode, flag)?;
+            flag if jit_mode::is_flag(flag) => {
+                jit_mode::select(&mut mode, flag)?;
                 rest
             }
             "-e" => {

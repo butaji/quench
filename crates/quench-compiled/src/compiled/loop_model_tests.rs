@@ -2,10 +2,12 @@ use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
-use crate::compiled::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
+use crate::compiled::tier_policy::{Loops, Priors};
 
 use crate::compiled::loop_model::*;
-use quench_rows::cost::CostKind;
+use crate::compiled::tier_model::pricing;
+use quench_rows::cost::{CostKind, threshold};
+use quench_rows::depth::Depth;
 use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
 
 const LOOPS: Loops = Loops {
@@ -15,63 +17,31 @@ const LOOPS: Loops = Loops {
     max_compilations: 8,
 };
 
-fn required(span: u64, wall: u64) -> u32 {
-    required_taken(&PRIORS, &LOOPS, span, wall)
-}
-
-fn repays_entries(
-    priors: &Priors,
-    loops: &Loops,
-    span: u64,
-    entries: u64,
-    iterations: u64,
-) -> bool {
-    keeps_entering(priors, loops, span, entries, iterations)
+/// The region's threshold at the priced table of `priors` (the machine's compile share, the process's prices).
+fn region_runs(priors: &Priors) -> u64 {
+    let (table, prices) = pricing(priors);
+    threshold(&table, &prices, Depth::Zero, Depth::Stencil)
 }
 
 #[test]
-fn the_repaid_entries_are_exactly_the_entries_the_spare_covers() {
-    let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-    let (entries, iterations) = (1_000, 1_000_000);
-    let spare =
-        repaid_entries(tiers, 10, entries, iterations).expect("the iterations repay the entries");
-    assert!(repays_entries(
-        &tiers.priors,
-        &tiers.loops,
-        10,
-        entries + spare,
-        iterations
-    ));
-    assert!(!repays_entries(
-        &tiers.priors,
-        &tiers.loops,
-        10,
-        entries + spare + 1,
-        iterations
-    ));
-    assert_eq!(repaid_entries(tiers, 10, 1_000_000_000, 0), None);
-}
-
-#[test]
-fn a_longer_body_saves_more_per_iteration_and_compile_cost_grows_with_it_alike() {
-    // Both sizes need 4,800 trips for the compile. The 560 Ir entry (140 ns) needs
-    // three more trips at 200 Ir saved (50 ns), or one at 800 Ir saved.
-    assert_eq!(required(10, PER_MILLE), 4_803 * PRIORS.remaining_divisor as u32);
-    assert_eq!(required(40, PER_MILLE), 4_801 * PRIORS.remaining_divisor as u32);
-}
-
-#[test]
-fn a_shared_core_asks_more_iterations_and_a_second_core_fewer() {
-    assert!(required(10, 100) < required(10, PER_MILLE));
+fn a_region_pays_once_its_iterations_repay_the_threshold() {
+    // Each backward jump is `remaining_divisor` runs' worth of future uses: the threshold times 4 jumps.
+    let runs = region_runs(&PRIORS);
+    assert_eq!(required_taken(&PRIORS, &LOOPS), (runs * 4).max(64) as u32);
+    assert!(keeps_entering(&PRIORS, runs, 0));
+    assert!(!keeps_entering(&PRIORS, runs - 1, 0));
 }
 
 #[test]
 fn a_cheap_compile_asks_the_warm_up_alone() {
     let cheap = Priors {
-        costs: PRIORS.costs.with(CostKind::CompilePerIr, 1),
+        costs: PRIORS
+            .costs
+            .with(CostKind::CompilePerOpStencil, 0)
+            .with(CostKind::BytesPerOpStencil, 0),
         ..PRIORS
     };
-    assert_eq!(required_taken(&cheap, &LOOPS, 10, 100), LOOPS.warmup_taken);
+    assert_eq!(required_taken(&cheap, &LOOPS), LOOPS.warmup_taken);
 }
 
 #[test]
@@ -81,68 +51,31 @@ fn a_loop_that_saves_nothing_is_never_compiled() {
         costs: PRIORS.costs.with(CostKind::BasePerBytecode, interpreted),
         ..PRIORS
     };
-    assert_eq!(required_taken(&free, &LOOPS, 10, PER_MILLE), u32::MAX);
+    assert_eq!(required_taken(&free, &LOOPS), u32::MAX);
 }
 
 #[test]
-fn a_body_that_inlines_its_calls_asks_iterations_for_its_own_size() {
-    // 8,000 instructions planned (12 ms) and compiled (24 ms at full wall) work through 1,000
-    // bytecodes an iteration, 7 ns saved each: some 20,000 iterations, though the span is 10.
-    let outlay = crate::compiled::tier_model::outlay_ir(
-        8_000,
-        PRIORS.costs.get(CostKind::PlanPerIr),
-        PRIORS.costs.get(CostKind::CompilePerIr),
-        PER_MILLE,
-    );
-    let taken = body_required_taken(&PRIORS, body_work(&LOOPS, 10, 8_000), outlay, false);
-    assert!(taken > 19_000 && taken < 22_000, "{taken}");
-    assert_eq!(body_work(&LOOPS, 10, 40), 10);
+fn a_site_keeps_its_region_while_entries_and_iterations_reach_the_threshold() {
+    let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
+    let runs = region_runs(&tiers.priors);
+    assert_eq!(repaid_entries(tiers, 10, 0, runs - 1), None);
+    assert_eq!(repaid_entries(tiers, 10, 1, runs - 1), Some(u64::MAX));
+    assert_eq!(repaid_entries(tiers, 10, 0, runs), Some(u64::MAX));
 }
 
 #[test]
-fn runs_of_many_iterations_repay_their_entries() {
-    // 200 Ir (50 ns) per stencil iteration against a 560 Ir entry (140 ns). Only three trips repay it.
-    assert!(!repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 2_000_000));
-    assert!(repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 3_000_000));
-    assert!(repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 5_000_000));
+fn a_run_of_iterations_pays_its_entry_at_the_threshold() {
+    let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
+    let runs = region_runs(&tiers.priors);
+    assert!(trip_repays_entry(tiers, 10, runs));
+    assert!(!trip_repays_entry(tiers, 10, runs - 1));
 }
 
 #[test]
-fn runs_that_leave_before_their_backward_jump_exhaust_the_prior() {
-    // The prior credits 100 entries; a site entered without iterations pays for the 101st.
-    assert!(repays_entries(&PRIORS, &LOOPS, 10, 100, 0));
-    assert!(!repays_entries(&PRIORS, &LOOPS, 10, 101, 0));
-}
-
-#[test]
-fn declined_entries_count_as_runs_without_iterations() {
-    // Richards' list walk: 6M entries at 0.02 iterations an entry.
-    assert!(!repays_entries(&PRIORS, &LOOPS, 10, 6_000_000, 120_000));
-}
-
-#[test]
-fn a_site_whose_runs_pay_keeps_entering_however_many_entries_it_makes() {
-    assert!(repays_entries(
-        &PRIORS,
-        &LOOPS,
-        10,
-        u64::from(u32::MAX),
-        u64::from(u32::MAX) * 3
-    ));
-}
-
-#[test]
-fn stencil_admission_and_retirement_ignore_other_backends() {
-    let interpreted = PRIORS.costs.get(CostKind::InterpPerBytecode);
-    let other = Priors {
-        costs: PRIORS.costs.with(CostKind::AheadPerBytecode, interpreted),
-        ..PRIORS
-    };
-    assert_eq!(required_taken(&other, &LOOPS, 10, PER_MILLE), required(10, PER_MILLE));
-    assert_eq!(
-        keeps_entering(&other, &LOOPS, 10, 500, 800),
-        keeps_entering(&PRIORS, &LOOPS, 10, 500, 800)
-    );
+fn a_body_pays_its_compile_at_the_threshold_from_the_tier_below() {
+    let (table, prices) = pricing(&PRIORS);
+    let expected = threshold(&table, &prices, Depth::Zero, Depth::Full) * 4;
+    assert_eq!(body_required_taken(&PRIORS, false), expected);
 }
 
 /// A process read or mutable VM dependency in admission must fail compilation.

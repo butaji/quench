@@ -152,17 +152,23 @@ use tier_policy::Tiers;
 use crate::compiled::lane_facts::*;
 
 #[test]
-fn a_straight_line_unit_repays_its_entry_from_the_tier_length() {
-    // The Cranelift body at `TEST_PRIORS` (40 Ir a bytecode interpreted, 12 Ir run by the body, entry
-    // 1,320 Ir) repays its entry above 1320 / (40 - 12) = 47.1 bytecodes: 47 lose to the interpreter, 48 win.
-    let priors = &tier_policy::TEST_PRIORS;
-    let picks_body = |work: u64| {
-        let costs = [
-            priors.interpreted_cost(work),
-            priors.compiled_cost(quench_runtime::jit_mode::Tier::Ahead, work),
-        ];
-        quench_rows::cost::pick(&costs) == quench_rows::projection::Tier::Aot
+fn a_straight_line_unit_repays_its_entry_from_its_runs() {
+    // A straight-line body without calls runs each of its ops once per entry, so it pays a tier once its runs
+    // reach that tier's threshold from the interpreter (`cost::threshold`): `length` runs at the stencil depth.
+    let tiers = tier_policy::STATIC_ROWS;
+    let (table, prices) = crate::compiled::tier_model::pricing(&tiers.priors);
+    let threshold = quench_rows::cost::threshold(
+        &table,
+        &prices,
+        quench_rows::depth::Depth::Zero,
+        quench_rows::depth::Depth::Stencil,
+    );
+    let entry = |length: usize| EntryWork {
+        loop_work: LoopWork::None,
+        calls: false,
+        length,
     };
-    assert!(!picks_body(47));
-    assert!(picks_body(48));
+    let base = quench_runtime::jit_mode::Tier::Base;
+    assert!(!entry(usize::try_from(threshold - 1).unwrap()).amortizes(tiers, base));
+    assert!(entry(usize::try_from(threshold).unwrap()).amortizes(tiers, base));
 }

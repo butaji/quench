@@ -174,7 +174,7 @@ const REPATCH_SOURCE: &str = r#"
 /// The leaves a BaseJIT region makes in one `sum` call after `anchor` changes shape `changes`
 /// times in a row, one call to each: the exits and native runs that call added.
 fn repatch_leaves(changes: i32) -> Vec<(u64, u64)> {
-    quench_runtime::jit_mode::with_mode(quench_runtime::jit_mode::JitMode::BaseOnly, || {
+    quench_runtime::jit_mode::with_mode(quench_runtime::jit_mode::DepthCap::B_JIT, || {
         repatch_leaves_in_mode(changes)
     })
 }
