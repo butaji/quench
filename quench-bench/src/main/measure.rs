@@ -229,6 +229,23 @@ fn await_exit(pid: libc::pid_t, timeout_ms: u64) {
     unsafe { libc::poll(&mut event, 1, timeout) };
 }
 
+/// Group signals use the negated child ID. Zero would target the runner's own group.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn child_pid(id: u32) -> std::io::Result<libc::pid_t> {
+    libc::pid_t::try_from(id)
+        .ok()
+        .filter(|pid| *pid > 0)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid child ID"))
+}
+
+#[cfg(all(test, unix, not(target_os = "macos")))]
+#[test]
+fn group_signal_requires_a_positive_child_id() {
+    assert!(child_pid(0).is_err());
+    assert!(child_pid(u32::MAX).is_err());
+    assert_eq!(child_pid(42).unwrap(), 42);
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn wait_child(
     child_id: u32,
@@ -236,12 +253,7 @@ pub(crate) fn wait_child(
 ) -> std::io::Result<(i32, bool, ProcessUsage)> {
     use std::{os::unix::process::ExitStatusExt, time::Duration};
 
-    let pid = libc::pid_t::try_from(child_id).map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "child process id is out of range",
-        )
-    })?;
+    let pid = child_pid(child_id)?;
     let started = Instant::now();
     #[cfg(target_os = "linux")]
     await_exit(pid, timeout_ms);
