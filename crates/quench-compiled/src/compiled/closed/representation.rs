@@ -42,7 +42,7 @@ pub fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
 
 /// A dynamic number or absence. Its number side must separately fit i32.
 pub fn optional() -> Type {
-    Type::NUMBER.join(Type::UNDEFINED)
+    Type::NUMBER.join(Type::language(ValueType::Undefined))
 }
 
 fn scalar(slot: Slot) -> Option<Rep> {
