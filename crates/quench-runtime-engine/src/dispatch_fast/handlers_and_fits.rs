@@ -12,35 +12,41 @@ use groups::{
 
 /// The liveness mask the record two past the call's `pc` reads (`call_awaited_marked_in_lane`).
 const MASK_AHEAD: usize = 2;
-/// The first opcode past the table's first 256, which only generated rows serve (`handler_for`).
+/// The first opcode past the table's first 256, which only generated rows serve (`lane_handlers`).
 const FIRST_GENERATED_OP: u16 = 256;
 
-/// The handler serving opcode `OP` whose accumulator field is `ACC`, derived
-/// from the opcode's semantic family; `None` when the general path executes
-/// the opcode.
-pub(super) const fn handler_for<const OP: u16, const BACKWARD: bool, const ACC: u8>()
--> Option<LaneHandler> {
+/// One opcode's handlers, indexed by direction and accumulator position.
+pub(crate) type LaneHandlers = [[Option<LaneHandler>; ACC_POSITIONS]; 2];
+
+/// Project directly into the linked row. Only jumps depend on direction,
+/// only generated operations depend on the accumulator position.
+pub(crate) const fn lane_handlers<const OP: u16>() -> LaneHandlers {
+    const EMPTY: LaneHandlers = [[None; ACC_POSITIONS]; 2];
     let Some(op) = Op::from_index(OP as usize) else {
-        return None;
+        return EMPTY;
     };
-    // Past the first 256 opcodes only generated rows run in the lane; the rest leave it, as
-    // before the table covered them, and instantiate nothing.
-    if OP >= FIRST_GENERATED_OP && !admits_row(op) && !jumps_by_row(op) {
-        return None;
-    }
     if jumps_by_row(op) {
-        return Some(jump_handler::<OP, BACKWARD>());
+        return [
+            [Some(jump_handler::<OP, false>()); ACC_POSITIONS],
+            [Some(jump_handler::<OP, true>()); ACC_POSITIONS],
+        ];
     }
     if admits_row(op) {
-        return Some(generated_handler::<OP, ACC>(op));
+        return [[
+            Some(generated_handler::<OP, ACC_NONE>(op)),
+            Some(generated_handler::<OP, ACC_A>(op)),
+            Some(generated_handler::<OP, ACC_B>(op)),
+            Some(generated_handler::<OP, ACC_C>(op)),
+            Some(generated_handler::<OP, ACC_PAIR>(op)),
+        ]; 2];
+    }
+    if OP >= FIRST_GENERATED_OP {
+        return EMPTY;
     }
     let Some(handler) = other_handler(op) else {
-        return None;
+        return EMPTY;
     };
-    Some(LaneHandler {
-        handler,
-        produces: false,
-    })
+    [[Some(LaneHandler { handler, produces: false }); ACC_POSITIONS]; 2]
 }
 
 /// The jump row of opcode `OP`, backward or forward.
@@ -104,18 +110,6 @@ pub(super) const fn other_handler(opcode: Op) -> Option<LaneRow> {
             },
         },
     }
-}
-
-pub(super) const fn flatten_rows(
-    rows: [[Option<LaneHandler>; TABLE_ROW as usize]; TABLE_ROWS],
-) -> [Option<LaneHandler>; TABLE_SLOTS] {
-    let mut table = [None; TABLE_SLOTS];
-    let mut slot = 0;
-    while slot < TABLE_SLOTS {
-        table[slot] = rows[slot / TABLE_ROW as usize][slot % TABLE_ROW as usize];
-        slot += 1;
-    }
-    table
 }
 
 /// The record operand of `instruction` at `pc`, or `None` when its jump or

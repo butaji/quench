@@ -48,47 +48,10 @@ pub(crate) const ELEMENT_WRITE: u16 = {
     }
 };
 
-/// Dense fast handlers cover every opcode, in whole table rows: a generated row
-/// (`admits_row`) runs from its table entry whatever its index.
-pub(crate) const TABLE_SLOTS: usize = Op::COUNT.next_multiple_of(TABLE_ROW as usize);
-
-/// Opcodes per generated table row.
+/// Groups match the static symbols named by a linked image. The last
+/// group is padded with empty handlers beyond the opcode catalog.
 pub(crate) const TABLE_ROW: u16 = 16;
-
-pub(crate) const TABLE_ROWS: usize = TABLE_SLOTS / TABLE_ROW as usize;
-
-// `lane_table` lists one generated row per sixteen opcodes.
-const _: () = assert!(
-    TABLE_ROWS == 19,
-    "add a `table_row!` to `lane_table` per sixteen new opcodes"
-);
-
-/// One handler table: the opcode's handler for one jump direction and one
-/// accumulator field.
-pub(super) type Table = [Option<LaneHandler>; TABLE_SLOTS];
-
-pub(crate) struct LaneTable;
-
-impl LaneTable {
-    /// Tables indexed by jump direction (forward, then backward: a
-    /// safepoint) and by accumulator field.
-    pub(crate) const TABLES: [[Table; ACC_POSITIONS]; 2] = [
-        [
-            lane_table!(false, ACC_NONE),
-            lane_table!(false, ACC_A),
-            lane_table!(false, ACC_B),
-            lane_table!(false, ACC_C),
-            lane_table!(false, ACC_PAIR),
-        ],
-        [
-            lane_table!(true, ACC_NONE),
-            lane_table!(true, ACC_A),
-            lane_table!(true, ACC_B),
-            lane_table!(true, ACC_C),
-            lane_table!(true, ACC_PAIR),
-        ],
-    ];
-}
+pub(crate) const TABLE_ROWS: usize = Op::COUNT.div_ceil(TABLE_ROW as usize);
 
 /// The records of a for-of step after its iteration `Call` (`for_of_step_in_lane`), by offset
 /// from it: the `done` read of the step's result, then its test.
