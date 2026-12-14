@@ -139,8 +139,4 @@ pub struct JsStepHead<V> {
     /// entry's room reads less the activation count (`activation_count` and `plain_depth`). The limit
     /// moves as the frames are bound (`refresh_activation_limit`), so it is read at every use, never bound.
     pub activation_limit: usize,
-    /// The address of the running lane context's `script_calls` flag (`LaneContext::script_calls`), which a
-    /// body entry's room reads. The run sets it as it goes (`set_script_calls_in_lane`), so it is read at
-    /// every use, never bound as a value.
-    pub script_calls: usize,
 }

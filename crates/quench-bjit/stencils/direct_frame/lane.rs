@@ -3,12 +3,12 @@
 //! the pop, and how the call ended (`CallOutcome`).
 
 use super::*;
-use crate::layout::{JS_STEP_ACTIVATION_LIMIT, JS_STEP_SCRIPT_CALLS};
+use crate::layout::JS_STEP_ACTIVATION_LIMIT;
 use crate::staged::call::NativeStack;
 use crate::staged::call_outcome::{CallOutcome, Word};
 
 /// Admits the call's window in the lane's room: `admit_native` over the values past the stack's top,
-/// the activations past the count (the plain depth included) and the script calls the lane runs, with
+/// the activations past the count (the plain depth included), with
 /// the callee's recovery space (`recovery`) reserved and its own frame needed. Returns the window's top, room and fill.
 #[inline(always)]
 pub(super) fn admit_window(
@@ -29,8 +29,6 @@ pub(super) fn admit_window(
         activations: limit.saturating_sub(records + depth),
         reserved: word_at(recovery, RECOVERY_VALUES_AT) + FRAME_CONTEXT_WORDS as u64,
         need_activations: word_at(recovery, RECOVERY_ACTIVATIONS_AT) + 1,
-        // SAFETY: the head word is the address of the running lane context's `script_calls` flag.
-        script_calls: unsafe { *(word_at(payload, JS_STEP_SCRIPT_CALLS) as *const bool) },
     };
     let (room, fill) = admit_native(stage, cell as u64, stack, ())?;
     Some((top, room, fill))

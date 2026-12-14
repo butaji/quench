@@ -5,17 +5,32 @@ use quench_runtime::staged::Concrete;
 use quench_runtime::staged::body_entry as entry_row;
 use quench_runtime::staged::call_leaf::{CONTEXT_LEAF, LeafContext, LeafEntry};
 use quench_runtime::staged::body_entry::BodyEntry;
-use quench_runtime::staged::call::EntryRoom;
+use quench_runtime::staged::call::{EntryRoom, room_fits};
 
-/// Whether the lane stack takes `target`'s activation: capacity, the guest-call budget and
-/// a due collection (`LaneStack::activation_limit`).
+/// Whether the lane stack takes `target`'s activation: its window's values and one activation
+/// past the count (capacity, the guest-call budget and a due collection, `LaneStack::activation_limit`).
 #[inline(always)]
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
-    vm.lane_stack.admits_activations(1)
-        && quench_runtime::staged::call::concrete_fits(
-            vm.lane_stack.values.room() as u64,
-            u64::from(target.room),
-        )
+    room_fits(
+        &mut Concrete::new(std::ptr::null()),
+        stack_room(vm, u64::from(target.room), 1, 0),
+    )
+}
+
+/// The lane stack's room as the words `room_fits` reads: the values past its top and the activations
+/// admitted past its count and `pending` activations, against the demand `need_values` and `need_activations`.
+#[inline(always)]
+fn stack_room(vm: &Vm, need_values: u64, need_activations: u64, pending: usize) -> EntryRoom<u64> {
+    EntryRoom {
+        values: vm.lane_stack.values.room() as u64,
+        activations: vm
+            .lane_stack
+            .activation_limit
+            .get()
+            .saturating_sub(vm.lane_stack.activation_count() + pending) as u64,
+        need_values,
+        need_activations,
+    }
 }
 
 /// Whether `target` takes `argc` arguments and the lane stack holds it: `staged::call::admit_room` run on words.
@@ -296,19 +311,13 @@ pub(super) fn lane_room_in_lane(
     cx: *mut LaneContext,
     room: LaneRecoverySpace,
     pending: usize,
-) -> EntryRoom<u64, bool> {
-    let vm = unsafe { vm(cx) };
-    EntryRoom {
-        values: vm.lane_stack.values.room() as u64,
-        activations: vm
-            .lane_stack
-            .activation_limit
-            .get()
-            .saturating_sub(vm.lane_stack.activation_count() + pending) as u64,
-        need_values: room.values as u64,
-        need_activations: room.activations as u64,
-        script_calls: unsafe { (*cx).script_calls },
-    }
+) -> EntryRoom<u64> {
+    stack_room(
+        unsafe { vm(cx) },
+        room.values as u64,
+        room.activations as u64,
+        pending,
+    )
 }
 
 /// The words of the entry of `target`'s published body `method` over the lane stack's top, passed the

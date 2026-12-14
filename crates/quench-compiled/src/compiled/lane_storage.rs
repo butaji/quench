@@ -4,12 +4,10 @@ use super::*;
 
 #[quench_macros::ext(JsStepDispatchOps2)]
 impl JsStepDispatch {
-    /// A direct call reads the current activation's live flag, including after a nested entry returns.
+    /// A direct call reads the current lane context, including after a nested entry returns.
     #[inline]
     pub fn bind_lane_context(&mut self, context: usize) {
-        use quench_runtime::vm::engine_types::LaneContext;
         self.head.lane_context = context;
-        self.head.script_calls = context.wrapping_add(std::mem::offset_of!(LaneContext, script_calls));
     }
 
     /// What a VM may change between native entries: the call targets its eval state admits. The host's
