@@ -226,19 +226,15 @@ impl RowImage {
             }
             Some(Shape::Pair) => {
                 let (a, b) = self.as_pair().expect("a pair image");
-                Combinator::seq(
-                    Combinator::leaf(Self::leaf_ref(a, 0)),
-                    Combinator::leaf(Self::leaf_ref(b, 0)),
-                )
+                Combinator::sequence([a, b].into_iter().map(|op| Self::leaf_ref(op, 0)))
             }
-            Some(Shape::Chain) => self
-                .as_chain()
-                .expect("a chain image")
-                .iter()
-                .filter(|op| **op != NO_OP)
-                .fold(Combinator::id(), |run, op| {
-                    Combinator::seq(run, Combinator::leaf(Self::leaf_ref(*op, 0)))
-                }),
+            Some(Shape::Chain) => Combinator::sequence(
+                self.as_chain()
+                    .expect("a chain image")
+                    .into_iter()
+                    .filter(|op| *op != NO_OP)
+                    .map(|op| Self::leaf_ref(op, 0)),
+            ),
         }
     }
 }

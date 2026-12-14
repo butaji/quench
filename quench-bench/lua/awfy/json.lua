@@ -1,5 +1,5 @@
 -- AWFY Json (smarr/are-we-fast-yet 715573ac44d5, benchmarks/Lua), bundled with its modules.
-local __modules, __loaded = {}, {}
+local __modules, __loaded = {}, {bit = bit}
 local function require(name)
   local value = __loaded[name]
   if value == nil then
@@ -681,6 +681,8 @@ end -- class HashIndexTable
 return HashIndexTable
 end
 __modules['hashindextable-53'] = function()
+-- Parse the 5.3 operators only when this module is requested.
+return assert(load([==[
 local HashIndexTable = {_CLASS = 'HashIndexTable'} do
 
 function HashIndexTable.new ()
@@ -723,6 +725,7 @@ end
 end -- class HashIndexTable
 
 return HashIndexTable
+]==]))()
 end
 __modules['benchmark'] = function()
 -- This code is derived from the SOM benchmarks, see AUTHORS.md file.
