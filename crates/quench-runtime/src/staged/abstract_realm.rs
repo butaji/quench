@@ -221,7 +221,22 @@ impl Abstract {
         (slot.ty == Type::language(ValueType::Object)).then_some((site, owner))
     }
 
-    /// Install a method on its local prototype only when the ordinary
+    /// Class methods target either the constructor itself or its prototype.
+    /// Keep the actual receiver as the cell key. Both must have one local
+    /// allocation owner. Function metadata has separate VM semantics.
+    fn method_owner(&self, target: Slot, atom: u32) -> Option<Site> {
+        if let Some((_, owner)) = self.prototype_and_owner(target) {
+            return Some(owner);
+        }
+        let &[site] = self.sites(target.value) else { return None };
+        super::abstract_program::closure(self, target)?;
+        match &**self.objects.names.get(atom as usize)? {
+            "prototype" | "length" | "name" | "arguments" | "caller" => None,
+            _ => Some(site),
+        }
+    }
+
+    /// Install a method on its local receiver only when the ordinary
     /// descriptor and the closure are known. Accessors and dynamic keys
     /// can run guest code and must keep their full protocol.
     pub(super) fn define_method(
@@ -231,14 +246,14 @@ impl Abstract {
         key: Slot,
         descriptor: crate::api::DescriptorFields<Slot>,
     ) -> Option<()> {
-        let (_, owner) = self.prototype_and_owner(target)?;
+        let atom = self.property_atom(key)?;
+        let owner = self.method_owner(target, atom)?;
         let Position::Allocation(source, _) = self.sites[owner as usize].0 else { return None };
         if body != source || descriptor.writable != Some(true) {
             return None;
         }
         let method = descriptor.value?;
         super::abstract_program::closure(self, method)?;
-        let atom = self.property_atom(key)?;
         self.define(target, atom, method);
         Some(())
     }
