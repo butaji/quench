@@ -40,22 +40,16 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// A `GetIndex` its row leaves (a hole, a key past the dense elements, a typed or string
     /// element): the lane's element read (`read_indexed_element`), which runs no guest code (a hole
     /// reads `undefined` under the prototypes' index proof), before the general step, which beside
     /// activations would make them frames, every return into them leaving the lane again.
     #[inline(never)]
-    pub(crate) fn get_index_miss_in_lane<>(cx, r, ip, i, view) {
-        let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
-        };
-        if let Some(value) = indexed_rows::read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key) {
-            r.set(i.a, value);
-            next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..Carried::script_in(cx, view) })
-        }
-        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-    }
+    pub(crate) fn get_index_miss_in_lane<>(cx, r, ip, i, view)
+        let base = operand_value_in_lane(cx, r, i.b);
+        let key = operand_value_in_lane(cx, r, i.c);
+        => let Some(value) = base.zip(key).and_then(|(base, key)| indexed_rows::read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key)), carry
 }
 
 /// The record at `ip` run by its staged row on `Concrete` (`Vm::step`) in the frame's own run

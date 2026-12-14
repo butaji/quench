@@ -56,17 +56,14 @@ pub(crate) fn math_field_call_handlers() -> [LaneRow; 3] {
     ]
 }
 
-script_handler! {
+miss_projection! {
     /// A `Call` site whose callee was the Math function of row `ROW` (`native_call_handler`): the shared
     /// in-place call (`in_place_call`) of its staged row of Number arguments (`staged::call_native::math_call`).
     /// Any other callee or argument takes `call_math_miss`.
-    pub(crate) fn math_native_miss<ROW: u8>(cx, r, ip, i, view) {
+    pub(crate) fn math_native_miss<ROW: u8>(cx, r, ip, i, view)
         let mut body = MathLane { call: const { math_row_call(ROW) }, count: usize::from(ImmediateLayout::argument_count(i.imm())) };
-        if in_place_call(cx, r, i, const { math_slot(ROW) }, const { math_row_native(ROW) }, &mut body).is_none() {
-            sibling!(call_math_miss, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+        => in_place_call(cx, r, i, const { math_slot(ROW) }, const { math_row_native(ROW) }, &mut body).is_some()
+        , else sibling!(call_math_miss)
 }
 
 /// The rest of the Math call whose callee the field read `ip` (math site `SITE`) produced: the

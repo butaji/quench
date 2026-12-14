@@ -112,21 +112,17 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// A `Call` site whose callee was a Math function of Numbers (`native_call_handler`): the
     /// call of Number arguments in place (`step_in_place_call_of` over `MathLane`). Any other callee or
     /// argument takes `native_call_miss`.
-    pub(super) fn call_math_miss<>(cx, r, ip, i, view) {
+    pub(super) fn call_math_miss<>(cx, r, ip, i, view)
         let callee = r.get(i.b);
-        let Some(mut body) = MathLane::of(unsafe { vm(cx) }, callee, i) else {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
-        };
         let registers = r.0.expose_provenance() as u64;
-        if step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), in_place_site(i), ()).is_none() {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
-        }
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
-    }
+        => MathLane::of(unsafe { vm(cx) }, callee, i).is_some_and(|mut body| {
+            step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), in_place_site(i), ()).is_some()
+        })
+        , else sibling!(native_call_miss)
 }
 
 script_handler! {
