@@ -122,6 +122,14 @@ impl Probe {
 
 impl Machine for Probe {
     type Word = usize;
+
+    fn operate(&mut self, operator: Binary, width: Width, _: usize, _: usize) -> usize {
+        self.record(format!("{operator:?} {width:?}"))
+    }
+
+    fn convert(&mut self, operator: Conversion, _: usize) -> usize {
+        self.record(format!("{operator:?}"))
+    }
 }
 
 crate::projection!(Probe => Concrete);
@@ -131,10 +139,6 @@ impl MachineStage for Probe {
 
     fn constant(&mut self, width: Width, value: i64) -> usize {
         self.record(format!("constant {width:?} {value}"))
-    }
-
-    fn operate(&mut self, operator: Binary, width: Width, _: usize, _: usize) -> usize {
-        self.record(format!("{operator:?} {width:?}"))
     }
 
     fn operate_unary(&mut self, operator: Unary, width: Width, _: usize) -> usize {
@@ -165,9 +169,6 @@ impl MachineStage for Probe {
         self.record(format!("overflows {truncation:?}"))
     }
 
-    fn convert(&mut self, operator: Conversion, _: usize) -> usize {
-        self.record(format!("{operator:?}"))
-    }
 
     fn trap_when(&mut self, _: usize, trap: WasmTrap) -> Result<(), WasmTrap> {
         self.record(format!("trap {trap:?}"));

@@ -1,9 +1,28 @@
 //! The specializer's `Stage` implementation: each staged operation emits its residual as Cranelift IR.
 
 use super::*;
+use quench_runtime::staged::machine::Machine;
 
 impl quench_runtime::staged::machine::Machine for Emit<'_, '_> {
     type Word = ir::Value;
+
+    fn operate(
+        &mut self,
+        operator: quench_runtime::wasm::integer::I64BinaryOperator,
+        width: quench_runtime::staged::wasm::Width,
+        left: ir::Value,
+        right: ir::Value,
+    ) -> ir::Value {
+        self.machine().operate(operator, width, left, right)
+    }
+
+    fn convert(
+        &mut self,
+        operator: quench_runtime::wasm::conversion::ScalarConversionOperator,
+        value: ir::Value,
+    ) -> ir::Value {
+        self.machine().convert(operator, value)
+    }
 }
 
 impl Stage for Emit<'_, '_> {
@@ -62,18 +81,6 @@ impl Stage for Emit<'_, '_> {
     }
     fn load_table(&mut self, at: Access, address: ir::Value) -> ir::Value {
         self.load_u64(at, address, 0)
-    }
-    fn add(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self.machine(), Binary::Add, a, b)
-    }
-    fn or(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self.machine(), Binary::Or, a, b)
-    }
-    fn and(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self.machine(), Binary::And, a, b)
-    }
-    fn shr(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self.machine(), Binary::ShiftRightUnsigned, a, b)
     }
     /// The immediate forms (`iadd_imm_s`, `imul_imm_s`, ...): a constant an operand of the
     /// instruction, not a register holding it. An element's address is then an index scaled in
@@ -144,9 +151,6 @@ impl Stage for Emit<'_, '_> {
     }
     fn ne_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         self.compare_imm(Relation::NotEqual, a, imm.into())
-    }
-    fn sub(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        emit_stage_rules::binary(self.machine(), Binary::Sub, a, b)
     }
     /// A choice between a double and a word of an integer lane reads the word as its bits, as the
     /// interpreter's untyped words are (`int_case`: an int's double or the double a tagged word is).
@@ -302,12 +306,6 @@ impl Stage for Emit<'_, '_> {
     fn store_f64(&mut self, at: Access, base: ir::Value, offset: i32, value: ir::Value) {
         let flags = self.builder.region_flags(at, offset);
         emit_stage_rules::store(self.machine(), Lane::F64, flags, (value, false), base, offset);
-    }
-    fn f32_to_f64(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::unary(self.machine(), Unary::Promote, a)
-    }
-    fn f64_to_f32(&mut self, a: ir::Value) -> ir::Value {
-        emit_stage_rules::unary(self.machine(), Unary::Demote, a)
     }
     /// NaN is zero, the rest clamps and rounds half to even (`nearest`) before the saturating conversion.
     fn clamp_u8(&mut self, a: ir::Value) -> ir::Value {

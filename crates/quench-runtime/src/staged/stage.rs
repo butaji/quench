@@ -6,37 +6,19 @@
 mod table;
 #[path = "stage/window.rs"]
 mod window;
+#[path = "stage/words.rs"]
+mod words;
+
+pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
 
 pub use table::{ImageWord, Table};
 pub use window::{Passed, fill_by_rows};
 
 use super::machine::Machine;
 use super::region::Access;
-
-/// Bytes in one word of memory a stage addresses (a register of a window is one).
-const WORD_BYTES: u32 = std::mem::size_of::<u64>() as u32;
-
-/// The byte offset of word `index` from a base.
-#[inline(always)]
-pub fn word_offset(index: u16) -> i32 {
-    (u32::from(index) * WORD_BYTES) as i32
-}
-
-/// The byte count of `index` words.
-#[inline(always)]
-pub fn word_bytes(index: u16) -> u64 {
-    u64::from(u32::from(index) * WORD_BYTES)
-}
-
-/// The record space whose barrier a store consults (`Stage::store_gate`): an ordinary object's, or
-/// a function record's, whose own properties are an `Object` at `NATIVE_FUNCTION_LAYOUT.object_offset`.
-/// The two spaces share one block layout, so the gate's reading is one implementation that differs
-/// only in the mark block list it starts from.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum StagedRecordSpace {
-    Object,
-    Function,
-}
+use super::wasm::Width;
+use crate::wasm::conversion::ScalarConversionOperator;
+use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
 /// A binding-time domain: the 64-bit words an operation computes on, its conditions, and where
 /// a failed guard goes. A 32-bit load zero-extends. Sealed: see `crate::projection`.
@@ -81,12 +63,25 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn load_site(&mut self, at: Access, base: Self::Word, offset: Self::Imm) -> Self::Word;
     /// A load from a table that never changes while the process runs.
     fn load_table(&mut self, at: Access, address: Self::Word) -> Self::Word;
-    fn add(&mut self, a: Self::Word, b: Self::Word) -> Self::Word;
-    fn or(&mut self, a: Self::Word, b: Self::Word) -> Self::Word;
+    /// Wrapping addition of two words: `Machine::operate` at `I64`.
+    #[inline(always)]
+    fn add(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
+        self.operate(IntegerBinary::Add, Width::I64, a, b)
+    }
+    #[inline(always)]
+    fn or(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
+        self.operate(IntegerBinary::Or, Width::I64, a, b)
+    }
     /// Bitwise and of two words.
-    fn and(&mut self, a: Self::Word, b: Self::Word) -> Self::Word;
+    #[inline(always)]
+    fn and(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
+        self.operate(IntegerBinary::And, Width::I64, a, b)
+    }
     /// Logical shift right of `a` by `b`, where `b` is below 64.
-    fn shr(&mut self, a: Self::Word, b: Self::Word) -> Self::Word;
+    #[inline(always)]
+    fn shr(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
+        self.operate(IntegerBinary::ShiftRightUnsigned, Width::I64, a, b)
+    }
     /// An immediate operand as a word: the one rule the `*_imm` operations derive from, each the
     /// word operation on it (a stage overrides one only where its immediate form differs, as an
     /// Emit comparison at the operand's own width).
@@ -96,7 +91,12 @@ pub trait Stage: Machine + crate::projection::Sealed {
         let b = self.imm_word(imm.into());
         self.add(a, b)
     }
-    fn mul_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word;
+    /// `a` times the immediate, wrapping: `Machine::operate` at `I64` on the immediate's word.
+    #[inline(always)]
+    fn mul_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word {
+        let b = self.imm_word(imm.into());
+        self.operate(IntegerBinary::Multiply, Width::I64, a, b)
+    }
     #[inline(always)]
     fn and_imm(&mut self, a: Self::Word, imm: impl Into<Self::Imm>) -> Self::Word {
         let b = self.imm_word(imm.into());
@@ -136,7 +136,11 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn eq(&mut self, a: Self::Word, b: Self::Word) -> Self::Cond;
     /// A 32-bit word zero-extended to the full word (the full word unchanged).
     fn uextend32(&mut self, a: Self::Word) -> Self::Word;
-    fn sub(&mut self, a: Self::Word, b: Self::Word) -> Self::Word;
+    /// Wrapping subtraction of two words: `Machine::operate` at `I64`.
+    #[inline(always)]
+    fn sub(&mut self, a: Self::Word, b: Self::Word) -> Self::Word {
+        self.operate(IntegerBinary::Subtract, Width::I64, a, b)
+    }
     /// `then` where `cond` holds, else `otherwise`, both already computed.
     fn select(&mut self, cond: Self::Cond, then: Self::Word, otherwise: Self::Word) -> Self::Word;
     /// Stores the low 32 bits of `value`.
@@ -168,10 +172,16 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn store_u16(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
     fn store_f32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
     fn store_f64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
-    /// The `f64` word of an `f32` word, exactly.
-    fn f32_to_f64(&mut self, a: Self::Word) -> Self::Word;
-    /// The `f32` word nearest an `f64` word, ties to even.
-    fn f64_to_f32(&mut self, a: Self::Word) -> Self::Word;
+    /// The `f64` word of an `f32` word, exactly: `Machine::convert` of `PromoteF32`.
+    #[inline(always)]
+    fn f32_to_f64(&mut self, a: Self::Word) -> Self::Word {
+        self.convert(ScalarConversionOperator::PromoteF32, a)
+    }
+    /// The `f32` word nearest an `f64` word, ties to even: `Machine::convert` of `DemoteF64`.
+    #[inline(always)]
+    fn f64_to_f32(&mut self, a: Self::Word) -> Self::Word {
+        self.convert(ScalarConversionOperator::DemoteF64, a)
+    }
     /// ToUint8Clamp of an `f64` word, as an int32 word: NaN is zero, the rest clamps to 0..=255
     /// and rounds half to even.
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word;
@@ -471,24 +481,5 @@ pub trait Stage: Machine + crate::projection::Sealed {
         Self: Sized,
     {
         super::object::walk_prototypes(self, records, object, target, max_depth)
-    }
-}
-
-/// `Stage::loop_words` on a stage that runs its rows (machine words, `bool` conditions: the
-/// interpreter's `Concrete`, the b-jit's stencil stage): runs `body` until it says stop, and
-/// answers the words it last produced. One body for both, so they cannot drift apart.
-#[inline(always)]
-pub fn run_words_loop<S, const N: usize>(
-    stage: &mut S,
-    init: [u64; N],
-    mut body: impl FnMut(&mut S, [u64; N]) -> (bool, [u64; N]),
-) -> [u64; N] {
-    let mut state = init;
-    loop {
-        let (go_on, next) = body(stage, state);
-        state = next;
-        if !go_on {
-            return state;
-        }
     }
 }

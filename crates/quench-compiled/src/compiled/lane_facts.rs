@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::compiled::tier_policy::PRIOR_BYTECODES;
+use quench_rows::cost::pick;
 
 /// Whether `code` jumps backward: it has a loop, whose iterations repay any entry.
 pub fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) -> bool {
@@ -59,11 +60,17 @@ impl LoopWork {
 }
 
 impl EntryWork {
-    /// Whether the work repays an entry of `tier`'s body (`Tiers::amortizing_instructions`): a
-    /// native call, or the bytecodes it runs per entry, straight-line and in its loops.
+    /// Whether the work repays an entry of `tier`'s body: the tier is the cheapest of the interpreter's
+    /// run of the work and its own (`Priors::interpreted_cost`, `Priors::compiled_cost`, `cost::pick`). A
+    /// native call, or every compile admitted (`Tiers::admits_all`), leaves no interpreted run to
+    /// weigh, so the tier is the only candidate. Unmeasured loops saturate the work: the tier wins.
     pub fn amortizes(self, tiers: &Tiers, tier: crate::compiled::admission::Tier) -> bool {
-        let threshold = tiers.amortizing_instructions(tier) as u64;
-        self.calls || (self.length as u64).saturating_add(self.loop_work.bytecodes()) >= threshold
+        let work = (self.length as u64).saturating_add(self.loop_work.bytecodes());
+        let compiled = tiers.priors.compiled_cost(tier, work);
+        let both = [tiers.priors.interpreted_cost(work), compiled];
+        let forced = self.calls || tiers.admits_all;
+        let candidates = if forced { &both[1..] } else { &both[..] };
+        pick(candidates) == compiled.tier
     }
 }
 

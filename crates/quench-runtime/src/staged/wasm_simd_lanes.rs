@@ -8,7 +8,7 @@
 //! and result types and body are written. The enum and its tag lookup are generated from it here, and
 //! `wasm/simd.rs` generates the wasmparser mapping and the kernel table from the same list.
 
-use crate::staged::machine::MachineStage;
+use crate::staged::machine::{Machine, MachineStage};
 use crate::staged::wasm_concrete::ConcreteWasm;
 use crate::staged::wasm_float::{Float, opaque};
 use crate::wasm::conversion::ScalarConversionOperator as Conversion;

@@ -20,6 +20,14 @@ quench_runtime::projection!(Emitter<'_, '_> => Emit);
 
 impl Machine for Emitter<'_, '_> {
     type Word = ir::Value;
+
+    fn operate(&mut self, operator: IntegerBinary, width: Width, left: ir::Value, right: ir::Value) -> ir::Value {
+        self.machine().operate(operator, width, left, right)
+    }
+
+    fn convert(&mut self, operator: ScalarConversionOperator, value: ir::Value) -> ir::Value {
+        self.machine().convert(operator, value)
+    }
 }
 
 impl MachineStage for Emitter<'_, '_> {
@@ -27,10 +35,6 @@ impl MachineStage for Emitter<'_, '_> {
 
     fn constant(&mut self, width: Width, value: i64) -> ir::Value {
         self.machine().constant(width, value)
-    }
-
-    fn operate(&mut self, operator: IntegerBinary, width: Width, left: ir::Value, right: ir::Value) -> ir::Value {
-        self.machine().operate(operator, width, left, right)
     }
 
     fn operate_unary(&mut self, operator: IntegerUnary, width: Width, value: ir::Value) -> ir::Value {
@@ -59,10 +63,6 @@ impl MachineStage for Emitter<'_, '_> {
 
     fn truncation_overflows(&mut self, truncation: Truncation, value: ir::Value) -> ir::Value {
         self.machine().truncation_overflows(truncation, value)
-    }
-
-    fn convert(&mut self, operator: ScalarConversionOperator, value: ir::Value) -> ir::Value {
-        self.machine().convert(operator, value)
     }
 
     fn trap_when(&mut self, flag: ir::Value, trap: WasmTrap) -> Result<(), Infallible> {

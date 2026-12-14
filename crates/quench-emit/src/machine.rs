@@ -12,14 +12,10 @@ pub mod vector;
 use crate::builder::Builder;
 use crate::types::VECTOR_IR;
 use cranelift_codegen::ir::{self, types};
-use quench_runtime::staged::machine::{Lane, Machine};
+use quench_runtime::staged::machine::Lane;
 
 // The builder is the u-jit/AOT projection (Cranelift IR).
 quench_runtime::projection!(Builder<'_> => Emit);
-
-impl<'b> Machine for Builder<'b> {
-    type Word = ir::Value;
-}
 
 /// The Cranelift type of a lane.
 fn machine_type(lane: Lane) -> ir::Type {

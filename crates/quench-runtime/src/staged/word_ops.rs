@@ -7,33 +7,14 @@
 /// `Cond` is `bool`. Expanding them in both impls keeps one definition of each rule. It is sound
 /// because each body reads only its arguments and the stage's own `read`, `write` and `load_u64`
 /// (which address the same bytes in every stage), and `number_truthy` reads only the stateless unit
-/// `NumberF64Stage`, so the same tokens mean the same operation in each stage. The other `*_imm`
-/// operations derive from `imm_word` in `Stage` itself; `uextend32` stays in each impl.
+/// `NumberF64Stage`, so the same tokens mean the same operation in each stage. The 64-bit operators
+/// and float conversions are `Stage` defaults over `Machine::operate` and `convert`, and the other
+/// `*_imm` operations derive from `imm_word` in `Stage` itself; `uextend32` stays in each impl.
 macro_rules! word_stage_ops {
     () => {
-        #[inline(always)]
-        fn add(&mut self, a: u64, b: u64) -> u64 {
-            a.wrapping_add(b)
-        }
-        #[inline]
-        fn or(&mut self, a: u64, b: u64) -> u64 {
-            a | b
-        }
-        #[inline]
-        fn and(&mut self, a: u64, b: u64) -> u64 {
-            a & b
-        }
-        #[inline(always)]
-        fn shr(&mut self, a: u64, b: u64) -> u64 {
-            a.wrapping_shr(b as u32)
-        }
         #[inline]
         fn imm_word(&mut self, imm: u64) -> u64 {
             imm
-        }
-        #[inline(always)]
-        fn mul_imm(&mut self, a: u64, imm: impl Into<u64>) -> u64 {
-            a.wrapping_mul(imm.into())
         }
         #[inline]
         fn eq(&mut self, a: u64, b: u64) -> bool {
@@ -46,10 +27,6 @@ macro_rules! word_stage_ops {
         #[inline]
         fn ult(&mut self, a: u64, b: u64) -> bool {
             a < b
-        }
-        #[inline(always)]
-        fn sub(&mut self, a: u64, b: u64) -> u64 {
-            a.wrapping_sub(b)
         }
         #[inline]
         fn select(&mut self, cond: bool, then: u64, otherwise: u64) -> u64 {
@@ -121,14 +98,6 @@ macro_rules! word_stage_ops {
         #[inline(always)]
         fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
             self.write(base, offset, value)
-        }
-        #[inline(always)]
-        fn f32_to_f64(&mut self, a: u64) -> u64 {
-            f64::from(f32::from_bits(a as u32)).to_bits()
-        }
-        #[inline(always)]
-        fn f64_to_f32(&mut self, a: u64) -> u64 {
-            u64::from((f64::from_bits(a) as f32).to_bits())
         }
         #[inline(always)]
         fn choose(
