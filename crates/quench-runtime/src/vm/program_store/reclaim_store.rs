@@ -161,6 +161,7 @@ impl ProgramStore {
             {
                 self.shared_ids.remove(&key);
             }
+            crate::code_dependencies::retire(crate::code_dependencies::space::ROOT_CONSTANT, index as u32);
             *slot = None;
             self.context_epoch += 1;
             tally.reclaimed.extend(ProgramId::from_index(index));

@@ -194,11 +194,11 @@ mod tests {
     use crate::Combinator;
     use crate::abstraction::Proofs;
     use crate::projection::Facts;
-    use crate::binding::{Dyn, Edge};
+    use crate::binding::{Dyn, Edge, Space};
     use crate::testing::{Relabel, leaf, observed, program};
     use crate::dependencies::Dependencies;
 
-    const DEP: Dep = Dep::owner(7);
+    const DEP: Dep = Dep::owner(Space(9), 7);
 
     #[test]
     fn a_plan_built_for_generation_one_goes_stale_after_a_bump() {

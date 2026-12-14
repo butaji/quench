@@ -33,13 +33,13 @@ impl Abstraction for Proofs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::binding::{Dep, Edge, Generation};
+    use crate::binding::{Dep, Edge, Generation, Space};
     use crate::testing::observed;
 
     #[test]
     fn proofs_abstract_the_facts_an_edge_proved() {
         Edge::scope(|edge| {
-            let snapshot = observed(edge, Dep::owner(7), Generation::INITIAL);
+            let snapshot = observed(edge, Dep::owner(Space(9), 7), Generation::INITIAL);
             let facts = Proofs.abstract_(&snapshot);
             assert!(facts.holds(1));
             assert!(!facts.holds(2));

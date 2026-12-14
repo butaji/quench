@@ -1,4 +1,5 @@
 //! The dependency table's and the fuses' own tests.
+use super::readers::CodeReaders;
 use super::*;
 use crate::{Value, value_vec::ValueArena};
 use std::cell::Cell;
@@ -9,11 +10,11 @@ fn retirement_sets_the_invalidation_word_running_code_reads() {
     let publication = Rc::new(PublishedCode::with_invalidation((), invalidation.clone()));
     let reader: Rc<dyn DependentCode> = publication;
     let mut readers = CodeReaders::default();
-    assert!(readers.subscribe(3, &reader));
+    assert!(readers.subscribe(space::SLOT, 3, &reader));
     assert!(!invalidation.is_set());
     // SAFETY: the word is live while `invalidation` holds it.
     assert_eq!(unsafe { *(invalidation.address() as *const u64) }, 0);
-    readers.retire(3);
+    readers.retire_now(space::SLOT, 3);
     assert!(
         invalidation.is_set(),
         "a run already inside the code leaves at its next invalidation point"
@@ -35,8 +36,8 @@ fn retirement_unlinks_entry_but_preserves_execution_and_recovery_leases() {
     let recovery = execution.clone();
     let reader: Rc<dyn DependentCode> = publication.clone();
     let mut readers = CodeReaders::default();
-    assert!(readers.subscribe(1, &reader));
-    readers.retire(1);
+    assert!(readers.subscribe(space::LAYOUT, 1, &reader));
+    readers.retire_now(space::LAYOUT, 1);
     assert!(!publication.is_published());
     assert!(publication.lease().is_none());
     assert_eq!(drops.get(), 0);
@@ -68,30 +69,30 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
     let mut readers = CodeReaders::default();
     let first: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     let second: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    assert!(readers.subscribe(1, &first));
-    assert!(readers.subscribe(1, &first));
+    assert!(readers.subscribe(space::SLOT, 1, &first));
+    assert!(readers.subscribe(space::SLOT, 1, &first));
     assert_eq!(
         Rc::strong_count(&first),
         1,
         "readers hold code weakly"
     );
-    assert!(readers.subscribe(2, &second));
-    assert!(readers.retire(1));
+    assert!(readers.subscribe(space::SLOT, 2, &second));
+    assert!(readers.retire_now(space::SLOT, 1));
     assert!(!first.is_published());
     assert!(
         second.is_published(),
         "a change of another owner leaves the code standing"
     );
-    assert!(!readers.retire(1), "an owner whose readers retired has none left");
+    assert!(!readers.retire_now(space::SLOT, 1), "an owner whose readers retired has none left");
     let third: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     let bytes = readers.memory_bytes();
-    assert!(readers.subscribe(2, &third));
+    assert!(readers.subscribe(space::SLOT, 2, &third));
     assert_eq!(readers.memory_bytes(), bytes, "the retired reader's slot is reused");
     drop(second);
     let fourth: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    assert!(readers.subscribe(2, &fourth));
+    assert!(readers.subscribe(space::SLOT, 2, &fourth));
     assert_eq!(readers.memory_bytes(), bytes, "a dead reader is released and its slot reused");
-    readers.reset();
+    retire_codes(readers.take_all(space::SLOT));
     assert!(!third.is_published() && !fourth.is_published());
 }
 

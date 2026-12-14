@@ -1,5 +1,6 @@
 use crate::Value;
 use crate::bitset::BitSet;
+use crate::code_dependencies::{self as deps, space};
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
 use crate::typed_ir::SlotType;
 use rustc_hash::FxHashMap;
@@ -422,10 +423,6 @@ pub(crate) struct ValueArena {
     /// slot holds a value of its owner's type; code subscribed to the observation
     /// (`subscribe_slot_observation`) is retired before any other value lands.
     owner_types: Vec<SlotType>,
-    slot_readers: crate::code_dependencies::CodeReaders,
-    /// Numeric shape departures only; heap admission, exotic access and physical
-    /// storage remain separate proof obligations.
-    shape_readers: crate::code_dependencies::CodeReaders,
     /// Whether writes join their values' classes (`ValueArena::track`): only a runtime whose
     /// native code reads representations keeps them.
     tracking: bool,
@@ -447,6 +444,14 @@ pub(crate) struct ValueArena {
     reservation_cycle: u32,
 }
 
+impl Drop for ValueArena {
+    /// The readers of this arena's slots and shapes retire with it: its values are gone, and so is their layout.
+    fn drop(&mut self) {
+        deps::reset(space::SLOT);
+        deps::reset(space::SHAPE);
+    }
+}
+
 impl Default for ValueArena {
     fn default() -> Self {
         Self {
@@ -458,8 +463,6 @@ impl Default for ValueArena {
             shape_chains: Vec::new(),
             chain_owners: Vec::new(),
             owner_types: Vec::new(),
-            slot_readers: crate::code_dependencies::CodeReaders::default(),
-            shape_readers: crate::code_dependencies::CodeReaders::default(),
             tracking: false,
             owner_epoch: 0,
             prototype_shape_mutations: 0,

@@ -14,7 +14,7 @@ impl ValueArena {
     }
 
     pub(crate) fn register_shape(&mut self, shape: u32, length: usize) {
-        self.shape_readers.retire(shape);
+        deps::retire(space::SHAPE, shape);
         assert!(shape < SHAPE_LIMIT, "object shape table exhausted");
         assert!(
             length <= u32::MAX as usize,
@@ -29,8 +29,8 @@ impl ValueArena {
 
     pub(crate) fn reset_shapes(&mut self) {
         self.widened_shapes.clear();
-        self.shape_readers.reset();
-        self.slot_readers.reset();
+        deps::reset(space::SHAPE);
+        deps::reset(space::SLOT);
         self.tracking = false;
         self.shape_lengths.clear();
         self.shape_lengths.push(0);
@@ -59,7 +59,7 @@ impl ValueArena {
             self.shape_chains.resize(index + 1, 0);
             self.owner_types.resize(index + 1, SlotType::None);
         }
-        self.slot_readers.retire(shape);
+        deps::retire(space::SLOT, shape);
         self.owner_types[index] = SlotType::None;
         self.owner_epoch += 1;
         let chain = self.append_owner_chain(shape, length, parent);
@@ -127,7 +127,7 @@ impl ValueArena {
 
     /// Starts joining writes' classes from none: the caller joins what live objects hold.
     pub(crate) fn track(&mut self) {
-        self.slot_readers.reset();
+        deps::reset(space::SLOT);
         self.tracking = true;
         self.owner_types.fill(SlotType::None);
         self.owner_epoch += 1;
@@ -182,13 +182,13 @@ impl ValueArena {
         if shape as usize >= self.shape_lengths.len() {
             return false;
         }
-        self.shape_readers.subscribe(shape, code)
+        deps::subscribe(space::SHAPE, shape, code)
     }
 
     #[inline(always)]
     pub(crate) fn note_shape_transition(&mut self, previous: u32, next: u32) {
         if previous != next {
-            self.shape_readers.retire(previous);
+            deps::retire(space::SHAPE, previous);
         }
     }
 
@@ -205,7 +205,7 @@ impl ValueArena {
     #[inline(never)]
     pub(super) fn widen_owner(&mut self, owner: u32, class: SlotType) -> bool {
         self.owner_epoch += 1;
-        self.slot_readers.retire(owner);
+        deps::retire(space::SLOT, owner);
         self.owner_types[owner as usize] = class;
         true
     }

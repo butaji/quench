@@ -125,10 +125,8 @@ fn exhausted_reservation_uses_dictionaries_and_reuses_released_ranges() {
         unreachable!()
     };
     let length = bytes / size_of::<Value>();
-    let mut arena = ValueArena {
-        values: buffer,
-        ..ValueArena::default()
-    };
+    let mut arena = ValueArena::default();
+    arena.values = buffer;
     arena.register_shape(1, length);
     let values = vec![Value::heap(17); length];
     let first = arena.with_values(1, &values);

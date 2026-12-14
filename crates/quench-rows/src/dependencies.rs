@@ -3,7 +3,7 @@
 //! into it, `lifecycle::invalidate` bumps and retires through it; inline caches, quickened forms and published code
 //! all subscribe here, so a change reaches every consumer from one place.
 
-use crate::binding::{Dep, DepKind, Generation, Stamp};
+use crate::binding::{Dep, Generation, Space, Stamp};
 use crate::registry::{FrameId, Registry};
 
 /// A frame slot: its occupant's epoch and whether it is live. A retired slot is reused with the next epoch, so a
@@ -21,14 +21,17 @@ struct Mention {
     epoch: u32,
 }
 
-const KINDS: usize = DepKind::Owner as usize + 1;
-const ALL_KINDS: [DepKind; KINDS] = [DepKind::Global, DepKind::Shape, DepKind::Prototype, DepKind::Owner];
+/// One space's owners: each owner's generation and the frames resting on it.
+#[derive(Default)]
+struct Owners {
+    generations: Vec<Generation>,
+    resting: Vec<Vec<Mention>>,
+}
 
 #[derive(Default)]
 pub struct Dependencies {
-    /// Per kind (`DepKind`), per index: the dependency's generation and the frames resting on it.
-    generations: [Vec<Generation>; KINDS],
-    resting: [Vec<Vec<Mention>>; KINDS],
+    /// Per space (`Space`), per owner: the owner's generation and the frames resting on it.
+    spaces: Vec<Owners>,
     slots: Vec<Slot>,
     free: Vec<FrameId>,
 }
@@ -65,11 +68,19 @@ impl Dependencies {
 
     /// Every dependency some frame rests on.
     pub fn rested(&self) -> impl Iterator<Item = Dep> + '_ {
-        ALL_KINDS.into_iter().flat_map(move |kind| {
-            let table = &self.resting[kind as usize];
-            (0..table.len() as u32).map(move |index| Dep::of_kind(kind, index))
-        })
-        .filter(|dependency| self.rests(*dependency))
+        self.spaces
+            .iter()
+            .enumerate()
+            .flat_map(|(space, owners)| {
+                (0..owners.resting.len() as u32).map(move |index| Dep::owner(Space(space as u8), index))
+            })
+            .filter(|dependency| self.rests(*dependency))
+    }
+
+    /// The frames enrolled on `dependency` since its last change, stale mentions included.
+    #[cfg(test)]
+    pub(crate) fn mentions(&self, dependency: Dep) -> usize {
+        self.list(dependency).map_or(0, Vec::len)
     }
 
     /// Frees `frame` whose consumer is gone (its code was dropped), so the slot is reused; no change retires it.
@@ -87,17 +98,21 @@ impl Dependencies {
     }
 
     fn list(&self, dependency: Dep) -> Option<&Vec<Mention>> {
-        self.resting[dependency.kind() as usize].get(dependency.index() as usize)
+        self.spaces.get(dependency.space().0 as usize)?.resting.get(dependency.index() as usize)
     }
 
-    /// The dependency's slot in its kind's tables, made on first use: (kind, index).
+    /// The dependency's slot in its space's tables, made on first use: (space, index).
     fn grow(&mut self, dependency: Dep) -> (usize, usize) {
-        let (kind, index) = (dependency.kind() as usize, dependency.index() as usize);
-        if index >= self.generations[kind].len() {
-            self.generations[kind].resize(index + 1, Generation::INITIAL);
-            self.resting[kind].resize_with(index + 1, Vec::new);
+        let (space, index) = (dependency.space().0 as usize, dependency.index() as usize);
+        if space >= self.spaces.len() {
+            self.spaces.resize_with(space + 1, Owners::default);
         }
-        (kind, index)
+        let owners = &mut self.spaces[space];
+        if index >= owners.generations.len() {
+            owners.generations.resize(index + 1, Generation::INITIAL);
+            owners.resting.resize_with(index + 1, Vec::new);
+        }
+        (space, index)
     }
 
     fn occupy(&mut self) -> Mention {
@@ -113,28 +128,31 @@ impl Dependencies {
 
     /// Adds `mention` to a dependency's list, first dropping the stale mentions when the list doubles, so a list
     /// holds at most twice its live frames.
-    fn mention(&mut self, (kind, index): (usize, usize), mention: Mention) {
-        let list = core::mem::take(&mut self.resting[kind][index]);
+    fn mention(&mut self, (space, index): (usize, usize), mention: Mention) {
+        let list = core::mem::take(&mut self.spaces[space].resting[index]);
         let mut list = if list.len() >= 8 && list.len().is_power_of_two() {
             list.into_iter().filter(|old| self.current(*old)).collect()
         } else {
             list
         };
         list.push(mention);
-        self.resting[kind][index] = list;
+        self.spaces[space].resting[index] = list;
     }
 }
 
 impl Registry for Dependencies {
     fn generation(&self, dependency: Dep) -> Generation {
-        let table = &self.generations[dependency.kind() as usize];
-        table.get(dependency.index() as usize).copied().unwrap_or(Generation::INITIAL)
+        let owners = self.spaces.get(dependency.space().0 as usize);
+        owners
+            .and_then(|owners| owners.generations.get(dependency.index() as usize))
+            .copied()
+            .unwrap_or(Generation::INITIAL)
     }
 
     fn bump(&mut self, dependency: Dep) -> Generation {
-        let (kind, index) = self.grow(dependency);
-        let next = Generation(self.generations[kind][index].0 + 1);
-        self.generations[kind][index] = next;
+        let (space, index) = self.grow(dependency);
+        let next = Generation(self.spaces[space].generations[index].0 + 1);
+        self.spaces[space].generations[index] = next;
         next
     }
 
@@ -148,9 +166,9 @@ impl Registry for Dependencies {
     }
 
     fn retire(&mut self, dependency: Dep) -> Vec<FrameId> {
-        let (kind, index) = self.grow(dependency);
+        let (space, index) = self.grow(dependency);
         let mut retired = Vec::new();
-        for mention in core::mem::take(&mut self.resting[kind][index]) {
+        for mention in core::mem::take(&mut self.spaces[space].resting[index]) {
             if self.current(mention) {
                 self.release(mention.frame);
                 retired.push(mention.frame);
