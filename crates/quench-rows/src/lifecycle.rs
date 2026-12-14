@@ -13,7 +13,8 @@ use crate::abstraction::Abstraction;
 use crate::admission::Admitted;
 use crate::binding::{Dep, Generation, Stamp};
 use crate::projection::Projection;
-use crate::region::Program;
+use crate::combinator::Combinator;
+use crate::region::{Program, Region};
 use crate::registry::{FrameId, Registry};
 use crate::snapshot::Snapshot;
 
@@ -116,16 +117,41 @@ pub fn abstraction_plan<A: Abstraction>(abstraction: &A, snapshot: &Snapshot) ->
     Plan { residual: abstraction.abstract_(snapshot), stamps: snapshot.stamps(), _state: PhantomData }
 }
 
-/// Projects `program` on `target` under `snapshot`'s facts, and records the generations the snapshot's folds rest on.
-pub fn specialize<P: Projection>(
-    program: &Program,
+/// What a projection specializes: one row composition (a site's guard, a quickened form), a region, or a whole
+/// program. Each names the `Projection` method that projects it, so `specialize` is one function for all three.
+pub trait Subject {
+    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal>;
+}
+
+impl Subject for Combinator {
+    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
+        target.project(self, snapshot)
+    }
+}
+
+impl Subject for Region {
+    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
+        target.project_region(self, snapshot)
+    }
+}
+
+impl Subject for Program {
+    fn project_on<P: Projection>(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
+        target.project_program(self, snapshot)
+    }
+}
+
+/// Projects `subject` (a combinator, region or program) on `target` under `snapshot`'s facts, and records the
+/// generations the snapshot's folds rest on.
+pub fn specialize<S: Subject + ?Sized, P: Projection>(
+    subject: &S,
     snapshot: &Snapshot,
     target: &mut P,
 ) -> Result<Plan<Pending, P::Residual>, Decline<P::Refusal>> {
     if !snapshot.has_foldable() {
         return Err(Decline::NothingToSpecialize);
     }
-    let residual = target.project_program(program, snapshot).map_err(Decline::Refused)?;
+    let residual = subject.project_on(target, snapshot).map_err(Decline::Refused)?;
     Ok(Plan { residual, stamps: snapshot.stamps(), _state: PhantomData })
 }
 

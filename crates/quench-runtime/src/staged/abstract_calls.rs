@@ -176,6 +176,10 @@ fn script_call(
     call: Call,
     passed: Passed,
 ) -> Slot {
+    // A call of `null`, `undefined` or nothing at all raises before any callee runs: it hands nothing on.
+    if call.known.is_none() && (call.callee == Slot::UNSET || call.callee.ty.is_subtype(Type::NULLISH)) {
+        return Slot::UNSET;
+    }
     let Some(callees) = callees(stage, call.callee, call.known).filter(|known| !known.is_empty())
     else {
         return released(stage, &call, &passed);

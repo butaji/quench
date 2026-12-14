@@ -130,6 +130,9 @@ impl Abstract {
         if base.ty.is_subtype(Type::NULLISH) {
             return Slot::UNSET;
         }
+        if let Some(read) = self.primitive_load(base, atom) {
+            return read;
+        }
         if self.escaped() || !records(self, base) {
             return Slot::ANY;
         }
@@ -139,6 +142,25 @@ impl Abstract {
             let one = self.site_load(site, atom, &mut seen);
             read.join(self, one)
         })
+    }
+
+    /// A named read from a String or a Number, which has no own property but a String's `length` and indices: the
+    /// length an int32 at least 0, any other atom what its realm prototype (`String.prototype`, `Number.prototype`)
+    /// holds, read through its holder's site as from a record linked to it. `None` where `base` may be another value.
+    #[cold]
+    fn primitive_load(&mut self, base: Slot, atom: u32) -> Option<Slot> {
+        let string = Type::language(ValueType::String);
+        let holder = [(string, Holder::StringPrototype), (Type::NUMBER, Holder::NumberPrototype)]
+            .into_iter()
+            .find(|&(kind, _)| base.ty != Type::NEVER && base.ty.is_subtype(kind))?;
+        if holder.0 == string && atom == self.objects.length {
+            return crate::typed_ir::IntRange::bounds(0, i64::from(i32::MAX)).map(Slot::of_ints);
+        }
+        if self.escaped() {
+            return Some(Slot::ANY);
+        }
+        let site = self.holder_site(holder.1);
+        Some(self.site_load(site, atom, &mut Vec::new()))
     }
 
     /// The read of `atom` from the records of `site`: its own cell, then what its link reads.
