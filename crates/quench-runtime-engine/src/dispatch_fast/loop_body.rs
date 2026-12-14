@@ -295,6 +295,7 @@ fn run_body_method(
         receiver,
         captures,
         cx.cast(),
+        None,
     );
     unsafe { (*cx).callee_warming = false };
     exit

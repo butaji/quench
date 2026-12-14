@@ -33,18 +33,18 @@ impl LoopTier {
         self.iterations = self.iterations.saturating_add(backedges);
     }
 
-    /// Handles an entry the published code's guards missed: where the loop's measured trips repay an entry
-    /// (`loop_model::trip_repays_entry`), the code goes and the next compilation versions no loop bound on
-    /// entry, once. The miss itself is weighed as a decline (`LoopSite::note_decline`).
+    /// Handles an entry the published code's guards missed at run time: a fact the code rests on changed, so the
+    /// code retires through its dependency and no residual is published for the site until it compiles again
+    /// (`resumable` finds none). Where the loop's measured trips repay an entry (`loop_model::trip_repays_entry`),
+    /// the next compilation versions no loop bound on entry, once. The miss itself is weighed as a decline.
     pub(crate) fn missed_entry(&mut self, tiers: &Tiers, span: u64) {
-        if self.unbounded || self.compilations >= tiers.loops.max_compilations {
-            return;
-        }
         let trip = self.mean_trip().unwrap_or(0);
-        if !loop_model::trip_repays_entry(tiers, span, trip) {
-            return;
+        if !self.unbounded
+            && self.compilations < tiers.loops.max_compilations
+            && loop_model::trip_repays_entry(tiers, span, trip)
+        {
+            self.unbounded = true;
         }
-        self.unbounded = true;
         if let Some(code) = self.code.take() {
             code.retire();
         }

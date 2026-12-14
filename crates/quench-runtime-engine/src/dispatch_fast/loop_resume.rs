@@ -84,13 +84,6 @@ pub(crate) fn target<'a>(
     }
 }
 
-/// The target of a frame's resume at a call return, yield or deferred exit. A published residual
-/// enters only from a lane body's loop site (`target`), which needs the running lane; a frame
-/// built here has none, so every such pc is `spec(p, ∅)`.
-pub(crate) fn frame_target() -> Target<std::convert::Infallible> {
-    Target::Unspecialized
-}
-
 /// Runs the entered loop's published code from `pc` on the activation's registers `r`, and where
 /// the lane continues after it.
 pub(crate) fn resume_residual(
@@ -100,10 +93,8 @@ pub(crate) fn resume_residual(
     pc: u32,
 ) -> LaneBodyLeft {
     let Entered { site, region, code, mut entry } = entered;
-    let continuation = match loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, pc) {
-        Ok(run) => loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run),
-        Err(continuation) => continuation,
-    };
+    let run = loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, pc);
+    let continuation = loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run);
     count_continuation(cx, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
@@ -124,7 +115,7 @@ fn continuation_left(
     let at = |pc: u32| unsafe { (*cx).base.add(pc as usize) };
     let script = |next| LaneBodyLeft::Resume(r, next, Carried::script(cx));
     match continuation {
-        // A run the entered code declined at its entry (`loop_native_run_in_lane`) continues in the interpreter at `pc`.
+        // A run whose entry guards missed continues in the interpreter at `pc` (`loop_entry_missed_in_lane`).
         LoopContinuation::Jump => script(at(pc)),
         LoopContinuation::Resume(next) | LoopContinuation::Exit(next) => script(at(next)),
         // The backward jump's own record polls the interrupt.

@@ -20,10 +20,7 @@ pub(super) fn loop_run_in_lane(
         Ok(code) => code,
         Err(continuation) => return continuation,
     };
-    let run = match loop_native_run_in_lane(cx, r, site, region, entry, &code, from) {
-        Ok(run) => run,
-        Err(continuation) => return continuation,
-    };
+    let run = loop_native_run_in_lane(cx, r, site, region, entry, &code, from);
     loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
 }
 
@@ -37,17 +34,46 @@ pub(super) fn loop_ready_in_lane(
     region: &crate::compiled::LoopRegion,
     views: crate::compiled::ElementViews,
 ) -> Result<std::rc::Rc<crate::compiled::CompiledOsrRegion>, LoopContinuation> {
-    let mut tier = site.tier.borrow_mut();
-    if !tier.select(site.tiers, views) {
-        return Err(site.declined(RegionDecline::Views));
-    }
-    loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
     // The code alone is held for the run (its publication is the tier's): one count, not two.
-    Ok(tier
-        .code
-        .as_ref()
-        .and_then(|publication| publication.lease())
-        .expect("compiled above"))
+    let code = {
+        let mut tier = site.tier.borrow_mut();
+        if !tier.select(site.tiers, views) {
+            return Err(site.declined(RegionDecline::Views));
+        }
+        loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
+        tier.code
+            .as_ref()
+            .and_then(|publication| publication.lease())
+            .expect("compiled above")
+    };
+    lane_admits_code_in_lane(cx, site, &code)?;
+    Ok(code)
+}
+
+/// Whether the lane admits a run of `code` (`loop_ready_in_lane`): a VM frame where the code needs one, and the room
+/// its calls' activations take. Both are the lane's facts before entry; a short room grows for the next entry
+/// (`room_prepare_in_lane`). Runs after the tier is released, as growing the room may materialize activations.
+fn lane_admits_code_in_lane(
+    cx: *mut LaneContext,
+    site: &LoopSite,
+    code: &crate::compiled::CompiledOsrRegion,
+) -> Result<(), LoopContinuation> {
+    if code.needs_frame() && !unsafe { &*cx }.has_frame() {
+        return Err(declined_entry(site, RegionDecline::Frame));
+    }
+    if region_admits_in_lane(cx, code) {
+        return Ok(());
+    }
+    if frame_holds_window_in_lane(cx, &code.calls) {
+        room_prepare_in_lane(cx, code.calls.recovery_space());
+    }
+    Err(declined_entry(site, RegionDecline::Room))
+}
+
+/// Counts an entry the lane declined before any run for `reason`, and returns the interpreter's jump.
+fn declined_entry(site: &LoopSite, reason: RegionDecline) -> LoopContinuation {
+    site.note_decline();
+    site.declined(reason)
 }
 
 /// Compiles the region of `site` into `tier` when it has no published code.
@@ -83,10 +109,10 @@ pub(super) fn loop_native_run_in_lane(
     entry: &mut crate::compiled::LoopEntry,
     code: &std::rc::Rc<crate::compiled::CompiledOsrRegion>,
     from: u32,
-) -> Result<crate::compiled::RegionRun, LoopContinuation> {
+) -> crate::compiled::RegionRun {
     let (machine, program, interrupt) = region_probe_pointers(cx);
     // SAFETY: `r` and `machine` are the running lane activation's storage and VM; the callback executes no guest code.
-    let run = match unsafe {
+    let run = unsafe {
         region_run_in_lane(
             cx,
             r,
@@ -95,20 +121,11 @@ pub(super) fn loop_native_run_in_lane(
             (site.function, from),
             (machine, program, interrupt),
         )
-    } {
-        Ok(run) => run,
-        // The lane admitted no run, so the region's code entered nothing and the interpreter takes the jump.
-        // The entry was paid for no iteration: it weighs as a declined one, as a native run's checked
-        // entry does (`loop_native_runs`), which backs off (`weigh_declines`).
-        Err(decline) => {
-            site.note_decline();
-            return Err(site.declined(decline));
-        }
     };
     if site.diagnostics {
         loop_diagnose_in_lane(cx, site, region, run);
     }
-    Ok(run)
+    run
 }
 
 /// The raw pointers a native run of the lane's region takes: its VM, program and execution interrupt.
@@ -234,8 +251,7 @@ pub(super) fn loop_diagnose_in_lane(
 }
 
 /// Runs `code`, the region of the loop of `function` over the activation with registers `r`, from
-/// its header or the record `from`, where the lane admits the run (`region_admits_in_lane`); a run it
-/// does not admit enters nothing, and the `RegionDecline` names why.
+/// its header or the record `from`. The lane admitted the run before entry (`lane_admits_code_in_lane`).
 ///
 /// # Safety
 /// As `CompiledOsrRegion::run`: `machine` and `interrupt` belong to the running lane.
@@ -249,16 +265,9 @@ pub(super) unsafe fn region_run_in_lane(
     ),
     (function, from): (u32, u32),
     (machine, program, interrupt): (*mut Vm, ProgramId, *const ExecutionInterrupt),
-) -> Result<crate::compiled::RegionRun, RegionDecline> {
-    // A job's frameless lane (a generator step) has no frame for the region's activation.
-    if code.needs_frame() && !unsafe { &*cx }.has_frame() {
-        return Err(RegionDecline::Frame);
-    }
-    if !region_admits_in_lane(cx, code) {
-        return Ok(region_declined_run(cx, region, code));
-    }
+) -> crate::compiled::RegionRun {
     // SAFETY: the caller's contract.
-    Ok(unsafe {
+    unsafe {
         code.run(
             r.0,
             entry,
@@ -271,23 +280,7 @@ pub(super) unsafe fn region_run_in_lane(
             (cx as usize, direct_calls_in_lane(cx)),
             from,
         )
-    })
-}
-
-/// The run of `code` the lane admits none of (`region_admits_in_lane`): it enters nothing. A run the
-/// lane lacks room for grows it and leaves at the loop's header, so the next entry admits.
-fn region_declined_run(
-    cx: *mut LaneContext,
-    region: &crate::compiled::LoopRegion,
-    code: &crate::compiled::CompiledOsrRegion,
-) -> crate::compiled::RegionRun {
-    let grown = frame_holds_window_in_lane(cx, &code.calls)
-        && room_prepare_in_lane(cx, code.calls.recovery_space());
-    crate::compiled::RegionRun::own(if grown {
-        crate::compiled::LaneExit::At(region.header as usize)
-    } else {
-        crate::compiled::LaneExit::Entry
-    })
+    }
 }
 
 /// Whether a run of `code`, the region of the loop of `function` the lane is in, may start: the lane

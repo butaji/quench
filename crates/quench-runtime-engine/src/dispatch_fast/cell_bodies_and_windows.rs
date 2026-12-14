@@ -72,6 +72,7 @@ fn cell_body_run<'a>(
         },
         bases_stand: false,
         locals: method.entry_facts.locals(),
+        resume: None,
     }
 }
 

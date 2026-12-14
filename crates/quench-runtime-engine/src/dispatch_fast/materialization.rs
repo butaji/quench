@@ -1,7 +1,7 @@
 //! Materialization: turning the lane's deferred activations back into frames.
 
 use super::*;
-use quench_runtime::vm::engine_types::frame_lens::{FrameHead, Resume, transfer};
+use quench_runtime::vm::engine_types::frame_lens::{FrameHead, Resume};
 
 #[quench_macros::ext(DispatchFastMaterialization)]
 impl Vm {
@@ -282,21 +282,14 @@ impl Vm {
 }
 
 /// Makes `frame` resume at `resume`: its pc and whether that pc is a saved continuation (`Resume`).
-/// Every frame resume goes through the lens: its target at the pc (`loop_resume::frame_target`)
-/// is the interpreter, which writes the frame.
+/// The frame holds state only; its target is decided where it is resumed on the lane
+/// (`published_entry::resume_frame_in_lane`).
 pub(crate) fn put_resume(frame: &mut quench_runtime::vm::Frame, resume: Resume) {
-    transfer(
-        loop_resume::frame_target(),
-        resume.pc(),
-        |residual, _| match residual {},
-        |pc| {
-            frame.pc_is_resume = match resume {
-                Resume::After(_) | Resume::At(_) => true,
-                Resume::Exit(_) => frame.pc_is_resume,
-            };
-            frame.pc = pc;
-        },
-    );
+    frame.pc_is_resume = match resume {
+        Resume::After(_) | Resume::At(_) => true,
+        Resume::Exit(_) => frame.pc_is_resume,
+    };
+    frame.pc = resume.pc();
 }
 
 /// The registers of `activation`'s function, and the window that holds them, which nothing writes

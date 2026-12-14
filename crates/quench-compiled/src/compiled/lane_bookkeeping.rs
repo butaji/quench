@@ -156,6 +156,7 @@ impl Vm {
         receiver: Value,
         captures: *const usize,
         lane_context: *mut (),
+        resume: Option<usize>,
     ) -> LaneExit {
         self.run_lane_body(&BodyRun {
             method,
@@ -169,6 +170,7 @@ impl Vm {
             pending: NO_PENDING_ACTIVATIONS,
             bases_stand: false,
             locals: None,
+            resume,
         })
     }
 
@@ -202,6 +204,7 @@ impl Vm {
         receiver: Value,
         captures: *const usize,
         lane_context: *mut (),
+        resume: Option<usize>,
     ) -> LaneExit {
         let nested = self.enter_nested_entry();
         // The callee runs in the caller's program, whose bases its helper left standing (`bases_stand`).
@@ -218,6 +221,7 @@ impl Vm {
             pending: NO_PENDING_ACTIVATIONS,
             bases_stand: nested.saved.residual != 0,
             locals: None,
+            resume,
         });
         // SAFETY: as `enter_nested_entry`.
         unsafe { self.leave_nested_entry(nested) };
