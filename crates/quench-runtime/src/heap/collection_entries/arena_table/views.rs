@@ -2,9 +2,7 @@
 //! runs. `EntriesView` reads; `EntriesViewMut` writes, and its `into_entries` hands the record
 //! back to the owner, which stores it.
 
-use super::super::{
-    CollectionEntry, Compaction, HOLE, MIN_COMPACTED_HOLES, folded_hash, index, slot_count,
-};
+use super::super::{Compaction, HOLE, MIN_COMPACTED_HOLES, folded_hash, index, slot_count};
 use super::{ArenaEntries, ArenaEntry, CollectionArenas, run_of_mut, write_hole};
 use crate::value::Value;
 use std::marker::PhantomData;
@@ -31,6 +29,7 @@ impl<'a, T: ArenaEntry> EntriesView<'a, T> {
     }
 
     /// The entry at `slot`, if it is live.
+    #[cfg(test)]
     pub(crate) fn get(&self, slot: usize) -> Option<T> {
         let entries = &self.entries;
         if slot >= entries.len as usize {
@@ -110,8 +109,8 @@ impl EntriesView<'_, (Value, Value)> {
 /// A Map's or Set's entries written in place. The record it holds is the entries' state after
 /// the writes: `into_entries` hands it back to the owner.
 pub struct EntriesViewMut<'a, T> {
-    arenas: &'a mut CollectionArenas,
-    entries: ArenaEntries,
+    pub(super) arenas: &'a mut CollectionArenas,
+    pub(super) entries: ArenaEntries,
     of: PhantomData<T>,
 }
 
@@ -130,6 +129,7 @@ impl<'a, T: ArenaEntry> EntriesViewMut<'a, T> {
     }
 
     /// A read-only view of the entries as they are now.
+    #[cfg(test)]
     pub(crate) fn view(&self) -> EntriesView<'_, T> {
         EntriesView::new(&*self.arenas, self.entries)
     }
