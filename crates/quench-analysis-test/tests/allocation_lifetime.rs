@@ -17,7 +17,7 @@ fn placed(_: Site, _: u32) -> bool {
 fn plans_of(source: &str, owner: Option<&str>, placed: &dyn Fn(Site, u32) -> bool) -> (Vec<AllocationPlan>, u32) {
     let (program, stage, solved) = solve_program(source, None);
     let index = owner.map_or(0, |name| named(&program, name)) as u32;
-    (plans(&program, &stage, &solved, placed), index)
+    (plans(&quench_runtime::staged::program_set::ProgramSet::single(&program, quench_runtime::staged::DecodeContext::of(&program)), &stage, &solved, placed), index)
 }
 
 /// The lifetimes of the records `owner` makes in the solve of `source` from its script. Site order.

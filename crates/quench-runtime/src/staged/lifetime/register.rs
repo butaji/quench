@@ -14,7 +14,7 @@
 //! atom of that one site, so no word of the record is ever read as an address. The driver then needs no memory for
 //! it: each field is one variable of the activation.
 
-use crate::bytecode::ResidualProgram;
+use crate::staged::program_set::ProgramSet;
 use crate::bytecode::unfold::read_registers;
 use crate::bytecode::WideInstruction;
 use crate::staged::Allocation;
@@ -33,15 +33,16 @@ pub(super) fn is_object(allocation: Allocation) -> bool {
 /// Whether every use of `site`'s records, in every solved row of the program, is one the proof above admits.
 /// `placed(site, atom)` is whether the field `atom` of `site`'s records has a place in the storage.
 pub(super) fn fields_only(
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     stage: &Abstract,
     solved: &[Option<Solved>],
     site: Site,
     placed: &dyn Fn(Site, u32) -> bool,
 ) -> bool {
-    solved.iter().enumerate().all(|(owner, solve)| {
+    solved.iter().all(|solve| {
         let Some(solve) = solve else { return true };
-        let function = program.function(owner);
+        let (program, local) = set.function(solve.source);
+        let function = program.function(local as usize);
         solve.before.iter().enumerate().all(|(pc, row)| {
             let Some(row) = row else { return true };
             let (instruction, _) = function.instruction_at(pc).split_return();

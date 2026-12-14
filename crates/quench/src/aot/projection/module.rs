@@ -17,7 +17,8 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_bindings::ImportAccess;
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
-use quench_runtime::staged::abstract_program::solve_modules;
+use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+use quench_runtime::staged::abstract_program::{solve_modules, solve_set};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
 use quench_runtime::staged::lifetime::{self, AllocationPlan};
 use quench_runtime::staged::program_set::ProgramSet;
@@ -209,10 +210,43 @@ pub(super) fn import(builder: &mut Builder<'_>, declared: u32, abi: ir::Signatur
     builder.import_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, declared), signature)
 }
 
-/// The one solve of every file of `set`: each file's root entered in initialization order, with each import read from
-/// its exporter's cell (`solve_modules`).
-pub(super) fn solve(stage: &mut Abstract, set: &ProgramSet<'_>) -> Vec<Option<Solved>> {
-    solve_modules(stage, set, &set.roots())
+/// The one solve of every file of `set`. One file is entered at its body (`module_body`) as the once-run entry, so
+/// its prefix facts (`Static` records, definite stores) hold; several are each entered at their root, with each import
+/// read from its exporter's cell (`solve_modules`).
+pub(super) fn solve(stage: &mut Abstract, set: &ProgramSet<'_>, roots: &[u32]) -> Vec<Option<Solved>> {
+    if let &[entry] = roots {
+        let registers = usize::from(set.record(entry).registers);
+        let mut frame = AbstractFrame::new(registers, Slot::ANY);
+        frame.slots.fill(Slot::ANY);
+        return solve_set(stage, set, (entry, frame));
+    }
+    let files: Vec<u32> = (0..roots.len() as u32).collect();
+    solve_modules(stage, set, &files)
+}
+
+/// The global id of each file's body: a CommonJS file's module body is the closure its wrapper makes and returns
+/// (`module_body`); an ES module's is its root.
+fn roots(set: &ProgramSet<'_>, files: usize) -> Vec<u32> {
+    (0..files).map(|file| set.global(file, module_body(set.function(set.global(file, 0)).0))).collect()
+}
+
+/// The function that runs a CommonJS file's module body: the closure the wrapper's first instruction makes, when
+/// the wrapper only returns it; else the root.
+fn module_body(program: &ResidualProgram) -> u32 {
+    use quench_runtime::staged::meaning_facts::made_closure_function;
+    use quench_runtime::staged::row_facts::RowFacts;
+    if program.kind == quench_runtime::bytecode::ProgramKind::Module {
+        return 0;
+    }
+    let mut code = program.function(0).instructions();
+    let Some(body) = code.next().and_then(made_closure_function) else {
+        return 0;
+    };
+    let wrapper_only = code.all(|instruction| {
+        let facts = RowFacts::of(instruction);
+        facts.load_constant || facts.return_record
+    });
+    if wrapper_only { body } else { 0 }
 }
 
 /// The programs of `closed` numbered as one set, with each import bound to its exporter's cell (`ModuleLinks::of`).
@@ -237,7 +271,8 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
     };
     let set = program_set(closed)?;
     let mut stage = (entry.realm)(&entry.path);
-    let solved = solve(&mut stage, &set);
+    let roots = roots(&set, closed.files().len());
+    let solved = solve(&mut stage, &set, &roots);
     import_stores(&stage)?;
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
@@ -245,7 +280,7 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
     let unit = Unit {
         image: &image,
         set: &set,
-        roots: set.roots(),
+        roots,
         solved,
         facts: std::cell::RefCell::new(stage),
         declared: vec![None; set.function_count()],

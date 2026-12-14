@@ -17,7 +17,7 @@ use super::Allocation;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;
 use super::abstract_stage::{Abstract, Site};
-use crate::bytecode::ResidualProgram;
+use super::program_set::ProgramSet;
 use register::{fields_only, is_object};
 use std::collections::HashMap;
 
@@ -92,7 +92,7 @@ impl AllocationPlan {
 /// The plan of every site the solve names, indexed by site. `placed(site, atom)` is whether the storage gives the
 /// field `atom` of `site`'s records a place, the one representation a `Register` field needs.
 pub fn plans(
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     stage: &Abstract,
     solved: &[Option<Solved>],
     placed: &dyn Fn(Site, u32) -> bool,
@@ -106,7 +106,7 @@ pub fn plans(
                 Position::Allocation(owner, pc) => (Some(owner), Some(pc)),
                 _ => (None, None),
             };
-            let lifetime = lifetime(stage, solved, (program, placed), &region, index as Site);
+            let lifetime = lifetime(stage, solved, (set, placed), &region, index as Site);
             AllocationPlan { owner, pc, lifetime }
         })
         .collect()
@@ -141,7 +141,7 @@ impl SiteLifetimes {
 fn lifetime(
     stage: &Abstract,
     solved: &[Option<Solved>],
-    (program, placed): (&ResidualProgram, &dyn Fn(Site, u32) -> bool),
+    (set, placed): (&ProgramSet<'_>, &dyn Fn(Site, u32) -> bool),
     region: &[bool],
     site: Site,
 ) -> Lifetime {
@@ -154,7 +154,7 @@ fn lifetime(
     } else if stage.entry_edge((owner, pc)).is_some() {
         Lifetime::Static
     } else if region[site as usize] {
-        if is_object(allocation) && fields_only(program, stage, solved, site, placed) {
+        if is_object(allocation) && fields_only(set, stage, solved, site, placed) {
             Lifetime::Register
         } else {
             Lifetime::Region

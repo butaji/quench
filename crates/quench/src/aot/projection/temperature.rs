@@ -39,11 +39,11 @@ mod tests {
             .expect("the source compiles");
         let set = ProgramSet::new(vec![&program]).expect("one file has one key rule");
         let mut stage = super::super::node_realm("temperature.mjs");
-        let _solved = super::super::module::solve(&mut stage, &set);
+        let _solved = super::super::module::solve(&mut stage, &set, &[0]);
         let named = (0..program.function_count())
             .filter_map(|index| Some((name_of(&program, index)?, of(&stage, index as u32))))
             .collect();
-        (of(&stage, set.roots()[0]), named)
+        (of(&stage, 0), named)
     }
 
     #[test]
