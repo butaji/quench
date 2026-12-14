@@ -4,7 +4,7 @@
 //!
 //! A proof states, for one array value: where its first element lives, how many elements
 //! a read may reach there, and how many a store of a value the write barrier passes may
-//! replace in place (`ArrayElements::replace_through`, which keeps the backing's count of
+//! replace in place (`concrete_replace_element`, which keeps the backing's count of
 //! non-int32 values, the one authority over it), which is none when the array is frozen,
 //! has indexed descriptors or a mapped `arguments` map, is a prototype (whose dependents
 //! a replacement must retire), or shares its backing.
@@ -13,7 +13,7 @@
 //! lane at each change that could falsify one (`retire_array_storage_proofs`): structural
 //! access to an array's elements (`ArrayObject::elements_mut`, the only path that can
 //! replace, grow, shrink or detach a record array's backing), a unique backing gaining an owner
-//! (`ArrayElements::clone`), an object becoming frozen (`Mutation::set_integrity`, the only
+//! (`ArrayElements::retain`), an object becoming frozen (`Mutation::set_integrity`, the only
 //! writer of the frozen bit), a prototype (`Object::mark_as_prototype`) or gaining indexed
 //! descriptors or an arguments map, and every
 //! collection, whose sweep may free an array and reuse its record. An array's identity is
@@ -82,7 +82,7 @@ impl ArrayStorageProofs {
             return false;
         }
         // SAFETY: as above.
-        unsafe { ArrayElements::replace_through(values, index, value) };
+        unsafe { crate::staged::elements::concrete_replace_element(values.as_ptr(), index, value) };
         true
     }
 

@@ -76,7 +76,7 @@ fn restored_prototypes_are_registered_and_watched_again() {
         assert!(
             restored
                 .object(value)
-                .and_then(|object| object.watched_subject(self.extras_arena))
+                .and_then(|object| object.watched_subject(restored.extras_arena()))
                 .is_some()
         );
     }

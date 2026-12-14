@@ -99,10 +99,8 @@ mod tests {
             vec![],
         );
         assert!(vm.set_array_element(array, 1_000_000, Value::TRUE));
-        let Some(array_object) = vm.heap.array(array) else {
-            panic!("array cell")
-        };
-        let elements = array_object.elements();
+        let elements = vm.heap.array_elements(array).expect("dense array");
+        let elements = elements.values_cow(vm.heap.element_arena());
         assert!(elements.is_empty());
         assert_eq!(vm.heap.sparse_length(array), Some(1_000_001));
     }
@@ -113,19 +111,15 @@ mod tests {
         let mut vm = Vm::new(TestHost::default());
         let array = vm.array_create(&program, 16_900).unwrap();
 
-        let Some(array_object) = vm.heap.array(array) else {
-            panic!("array cell")
-        };
-        let elements = array_object.elements();
+        let elements = vm.heap.array_elements(array).expect("dense array");
+        let elements = elements.values_cow(vm.heap.element_arena());
         assert_eq!(elements.len(), 16_900);
         assert!(elements.iter().all(|value| value.is_deleted()));
         assert_eq!(vm.heap.sparse_length(array), None);
 
         assert!(vm.set_array_element(array, 16_899, Value::TRUE));
-        let Some(array_object) = vm.heap.array(array) else {
-            panic!("array cell")
-        };
-        let elements = array_object.elements();
+        let elements = vm.heap.array_elements(array).expect("dense array");
+        let elements = elements.values_cow(vm.heap.element_arena());
         assert_eq!(elements[16_899], Value::TRUE);
         assert!(elements[16_898].is_deleted());
         assert_eq!(vm.heap.sparse_length(array), None);
@@ -141,10 +135,8 @@ mod tests {
 
         assert!(vm.set_array_element(array, 2_048, Value::TRUE));
 
-        let Some(array_object) = vm.heap.array(array) else {
-            panic!("array cell")
-        };
-        let elements = array_object.elements();
+        let elements = vm.heap.array_elements(array).expect("dense array");
+        let elements = elements.values_cow(vm.heap.element_arena());
         assert_eq!(elements.len(), 2_049);
         assert!(elements[..2_048].iter().all(|value| value.is_deleted()));
         assert_eq!(elements[2_048], Value::TRUE);
@@ -164,10 +156,8 @@ mod tests {
 
         vm.heap.sparse_set_length(array, 16_900);
 
-        let Some(array_object) = vm.heap.array(array) else {
-            panic!("array cell")
-        };
-        let elements = array_object.elements();
+        let elements = vm.heap.array_elements(array).expect("dense array");
+        let elements = elements.values_cow(vm.heap.element_arena());
         assert_eq!(elements.len(), 16_900);
         assert_eq!(elements[3], Value::TRUE);
         assert!(elements[4].is_deleted());
@@ -212,10 +202,8 @@ mod tests {
 
         assert_eq!(vm.delete_array_index(array, 1023), Value::TRUE);
 
-        let Some(array_object) = vm.heap.array(array) else {
-            panic!("array cell")
-        };
-        let elements = array_object.elements();
+        let elements = vm.heap.array_elements(array).expect("dense array");
+        let elements = elements.values_cow(vm.heap.element_arena());
         assert!(elements[1023].is_deleted());
         assert_eq!(vm.atom.sequence.len(), atom_count);
         assert!(vm.lookup_array_index_atom(1023).is_none());
@@ -268,20 +256,22 @@ mod tests {
 
     #[test]
     fn unique_array_mutation_keeps_the_allocation() {
-        let mut elements = crate::heap::ArrayElements::from(vec![Value::FALSE]);
-        let allocation = elements.as_ptr();
-        mutable_array_elements(&mut elements).set(0, Value::TRUE);
-        assert_eq!(elements.as_ptr(), allocation);
-        assert_eq!(elements[0], Value::TRUE);
+        let mut arena = crate::heap::ElementArena::new().unwrap();
+        let mut elements = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::FALSE]);
+        let allocation = elements.run();
+        mutable_array_elements(&mut elements, &mut arena).set(&mut arena, 0, Value::TRUE);
+        assert_eq!(elements.run(), allocation);
+        assert_eq!(elements.get(&arena, 0).unwrap(), Value::TRUE);
     }
 
     #[test]
     fn shared_array_mutation_detaches_the_template() {
-        let template = crate::heap::ArrayElements::from(vec![Value::FALSE]);
-        let mut elements = template.clone();
-        mutable_array_elements(&mut elements).set(0, Value::TRUE);
-        assert_eq!(template[0], Value::FALSE);
-        assert_eq!(elements[0], Value::TRUE);
-        assert_ne!(template.as_ptr(), elements.as_ptr());
+        let mut arena = crate::heap::ElementArena::new().unwrap();
+        let template = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::FALSE]);
+        let mut elements = template.retain(&mut arena);
+        mutable_array_elements(&mut elements, &mut arena).set(&mut arena, 0, Value::TRUE);
+        assert_eq!(template.get(&arena, 0).unwrap(), Value::FALSE);
+        assert_eq!(elements.get(&arena, 0).unwrap(), Value::TRUE);
+        assert_ne!(template.run(), elements.run());
     }
 }
