@@ -63,6 +63,9 @@ pub enum Global {
     /// The metamethods some attached metatable has held: a set that only grows, at an attachment or a hook's
     /// write onto a metatable. A specialization that a hook's absence decided rests on it.
     MetaHooks = 5,
+    /// A prototype object changed after a lookup retained nil under a metatable (the epoch the nil was retained at):
+    /// a set that only gains members. A specialization that a lookup's nil decided rests on it.
+    PrototypeAfterNil = 6,
 }
 
 impl Dep {

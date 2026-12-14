@@ -1,6 +1,7 @@
 //! Frontend-agnostic metadata hooks, raw value-keyed operations, and sequence border queries.
 
 use super::property_key::PropertyKey;
+use super::specializations::{META_HOOKS, PROTOTYPE_AFTER_NIL};
 use super::*;
 
 mod descriptor;
@@ -249,22 +250,24 @@ impl Vm {
         self.record_meta_hooks_installed(HookSet::of(hook));
     }
 
+    /// Retires what a meta assumption rested on: `dependency`'s specializations and the store sites' field hints.
     #[cold]
     #[inline(never)]
-    fn clear_meta_assumptions(&mut self) {
+    fn clear_meta_assumptions(&mut self, dependency: quench_rows::Dep) {
         self.invalidate_site_caches();
         self.proof.symbol_load.clear();
-        self.programs.clear_field_hints();
+        self.retire_dependency(dependency);
     }
 
     #[cold]
     #[inline(never)]
     fn record_meta_index_mutation(&mut self) {
         self.atom.meta_hooks.index_mutated = true;
+        self.clear_meta_assumptions(META_HOOKS);
         if self.atom.meta_hooks.nil_retained_proto_epoch.is_some() {
             self.atom.meta_hooks.proto_mutated_after_nil = true;
+            self.clear_meta_assumptions(PROTOTYPE_AFTER_NIL);
         }
-        self.clear_meta_assumptions();
     }
 
     /// Grows the installed set by `hooks`; a `NewIndex` among them drops the assumptions that
@@ -278,7 +281,7 @@ impl Vm {
             self.retire_meta_hooks();
         }
         if hooks.contains(MetaHook::NewIndex) {
-            self.clear_meta_assumptions();
+            self.clear_meta_assumptions(META_HOOKS);
         }
     }
 
@@ -287,17 +290,14 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn retire_meta_hooks(&mut self) {
-        let change = quench_rows::lifecycle::Change {
-            dependency: quench_rows::Dep::global(quench_rows::Global::MetaHooks),
-        };
-        self.specializations.borrow_mut().retire(&change);
+        self.retire_dependency(META_HOOKS);
     }
 
     #[cold]
     #[inline(never)]
     pub(in crate::vm) fn note_prototype_mutation_after_nil(&mut self) {
         self.atom.meta_hooks.proto_mutated_after_nil = true;
-        self.clear_meta_assumptions();
+        self.clear_meta_assumptions(PROTOTYPE_AFTER_NIL);
     }
 
     /// The prototype-shape count before an add of `key`, which `sync_prototype_nil_invalidation`

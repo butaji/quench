@@ -5,17 +5,26 @@
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
 use crate::vm::engine_types::{LaneRow, LoopRegion};
+use crate::vm::Vm;
 use quench_rows::admission::{Admission, CodeBudget};
 use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, publish};
 use quench_rows::memo::{Key, Memo};
+use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, Instr, Specialization};
+use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, Instr, Specialization, Stamp};
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
 pub const OPERAND_FEEDBACK: Dep = Dep::global(Global::OperandFeedback);
+
+/// The meta-hook change: a metatable's hooks grew, or a hook's index was written (`Global::MetaHooks`).
+pub(in crate::vm) const META_HOOKS: Dep = Dep::global(Global::MetaHooks);
+/// A prototype changed after a lookup retained nil under a metatable (`Global::PrototypeAfterNil`).
+pub(in crate::vm) const PROTOTYPE_AFTER_NIL: Dep = Dep::global(Global::PrototypeAfterNil);
+/// The program-wide assumptions every store site's fact rests on besides its shape: a store's field hint answers to them.
+const META_ASSUMPTIONS: [Dep; 2] = [META_HOOKS, PROTOTYPE_AFTER_NIL];
 
 /// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
 pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
@@ -41,11 +50,18 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 #[derive(Default)]
 pub struct Specializations {
     installed: Memo<Key, LaneRow>,
-    /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry.
-    facts: Memo<Site, SiteFact>,
+    /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry. The
+    /// residual names its site, so a retirement reports which sites it evicted.
+    facts: Memo<Site, (Site, SiteFact)>,
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
     /// operand feedback, so a retired feedback misses.
     regions: Memo<Key, Rc<LoopRegion>>,
+}
+
+/// What `Specializations::retire` retired: the frames the registry invalidated, and the sites whose facts they held.
+pub struct Retired {
+    pub affected: AffectedFrames,
+    pub sites: Vec<Site>,
 }
 
 impl Specializations {
@@ -82,12 +98,14 @@ impl Specializations {
         })
     }
 
-    /// Publishes `specialization`'s fact as its site's entry of the facts memo, resting on its stamp, replacing the
-    /// site's previous fact (whose frame is freed). `false` where the stamp is already stale.
+    /// Publishes `specialization`'s fact as its site's entry of the facts memo, resting on its stamp and on the meta
+    /// assumptions (`META_ASSUMPTIONS`), replacing the site's previous fact (whose frame is freed). `false` where the
+    /// stamp is already stale.
     pub fn publish_fact(&mut self, specialization: &Specialization) -> bool {
         let site = specialization.site();
         registry(|registry| {
-            let Ok(entry) = publish(specialization.fact(), &[specialization.stamp()], registry) else {
+            let stamps = fact_stamps(specialization, &*registry);
+            let Ok(entry) = publish((site, specialization.fact()), &stamps, registry) else {
                 return false;
             };
             if let Some(old) = self.facts.remove(&site) {
@@ -99,14 +117,14 @@ impl Specializations {
     }
 
     /// Retires every installed row, every site fact and every published code resting on `change`'s dependency, which
-    /// advances once in the one registry: the frames the engine requickens generic.
-    pub fn retire(&mut self, change: &Change) -> AffectedFrames {
+    /// advances once in the one registry: the frames the engine requickens generic, and the sites whose facts went.
+    pub fn retire(&mut self, change: &Change) -> Retired {
         let (affected, codes) = code_readers::readers(|table| table.change(change.dependency));
         code_readers::retire_codes(codes);
         self.installed.follow(&affected);
-        self.facts.follow(&affected);
         self.regions.follow(&affected);
-        affected
+        let sites = self.facts.follow(&affected).into_iter().map(|(site, _)| site).collect();
+        Retired { affected, sites }
     }
 
     /// The key of the loop headed at `header` in `function`: its kernel over the function's call, resting on the
@@ -144,5 +162,27 @@ impl Specializations {
             self.regions.insert(key, entry);
             true
         })
+    }
+}
+
+/// The stamps a site's fact rests on: the shape its specialization stamped, then each meta assumption at its current
+/// generation.
+fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec<Stamp> {
+    let meta = META_ASSUMPTIONS.map(|dependency| Stamp { dependency, generation: registry.generation(dependency) });
+    std::iter::once(specialization.stamp()).chain(meta).collect()
+}
+
+impl Vm {
+    /// Retires what rests on `dependency` (`Specializations::retire`), then resets each retired store site's record to
+    /// a generic field hint, so it requickens generic on its next run. A site names a function and no program, so the
+    /// record is reset in every program's view of that function (`ProgramStore::reset_field_hint`): a generic hint is
+    /// always sound, so the extra resets cost speed only.
+    pub(in crate::vm) fn retire_dependency(&self, dependency: Dep) {
+        let retired = self.specializations().borrow_mut().retire(&Change { dependency });
+        for site in retired.sites {
+            if let Site::Instr(Instr { function, pc }) = site {
+                self.programs.reset_field_hint(function.0, pc);
+            }
+        }
     }
 }

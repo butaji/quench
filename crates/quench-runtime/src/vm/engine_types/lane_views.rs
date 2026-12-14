@@ -141,10 +141,13 @@ impl LaneView {
         self.clear_hints(&self.name_records);
     }
 
-    /// Clears every field access record's hint on this view (`ProgramStore::clear_field_hints`).
+    /// Resets the field hint of the record at `pc` to generic, if it is a field access record
+    /// (`rewrite::field_hint`): the site's fact it rested on retired.
     #[inline]
-    pub fn clear_field_hints(&self) {
-        self.clear_hints(&self.field_records);
+    pub(in crate::vm) fn reset_field_hint(&self, pc: u32) {
+        if self.field_records.contains(&pc) {
+            self.clear_hints(&[pc]);
+        }
     }
 
     /// Gives every operator record that reads a speculative int32 register its checked form

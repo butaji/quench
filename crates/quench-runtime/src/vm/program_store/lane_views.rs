@@ -75,12 +75,12 @@ impl ProgramStore {
         }
     }
 
-    /// Clears every lane view's field hints across all programs (`LaneView::clear_field_hints`). The registry now also
-    /// holds the store sites' facts (`Specializations::publish_fact`); retiring those with requickening is the next slice.
-    pub(in crate::vm) fn clear_field_hints(&self) {
+    /// Resets the field hint of the record at `pc` of `function`'s lane view, in every program that derived one, to
+    /// generic (`rewrite::field_hint`, `Rule::Retire`): a store site whose fact retired.
+    pub(in crate::vm) fn reset_field_hint(&self, function: u32, pc: u32) {
         for entry in self.programs.iter().flatten() {
-            for view in entry.views_in_lane.arena.borrow().iter().flatten() {
-                view.clear_field_hints();
+            if let Some(view) = entry.views_in_lane.derived(function) {
+                crate::vm::rewrite::field_hint(view, pc, crate::vm::rewrite::Rule::Retire);
             }
         }
     }

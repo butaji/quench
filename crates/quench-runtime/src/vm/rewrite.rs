@@ -8,7 +8,7 @@
 //! Every entry takes the `Rule` that justifies the change.
 
 use crate::vm::engine_types::{
-    Ip, LaneInstruction, LaneRow, LoopSite, RecordDraft, RowKind, SpecializedRegion,
+    Ip, LaneInstruction, LaneRow, LaneView, LoopSite, RecordDraft, RowKind, SpecializedRegion,
 };
 use crate::vm::program_store::ProgramStore;
 
@@ -49,6 +49,12 @@ pub fn region(records: &SpecializedRegion, pc: usize, row: LaneRow, _rule: Rule)
 pub unsafe fn live(base: Ip, ip: Ip, row: LaneRow, _rule: Rule) {
     // SAFETY: the function's contract.
     unsafe { crate::vm::engine_types::set_record_row(base, ip, row) };
+}
+
+/// Resets the field hint of the record at `pc` of `view` to generic, justified by `_rule`.
+#[inline]
+pub fn field_hint(view: &LaneView, pc: u32, _rule: Rule) {
+    view.reset_field_hint(pc);
 }
 
 /// Gives a record outside every view (a tier prologue, a callback trampoline's) `handler`,
