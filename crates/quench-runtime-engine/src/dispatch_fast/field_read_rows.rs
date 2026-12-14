@@ -136,7 +136,7 @@ script_handler! {
 script_handler! {
     /// The generated `length` row's miss (`ARRAY_LENGTH_SITE`, `STRING_LENGTH_SITE`): an array in a
     /// form the row does not read (`Vm::array_length_value`), then a string primitive's length
-    /// (`Vm::string_length`), whose site takes the string row. Any other receiver `length_read`
+    /// (`Heap::is_string`), whose site takes the string row. Any other receiver `length_read`
     /// answers (an arguments object's or a user function's own `length`, a typed view's geometry)
     /// takes the host read row (`TYPED_LENGTH_SITE`), a plain object's own `length` the own-field row;
     /// the general step reads it.
@@ -145,7 +145,7 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let receiver = r.get(i.b);
         if vm.array_length_value(receiver).is_none() {
-            if vm.string_length(receiver).is_some() {
+            if vm.heap_reads().is_string(receiver) {
                 // A site that reads a string's length mostly reads strings, as a scan over one does.
                 requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE), rewrite::Rule::Quicken);
             } else if length_read(vm, receiver).is_some() {

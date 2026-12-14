@@ -192,3 +192,53 @@ fn assert_sweep_survivors(heap: &Heap, kept: &[Value], dead: &[Value], texts: &[
         );
     }
 }
+
+#[test]
+fn string_pairs_compare_units_across_storage_and_collection() {
+    use crate::vm::wtf16::Units;
+    let mut heap = Heap::new();
+    let a = heap.alloc_string(JsString::from_text("ab"));
+    let id = a.direct_string_index().unwrap();
+    let small = heap
+        .alloc_small_string(SmallParts::new([id, id, 0], 2, None).unwrap())
+        .unwrap();
+    let ascii = heap.alloc_string(JsString::from_text("abab"));
+    let latin = heap.alloc_flat_record(Units::Latin1(b"ab\xe9"));
+    let wide = heap.alloc_flat_record(Units::Wide(&[97, 98, 0xe9]));
+    let surrogate = heap.alloc_string(JsString::from_units(&[97, 98, 0xd800]));
+    let strings = [a, small, ascii, latin, wide, surrogate];
+    let mut oracle = ["ab", "abab", "abab", "abé", "abé", "ab"]
+        .map(|text| text.encode_utf16().collect::<Vec<_>>());
+    oracle.last_mut().unwrap().push(0xd800);
+    for _ in 0..2 {
+        for (left, l) in strings.into_iter().zip(&oracle) {
+            assert_eq!(heap.strings_equal(left, Value::UNDEFINED), None);
+            assert_eq!(heap.string_order(Value::NULL, left), None);
+            for (right, r) in strings.into_iter().zip(&oracle) {
+                assert_eq!(heap.strings_equal(left, right), Some(l == r));
+                assert_eq!(heap.string_order(left, right), Some(l.cmp(r)));
+            }
+        }
+        heap.collect(strings);
+    }
+}
+
+#[test]
+fn string_identity_and_mixed_types_leave_parts_deferred() {
+    use crate::vm::wtf16::Parts;
+    let mut heap = Heap::new();
+    let a = heap.alloc_string(JsString::from_text("part"));
+    let mut parts = Parts::EMPTY;
+    assert!(parts.push_text(a.direct_string_index().unwrap()));
+    assert!(parts.push_number(42.0));
+    let value = heap.alloc_parts_string(parts);
+    assert_eq!(heap.strings_equal(value, value), Some(true));
+    assert_eq!(heap.string_order(value, value), Some(std::cmp::Ordering::Equal));
+    assert_eq!(heap.strings_equal(value, Value::integer(0)), None);
+    assert_eq!(heap.strings_equal(Value::integer(0), Value::integer(0)), None);
+    let id = value.direct_string_index().unwrap();
+    assert!(heap.string_parts.borrow().get(id).is_some());
+    let flat = heap.alloc_string(JsString::from_text("part42"));
+    assert_eq!(heap.strings_equal(value, flat), Some(true));
+    assert!(heap.string_parts.borrow().get(id).is_none());
+}

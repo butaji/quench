@@ -81,7 +81,7 @@ impl Vm {
     pub fn set_function_name_key(&mut self, function: Value, key: Value, prefix: u32) {
         // A string key is its own name: strings are immutable, so the closure shares the key's
         // record instead of copying its text into a new one for every closure made with it.
-        if prefix == crate::bytecode::FUNCTION_NAME_PREFIX_NONE && self.heap.string(key).is_some() {
+        if prefix == crate::bytecode::FUNCTION_NAME_PREFIX_NONE && self.heap.is_string(key) {
             if let Some(slot) = self.inferred_function_name_slot(function) {
                 self.heap.property_set(function, slot, key);
                 self.capture_function_name(function, key);
