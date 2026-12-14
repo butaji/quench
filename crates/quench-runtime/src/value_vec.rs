@@ -426,6 +426,9 @@ pub(crate) struct ValueArena {
     /// Per owner shape, the referent every object in its slots names (`Referent`), joined beside
     /// `owner_types` by the same stores and reset with it.
     owner_referents: Vec<Referent>,
+    /// Referent shapes an object has left since the live-slot census. A slot can still
+    /// hold that object even though no subsequent store widened its observation.
+    departed_shapes: BitSet,
     /// Whether writes join their values' classes (`ValueArena::track`): only a runtime whose
     /// native code reads representations keeps them.
     tracking: bool,
@@ -467,6 +470,7 @@ impl Default for ValueArena {
             chain_owners: Vec::new(),
             owner_types: Vec::new(),
             owner_referents: Vec::new(),
+            departed_shapes: BitSet::default(),
             tracking: false,
             owner_epoch: 0,
             prototype_shape_mutations: 0,

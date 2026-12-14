@@ -1,6 +1,7 @@
 //! What a heap's slot representations record of the values its slots hold, and the
 //! admission a native writer's domain takes before it stores raw.
 use crate::heap::Heap;
+use crate::typed_ir::{SlotObservation, SlotType};
 
 impl Heap {
     /// Admit a generated writer's domain before execution. Widening retires readers
@@ -49,7 +50,7 @@ impl Heap {
 
     #[quench_macros::test_visible]
     /// The slots of live object records whose value its owner's representation does not hold
-    /// (`ValueArena::slot_observation`): zero while every write joins its value's class;
+    /// (`ValueArena::slot_observation`): checked against each live value and its current referent;
     /// zero too where representations are not kept.
     pub(crate) fn unrepresented_slots(&self) -> usize {
         if !self.properties.tracks() {
@@ -65,7 +66,8 @@ impl Heap {
                 // SAFETY: an exact, non-dictionary shape holds its registered slots.
                 let value = unsafe { self.property_get_flat(object, slot) };
                 if !value.is_deleted()
-                    && !crate::typed_ir::Type::immediate(value)
+                    && !SlotObservation::new(SlotType::of(value), self.stored_referent(value))
+                        .ty()
                         .is_subtype(self.properties.slot_observation(shape, slot).ty())
                 {
                     unrepresented += 1;

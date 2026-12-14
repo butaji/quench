@@ -154,6 +154,7 @@ impl ValueArena {
         self.tracking = true;
         self.owner_types.fill(SlotType::None);
         self.owner_referents.fill(Referent::Unseen);
+        self.departed_shapes.clear();
         self.owner_epoch += 1;
     }
 
@@ -194,7 +195,11 @@ impl ValueArena {
     #[inline(always)]
     pub(crate) fn slot_observation(&self, shape: u32, slot: usize) -> SlotObservation {
         let owner = self.slot_owner(shape, slot) as usize;
-        SlotObservation::new(self.owner_types[owner], self.owner_referents[owner])
+        let referent = match self.owner_referents[owner] {
+            Referent::Shape(id) if self.departed_shapes.contains(id as usize) => Referent::Mixed,
+            held => held,
+        };
+        SlotObservation::new(self.owner_types[owner], referent)
     }
 
     /// Observe the next departure from this shape, not the contents of its slots.
@@ -213,6 +218,11 @@ impl ValueArena {
     #[inline(always)]
     pub(crate) fn note_shape_transition(&mut self, previous: u32, next: u32) {
         if previous != next {
+            // Retiring existing readers alone would let a later reader subscribe to
+            // the old shape, even if the referent changed without a slot write.
+            if self.tracking && (previous as usize) < self.shape_lengths.len() {
+                self.departed_shapes.insert_growing(previous as usize);
+            }
             deps::retire(space::SHAPE, previous);
         }
     }
