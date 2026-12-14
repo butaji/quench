@@ -73,7 +73,7 @@ impl Abstract {
     /// and writes. External and mapped arguments have no such proof.
     pub fn captured_parameter(&self, owner: u32, slot: u16) -> Option<Slot> {
         let binding = self.bindings().scopes.slot(owner, slot);
-        if self.escaped() || !matches!(self.bindings().scopes.initial(binding), Initial::Parameter) {
+        if self.bindings_escaped() || !matches!(self.bindings().scopes.initial(binding), Initial::Parameter) {
             return None;
         }
         self.bindings().cells.get(&binding).copied()
@@ -127,7 +127,10 @@ impl Abstract {
         self.watch(Location::Binding(binding));
         let stored = self.bindings().cells.get(&binding).copied();
         let start = match self.bindings().scopes.initial(binding) {
-            _ if self.escaped() => return Slot::ANY,
+            // A global name is a property of the global object, which a record write reaches too.
+            _ if self.bindings_escaped() || (self.escaped() && matches!(binding, Binding::Name(_))) => {
+                return Slot::ANY;
+            }
             Initial::Host => match binding {
                 Binding::Name(atom) => match self.realm_global(atom) {
                     Some(realm) => realm,

@@ -424,7 +424,7 @@ fn row(
 }
 
 /// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
-/// is any word, and any cell where it writes the heap.
+/// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
 #[cold]
 fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
     let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
@@ -438,9 +438,7 @@ fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideIns
     for register in instruction.written_registers() {
         frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
     }
-    if instruction.op().writes_heap() {
-        stage.escape();
-    }
+    stage.escape_by(instruction.op().effect());
 }
 
 /// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a

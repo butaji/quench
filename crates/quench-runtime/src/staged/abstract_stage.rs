@@ -39,9 +39,8 @@ pub struct Abstract {
     /// shared by every function, so a growth re-runs the readers.
     grew: bool,
     pub(super) readers: super::abstract_program::Readers,
-    /// Whether a row the stage does not run (an unresolved step that writes the heap) may have
-    /// written any cell: every load then reads any word of its width.
-    escaped: bool,
+    /// What rows the stage does not run may have written (`Escape`).
+    escaped: Escape,
     /// Each allocation site's position and what it makes, by site (`abstract_objects`).
     pub(super) sites: Vec<(super::abstract_objects::Position, super::Allocation)>,
     pub(super) site_index: HashMap<super::abstract_objects::Position, Site>,
@@ -70,6 +69,16 @@ pub struct Abstract {
 }
 
 crate::projection!(Abstract => Emit);
+
+/// What steps the stage did not run may have written, a state that only grows: nothing, the heap's
+/// records (a write that runs no guest code and names no environment storage), or every cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Escape {
+    #[default]
+    None,
+    Records,
+    All,
+}
 
 impl Abstract {
     /// The entry has no caller unless re-entered. Other bodies require
@@ -135,9 +144,15 @@ impl Abstract {
         self.objects = super::abstract_objects::Objects::of(program);
     }
 
-    /// Whether a step the stage does not run may have written any cell.
+    /// Whether a step the stage does not run may have written any heap record.
     pub(super) fn escaped(&self) -> bool {
-        self.escaped
+        self.escaped != Escape::None
+    }
+
+    /// Whether a step the stage does not run may have written any binding: only guest code it may
+    /// have run, or a write of environment storage, reaches one (`Escape::All`).
+    pub(super) fn bindings_escaped(&self) -> bool {
+        self.escaped == Escape::All
     }
 
     /// Records that a program store grew.
@@ -145,10 +160,27 @@ impl Abstract {
         self.grew = true;
     }
 
-    /// Records that a step the stage did not run may have written any cell.
+    /// Records that a step the stage did not run may have written any cell, bindings included.
     pub fn escape(&mut self) {
-        self.grew |= !self.escaped;
-        self.escaped = true;
+        self.escape_to(Escape::All);
+    }
+
+    /// Records what a step the stage did not run may have written, as its effect row says: guest
+    /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
+    pub(super) fn escape_by(&mut self, effects: super::effects::Effects) {
+        let all = effects.may_call_js || effects.writes.contains(super::region::Region::Cells);
+        if all {
+            self.escape_to(Escape::All);
+        } else if effects.writes_heap() {
+            self.escape_to(Escape::Records);
+        }
+    }
+
+    fn escape_to(&mut self, escape: Escape) {
+        if escape > self.escaped {
+            self.grew = true;
+            self.escaped = escape;
+        }
     }
 
     /// The record the allocation at `at` (function, pc) makes: its site's, one per position.
