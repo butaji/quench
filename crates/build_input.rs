@@ -1,4 +1,4 @@
-//! The engine build ID and the stencil fallback graph share the same test boundary.
+//! Source ownership for the engine build ID and the stencil fallback graph.
 use std::path::Path;
 
 #[path = "test_path.rs"]
@@ -17,6 +17,7 @@ const CORE_TEST_MODULES: &[&str] = &[
 #[derive(Debug, PartialEq, Eq)]
 pub enum BuildInput {
     Runtime,
+    Stencil,
     Test,
 }
 
@@ -30,6 +31,14 @@ impl BuildInput {
             || staged_test_ledger(path)
         {
             Self::Test
+        } else if path.ends_with("quench-runtime/src/staged/stencil_rows.rs")
+            || path
+                .ancestors()
+                .any(|p| p.ends_with("quench-runtime/src/staged/stencil_rows"))
+        {
+            // Mounted only by quench-bjit/stencils/staged.rs under cfg(stencil_build).
+            // The stencil compiler tracks this projection independently of the engine.
+            Self::Stencil
         } else {
             Self::Runtime
         }
@@ -55,8 +64,8 @@ fn staged_test_ledger(path: &Path) -> bool {
 }
 
 #[test]
-fn only_test_inputs_leave_the_build_identity() {
-    use BuildInput::{Runtime, Test};
+fn classifies_inputs_by_consumer() {
+    use BuildInput::{Runtime, Stencil, Test};
     for (path, expected) in [
         ("src/tests.rs", Test),
         ("src/core_tests/vm/program.js", Test),
@@ -72,6 +81,15 @@ fn only_test_inputs_leave_the_build_identity() {
         ("src/staged/derivation_debt.txt", Runtime),
         ("../quench-runtime/src/staged/other_debt.txt", Runtime),
         ("../quench-runtime/src/staged/numeric.rs", Runtime),
+        ("../quench-runtime/src/staged/stencil_rows.rs", Stencil),
+        ("../quench-runtime/src/staged/stencil_rows", Stencil),
+        ("../quench-runtime/src/staged/stencil_rows/keys.rs", Stencil),
+        ("../quench-runtime/src/staged/stencil_rows/tests.rs", Test),
+        (
+            "../quench-runtime/src/staged/stencil_rows_extra.rs",
+            Runtime,
+        ),
+        ("src/staged/stencil_rows.rs", Runtime),
         ("stencils/rows.rs", Runtime),
     ] {
         assert_eq!(BuildInput::of(Path::new(path)), expected, "{path}");

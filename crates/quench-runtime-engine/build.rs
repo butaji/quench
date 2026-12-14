@@ -22,7 +22,7 @@ fn mix_sources(mut hash: u64, directory: &Path) -> io::Result<u64> {
         .collect::<io::Result<Vec<_>>>()?;
     entries.sort_unstable();
     for path in entries {
-        if BuildInput::of(&path) == BuildInput::Test {
+        if BuildInput::of(&path) != BuildInput::Runtime {
             continue;
         }
         if path.is_dir() {
