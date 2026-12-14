@@ -128,8 +128,9 @@ macro_rules! lane_handler {
 /// `let`s bind what the test reads, before it runs, with the handler's own identifiers. The test
 /// either continues past the record or takes the fallback: the general step, or `else sibling!(h)`.
 /// A bool test (`=> $test`) carries the accumulator it had; `=> let Some(v) = $test` writes `v` to the
-/// record's result register and continues, carrying it as the accumulator when `, carry` is named.
-/// Every miss of this shape is one declaration, so the miss tables name the handler alone.
+/// record's result register and continues, carrying it as the accumulator when `, carry` is named;
+/// `=> let Some(v) = $test, return LEAF` completes the activation with `v` (`lane_return_value!`)
+/// instead. Every miss of this shape is one declaration, so the miss tables name the handler alone.
 macro_rules! miss_projection {
     ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, carry $(, else sibling!($sibling:ident))?) => {
         script_handler! {
@@ -154,6 +155,18 @@ macro_rules! miss_projection {
                     next!($cx, $r, following($ip), Carried::script_in($cx, $view))
                 }
                 miss_fallback!($cx, $r, $ip, $view $(, $sibling)?)
+            }
+        }
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => let Some($value:ident) = $test:expr, return $leaf:expr) => {
+        script_handler! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                if let Some($value) = $test {
+                    lane_return_value!($cx, $ip, $value, $leaf)
+                }
+                miss_fallback!($cx, $r, $ip, $view)
             }
         }
     };

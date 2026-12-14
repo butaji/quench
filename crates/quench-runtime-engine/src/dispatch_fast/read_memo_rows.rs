@@ -127,18 +127,14 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// The miss of a returning constant-right `Binary` of relational operator `OP`
     /// (`relation_operators`), whose Number row declined the pair (`lst === null` of a list):
     /// its relation plan (`Vm::relation_without_guest`) decides it with no guest code and the activation completes in the
     /// lane, as the branching rows decide theirs; a pair it leaves (a relation that converts)
     /// takes the general step.
-    pub(super) fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view) {
-        let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(i.b), i.constant()) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        lane_return_value!(cx, ip, if holds { Value::TRUE } else { Value::FALSE }, LEAF)
-    }
+    pub(super) fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view)
+        => let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(i.b), i.constant()).map(|holds| if holds { Value::TRUE } else { Value::FALSE }), return LEAF
 }
 
 script_handler! {
