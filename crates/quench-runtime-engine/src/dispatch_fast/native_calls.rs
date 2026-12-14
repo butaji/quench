@@ -21,6 +21,15 @@ pub(crate) use math_calls::{
     install_math_field_call, math_field_call_handlers, math_miss_of, math_row_resume,
 };
 
+/// Look up the callee's identity. Each call site decides which natives it can run.
+#[inline]
+pub(super) fn callee_native(vm: &Vm, callee: Value) -> Option<Native> {
+    match vm.function_record(callee)?.kind {
+        FunctionKind::Native(native) => Some(native),
+        _ => None,
+    }
+}
+
 /// The natives whose steady case (`Vm::steady_native_value`) a `Call` site makes under its own
 /// handler, one instantiation of `builtin_miss` per row: the native is a constant of the
 /// handler, so its entry is a direct call and the site tests only the callee's identity.
