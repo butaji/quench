@@ -420,25 +420,16 @@ impl Vm {
         if !(SLICE_MIN_ARGS..=SLICE_MAX_ARGS).contains(&args.len()) {
             return None;
         }
-        let s = args[0];
-        let len = {
-            let text = self.heap.flat_text(s)?;
-            let Units::Ascii(bytes) = text.units() else {
+        let first = self.value_to_integer(args[1])?;
+        let last = self.concat_bound(args.get(SLICE_END_ARG).copied(), LAST_INDEX_SENTINEL)?;
+        let sliced = self.heap.alloc_string_slice(args[0], |units| {
+            let Units::Ascii(bytes) = units else {
                 return None;
             };
-            bytes.len() as i64
-        };
-        let i_raw = self.value_to_integer(args[1])?;
-        let j_raw = self.concat_bound(args.get(SLICE_END_ARG).copied(), LAST_INDEX_SENTINEL)?;
-        let i = resolve_one_based_pos(i_raw, len).max(FIRST_ONE_BASED) as usize;
-        let j = resolve_one_based_pos(j_raw, len).min(len).max(0) as usize;
-        if i > j {
-            self.reset_extra_returns_if_set();
-            return Some(self.heap.alloc_ascii_run(b""));
-        }
-        let start = i - 1;
-        let sliced = self.heap.alloc_ascii_derived([s], j - start, |out, [src]| {
-            out.copy_from_slice(&src[start..j]);
+            let len = bytes.len() as i64;
+            let start = resolve_one_based_pos(first, len).max(FIRST_ONE_BASED) - FIRST_ONE_BASED;
+            let end = resolve_one_based_pos(last, len).clamp(0, len);
+            Some(start.min(end) as usize..end as usize)
         })?;
         self.reset_extra_returns_if_set();
         Some(sliced)

@@ -47,12 +47,7 @@ impl Vm {
         // Each result is written once, from the receiver's bytes (and the filler's) read in place.
         match outcome {
             AsciiOutcome::Unchanged => Some(receiver),
-            AsciiOutcome::Slice(range) => {
-                self.heap
-                    .alloc_ascii_derived([receiver], range.len(), move |out, [text]| {
-                        out.copy_from_slice(&text[range])
-                    })
-            }
+            AsciiOutcome::Slice(range) => self.heap.alloc_string_slice(receiver, |_| Some(range)),
             AsciiOutcome::Cased {
                 length,
                 from,

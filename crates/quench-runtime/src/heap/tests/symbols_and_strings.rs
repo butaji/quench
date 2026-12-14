@@ -242,3 +242,43 @@ fn string_identity_and_mixed_types_leave_parts_deferred() {
     assert_eq!(heap.strings_equal(value, flat), Some(true));
     assert!(heap.string_parts.borrow().get(id).is_none());
 }
+
+#[test]
+fn slices_reuse_whole_strings_and_own_only_their_selected_units() {
+    let mut heap = Heap::new();
+    let source = heap.alloc_string(JsString::from_text(&"abcdef".repeat(4096)));
+    let unit = heap.alloc_ascii_run(b"d");
+    let before = heap.payload_bytes;
+    let whole = heap.alloc_string_slice(source, |text| Some(0..text.len()));
+    assert_eq!(whole, Some(source));
+    assert_eq!(heap.alloc_string_slice(source, |_| Some(3..4)), Some(unit));
+    assert_eq!(heap.alloc_string_slice(source, |_| None), None);
+    assert_eq!(heap.alloc_string_slice(source, |_| Some(0..usize::MAX)), None);
+    assert_eq!(heap.payload_bytes, before);
+    let token = heap.alloc_string_slice(source, |_| Some(4..8)).unwrap();
+    assert_eq!(heap.payload_bytes, before + 4);
+    heap.collect([token]);
+    assert!(!heap.is_live(source));
+    assert_eq!(heap.string(token).unwrap().to_string(), "efab");
+}
+
+#[test]
+fn slices_preserve_code_units_and_narrow_by_the_result() {
+    use crate::vm::wtf16::Units;
+    let mut heap = Heap::new();
+    let units = [0xd800, 0xdc00, 97, 98, 0xe9];
+    let source = heap.alloc_string(JsString::from_units(&units));
+    for start in 0..=units.len() {
+        for end in start..=units.len() {
+            let part = heap.alloc_string_slice(source, |_| Some(start..end)).unwrap();
+            let text = heap.flat_text(part).unwrap();
+            assert_eq!(text.units(), &units[start..end]);
+            if start >= 2 && end <= 4 {
+                assert!(matches!(text.units(), Units::Ascii(_)));
+            }
+        }
+    }
+    let latin = heap.alloc_string_slice(source, |_| Some(2..5)).unwrap();
+    let ascii = heap.alloc_string_slice(latin, |_| Some(0..2)).unwrap();
+    assert!(matches!(heap.flat_text(ascii).unwrap().units(), Units::Ascii(b"ab")));
+}
