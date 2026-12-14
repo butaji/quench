@@ -1,4 +1,4 @@
-//! A length construction is unobservable when every use just reads a
+//! A view construction is unobservable when every use just reads a
 //! proven dimension. Reject escaping sites independently, including uses
 //! through joins that no longer retain a unique receiver.
 use super::{Abstract, BitSet, Effect, ResidualProgram, Slot, Solved, Type};
@@ -35,16 +35,20 @@ pub(super) fn scalarize(
     if stage.objects.views.is_empty() || stage.objects.exposed_view_prototype || stage.escaped() {
         return;
     }
-    let mut keep = candidates(stage);
+    let mut demand = Demand {
+        keep: candidates(stage),
+        inputs: Vec::new(),
+    };
     let mut edits = Vec::new();
     for (index, body) in solved.iter().enumerate() {
         let Some(body) = body else { continue };
-        if !check_body(stage, program, body, &mut keep, |pc, site, effect| {
+        if !check_body(stage, program, body, &mut demand, |pc, site, effect| {
             edits.push((index, pc, site, effect));
         }) {
             return;
         }
     }
+    let keep = demand.resolve();
     for (index, pc, site, effect) in edits {
         if keep.contains(site as usize) {
             let body = solved[index].as_mut().unwrap();
@@ -69,11 +73,54 @@ fn candidates(stage: &Abstract) -> BitSet {
     keep
 }
 
-fn reject(stage: &Abstract, keep: &mut BitSet, slot: Slot) {
-    for &site in stage.reachable_sites(slot.value) {
-        if let Some(backing) = stage.backing(site) {
-            keep.remove(backing as usize);
+/// A materialized copy needs its source. The source can be observable
+/// independently, so demand flows only from the destination to its inputs.
+struct Demand {
+    keep: BitSet,
+    inputs: Vec<(Site, Site)>,
+}
+
+impl Demand {
+    fn observe(&mut self, stage: &Abstract, slot: Slot, consumer: Option<Site>) {
+        if let (Some(dst), Some(src)) = (consumer, group(stage, slot)) {
+            if dst != src {
+                self.inputs.push((dst, src));
+            }
+            return;
         }
+        for &site in stage.reachable_sites(slot.value) {
+            if let Some(backing) = stage.backing(site) {
+                self.keep.remove(backing as usize);
+            }
+        }
+    }
+
+    fn resolve(mut self) -> BitSet {
+        // Keep only actual copy edges. Most sites have no view at all.
+        self.inputs.sort_unstable();
+        self.inputs.dedup();
+        let mut pending = BitSet::default();
+        for &(site, _) in &self.inputs {
+            if !self.keep.contains(site as usize) {
+                pending.insert_growing(site as usize);
+            }
+        }
+        crate::dataflow::propagate(pending, |site, work| {
+            let first = self
+                .inputs
+                .partition_point(|&(dst, _)| (dst as usize) < site);
+            for &(dst, src) in &self.inputs[first..] {
+                if dst as usize != site {
+                    break;
+                }
+                let source = src as usize;
+                if self.keep.contains(source) {
+                    self.keep.remove(source);
+                    work.insert_growing(source);
+                }
+            }
+        });
+        self.keep
     }
 }
 
@@ -81,16 +128,16 @@ fn check_body(
     stage: &Abstract,
     program: &ResidualProgram,
     body: &Solved,
-    keep: &mut BitSet,
+    demand: &mut Demand,
     mut edit: impl FnMut(usize, Site, Effect),
 ) -> bool {
     let function = program.function(body.source as usize);
     if u32::from(function.registers) > RegisterSet::BITS {
         return false;
     }
-    reject(stage, keep, body.returned);
+    demand.observe(stage, body.returned, None);
     if let Some(thrown) = body.exits.abrupt {
-        reject(stage, keep, thrown);
+        demand.observe(stage, thrown, None);
     }
     for (pc, instruction) in function.instructions().enumerate() {
         let Some(row) = &body.before[pc] else {
@@ -110,9 +157,7 @@ fn check_body(
             let Some(&slot) = row.slots.get(index) else {
                 continue;
             };
-            if allowed.is_none() || group(stage, slot) != allowed {
-                reject(stage, keep, slot);
-            }
+            demand.observe(stage, slot, allowed);
         }
     }
     true

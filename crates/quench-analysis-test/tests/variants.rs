@@ -301,3 +301,25 @@ fn window_elision_is_atomic_per_backing() {
         assert_eq!(rows.filter(|row| matches!(row.effect, Some(Effect::FreshView(_)))).count(), allocations, "{observation}");
     }
 }
+
+#[test]
+fn copy_demand_flows_only_toward_inputs() {
+    for (observation, allocations) in [
+        ("return c.byteLength;", 0),
+        ("return a;", 1),
+        ("return b;", 2),
+        ("return c;", 3),
+        ("c[0] = 2; return a.length;", 3),
+        ("b[0] = 2; return c.length;", 2),
+    ] {
+        let bodies = project(&format!("function f() {{
+            const a = new Uint8Array(16);
+            const b = new Float32Array(a);
+            const c = new Int16Array(b);
+            {observation}
+        }} f();"));
+        let rows = bodies.iter().flatten().flat_map(|body| body.before.iter().flatten());
+        let remaining = rows.filter(|row| matches!(row.effect, Some(Effect::FreshView(_))));
+        assert_eq!(remaining.count(), allocations, "{observation}");
+    }
+}

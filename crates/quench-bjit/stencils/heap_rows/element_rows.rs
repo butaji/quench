@@ -188,7 +188,7 @@ fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     ) {
         return finish(frame, true);
     }
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = StencilStage::with_payload(0, payload as u64);
     let base = frame.read(&mut stage, LEFT);
     let records = (
         word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
