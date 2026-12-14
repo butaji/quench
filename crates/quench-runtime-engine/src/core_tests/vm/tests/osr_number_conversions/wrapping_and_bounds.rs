@@ -111,7 +111,7 @@ fn assert_sum_loop_ran_natively(
         .get(function_id)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .expect("hot sum loop lane view")
-        .osr_diagnostics(&vm.specializations().borrow());
+        .osr_diagnostics(&compiled.specializations().borrow());
     // The lane path reads the field dynamically, so a double needs no entry widening;
     // the verified lowering instead recompiled with the field held as an f64.
     assert!(

@@ -204,16 +204,26 @@ impl LaneView {
         }
         #[cfg(feature = "lane")]
         {
-            let forms = match form {
-                CONTEXT_LEAF => forms!(CONTEXT_LEAF),
-                CAPTURE_LEAF => forms!(CAPTURE_LEAF),
-                THIS_LEAF => forms!(THIS_LEAF),
-                _ => forms!(PLAIN_LEAF),
+            const ORDINARY: &[LaneRow] = &leaf_return_rows!(NOT_LEAF);
+            const KINDS: [RowKind; ORDINARY.len()] = {
+                let mut kinds = [RowKind::NONE; ORDINARY.len()];
+                let mut i = 0;
+                while i < kinds.len() {
+                    kinds[i] = ORDINARY[i].kind();
+                    i += 1;
+                }
+                kinds
+            };
+            let rows: &'static [LaneRow; KINDS.len()] = match form {
+                CONTEXT_LEAF => const { &leaf_return_rows!(CONTEXT_LEAF) },
+                CAPTURE_LEAF => const { &leaf_return_rows!(CAPTURE_LEAF) },
+                THIS_LEAF => const { &leaf_return_rows!(THIS_LEAF) },
+                _ => const { &leaf_return_rows!(PLAIN_LEAF) },
             };
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
-                if let Some((_, leaf)) = forms.iter().find(|(plain, _)| plain.kind() == kind) {
-                    rewrite::region(&self.records, pc, *leaf, rewrite::Rule::Install);
+                if let Some(index) = KINDS.iter().position(|&plain| plain == kind) {
+                    rewrite::region(&self.records, pc, rows[index], rewrite::Rule::Install);
                 }
             }
         }
