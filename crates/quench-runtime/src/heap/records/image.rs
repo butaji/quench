@@ -15,6 +15,7 @@ impl<T: crate::heap::side_arena::Relocatable, const CAPACITY: usize, const HOLE:
     /// The used range as bytes, which a snapshot writes verbatim. Records are written whole and
     /// `T` has no implicit padding, and the range is zeroed where no record was written.
     pub(in crate::heap) fn image_bytes(&self) -> &[u8] {
+        const { assert!(!std::mem::needs_drop::<T>()) };
         let bytes = self.next_id as usize * size_of::<T>();
         // SAFETY: the first `next_id` records lie in the reserved range (allocation grew it), and
         // every byte of them is initialized (see above); nothing writes them while the borrow lives.
@@ -41,6 +42,7 @@ impl<T: crate::heap::side_arena::Relocatable, const CAPACITY: usize, const HOLE:
         high_water: RecordId,
         live: &[u64],
     ) -> Option<()> {
+        const { assert!(!std::mem::needs_drop::<T>()) };
         let count = high_water as usize;
         if pages.len() != count * size_of::<T>() || live.len() != count.div_ceil(OCCUPANCY_WORD_BITS) {
             return None;

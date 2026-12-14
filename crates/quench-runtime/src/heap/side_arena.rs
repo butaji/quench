@@ -19,10 +19,21 @@ use std::ptr::NonNull;
 /// A type whose bytes hold no process address: copying them into another process keeps their
 /// meaning. Integers, ids and `Value` words (which name heap slots by index) qualify.
 ///
+/// It need not be `Copy`: a record with no address may still be non-`Clone` (`Object`), and its
+/// records are moved by byte copy (`ptr::copy_nonoverlapping`), never by `Clone`.
+///
 /// # Safety
-/// The implementor holds no pointer, reference, `Box`, `Rc`, `Vec`, function pointer or other
-/// address, directly or in a field, and every bit pattern its arena can hold is valid.
-pub(crate) unsafe trait Relocatable: Copy + 'static {}
+/// The implementor:
+/// - holds no pointer, reference, `Box`, `Rc`, `Vec`, function pointer or other address, directly
+///   or in a field, and no value that stands for one (a code or index names a table entry, and the
+///   table is restored with the image);
+/// - has every bit pattern the image can hold be a valid value, so a restore maps the bytes
+///   without decoding them;
+/// - has no drop glue, so an arena or an image never has to run a destructor on a run. The image
+///   functions assert `!needs_drop` for `T`;
+/// - has its padding zeroed by its constructors (an explicit pad field where `repr(C)` leaves a
+///   gap), so an image never carries uninitialised bytes.
+pub(crate) unsafe trait Relocatable: 'static {}
 
 // SAFETY: plain integers hold no address.
 unsafe impl Relocatable for u8 {}
@@ -100,12 +111,18 @@ const REUSED_RUN_LIMIT: usize = 64;
 
 /// A read-only snapshot of a `SideArena<T>` for one stop-the-world round: its base address and
 /// the `top` the snapshot saw. It is `Copy`, so workers share it, and it never writes.
-#[derive(Clone, Copy)]
 pub(crate) struct ArenaReader<T: Relocatable> {
     base: *const T,
     top: u32,
     _of: PhantomData<T>,
 }
+
+impl<T: Relocatable> Clone for ArenaReader<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T: Relocatable> Copy for ArenaReader<T> {}
 
 // SAFETY: the reader is a base address and a count, with no interior mutability. The range is
 // reserved once and never moves, so the base is valid on every thread. Readers exist only while
@@ -197,6 +214,7 @@ impl<T: Relocatable> SideArena<T> {
 
     /// The arena's used bytes, which a startup image keeps verbatim, and its free lists.
     pub(crate) fn image(&self) -> (&[u8], Ref<'_, Vec<Vec<u32>>>) {
+        const { assert!(!std::mem::needs_drop::<T>()) };
         let bytes = self.top.get() as usize * size_of::<T>();
         // SAFETY: the first `top` elements are grown; `T: Relocatable` has no padding-borne address.
         let used = unsafe { std::slice::from_raw_parts(self.base.as_ptr().cast::<u8>(), bytes) };
@@ -208,6 +226,7 @@ impl<T: Relocatable> SideArena<T> {
     /// `None` where the image is not whole elements, its free lists do not fit it, or the range
     /// refuses it.
     pub(crate) fn map_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()> {
+        const { assert!(!std::mem::needs_drop::<T>()) };
         let count = pages.len() / size_of::<T>();
         let whole = pages.len() % size_of::<T>() == 0 && count >= 1;
         if !whole || free.len() != REUSED_RUN_LIMIT + 1 || !free_lists_fit(&free, count) {
