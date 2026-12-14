@@ -147,7 +147,11 @@ fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), r
         (None, _) => homes::constant_is_int32(module.program, operand),
     };
     quench_runtime::staged::demand::wraps(
-        code, reps.len(), |pc| quench_runtime::staged::Operation::number_of(code[pc]), int32,
+        code,
+        reps.len(),
+        |pc| quench_runtime::staged::Operation::number_of(code[pc]),
+        int32,
+        &solved.demand,
     )
 }
 

@@ -244,7 +244,8 @@ fn a_truncating_reader_requires_proven_int32_inputs() {
     let function = program.function(common::named(&program, "fold"));
     let code: Vec<_> = function.instructions().collect();
     let operation = |pc: usize| Operation::number_of(code[pc]);
-    let solve = |known| demand::wraps(&code, usize::from(function.registers), operation, |_, _| known);
+    let demands = common::solved(source, "fold").demand;
+    let solve = |known| demand::wraps(&code, usize::from(function.registers), operation, |_, _| known, &demands);
     let wrapped = solve(true);
     let sum = wrapped.wrapping.iter().next().expect("a wrapping sum");
     assert!(wrapped.reads_low(sum + 1, code[sum].defined_register().unwrap()));

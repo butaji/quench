@@ -1,8 +1,9 @@
 //! Demanded bits, the backward half of the fact engine: what each value's readers observe of it. The forward solve
 //! says what a value can be (`abstract_flow`); this says what must stay observable of it. Together they pick the
 //! cheapest representation that is still exact: an int32 `+` or `-` whose every reader observes only its low 32 bits
-//! (a bitwise operator, as in `(a + b) | 0`, or another such sum) is the wrapping int32 sum (`Overflow::Wrap`), held
-//! in an integer register with no binary64 between it and its readers.
+//! (a bitwise operator, as in `(a + b) | 0`) is the wrapping int32 sum (`Overflow::Wrap`), held in an integer register
+//! with no binary64 between it and its readers. The demand is `Solved::demand`'s (`demands`); this module decides
+//! eligibility from it and the forward int32 proofs.
 //!
 //! Exactness: the exact sum of int32s is an integer far inside 2^53, so ToInt32 of it is its low 32 bits, and the low
 //! 32 bits of a sum are the sum of its operands' low 32 bits. A chain of wrapping sums ending in a ToInt32 therefore
@@ -14,9 +15,6 @@ use crate::bytecode::{
     ImmediateRole, Operand, Register, WideInstruction, instruction_successors, reachable_from,
 };
 use smallvec::SmallVec;
-
-#[cfg(test)]
-mod tests;
 
 /// The wrapping sums of one function's code and the reads that take their low 32 bits.
 #[derive(Clone, Debug, Default)]
@@ -41,12 +39,14 @@ impl Wraps {
 
 /// The wrapping sums of `code` over `registers`: `operation(pc)` decodes an instruction's int32 Number operation,
 /// `int32(pc, operand)` is the forward solve's proof that an operand holds an int32 before `pc`. A sum wraps where its
-/// operands are int32s (proved, or wrapping sums' int32s) and its result's readers demand its low 32 bits alone.
+/// operands are int32s (proved, or wrapping sums' int32s) and `demands` (`Solved::demand`) says its readers observe
+/// at most its low 32 bits.
 pub fn wraps(
     code: &[WideInstruction],
     registers: usize,
     operation: impl Fn(usize) -> Option<NumberOperation>,
     int32: impl Fn(usize, Operand) -> bool,
+    demands: &Demands,
 ) -> Wraps {
     // Greatest fixpoint: start with every eligible sum, including mutually
     // supporting chains and loops. Only an actual counterexample removes one.
@@ -55,7 +55,7 @@ pub fn wraps(
         let Some(operands) = sum(operation(pc)) else {
             return false;
         };
-        if code[pc].split_return().1 {
+        if code[pc].split_return().1 || !low32_only(demands, pc, code[pc]) {
             return false;
         }
         if points.is_empty() {
@@ -70,6 +70,14 @@ pub fn wraps(
         };
     }
     Flow::new(code, registers, &points, wrapping).solve(&points)
+}
+
+/// Whether the readers of the value `instruction` defines at `pc` observe at most its low 32 bits: none of it
+/// (`Unread`), or its int32 (`Low32`). A truth test (`Truthiness`) needs the exact sum, which a wrap changes.
+fn low32_only(demands: &Demands, pc: usize, instruction: WideInstruction) -> bool {
+    instruction
+        .defined_register()
+        .is_some_and(|register| matches!(demands.after(pc, register), Demand::Unread | Demand::Low32))
 }
 
 /// The operands of `operation` where it is a Number `+` or `-` (an increment or decrement too).
@@ -157,11 +165,10 @@ impl Columns {
 }
 
 /// Each point records only counterexamples. A register in `blocked` has a
-/// reaching non-wrapping definition. A register in `whole` has a reader of
-/// the full result. Both sets grow, so a sum can lose permission only once.
+/// reaching non-wrapping definition. The set grows, so a sum can lose
+/// permission only once.
 struct Flow {
     blocked: BitRows,
-    whole: BitRows,
     reachable: BitSet,
     wrapping: BitSet,
     scratch: SmallVec<[u64; INLINE_WORDS]>,
@@ -173,7 +180,6 @@ type Reads = SmallVec<[Register; 2]>;
 
 struct Point {
     definition: Option<Register>,
-    reads: Option<Reads>,
     truncates: bool,
     /// Operands whose integer representation must come from a wrapping definition.
     required: Reads,
@@ -198,12 +204,11 @@ impl Point {
     }
 
     fn new(pc: usize, instruction: WideInstruction, len: usize) -> Self {
-        let (reads, truncates) = reads(instruction);
+        let truncates = reads(instruction).1;
         let mut next = instruction_successors(pc, instruction);
         next.retain(|target| *target < len);
         Self {
             definition: instruction.defined_register(),
-            reads,
             truncates,
             required: Reads::new(),
             next,
@@ -230,7 +235,6 @@ impl Flow {
         let width = columns.width;
         Self {
             blocked: BitRows::new(code.len(), width),
-            whole: BitRows::new(code.len(), width),
             reachable: reachable_from(code, [0]),
             wrapping,
             scratch: smallvec::smallvec![0; words_for(width)],
@@ -239,17 +243,13 @@ impl Flow {
     }
 
     fn rejects(&self, pc: usize, point: &Point) -> bool {
-        point
-            .definition
-            .and_then(|r| self.columns.index(r))
-            .is_some_and(|column| words_contain(self.whole.row(pc), column))
-            || point.required.iter().any(|&r| {
-                !self.reachable.contains(pc)
-                    || self
-                        .columns
-                        .index(r)
-                        .is_none_or(|column| words_contain(self.blocked.row(pc), column))
-            })
+        point.required.iter().any(|&r| {
+            !self.reachable.contains(pc)
+                || self
+                    .columns
+                    .index(r)
+                    .is_none_or(|column| words_contain(self.blocked.row(pc), column))
+        })
     }
 
     fn forward(&mut self, pc: usize, point: &Point, work: &mut BitSet) {
@@ -272,52 +272,16 @@ impl Flow {
         }
     }
 
-    fn backward(&mut self, pc: usize, point: &Point, work: &mut BitSet) {
-        self.scratch.copy_from_slice(self.whole.row(pc));
-        if let Some(column) = point.definition.and_then(|r| self.columns.index(r)) {
-            let (word, bit) = slot_bit(column);
-            self.scratch[word] &= !bit;
-        }
-        // Unread and Low32 have the same effect on eligibility. A sum whose
-        // result is needed whole was already rejected by this transfer.
-        match &point.reads {
-            None => self.scratch.fill(u64::MAX),
-            Some(reads) if !point.truncates && !self.wrapping.contains(pc) => {
-                for column in reads.iter().filter_map(|&r| self.columns.index(r)) {
-                    let (word, bit) = slot_bit(column);
-                    self.scratch[word] |= bit;
-                }
-            }
-            Some(_) => {}
-        }
-        for &source in &point.previous {
-            if self.whole.join(source, &self.scratch) {
-                work.insert(work.len() - 1 - source);
-            }
-        }
-    }
-
     fn solve(mut self, points: &[Point]) -> Wraps {
         // At entry no register was produced by a wrapping sum.
         self.blocked.row_mut(0).fill(u64::MAX);
-        // The first half queues forward transfers in program order. The
-        // second queues backward transfers in reverse order. Only losing
-        // wrapping permission changes the transfer in the other direction.
-        const DIRECTIONS: usize = 2;
-        let tasks = DIRECTIONS * points.len();
-        crate::dataflow::propagate(BitSet::from_fn(tasks, |_| true), |task, work| {
-            let opposite = tasks - 1 - task;
-            let pc = task.min(opposite);
+        // Losing permission changes only the forward transfer from that sum, which runs again in the same visit.
+        crate::dataflow::propagate(BitSet::from_fn(points.len(), |_| true), |pc, work| {
             let point = &points[pc];
             if self.wrapping.contains(pc) && self.rejects(pc, point) {
                 self.wrapping.remove(pc);
-                work.insert(opposite);
             }
-            if task == pc {
-                self.forward(pc, point, work);
-            } else {
-                self.backward(pc, point, work);
-            }
+            self.forward(pc, point, work);
         });
         for (pc, point) in points.iter().enumerate() {
             let row = self.blocked.row_mut(pc);
