@@ -208,3 +208,25 @@ impl super::RowKind {
         })
     }
 }
+
+/// A generated row's site flag that names no fact (`FLAG_UNREAD`): the row is the plain leaf.
+const NO_SITE_FACT: u8 = 0;
+
+impl super::RowKind {
+    /// The quickened form this row is, as the combinator it projects: `guard(fact, leaf(op, form))`. An operator
+    /// row's fact is its operand form (`Shape::Guard`); a generated row's, its site flag over the leaf at its
+    /// accumulator. A row chosen by no site fact is no quickened form.
+    pub fn quickened(self) -> Option<quench_rows::Combinator> {
+        use quench_rows::{Combinator, RowRef};
+        if self.image().as_guard().is_some() {
+            return Some(self.image().combinator());
+        }
+        match self.leaf()? {
+            LeafRow::Generated { op, acc, flag } if flag != NO_SITE_FACT => Some(Combinator::guard(
+                u32::from(flag),
+                Combinator::leaf(RowRef::new(op, u16::from(acc) << FLAG_BITS)),
+            )),
+            _ => None,
+        }
+    }
+}

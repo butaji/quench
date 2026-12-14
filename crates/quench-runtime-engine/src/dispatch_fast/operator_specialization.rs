@@ -307,23 +307,21 @@ macro_rules! one_operator {
         $op
     };
 }
+/// Every quickened operator row, the forms `project_operator` projects over.
+const OPERATOR_GUARD_ROWS: &[LaneRow] = OPERATOR_GUARDS.as_flattened();
 /// The arithmetic operators (`arithmetic_operators!`).
 const ARITHMETIC_OPERATORS: usize = arithmetic_operators!(all one_operator).len();
 
 /// The interpreter's projection of `guard(form, Binary at acc and operator)`: the quickened operator row
 /// whose image is that combinator (`RowKind::guard`); `None` where no such row exists.
 fn project_operator(acc: u8, operator: u32, form: u8) -> Option<LaneRow> {
-    let guard = quench_runtime::vm::engine_types::GuardRow {
-        op: quench_runtime::bytecode::BINARY_ROW as u16,
+    super::quickening::quicken(
+        OPERATOR_GUARD_ROWS,
+        quench_runtime::bytecode::BINARY_ROW as u16,
         acc,
-        operator: u8::try_from(operator).ok()?,
-        fact: u16::from(form),
-    };
-    OPERATOR_GUARDS
-        .as_flattened()
-        .iter()
-        .copied()
-        .find(|row| row.kind().guard() == Some(guard))
+        u8::try_from(operator).ok()?,
+        u32::from(form),
+    )
 }
 
 /// The proven form of the generic operator record `record` at `pc` (`specialize_plain_operators`), or
