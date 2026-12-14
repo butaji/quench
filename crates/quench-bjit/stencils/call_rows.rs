@@ -54,7 +54,7 @@ use crate::layout::call_record::{
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::bound_stage;
-use crate::staged::call_outcome::{CallOutcome, Word};
+use crate::staged::call_outcome::{CallOutcome, LANE_BODY_NOT_ENTERED, Word};
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
@@ -216,7 +216,8 @@ macro_rules! direct_row {
                 }
                 leaves => {
                     core::hint::cold_path();
-                    let (status, word) = leaves.encode();
+                    // An outcome no body returns leaves as not entered (`encode`).
+                    let (status, word) = leaves.encode().unwrap_or((LANE_BODY_NOT_ENTERED, 0));
                     go!(HOLE_EXIT0, leaving(&s, status, word))
                 }
             }

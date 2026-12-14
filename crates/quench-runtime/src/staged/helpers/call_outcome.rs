@@ -170,19 +170,18 @@ impl CallOutcome<Word> {
         }
     }
 
-    /// The `(status, word)` a body or entry returns this outcome with: the inverse of `decode`. A
+    /// The `(status, word)` a body or entry returns this outcome with: the inverse of `decode`, and
+    /// `None` for an outcome that no body returns (a value, sibling, requicken or resumption). A
     /// completion's PC is not in its status: the lane reads it from the record, as `decode` is told.
-    pub fn encode(self) -> (u32, u64) {
-        match self {
+    pub fn encode(self) -> Option<(u32, u64)> {
+        Some(match self {
             Self::Exit(word) => (NATIVE_JS_STOPPED, word),
             Self::Frame(pc) => (return_status(pc), 0),
             Self::Returned { value, .. } => (LANE_BODY_RETURNED, value),
             Self::Threw { .. } => (LANE_BODY_THREW, 0),
             Self::NotEntered => (LANE_BODY_NOT_ENTERED, 0),
             Self::Terminated => (TERMINATED_STATUS, 0),
-            Self::Sibling(_) | Self::Requicken(..) | Self::Next(_) | Self::Resume(_) => {
-                unreachable!("a call's value, sibling, requicken or resumption is no body status")
-            }
-        }
+            Self::Sibling(_) | Self::Requicken(..) | Self::Next(_) | Self::Resume(_) => return None,
+        })
     }
 }
