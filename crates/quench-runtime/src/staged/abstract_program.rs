@@ -386,7 +386,7 @@ fn propagate(
     stage: &mut Abstract,
     program: &ResidualProgram,
     context: DecodeContext<'_>,
-    (entry, frame): (u32, AbstractFrame),
+    (entry, mut frame): (u32, AbstractFrame),
     mut calls: Calls,
 ) -> Vec<Option<Solved>> {
     let functions = program.functions.len();
@@ -395,6 +395,7 @@ fn propagate(
     stage.readers.pending = BitSet::new(functions);
     let mut bodies: Vec<_> = (0..functions).map(|_| None).collect();
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
+    frame.initialize_receiver(program.function(entry as usize));
     calls.enter(stage, entry, frame);
     while let Some(index) = calls.next() {
         let Some(entry) = calls.entries[index].clone() else {

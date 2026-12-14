@@ -385,6 +385,7 @@ pub(super) fn entered(
     let function = program.function(callee as usize);
     let mut entry = AbstractFrame::new(usize::from(function.registers), this);
     entry.slots.fill(Slot::ANY);
+    entry.initialize_receiver(function);
     let homes = crate::bytecode::unfold::parameter_homes(function);
     for parameter in 0..function.params {
         let index = usize::from(parameter);

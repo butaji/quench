@@ -191,6 +191,18 @@ impl AbstractFrame {
         }
     }
 
+    /// Mirror the reserved register initialized by VM activation. Seed it before
+    /// binding arguments, leaving every other incoming fact untouched.
+    pub(super) fn initialize_receiver(&mut self, function: &crate::bytecode::Function) {
+        if let Some(register) = function.undefined_register
+            && let Some(slot) = self.slots.get_mut(usize::from(register))
+        {
+            let constant = Constant::untyped(function.initial_register.value());
+            let (value, ty) = constant_word(constant);
+            *slot = Slot { value, ty };
+        }
+    }
+
     pub(super) fn slot(&self, register: Register) -> Slot {
         self.slots
             .get(usize::from(register))

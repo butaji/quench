@@ -487,3 +487,15 @@ fn number_choices_preserve_zero_fraction_and_absence() {
 
 #[path = "projected_calls/globals.rs"]
 mod globals;
+
+#[test]
+fn implicit_returns_keep_the_reserved_nil_word_at_both_entries() {
+    use quench_runtime::{ValueType, typed_ir::Type};
+
+    let bodies = project("local function emit(value) print(value) end emit('kept')");
+    for body in &bodies[..2] {
+        let solved = body.as_ref().unwrap();
+        assert_eq!(solved.count, Count::Zero);
+        assert_eq!(solved.returned.ty, Type::language(ValueType::Undefined));
+    }
+}
