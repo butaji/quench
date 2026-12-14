@@ -183,10 +183,10 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
             };
             *word = match place {
                 PIN..=LAST_INT_PIN => {
-                    value::int_word(&mut stage, s.p[usize::from(place - PIN)] as u32 as u64)
+                    value::int_word(&mut stage, s.p[usize::from(place - PIN) % s.p.len()] as u32 as u64)
                 }
                 PINF..=LAST_DOUBLE_PIN => stage.box_number(crate::staged::Float64::by_fact(
-                    s.f[usize::from(place - PINF)].to_bits(),
+                    s.f[usize::from(place - PINF) % s.f.len()].to_bits(),
                     crate::staged::NumberFact::float64_home(),
                 )),
                 _ => stage.load_u64(

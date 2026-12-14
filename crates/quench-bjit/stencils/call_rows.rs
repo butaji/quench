@@ -54,7 +54,10 @@ use crate::layout::call_record::{
 };
 use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::bound_stage;
-use crate::staged::call_outcome::{CallOutcome, LANE_BODY_NOT_ENTERED, Word};
+use crate::staged::call_outcome::{
+    CallOutcome, LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, NATIVE_JS_STOPPED, TERMINATED_STATUS, Word,
+    return_status,
+};
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Stage, Step};
@@ -214,11 +217,26 @@ macro_rules! direct_row {
                         leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
                     )
                 }
-                leaves => {
+                CallOutcome::Frame(pc) => {
                     core::hint::cold_path();
-                    // An outcome no body returns leaves as not entered (`encode`).
-                    let (status, word) = leaves.encode().unwrap_or((LANE_BODY_NOT_ENTERED, 0));
-                    go!(HOLE_EXIT0, leaving(&s, status, word))
+                    go!(HOLE_EXIT0, leaving(&s, return_status(pc), 0))
+                }
+                CallOutcome::Exit(word) => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, NATIVE_JS_STOPPED, word))
+                }
+                CallOutcome::Returned { value, .. } => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, LANE_BODY_RETURNED, value))
+                }
+                CallOutcome::Terminated => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, TERMINATED_STATUS, 0))
+                }
+                // The other outcomes name no body status: a direct call's `ended` never yields them.
+                _ => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, LANE_BODY_NOT_ENTERED, 0))
                 }
             }
         });
