@@ -71,9 +71,9 @@ const LETTER: u64 = Grammar::column(&[
 // E is both the decimal exponent marker and a hexadecimal digit.
 const DECIMAL_EXP: u64 = LETTER & Grammar::column(&[(ZERO, EXP), (INTEGER, EXP), (FRACTION, EXP)]);
 
-pub(crate) static NUMERAL: Grammar = Grammar {
-    accepting: terminal().0,
-    columns: &[
+pub(crate) static NUMERAL: Grammar = Grammar::new(
+    terminal().0,
+    &[
         (b'\t', b'\r', SPACE),
         (b' ', b' ', SPACE),
         (b'+', b'+', POLARITY),
@@ -90,4 +90,37 @@ pub(crate) static NUMERAL: Grammar = Grammar {
         (b'p', b'p', BINARY_EXP),
         (b'P', b'P', BINARY_EXP),
     ],
-};
+);
+
+/// Decimal overflow promotes the entire token to a float. Hexadecimal
+/// integers instead accumulate modulo the unsigned word size.
+pub(super) fn numeral<'a>(
+    bytes: &'a [u8],
+    delimiter: Option<&[u8]>,
+) -> Option<(&'a [u8], Option<i64>)> {
+    let mut negative = false;
+    let mut integer = Some(0_i64);
+    let token = NUMERAL.scan_with(bytes, delimiter, |state, byte| {
+        integer = integer.and_then(|n| match state {
+            SIGN => {
+                negative = byte == b'-';
+                Some(n)
+            }
+            ZERO | INTEGER => {
+                let digit = i64::from(byte - b'0');
+                n.checked_mul(i64::from(super::numbers::DECIMAL_BASE))?
+                    .checked_add(if negative { -digit } else { digit })
+            }
+            PREFIX => Some(0),
+            HEX => {
+                let digit = i64::from(super::numbers::hex_nibble(byte));
+                Some(
+                    n.wrapping_mul(i64::from(super::numbers::HEX_BASE))
+                        .wrapping_add(if negative { -digit } else { digit }),
+                )
+            }
+            _ => None,
+        });
+    })?;
+    Some((token, integer))
+}
