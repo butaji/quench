@@ -9,6 +9,7 @@
 
 use core::marker::PhantomData;
 
+use crate::abstraction::Abstraction;
 use crate::admission::Admitted;
 use crate::binding::{Dep, Generation, Stamp};
 use crate::projection::Projection;
@@ -110,6 +111,11 @@ pub struct AffectedFrames {
     pub frames: Vec<FrameId>,
 }
 
+/// Plans `abstraction` over `snapshot`: the facts it computes, resting on the snapshot's stamps. No effects, no decline.
+pub fn abstraction_plan<A: Abstraction>(abstraction: &A, snapshot: &Snapshot) -> Plan<Pending, A::Facts> {
+    Plan { residual: abstraction.abstract_(snapshot), stamps: snapshot.stamps(), _state: PhantomData }
+}
+
 /// Projects `program` on `target` under `snapshot`'s facts, and records the generations the snapshot's folds rest on.
 pub fn specialize<P: Projection>(
     program: &Program,
@@ -158,71 +164,21 @@ pub fn invalidate(change: Change, registry: &mut impl Registry) -> AffectedFrame
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use super::*;
     use crate::Combinator;
-    use crate::binding::{Dependency, Dyn, Edge, Fact, Stable};
-    use crate::snapshot::Proof;
-    use crate::testing::{Relabel, leaf, program};
+    use crate::abstraction::Proofs;
+    use crate::projection::Facts;
+    use crate::binding::{Dyn, Edge};
+    use crate::testing::{Relabel, leaf, observed, program};
+    use crate::dependencies::Dependencies;
 
     const DEP: Dep = Dep::new(7);
-
-    /// A fake registry: every dependency starts at `Generation::INITIAL`, frames are the stamps they were enrolled with.
-    #[derive(Default)]
-    struct Fake {
-        generations: BTreeMap<u32, Generation>,
-        frames: Vec<Vec<Stamp>>,
-    }
-
-    impl Registry for Fake {
-        fn generation(&self, dependency: Dep) -> Generation {
-            self.generations.get(&dependency.id()).copied().unwrap_or(Generation::INITIAL)
-        }
-        fn bump(&mut self, dependency: Dep) -> Generation {
-            let next = Generation(self.generation(dependency).0 + 1);
-            self.generations.insert(dependency.id(), next);
-            next
-        }
-        fn enroll(&mut self, stamps: &[Stamp]) -> FrameId {
-            self.frames.push(stamps.to_vec());
-            FrameId(self.frames.len() as u32 - 1)
-        }
-        fn retire(&mut self, dependency: Dep) -> Vec<FrameId> {
-            let retired: Vec<FrameId> = (0..)
-                .zip(&self.frames)
-                .filter(|(_, stamps)| stamps.iter().any(|stamp| stamp.dependency == dependency))
-                .map(|(id, _)| FrameId(id))
-                .collect();
-            for frame in &retired {
-                self.frames[frame.0 as usize].clear();
-            }
-            retired
-        }
-    }
-
-    #[derive(Clone, Copy)]
-    struct Even;
-    impl Fact for Even {
-        type Subject = u64;
-        fn holds(self, subject: &u64) -> bool {
-            subject.is_multiple_of(2)
-        }
-    }
-
-    /// A snapshot with one stable value and one proof, both resting on `DEP` at the initial generation.
-    fn observed(edge: &Edge<'_>) -> Snapshot {
-        let proven = edge.check(Even, &4).expect("4 is even");
-        let stable = Stable::promote(Dyn::new(4), proven, DEP, Generation::INITIAL);
-        let stamp = Stamp { dependency: DEP, generation: Generation::INITIAL };
-        Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, proven, stamp)])
-    }
 
     #[test]
     fn a_plan_built_for_generation_one_goes_stale_after_a_bump() {
         Edge::scope(|edge| {
-            let snapshot = observed(edge);
-            let mut registry = Fake::default();
+            let snapshot = observed(edge, DEP, Generation::INITIAL);
+            let mut registry = Dependencies::new();
             let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
             let affected = invalidate(Change { dependency: DEP }, &mut registry);
             assert_eq!(affected.generation, Generation(2));
@@ -237,8 +193,8 @@ mod tests {
     #[test]
     fn an_installed_entry_is_affected_by_a_change_to_its_dependency() {
         Edge::scope(|edge| {
-            let snapshot = observed(edge);
-            let mut registry = Fake::default();
+            let snapshot = observed(edge, DEP, Generation::INITIAL);
+            let mut registry = Dependencies::new();
             let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
             let entry = install(plan, crate::testing::admitted(), &mut registry).expect("generation one still holds");
             assert_eq!(entry.stamps(), &[Stamp { dependency: DEP, generation: Generation::INITIAL }]);
@@ -252,5 +208,15 @@ mod tests {
         let empty = Snapshot::new(Vec::new(), Vec::new(), vec![Dyn::new(1)], Vec::new());
         let declined = specialize(&program(Combinator::id()), &empty, &mut Relabel);
         assert_eq!(declined.err(), Some(Decline::NothingToSpecialize));
+    }
+
+    #[test]
+    fn an_abstraction_plans_its_facts_on_the_snapshots_stamps() {
+        Edge::scope(|edge| {
+            let snapshot = observed(edge, DEP, Generation::INITIAL);
+            let plan = abstraction_plan(&Proofs, &snapshot);
+            assert!(Facts::holds(plan.residual(), 1));
+            assert_eq!(plan.stamps(), snapshot.stamps().as_slice());
+        });
     }
 }
