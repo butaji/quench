@@ -82,7 +82,7 @@ struct Outcome {
 impl Outcome {
     /// Modes agree when they exit alike and print alike; stderr carries host noise.
     fn agrees_with(&self, other: &Self) -> bool {
-        self.code == other.code && self.stdout == other.stdout
+        self.code.is_some() && self.code == other.code && self.stdout == other.stdout
     }
 
     fn describe(&self) -> String {
@@ -106,7 +106,7 @@ struct Run {
 /// What one program produced: a mismatch, an AOT refusal, and how many legs were idle.
 struct ProgramResult {
     mismatch: bool,
-    aot_refused: bool,
+    aot_failure: Option<aot::Failure>,
     idle: usize,
 }
 
@@ -277,20 +277,21 @@ fn legs(config: &Config) -> Vec<Leg> {
 mod aot;
 
 /// Attempt every input independently. A JS refusal says nothing about Lua support.
-fn run_all(config: &Config, file: &Path) -> (Vec<Run>, bool) {
+fn run_all(config: &Config, file: &Path) -> (Vec<Run>, Option<aot::Failure>) {
     let mut runs: Vec<Run> = legs(config)
         .iter()
         .map(|leg| run_leg(config, leg, file))
         .collect();
-    let Some(outcome) = aot::run(config, file) else {
-        return (runs, true);
+    let outcome = match aot::run(config, file) {
+        Ok(outcome) => outcome,
+        Err(reason) => return (runs, Some(reason)),
     };
     runs.push(Run {
         label: AOT_LABEL.to_string(),
         checked: false,
         outcome,
     });
-    (runs, false)
+    (runs, None)
 }
 
 /// The labels of the legs whose outcome differs from the reference, which is the first run.
@@ -318,15 +319,22 @@ fn engagement(runs: &[Run]) -> (Vec<&str>, Vec<&str>) {
 }
 
 /// The per-program status: the verdict, then any AOT refusal, idle and unreported legs.
-fn status_text(bad: &[&str], refused: bool, idle: &[&str], unreported: &[&str]) -> String {
+fn status_text(
+    bad: &[&str],
+    failure: Option<aot::Failure>,
+    idle: &[&str],
+    unreported: &[&str],
+) -> String {
     let mut text = if bad.is_empty() {
         "ok".to_string()
     } else {
         format!("MISMATCH {}", bad.join(","))
     };
-    if refused {
-        text.push_str(" aot-refused");
-    }
+    text.push_str(match failure {
+        Some(aot::Failure::Refused) => " aot-refused",
+        Some(aot::Failure::Failed) => " aot-failed",
+        None => " aot-executed",
+    });
     if !idle.is_empty() {
         text.push_str(&format!(" idle={}", idle.join(",")));
     }
@@ -362,7 +370,7 @@ fn save_failure(
     path
 }
 
-/// Runs the generated programs, then every fixture; the exit status is non-zero on any mismatch.
+/// Runs the generated programs, then every fixture; mismatches and failed builds exit non-zero.
 /// Refusals and idle legs are counted in the summary but do not change the status.
 pub(crate) fn run(args: &[String]) -> i32 {
     let config = parse(args);
@@ -381,13 +389,16 @@ pub(crate) fn run(args: &[String]) -> i32 {
         );
     }
     let failures = results.iter().filter(|result| result.mismatch).count();
-    let refused = results.iter().filter(|result| result.aot_refused).count();
+    let count = |state| results.iter().filter(|r| r.aot_failure == state).count();
+    let executed = count(None);
+    let refused = count(Some(aot::Failure::Refused));
+    let failed = count(Some(aot::Failure::Failed));
     let idle: usize = results.iter().map(|result| result.idle).sum();
     println!(
-        "tier differential: {failures} mismatch(es), {refused} aot refusal(s), {idle} idle leg(s) in {} program(s)",
+        "tier differential: {failures} mismatch(es), {executed} aot execution(s), {refused} aot refusal(s), {failed} aot failure(s), {idle} idle leg(s) in {} program(s)",
         results.len()
     );
-    i32::from(failures > 0)
+    i32::from(failures > 0 || failed > 0)
 }
 
 /// The corpus programs of `config`'s seed, each run through every leg.
@@ -448,11 +459,14 @@ fn run_case(
         .out_dir
         .join(format!("current-{}-{name}", std::process::id()));
     fs::write(&file, source).unwrap_or_else(|error| fail(&error.to_string()));
-    let (runs, refused) = run_all(config, &file);
+    let (runs, aot_failure) = run_all(config, &file);
     let _ = fs::remove_file(&file);
     let bad = mismatches(&runs);
     let (idle, unreported) = engagement(&runs);
-    println!("{label} {}", status_text(&bad, refused, &idle, &unreported));
+    println!(
+        "{label} {}",
+        status_text(&bad, aot_failure, &idle, &unreported)
+    );
     let mismatch = !bad.is_empty();
     if mismatch {
         let path = save_failure(config, name, source, features, &runs, &bad);
@@ -460,7 +474,7 @@ fn run_case(
     }
     ProgramResult {
         mismatch,
-        aot_refused: refused,
+        aot_failure,
         idle: idle.len(),
     }
 }
