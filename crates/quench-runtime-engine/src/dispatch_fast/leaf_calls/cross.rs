@@ -20,7 +20,7 @@ pub(crate) fn cross_leaf_call_in_lane(
     let argc = ImmediateLayout::argument_count(i.imm());
     if form == NOT_LEAF
         || argc > FIXED_ARGUMENT_COPIES
-        || i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
+        || i.returns_from_frame()
     {
         return None;
     }

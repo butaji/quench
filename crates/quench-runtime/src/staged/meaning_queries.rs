@@ -76,11 +76,6 @@ pub const fn calls_ordinary(op: Op) -> bool {
 pub const fn jumps(op: Op) -> bool {
     matches!(op, Op::Jump)
 }
-/// Completes the activation (`Return`).
-#[inline]
-pub const fn returns(op: Op) -> bool {
-    matches!(op, Op::Return)
-}
 /// Reads a captured slot (`LoadCapture`).
 #[inline]
 pub const fn reads_capture(op: Op) -> bool {

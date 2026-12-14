@@ -282,6 +282,10 @@ pub trait MachineAccess: MachineScalar {
     type Slot: Copy;
     /// The address `offset` bytes into `slot`.
     fn slot_address(&mut self, staged: Staged, slot: Self::Slot, offset: i32) -> Self::Word;
+    /// The address of `slot` as a pointer of the `pointer` lane.
+    fn slot_pointer(&mut self, staged: Staged, pointer: Lane, slot: Self::Slot) -> Self::Word;
+    /// The address of `symbol` as a pointer of the `pointer` lane.
+    fn symbol_pointer(&mut self, staged: Staged, pointer: Lane, symbol: Self::Symbol) -> Self::Word;
     /// The low `lane` bits of `value` into `slot`, `offset` bytes in.
     fn slot_store(&mut self, staged: Staged, slot: Self::Slot, lane: Lane, value: Self::Word, offset: i32);
     /// A call of the code at `target` under `signature`: all of its results.
@@ -315,6 +319,8 @@ pub trait MachineFlow: MachineScalar {
     fn dispatch(&mut self, staged: Staged, selector: Self::Word, table: Self::Table);
     /// Leaves the function with `values`.
     fn leave(&mut self, staged: Staged, values: &[Self::Word]);
+    /// Ends the block: no run reaches it (after a call that never returns).
+    fn unreachable(&mut self, staged: Staged);
     /// A parameter of `lane` added to `block`: the word it holds once `block` is entered.
     fn block_parameter(&mut self, staged: Staged, block: Self::Block, lane: Lane) -> Self::Word;
     /// The jump table of `cases`, which a selector indexes, past which it takes `default` with its arguments.

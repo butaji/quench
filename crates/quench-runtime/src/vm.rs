@@ -123,6 +123,7 @@ pub mod builtins;
 pub mod coroutine;
 pub use coroutine::{CoroutineResume, CoroutineStatus};
 pub(crate) mod exact_int;
+pub use exact_int::number_text::float_text as exact_float_text;
 pub mod meta_hooks;
 mod multi_return;
 pub use meta_hooks::{META_HOOK_COUNT, MetaHook};

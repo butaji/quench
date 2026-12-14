@@ -18,6 +18,9 @@ const LEAF_FAMILIES: [&[u8]; 4] = [
 ];
 /// The family of two rows as one record (`fused_rows`): opcodes `A`, `B`, then its settings.
 const PAIR_FAMILY: &[u8] = b"fused_rows";
+/// The quickened operator rows (`operator_row<OP, ACC, OPERATOR, FORM>`): opcode `OP` at accumulator `ACC`
+/// and operator `OPERATOR`, specialized on the operand form `FORM` its site proved (`guard(FORM, leaf)`).
+const OPERATOR_FAMILY: &[u8] = b"operator_row";
 /// The family of a fused run (`chain_rows`): its links, then its settings.
 const CHAIN_FAMILY: &[u8] = b"chain_rows";
 /// The suffixes of a guard's edge rows: a miss, a first run, a refresh.
@@ -133,6 +136,9 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
         let settings = fit(digest(FNV_OFFSET_BASIS, settings), PAIR_SETTINGS_BITS);
         return RowImage::pair(*a as u16, *b as u16, settings);
     }
+    if let (true, [op, acc, operator, fact]) = (same(name, OPERATOR_FAMILY), params) {
+        return RowImage::guard(*op as u16, *fact as u16, *acc << FLAG_BITS | *operator);
+    }
     if same(name, CHAIN_FAMILY) {
         return chain_image(params);
     }
@@ -174,6 +180,31 @@ impl super::RowKind {
                 flag: ((form >> JUMP_FLAG_SHIFT) & FLAG_MASK) as u8,
             },
             _ => LeafRow::Other { op },
+        })
+    }
+}
+
+/// A quickened row, read from its image: opcode `op` at accumulator `acc` and operator `operator`,
+/// specialized on site fact `fact` (`RowKind::guard`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuardRow {
+    pub op: u16,
+    pub acc: u8,
+    pub operator: u8,
+    pub fact: u16,
+}
+
+impl super::RowKind {
+    /// The quickened form this row is, where it is one (`Shape::Guard`).
+    pub const fn guard(self) -> Option<GuardRow> {
+        let Some((op, fact, form)) = self.image().as_guard() else {
+            return None;
+        };
+        Some(GuardRow {
+            op,
+            acc: (form >> FLAG_BITS) as u8,
+            operator: (form & FLAG_MASK) as u8,
+            fact,
         })
     }
 }

@@ -41,7 +41,7 @@ pub(super) fn unproven_binding_in_lane<const ARGC: u16>(
     if argc > FIXED_ARGUMENT_COPIES || !admits_window_in_lane(vm, target, argc) {
         return None;
     }
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     if returns && !returning_call_admitted(cx) {
         return Some(Err(Resumed::Exit(exit(ip))));
     }
@@ -265,7 +265,7 @@ pub(super) fn specialize_script_calls(
     let general = script_call_row(ANY_ARGC, false, false).kind();
     for record in records.iter_mut().filter(|record| record.kind() == general) {
         let plain = undefined.is_some_and(|register| register == record.c);
-        let returns = admits_returns && record.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = admits_returns && record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
         rewrite::draft(record, script_call_row(argc, plain, returns));

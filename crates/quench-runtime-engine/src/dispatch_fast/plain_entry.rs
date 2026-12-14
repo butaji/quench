@@ -203,7 +203,7 @@ pub(super) fn lane_room(vm: &Vm, needed: usize) -> [(u64, u64); 2] {
 #[inline]
 pub(super) fn plain_activation_refused(cx: *mut LaneContext, ip: Ip) -> bool {
     // SAFETY: `ip` is a record of the running view.
-    let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = unsafe { (*ip).returns_from_frame() };
     returns && !returning_call_admitted(cx)
 }
 

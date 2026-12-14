@@ -95,7 +95,7 @@ macro_rules! relation_operator_kinds {
 }
 
 macro_rules! arithmetic_operator_kinds {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
+    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
         vec![$((stringify!($symbol), NumberArithmetic::$operation.row_kind())),+]
     };
 }

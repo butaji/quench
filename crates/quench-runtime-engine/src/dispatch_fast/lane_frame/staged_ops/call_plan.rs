@@ -62,7 +62,7 @@ pub(super) fn getter_entry(
     let cx = call.context.cast::<LaneContext>();
     // SAFETY: `target` is the entry the read resolved, which outlives the call.
     let target = unsafe { &*call.target.get() };
-    let returns = unsafe { (*call.record).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = unsafe { (*call.record).returns_from_frame() };
     if site.returns
         || returns
         || !target.entry.activates()

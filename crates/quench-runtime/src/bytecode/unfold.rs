@@ -122,7 +122,7 @@ pub fn closure_of(instruction: WideInstruction, function: u32) -> Option<WideIns
 /// Whether `instruction` returns its result from the frame as it computes it.
 pub fn returns_result(instruction: WideInstruction) -> bool {
     instruction.result_flags() == super::RETURN_REGISTER
-        && !crate::staged::returns(instruction.op())
+        && !instruction.op().is_return()
         && instruction.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister
         && instruction.defined_register().is_some()
 }
@@ -269,7 +269,9 @@ impl Unfolding {
         for (pc, instruction) in code.iter().enumerate() {
             starts.push(at);
             if self.reached.contains(pc) {
-                let value = if instruction.op() == Op::Return {
+                let a_is_register =
+                    instruction.op().field_layout(InstructionField::A) == FieldLayout::Register;
+                let value = if a_is_register {
                     instruction.register_a()
                 } else {
                     instruction.a() & super::REGISTER_MASK
@@ -397,7 +399,7 @@ pub fn into(
     frame: &Frame<'_>,
 ) -> Option<smallvec::SmallVec<[WideInstruction; 3]>> {
     let mut out = smallvec::SmallVec::new();
-    if instruction.op() == Op::Return {
+    if instruction.op().is_return() {
         (instruction.result_flags() == 0 && !instruction.returns_no_values()).then_some(())?;
         complete(frame, (frame.register)(instruction.register_a()), &mut out);
         return Some(out);
@@ -429,7 +431,7 @@ pub fn length(instruction: WideInstruction, completion: Completion, value_is_res
         Completion::Always => ALWAYS_COMPLETION_LENGTH,
         Completion::Elide { last } => u32::from(!value_is_result) + u32::from(!last),
     };
-    match (instruction.op() == Op::Return, returns_result(instruction)) {
+    match (instruction.op().is_return(), returns_result(instruction)) {
         (true, _) => completing,
         (false, true) => 1 + completing,
         (false, false) => 1,

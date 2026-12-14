@@ -140,12 +140,6 @@ pub fn is_jump_false(instruction: WideInstruction) -> bool {
     }
 }
 
-/// A return of a register (`Return`).
-#[inline]
-pub fn is_return(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::Return { .. }))
-}
-
 /// The record of a return of `register` (`Return`), built with the same operands a return record carries.
 #[inline]
 pub fn return_instruction(register: Register) -> WideInstruction {
@@ -171,10 +165,11 @@ pub fn stitchable(instruction: WideInstruction) -> bool {
         || stitchable_control(instruction)
 }
 
-/// The jumps, returns, capture reads and constant loads a stitched inline admits (`stitchable`).
+/// The jumps, returns, capture reads and constant loads a stitched inline admits (`stitchable`). A return
+/// of no values is not one: its decode declines it (`Vm::settle_return_count`).
 fn stitchable_control(instruction: WideInstruction) -> bool {
     is_jump(instruction)
-        || is_return(instruction)
+        || (instruction.op().is_return() && !instruction.returns_no_values())
         || is_load_capture(instruction)
         || Operation::<(), ()>::decode_constant_load(instruction).is_some()
 }

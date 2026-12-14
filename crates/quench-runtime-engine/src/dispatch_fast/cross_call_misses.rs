@@ -45,7 +45,7 @@ script_handler! {
         // (`script_call_cross_plain_miss`).
         let argc = ImmediateLayout::argument_count(i.imm());
         if target.entry == CallEntry::Activates
-            && i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
+            && !i.returns_from_frame()
             && argc <= FIXED_ARGUMENT_COPIES
             && admits_window_in_lane(vm, target, argc)
         {

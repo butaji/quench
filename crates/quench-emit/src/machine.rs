@@ -1,9 +1,8 @@
 //! The primitives of `quench_runtime::staged::machine` as Cranelift instructions, the one place
 //! a native tier builds instructions by hand. Everything that has a meaning (a layout, a language
 //! rule, a Wasm trap) is a `staged` operation over these. Every tier builds into one `Builder`, so
-//! each primitive body exists once; one family per file: scalar, memory, flow, vector, edges.
+//! each primitive body exists once; one family per file: scalar, memory, flow, vector.
 
-mod edges;
 mod operators;
 pub mod flow;
 pub mod memory;

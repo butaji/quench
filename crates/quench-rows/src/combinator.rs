@@ -4,6 +4,7 @@
 
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
+use crate::trace::{Step, Trace};
 use crate::{Cost, Effects};
 
 /// A row built from rows. Values compare and hash, so a rewrite rule can match and pick among them.
@@ -18,15 +19,15 @@ pub enum Combinator {
     /// `row` where `fact` holds: the fact is proven at the edge where it is cheaper than the guard, else checked once.
     Guard { fact: u32, row: Box<Combinator> },
     /// `body` repeated over a trip fact (`trip` names it; `trips` is its static estimate for cost).
-    Kernel {
-        trip: u32,
-        trips: u64,
-        body: Box<Combinator>,
-    },
+    Kernel { trip: u32, trips: u64, body: Box<Combinator> },
     /// A call of a program's function (`region::Program`): its cost and effects are its region's, which the projection
     /// that sees the whole program reads; alone it is a call's.
     Call(FunctionId),
 }
+
+/// The effects of a call alone: control, a throw, and any heap access the callee may make.
+const CALL_EFFECTS: Effects =
+    Effects::CONTROL.union(Effects::MAY_THROW).union(Effects::READS_HEAP).union(Effects::WRITES_HEAP);
 
 impl Combinator {
     pub const fn id() -> Self {
@@ -47,17 +48,10 @@ impl Combinator {
         Combinator::Call(function)
     }
     pub fn guard(fact: u32, row: Combinator) -> Self {
-        Combinator::Guard {
-            fact,
-            row: Box::new(row),
-        }
+        Combinator::Guard { fact, row: Box::new(row) }
     }
     pub fn kernel(trip: u32, trips: u64, body: Combinator) -> Self {
-        Combinator::Kernel {
-            trip,
-            trips,
-            body: Box::new(body),
-        }
+        Combinator::Kernel { trip, trips, body: Box::new(body) }
     }
 
     /// The cost of running this combinator once, from the one row table: additive along `seq`.
@@ -72,18 +66,24 @@ impl Combinator {
         }
     }
 
-    /// The effects of this combinator: the union of its rows', plus the exit a guard may take.
-    pub fn effects(&self, table: &impl RowTable) -> Effects {
+    /// The ordered trace of this combinator: its steps in the order they run. `seq` concatenates; a guard's exit comes
+    /// before its row; a kernel is one loop step over its body's summary; a call is one opaque step.
+    pub fn trace(&self, table: &impl RowTable) -> Trace {
         match self {
-            Combinator::Id => Effects::PURE,
-            Combinator::Leaf(row) => table.effects(*row),
-            Combinator::Seq(a, b) => a.effects(table) | b.effects(table),
-            Combinator::Guard { row, .. } => row.effects(table) | Effects::MAY_EXIT,
-            Combinator::Kernel { body, .. } => body.effects(table) | Effects::CONTROL,
-            Combinator::Call(_) => {
-                Effects::CONTROL | Effects::MAY_THROW | Effects::READS_HEAP | Effects::WRITES_HEAP
+            Combinator::Id => Trace::pure(),
+            Combinator::Leaf(row) => Trace::of(Step::Atom(table.effects(*row))),
+            Combinator::Seq(a, b) => a.trace(table).then(b.trace(table)),
+            Combinator::Guard { row, .. } => Trace::of(Step::Atom(Effects::MAY_EXIT)).then(row.trace(table)),
+            Combinator::Kernel { body, .. } => {
+                Trace::of(Step::Loop(body.trace(table).summary().union(Effects::CONTROL)))
             }
+            Combinator::Call(_) => Trace::of(Step::Opaque(CALL_EFFECTS)),
         }
+    }
+
+    /// The union of the trace's steps: a derived helper, which forgets the order `trace` keeps.
+    pub fn effects(&self, table: &impl RowTable) -> Effects {
+        self.trace(table).summary()
     }
 
     /// The rows this combinator runs, in order.
@@ -104,30 +104,7 @@ impl Combinator {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Table;
-    impl RowTable for Table {
-        fn cost(&self, row: RowRef) -> Cost {
-            Cost::ir(u64::from(row.op))
-        }
-        fn effects(&self, row: RowRef) -> Effects {
-            if row.op == 3 {
-                Effects::WRITES_HEAP
-            } else {
-                Effects::PURE
-            }
-        }
-        fn guard_cost(&self, _: u32) -> Cost {
-            Cost::ir(2)
-        }
-        fn call_cost(&self) -> Cost {
-            Cost::ir(10)
-        }
-    }
-
-    fn leaf(op: u16) -> Combinator {
-        Combinator::leaf(RowRef::new(op, 0))
-    }
+    use crate::testing::{Table, leaf};
 
     #[test]
     fn seq_is_a_category() {

@@ -309,7 +309,7 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
         binary_operator as code,
     };
     macro_rules! arithmetic {
-        ($($operation:ident => $operator:ident, $a:ident, $b:ident, $c:tt, $d:ident, $e:ident, $f:ident;)+) => { false $(|| operator == code::$operator)+ };
+        ($($operation:ident => $operator:ident, $a:ident, $c:tt, $d:ident, $e:ident, $f:ident;)+) => { false $(|| operator == code::$operator)+ };
     }
     macro_rules! bitwise {
         ($($operation:ident => $operator:ident, $a:ident, $b:literal;)+) => { false $(|| operator == code::$operator)+ };

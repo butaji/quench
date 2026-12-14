@@ -138,7 +138,7 @@ impl WasmNativeEntry for LaneCall<'_> {
     type Resume = Resumed;
     #[inline(always)]
     fn returns_to_register(&self) -> bool {
-        self.i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
+        self.i.returns_from_frame()
     }
 
     /// The lane makes no compile: one an entry makes due leaves for the general loop (`HandoffTiers`).
@@ -402,7 +402,7 @@ impl WasmActivation for LaneCall<'_> {
         // SAFETY: called only from the call handler of the record at `ip`, while the lane runs.
         let i = unsafe { &*ip };
         let vm = unsafe { vm(cx) };
-        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+        if i.returns_from_frame() {
             return None;
         }
         let plan = js_import_of(vm, r.get(i.b))?;
