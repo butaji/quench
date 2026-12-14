@@ -60,33 +60,9 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
     let solved = solved(module, index)?;
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
     let code: Vec<WideInstruction> = function.instructions().collect();
-    let hosts = host_paths(module.program, &code);
-    for (pc, instruction) in code.iter().enumerate() {
-        if solved.before.get(pc).is_none_or(Option::is_none) {
-            continue;
-        }
-        let Some(register) = instruction.defined_register() else {
-            continue;
-        };
-        if hosts[pc].is_some() {
-            continue;
-        }
-        let mut defined = instruction.split_return().1.then_some(solved.returned);
-        for_each_instruction_successor(pc, *instruction, |successor| {
-            if let Some(Some(after)) = solved.before.get(successor) {
-                defined = Some(after.slots[usize::from(register)]);
-            }
-        });
-        if let Some(slot) = defined {
-            let at = usize::from(register);
-            let op = instruction.op();
-            let rep =
-                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
-            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
-        }
-    }
+    plan_definitions(module, solved, &code, &mut reps)?;
     let wraps = match function.handlers.is_empty() {
-        true => wrapped(module, (&code, &solved), &reps),
+        true => wrapped(module, (&code, solved), &reps),
         false => Wraps::default(),
     };
     let wrapped = code.iter().zip(&wraps.wrapping).filter(|(_, wrapping)| **wrapping);
@@ -104,6 +80,43 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
         }
     }
     Ok((reps, wraps))
+}
+
+/// Reserve the storage needed by every reached definition, including a fused return's temporary.
+fn plan_definitions(
+    module: &Module<'_>,
+    solved: &Solved,
+    code: &[WideInstruction],
+    reps: &mut [Reps],
+) -> Result<(), String> {
+    let hosts = host_paths(module.program, code);
+    for (pc, instruction) in code.iter().enumerate() {
+        if solved.before.get(pc).is_none_or(Option::is_none) {
+            continue;
+        }
+        // Emission splits a fused return into a definition followed by a read of its result.
+        let (operation, returning) = instruction.split_return();
+        let Some(register) = operation.defined_register() else {
+            continue;
+        };
+        if hosts[pc].is_some() {
+            continue;
+        }
+        let mut defined = returning.then_some(solved.returned);
+        for_each_instruction_successor(pc, *instruction, |successor| {
+            if let Some(Some(after)) = solved.before.get(successor) {
+                defined = Some(after.slots[usize::from(register)]);
+            }
+        });
+        if let Some(slot) = defined {
+            let at = usize::from(register);
+            let op = instruction.op();
+            let rep =
+                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
+            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// The wrapping sums of the function's `code` (`staged::demand`): its operands are int32 where the solve proves them

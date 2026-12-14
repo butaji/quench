@@ -40,3 +40,35 @@ fn indexed_strings_do_not_supply_dense_array_views_to_hot_loops() {
 fn fused_return_reads_the_new_result_across_integer_overflow() {
     node_both_modes::matches_node("fused_return.cjs", &[]);
 }
+
+#[cfg(all(
+    feature = "native-execution",
+    feature = "source",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn fused_return_compiles_without_an_interpreter_fallback() {
+    use std::{path::Path, process::Command};
+
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fused_return.cjs");
+    let image = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fused-return");
+    let built = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&source)
+        .arg("-o")
+        .arg(&image)
+        .args(["--profile", "experiment"])
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let expected = Command::new("node").arg(source).output().unwrap();
+    let actual = Command::new(image).output().unwrap();
+    assert!(expected.status.success());
+    assert_eq!(actual.status.code(), expected.status.code());
+    assert_eq!(actual.stdout, expected.stdout);
+}
