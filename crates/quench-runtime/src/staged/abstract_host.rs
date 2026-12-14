@@ -288,6 +288,7 @@ impl Abstract {
         base: Slot,
         atom: u32,
         destination: crate::bytecode::Register,
+        read: Slot,
     ) -> Effect {
         if let Some(bare) = &self.bare
             && let Some(name) = self.objects.names.get(atom as usize)
@@ -304,7 +305,7 @@ impl Abstract {
         Effect::Field {
             base,
             atom,
-            access: super::abstract_frame::Access::Read(destination),
+            access: super::abstract_frame::Access::Read(destination, read.number_held()),
         }
     }
 

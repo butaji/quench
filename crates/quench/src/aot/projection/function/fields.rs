@@ -28,7 +28,7 @@ impl Definer<'_, '_, '_> {
         if !base.ty.is_subtype(records) {
             return Err(Missing::NotRecord { name: name().to_owned() });
         }
-        if let Access::Read(destination) = access {
+        if let Access::Read(destination, _) = access {
             if self.defines_static(pc, instruction, destination)? {
                 return Ok((Some(FieldAt::Known(None)), None));
             }
@@ -39,7 +39,7 @@ impl Definer<'_, '_, '_> {
             .place(&*self.module.stage().sites(base.value), atom)
             .map_err(|why| Missing::Place { name: name().to_owned(), why })?;
         match (access, place) {
-            (Access::Read(_), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
+            (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
             (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
             (Access::Store(value), None)
                 if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static) =>

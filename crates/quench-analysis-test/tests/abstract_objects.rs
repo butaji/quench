@@ -212,7 +212,7 @@ fn named_effects_keep_the_receiver_only_on_the_accessing_row() {
     let Some(Effect::Field { base, atom, access: Access::Store(_) }) = effects.next() else {
         panic!("missing named store");
     };
-    let Some(Effect::Field { base: read, atom: key, access: Access::Read(_) }) = effects.next() else {
+    let Some(Effect::Field { base: read, atom: key, access: Access::Read(..) }) = effects.next() else {
         panic!("missing named read");
     };
     assert_eq!((base, atom), (read, key));
@@ -296,10 +296,16 @@ fn a_multi_key_store_does_not_initialize_either_key() {
 
 #[test]
 fn a_conditional_field_store_is_not_definite_at_the_join() {
+    use quench_runtime::staged::abstract_frame::{Access, Effect};
+    use quench_runtime::staged::closed_numbers::NumberHeld;
     let source = "function read(flag) { var table = {}; if (flag) table.answer = 7;
                   return table.answer; }";
-    let returned = common::solved(source, "read").returned;
-    assert!(!returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER));
+    let solved = common::solved(source, "read");
+    assert!(!solved.returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER));
+    assert!(solved.before.iter().flatten().any(|row| matches!(
+        row.effect,
+        Some(Effect::Field { access: Access::Read(_, Some(NumberHeld::Optional)), .. })
+    )));
 }
 
 #[test]
@@ -355,7 +361,7 @@ fn a_static_key_and_a_named_read_share_a_record_and_cell() {
         Some(Effect::Field { base, atom, access }) => Some((base, atom, access)),
         _ => None,
     }).collect();
-    let [(base, key, Access::Store(_)), (a, i, Access::Read(_)), (b, j, Access::Read(_))] =
+    let [(base, key, Access::Store(_)), (a, i, Access::Read(..)), (b, j, Access::Read(..))] =
         fields.as_slice() else { panic!("missing field effects: {fields:?}") };
     assert_eq!((base, key), (a, i));
     assert_eq!((base, key), (b, j));

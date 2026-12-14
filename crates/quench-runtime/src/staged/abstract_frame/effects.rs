@@ -74,7 +74,8 @@ pub enum TextPart {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Access {
-    Read(Register),
+    /// A field's layout must also represent what an unwritten read can observe.
+    Read(Register, Option<crate::staged::closed_numbers::NumberHeld>),
     Store(Register),
 }
 

@@ -364,8 +364,9 @@ impl super::NumericFrame<Abstract> for AbstractFrame {
         let read = match lookup {
             FieldLookup::Atom { atom, base, .. } => {
                 let base = self.base(stage, base);
-                self.effect = Some(stage.field_read(base, atom, destination));
-                stage.read_field(base, atom, &self.stored)
+                let read = stage.read_field(base, atom, &self.stored);
+                self.effect = Some(stage.field_read(base, atom, destination, read));
+                read
             }
             FieldLookup::Site(_) => Slot::ANY,
         };

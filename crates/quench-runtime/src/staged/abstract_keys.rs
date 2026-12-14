@@ -234,7 +234,7 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
         let (read, named) = stage.read_key(base, key, &self.stored);
         self.effect = match named {
-            Some(atom) => Some(stage.field_read(base, atom, destination)),
+            Some(atom) => Some(stage.field_read(base, atom, destination, read)),
             None => stage.argument_read(base, key, index),
         };
         Some((read.value, read.ty))

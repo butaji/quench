@@ -21,6 +21,8 @@ pub enum Held {
     Int32,
     Float64,
     Word,
+    /// A sign-extended int32 or the shared absent integer sentinel.
+    Optional,
     /// A boolean: one byte, 0 or 1.
     Byte,
 }
@@ -77,7 +79,7 @@ fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) ->
     match place.held {
         Held::Int32 => stage.load_i32(at, base, place.offset),
         Held::Float64 => stage.load_f64(at, base, place.offset),
-        Held::Word => stage.load_u64(at, base, place.offset),
+        Held::Word | Held::Optional => stage.load_u64(at, base, place.offset),
         Held::Byte => stage.load_u8(at, base, place.offset),
     }
 }
@@ -88,7 +90,7 @@ fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, v
     match place.held {
         Held::Int32 => stage.store_u32(at, base, place.offset, value),
         Held::Float64 => stage.store_f64(at, base, place.offset, value),
-        Held::Word => stage.store_u64(at, base, place.offset, value),
+        Held::Word | Held::Optional => stage.store_u64(at, base, place.offset, value),
         Held::Byte => stage.store_u8(at, base, place.offset, value),
     }
 }
