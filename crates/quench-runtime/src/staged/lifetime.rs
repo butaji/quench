@@ -1,14 +1,17 @@
 //! The lifetime of each allocation the closed world makes, proven from the solve's facts alone. A record is `Static`
 //! where its site is made in the module body's prefix, so once per program run, and no code the solve does not see
-//! holds it. It is `Region` where it is made at most once per activation, its fields hold no reference, and no value
-//! it reaches outlives that activation. Every other record is `Heap`, the GC arena's. `AllocationPlan` is built only
-//! by `plans`, so a backend allocates each site through its proof.
+//! holds it. It is `Region` where it is made at most once per activation and no value it reaches outlives that
+//! activation. Every other record is `Heap`, the GC arena's. `AllocationPlan` is built only by `plans`, so a backend
+//! allocates each site through its proof.
+//!
+//! A region record's fields may hold references: the collector's stack scan is conservative (`mark_stack` reads every
+//! word from its own frame up to the residual entry's), so a word in a region's stack slot marks the object it names
+//! (`quench/src/aot/replay_support/collector.rs`, `Heap::mark_stack`), as it marks a value spilled to a register.
 
 use super::Allocation;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;
 use super::abstract_stage::{Abstract, AbstractValue, Site};
-use crate::typed_ir::Type;
 use std::collections::HashMap;
 
 /// Where a record lives: in static data, in its activation's stack frame, or in the GC arena.
@@ -121,7 +124,10 @@ fn lifetime(stage: &Abstract, solved: &[Option<Solved>], site: Site) -> Lifetime
         Lifetime::Heap
     } else if stage.entry_edge((owner, pc)).is_some() {
         Lifetime::Static
-    } else if stage.allocated_per_activation(owner, pc) && fields_immediate(stage, site) && !escapes(stage, solved, site) {
+    } else if stage.allocated_per_activation(owner, pc)
+        && !tracked_words(stage, site)
+        && !escapes(stage, solved, site)
+    {
         Lifetime::Region
     } else {
         Lifetime::Heap
@@ -140,16 +146,10 @@ fn makes_record(allocation: Allocation) -> bool {
     )
 }
 
-/// Whether every field of `site`'s records holds a value that names no record (`Type::IMMEDIATE`), and the site has
-/// no link or abstract store cell. Then the record's words hold no reference a collector must trace.
-fn fields_immediate(stage: &Abstract, site: Site) -> bool {
-    stage
-        .objects
-        .cells
-        .range((site, u32::MIN)..=(site, u32::MAX))
-        .all(|(_, slot)| slot.ty.is_subtype(Type::IMMEDIATE))
-        && !stage.objects.links.contains_key(&site)
-        && !stage.stores_to(site)
+/// Whether the solve keeps a prototype link or an abstract store cell for `site`'s records. Such a record keeps words
+/// in the solve's own tables that the lifetime rules do not model, so it stays `Heap`.
+fn tracked_words(stage: &Abstract, site: Site) -> bool {
+    stage.objects.links.contains_key(&site) || stage.stores_to(site)
 }
 
 /// Whether a value `site`'s records may be reached through once their activation returns: a returned value, a cell

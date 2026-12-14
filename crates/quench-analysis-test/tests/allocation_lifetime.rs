@@ -41,6 +41,18 @@ fn a_record_read_only_inside_one_function_is_a_region() {
 }
 
 #[test]
+fn a_record_with_a_string_field_used_in_one_function_is_a_region() {
+    let source = r#"function run() { const o = { s: "abc", x: 3 }; return o.s; } run();"#;
+    assert_eq!(lifetimes_in(source, Some("run")), [Lifetime::Region]);
+}
+
+#[test]
+fn a_record_with_a_record_field_used_in_one_function_has_a_region() {
+    let source = "function run() { const o = { p: { x: 1 } }; return o.p.x; } run();";
+    assert!(lifetimes_in(source, Some("run")).contains(&Lifetime::Region));
+}
+
+#[test]
 fn a_record_a_function_returns_is_on_the_heap() {
     let source = "function make() { return { x: 3 }; } function run() { return make().x; } run();";
     assert_eq!(lifetimes_in(source, Some("make")), [Lifetime::Heap]);
