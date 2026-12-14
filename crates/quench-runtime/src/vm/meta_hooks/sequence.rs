@@ -11,8 +11,8 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<Value, JsError> {
-        if self.heap.is_string(value) {
-            return Ok(self.exact_int64(self.raw_sequence_border(value)));
+        if let Some(length) = self.string_length(value) {
+            return Ok(self.exact_int64(length as i64));
         }
         if self.meta_hook_reachable(MetaHook::Len, value)
             && let Some(method) = self.raw_meta_hook(value, MetaHook::Len)
@@ -22,15 +22,17 @@ impl Vm {
         if self.object_data(value).is_none() {
             return Err(self.type_error(p, "attempt to get length of value".into()));
         }
-        let border = self.raw_sequence_border(value);
+        let border = self.table_border(value);
         Ok(self.exact_int64(border))
     }
 
     /// Computes raw structural sequence border without metadata hook dispatch.
     pub(crate) fn raw_sequence_border(&self, value: Value) -> i64 {
-        if let Some(text) = self.heap.string(value) {
-            return text.len() as i64;
-        }
+        self.string_length(value)
+            .map_or_else(|| self.table_border(value), |length| length as i64)
+    }
+
+    fn table_border(&self, value: Value) -> i64 {
         let Some(array) = self.heap.array(value) else {
             return self.binary_search_border(value, 0);
         };
