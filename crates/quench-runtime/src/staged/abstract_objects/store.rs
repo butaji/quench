@@ -72,8 +72,8 @@ impl Abstract {
         let sites = self.sites(base.value).to_vec();
         for site in sites {
             if !initial
-                && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. })
-                    || matches!(self.sites[site as usize].0, Position::Rest(_)))
+                && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. } | Allocation::ConstArray { .. } | Allocation::Array { .. })
+                    || matches!(self.sites[site as usize].0, Position::Rest(_) | Position::Intrinsic(Holder::ArrayPrototype)))
                 && self.objects.modified.insert_growing(site as usize)
             {
                 self.changed(Location::Object(site));

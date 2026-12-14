@@ -92,6 +92,9 @@ fn loop_tier_ready_in_lane(
         }
         loop_compile_in_lane(cx, r, site, region, tier);
         if !tier.is_published() {
+            if tier.pending.is_none() {
+                return Err(site.declined(RegionDecline::NoCompile));
+            }
             site.count_decline(RegionDecline::Compiling);
             return Err(LoopContinuation::Compiling);
         }

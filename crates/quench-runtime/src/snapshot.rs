@@ -36,7 +36,7 @@ pub(crate) type SnapshotResult<T> = Result<T, SnapshotError>;
 /// In this format the transition slots hold branches only. Earlier snapshots
 /// counted unshared children and cannot use the inline child as the sole index.
 /// Version 3 opens the heap with an arena table, whose sections are page-aligned and mapped.
-const MAGIC: &[u8; 8] = b"QUENCHS4";
+const MAGIC: &[u8; 8] = b"QUENCHS5";
 /// The most items a decoded length reserves up front, so a corrupt length reserves little.
 const MAX_PREALLOCATED_ITEMS: usize = 1 << 20;
 /// The bytes a snapshot writer reserves before its first write: one mebibyte.

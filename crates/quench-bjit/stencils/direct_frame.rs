@@ -221,9 +221,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED>
 {
     /// A direct row's site is a register callee and receiver (`site`) and its plan a script callee (`call_entry`).
-    const NATIVE_CALLEES: bool = false;
-    const THIS_PATHS: bool = false;
-    const METHOD_CALLEES: bool = false;
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Script;
 
     /// The record's plan: a script callee whose identity and global are the record's words (`call_identity`,
     /// `call_global`; the plan's constants stand for them), checked unless a Stable fact holds the callee; an

@@ -67,6 +67,40 @@ fn a_rope_flattened_and_freed_between_collections_leaves_the_payload_ledger_bala
 }
 
 #[test]
+fn reading_a_rope_keeps_its_intermediate_strings_lazy_and_independently_live() {
+    for suffix in ["x", "é", "🦀"] {
+        let mut heap = Heap::new();
+        let first = "a".repeat(1024);
+        let last = suffix.repeat(1024);
+        let mut joined = JsString::from_text(&first);
+        let other = JsString::from_text(&last);
+        joined.push_js_string(&other);
+        joined.push_js_string(&joined.clone());
+        let value = heap.alloc_string(joined);
+        let root = value.direct_string_index().unwrap();
+        let halves = |heap: &Heap, id| {
+            let mut result = None;
+            heap.string_records.for_each_live(|index, record| {
+                if index == id {
+                    result = Some(record.rope_halves());
+                }
+            });
+            result.unwrap()
+        };
+        let (left, right) = halves(&heap, root).unwrap();
+        let child = Value::direct_string(left);
+        let expected = format!("{first}{last}");
+        let full: Vec<_> = expected.repeat(2).encode_utf16().collect();
+        assert_eq!(heap.string(value).unwrap().units().to_vec(), full);
+        assert!(halves(&heap, root).is_none());
+        assert!(halves(&heap, left).is_some() && halves(&heap, right).is_some());
+        collect_minor(&mut heap, [child]);
+        let actual = heap.string(child).unwrap().units().to_vec();
+        assert_eq!(actual, expected.encode_utf16().collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn a_full_collection_sweeping_strings_on_a_worker_matches_the_serial_sweep() {
     assert_eq!(string_sweep_run(true), string_sweep_run(false));
 }
@@ -187,4 +221,94 @@ fn assert_sweep_survivors(heap: &Heap, kept: &[Value], dead: &[Value], texts: &[
             text
         );
     }
+}
+
+#[test]
+fn string_pairs_compare_units_across_storage_and_collection() {
+    use crate::vm::wtf16::Units;
+    let mut heap = Heap::new();
+    let a = heap.alloc_string(JsString::from_text("ab"));
+    let id = a.direct_string_index().unwrap();
+    let small = heap
+        .alloc_small_string(SmallParts::new([id, id, 0], 2, None).unwrap())
+        .unwrap();
+    let ascii = heap.alloc_string(JsString::from_text("abab"));
+    let latin = heap.alloc_flat_record(Units::Latin1(b"ab\xe9"));
+    let wide = heap.alloc_flat_record(Units::Wide(&[97, 98, 0xe9]));
+    let surrogate = heap.alloc_string(JsString::from_units(&[97, 98, 0xd800]));
+    let strings = [a, small, ascii, latin, wide, surrogate];
+    let mut oracle = ["ab", "abab", "abab", "abé", "abé", "ab"]
+        .map(|text| text.encode_utf16().collect::<Vec<_>>());
+    oracle.last_mut().unwrap().push(0xd800);
+    for _ in 0..2 {
+        for (left, l) in strings.into_iter().zip(&oracle) {
+            assert_eq!(heap.strings_equal(left, Value::UNDEFINED), None);
+            assert_eq!(heap.string_order(Value::NULL, left), None);
+            for (right, r) in strings.into_iter().zip(&oracle) {
+                assert_eq!(heap.strings_equal(left, right), Some(l == r));
+                assert_eq!(heap.string_order(left, right), Some(l.cmp(r)));
+            }
+        }
+        heap.collect(strings);
+    }
+}
+
+#[test]
+fn string_identity_and_mixed_types_leave_parts_deferred() {
+    use crate::vm::wtf16::Parts;
+    let mut heap = Heap::new();
+    let a = heap.alloc_string(JsString::from_text("part"));
+    let mut parts = Parts::EMPTY;
+    assert!(parts.push_text(a.direct_string_index().unwrap()));
+    assert!(parts.push_number(42.0));
+    let value = heap.alloc_parts_string(parts);
+    assert_eq!(heap.strings_equal(value, value), Some(true));
+    assert_eq!(heap.string_order(value, value), Some(std::cmp::Ordering::Equal));
+    assert_eq!(heap.strings_equal(value, Value::integer(0)), None);
+    assert_eq!(heap.strings_equal(Value::integer(0), Value::integer(0)), None);
+    let id = value.direct_string_index().unwrap();
+    assert!(heap.string_parts.borrow().get(id).is_some());
+    let flat = heap.alloc_string(JsString::from_text("part42"));
+    assert_eq!(heap.strings_equal(value, flat), Some(true));
+    assert!(heap.string_parts.borrow().get(id).is_none());
+}
+
+#[test]
+fn slices_reuse_whole_strings_and_own_only_their_selected_units() {
+    let mut heap = Heap::new();
+    let source = heap.alloc_string(JsString::from_text(&"abcdef".repeat(4096)));
+    let unit = heap.alloc_ascii_run(b"d");
+    let before = heap.payload_bytes;
+    let whole = heap.alloc_string_slice(source, |text| Some(0..text.len()));
+    assert_eq!(whole, Some(source));
+    assert_eq!(heap.alloc_string_slice(source, |_| Some(3..4)), Some(unit));
+    assert_eq!(heap.alloc_string_slice(source, |_| None), None);
+    assert_eq!(heap.alloc_string_slice(source, |_| Some(0..usize::MAX)), None);
+    assert_eq!(heap.payload_bytes, before);
+    let token = heap.alloc_string_slice(source, |_| Some(4..8)).unwrap();
+    assert_eq!(heap.payload_bytes, before + 4);
+    heap.collect([token]);
+    assert!(!heap.is_live(source));
+    assert_eq!(heap.string(token).unwrap().to_string(), "efab");
+}
+
+#[test]
+fn slices_preserve_code_units_and_narrow_by_the_result() {
+    use crate::vm::wtf16::Units;
+    let mut heap = Heap::new();
+    let units = [0xd800, 0xdc00, 97, 98, 0xe9];
+    let source = heap.alloc_string(JsString::from_units(&units));
+    for start in 0..=units.len() {
+        for end in start..=units.len() {
+            let part = heap.alloc_string_slice(source, |_| Some(start..end)).unwrap();
+            let text = heap.flat_text(part).unwrap();
+            assert_eq!(text.units(), &units[start..end]);
+            if start >= 2 && end <= 4 {
+                assert!(matches!(text.units(), Units::Ascii(_)));
+            }
+        }
+    }
+    let latin = heap.alloc_string_slice(source, |_| Some(2..5)).unwrap();
+    let ascii = heap.alloc_string_slice(latin, |_| Some(0..2)).unwrap();
+    assert!(matches!(heap.flat_text(ascii).unwrap().units(), Units::Ascii(b"ab")));
 }

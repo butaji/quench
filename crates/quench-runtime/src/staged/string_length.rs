@@ -1,9 +1,6 @@
-//! A flat string's record and its `length` as a staged read of it. The record is read in place
-//! (`staged::string_layout`): its text's kind, length and run. A flat text's units are a run of
-//! its arena, at the arena's base (`StringBases`) plus the run's id times the unit size. A rope
-//! and a parts string are other kinds, and each row leaves at its `miss`; a small string has no
-//! record (`Heap::small_string_text`). The interpreter reads the same word through
-//! `concrete_string_length`, and the string rows the units (`strings::flat_string`).
+//! A string's record supplies the length of flat text and ropes. A reader of the
+//! units also needs a flat run (`flat_record`). Parts have no count until they are
+//! written out, and small strings live outside the record table.
 
 use super::Stage;
 use super::region::Region;
@@ -12,9 +9,12 @@ use super::string_layout::{
     STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES, StringBases,
 };
 use super::value::{is_direct_string, length_value};
-use crate::Value;
+#[cfg(not(stencil_build))]
+mod concrete;
+#[cfg(not(stencil_build))]
+pub(crate) use concrete::{concrete_length_of, concrete_string_length};
 
-/// The truth `flat_truth` reports where no flat record reads: the caller decides.
+/// The truth `flat_truth` reports where no count is available: the caller decides.
 const FLAT_TRUTH_UNDECIDED: u64 = 2;
 
 /// The record of the direct string `value` and its kind word, where `value` is a direct string
@@ -73,19 +73,30 @@ pub(crate) fn unit_words<S: Stage>(
     let wide_bytes = stage.mul_imm(run, STRING_WIDE_UNIT_BYTES);
     let wide_at = stage.add(bases.wide, wide_bytes);
     let units = stage.select(wide, wide_at, narrow_at);
-    let length = stage.load_u32(Region::HeapMeta.mutable(), record, STRING_LEN_OFFSET);
-    (units, length)
+    (units, unit_count(stage, record))
 }
 
-/// The unit count of the string whose record `flat_record` read.
+/// The count carried by a flat or rope record.
 #[inline(always)]
 pub(crate) fn unit_count<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
     stage.load_u32(Region::HeapMeta.mutable(), record, STRING_LEN_OFFSET)
 }
 
-/// The unit count of the flat string `value` names among the string records in `bases`
-/// (`flat_record`), as an int32 word: `None` (leaving at `miss`) where `flat_record` leaves or
-/// for a length past int32.
+/// Parts have a placeholder length. A rope already holds the sum of its halves.
+#[inline(always)]
+fn record_length<S: Stage>(
+    stage: &mut S,
+    records: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let (record, kind) = string_record(stage, records, value, miss)?;
+    let known = stage.ne_imm(kind, u64::from(KIND_PARTS));
+    stage.guard(known, miss)?;
+    Some(unit_count(stage, record))
+}
+
+/// The record's unit count as a tagged integer, leaving for counts past int32.
 #[inline(always)]
 pub(crate) fn string_length<S: Stage>(
     stage: &mut S,
@@ -93,16 +104,12 @@ pub(crate) fn string_length<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (record, _) = flat_record(stage, bases, value, miss)?;
-    let length = unit_count(stage, record);
+    let length = record_length(stage, bases.records, value, miss)?;
     length_value(stage, length, miss)
 }
 
-/// ToBoolean of the string `value` among the string records in `bases`, read from its record
-/// without leaving: 1 where the flat string's length is nonzero, 0 where it is empty, and 2 where
-/// no flat record reads (a value that is no string, a small string, a rope or a parts string, or
-/// no record base yet), which the caller decides. The record is read only on the path where
-/// `flat_record` would continue, so nothing is loaded from an address it would not read.
+/// ToBoolean of a string from its count, or 2 if the record cannot decide.
+/// Read only after proving the record exists.
 #[inline(always)]
 pub fn flat_truth<S: Stage>(stage: &mut S, bases: StringBases<S::Word>, value: S::Word) -> S::Word {
     let is_string = is_direct_string(stage, value);
@@ -119,11 +126,9 @@ pub fn flat_truth<S: Stage>(stage: &mut S, bases: StringBases<S::Word>, value: S
             let offset = stage.mul_imm(index, STRING_RECORD_SIZE as u64);
             let record = stage.add(bases.records, offset);
             let kind = stage.load_u8(Region::HeapMeta.mutable(), record, STRING_KIND_OFFSET);
-            let rope = stage.eq_imm(kind, u64::from(KIND_ROPE));
             let parts = stage.eq_imm(kind, u64::from(KIND_PARTS));
-            let unflat = stage.any(rope, parts);
             stage.choose(
-                unflat,
+                parts,
                 #[inline(always)]
                 |stage| stage.constant(FLAT_TRUTH_UNDECIDED),
                 #[inline(always)]
@@ -135,7 +140,7 @@ pub fn flat_truth<S: Stage>(stage: &mut S, bases: StringBases<S::Word>, value: S
     )
 }
 
-/// The truth word of the flat record at `record`: 1 where its length is nonzero, else 0.
+/// The truth word of a counted record is 1 when its length is nonzero.
 #[inline(always)]
 fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
     let length = unit_count(stage, record);
@@ -162,26 +167,6 @@ pub(crate) fn length_of<S: Stage>(
         #[inline(always)]
         |stage| string_length(stage, strings, value, miss),
     )
-}
-
-/// The interpreter's `string_length` of the string `value` among the records in `bases`:
-/// `None` for a form the row does not read, which the caller reads through the string's units.
-#[inline(always)]
-pub(crate) fn concrete_string_length(bases: StringBases<u64>, value: Value) -> Option<Value> {
-    let mut stage = super::Concrete::new(std::ptr::null());
-    string_length(&mut stage, bases, value.to_bits(), ()).map(Value::from_bits)
-}
-
-/// The interpreter's `length_of` of `value`, among the array records at `arrays` and the string
-/// records in `strings`.
-#[inline(always)]
-pub(crate) fn concrete_length_of(
-    arrays: *const crate::heap::ArrayObject,
-    strings: StringBases<u64>,
-    value: Value,
-) -> Option<Value> {
-    let mut stage = super::Concrete::new(std::ptr::null());
-    length_of(&mut stage, (arrays as u64, strings), value.to_bits(), ()).map(Value::from_bits)
 }
 
 #[cfg(test)]

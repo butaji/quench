@@ -16,7 +16,13 @@ pub(crate) fn resolve_loop_jump_miss(
     let site = i.loop_site();
     let header = jump_header(ip, site);
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Jump(site));
-    if loop_edge_step(&mut frame) {
+    let before = site.taken.get();
+    let continued = loop_edge_step(&mut frame);
+    if site.diagnostics && site.taken.get() == before {
+        let extra = &site.counters.uncounted_backedges;
+        extra.set(extra.get().saturating_add(1));
+    }
+    if continued {
         return RowOutcome::Continue(r, header, Carried::script_in(cx, view));
     }
     let Some(attempt) = frame.loop_turn() else {

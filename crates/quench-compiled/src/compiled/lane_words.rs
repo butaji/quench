@@ -116,9 +116,40 @@ pub fn direct_operation(
         .filter(|operation| operation.direct_helper())
 }
 
+/// Array literal effects shared by the lane and the packed native helper.
+/// Decoding is pure. Only the running lane can allocate or write the array.
+pub enum ArrayEffect {
+    Make(quench_runtime::bytecode::Register, quench_runtime::staged::Allocation),
+    Define {
+        array: quench_runtime::bytecode::Register,
+        value: quench_runtime::bytecode::Register,
+        index: u32,
+    },
+}
+
+impl ArrayEffect {
+    pub fn decode(instruction: WideInstruction) -> Option<Self> {
+        use quench_runtime::staged::Allocation;
+        if instruction.result_flags() != 0 || instruction.writes_current_this() {
+            return None;
+        }
+        if instruction.op().is_define_array_element() {
+            return Some(Self::Define {
+                array: instruction.register_b(),
+                value: instruction.register_a(),
+                index: instruction.imm(),
+            });
+        }
+        let (result, allocation @ Allocation::Array { .. }) = Allocation::decode(instruction, &[])? else {
+            return None;
+        };
+        Some(Self::Make(result, allocation))
+    }
+}
+
 /// Whether the packed helper runs `instruction` directly, so the planner packs its step (`steps::packed_words`).
 pub fn family_covers(instruction: quench_runtime::bytecode::WideInstruction) -> bool {
-    direct_operation(instruction).is_some()
+    direct_operation(instruction).is_some() || ArrayEffect::decode(instruction).is_some()
 }
 
 /// The construct plan cache entry `callee` owns, when it names a heap cell.

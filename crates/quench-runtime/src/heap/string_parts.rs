@@ -245,50 +245,34 @@ impl Heap {
         unsafe { self.set_record(record_id, StringRecord::flat(stored, ascii)) };
     }
 
-    /// Flattens the rope `record_id`: first each rope it holds, then the rope itself, whose
-    /// record takes the flat text in place. Ropes form a DAG of records, so the walk ends.
+    /// Materialize only the requested root. A concatenation chain otherwise stores
+    /// every prefix, even when no caller ever asks for an intermediate string.
     ///
     /// # Safety
     /// As `record_units`.
     #[cold]
     #[inline(never)]
     unsafe fn flatten_rope(&self, record_id: u32) {
-        let mut pending = vec![record_id];
-        while let Some(&top) = pending.last() {
-            // SAFETY: the caller's contract; every id here is a live rope half.
-            let halves = unsafe { self.string_records.get_live(top) }.rope_halves();
-            let Some((left, right)) = halves else {
-                pending.pop();
-                continue;
-            };
-            if let Some(child) = [left, right].into_iter().find(|&id| self.is_rope_record(id)) {
-                pending.push(child);
-                continue;
+        // SAFETY: the caller retains the root and therefore every reachable half.
+        let root = *unsafe { self.string_records.get_live(record_id) };
+        let mut pending = smallvec::SmallVec::<[u32; 8]>::new();
+        pending.push(record_id);
+        let leaves = std::iter::from_fn(move || {
+            while let Some(id) = pending.pop() {
+                // SAFETY: only the root and the live halves of its ropes enter the stack.
+                let record = unsafe { self.string_records.get_live(id) };
+                if let Some((left, right)) = record.rope_halves() {
+                    pending.push(right);
+                    pending.push(left);
+                } else {
+                    return Some(record.text());
+                }
             }
-            pending.pop();
-            // SAFETY: as above; both halves are flat now.
-            unsafe { self.flatten_one(top, left, right) };
-        }
-    }
-
-    /// Whether the record `record_id` holds a rope.
-    fn is_rope_record(&self, record_id: u32) -> bool {
-        // SAFETY: a rope names live halves only.
-        unsafe { self.string_records.get_live(record_id) }.is_rope()
-    }
-
-    /// Flattens the rope `rope_id` whose halves `left` and `right` are flat.
-    ///
-    /// # Safety
-    /// As `flatten_rope`.
-    unsafe fn flatten_one(&self, rope_id: u32, left: u32, right: u32) {
-        // SAFETY: the caller's contract.
-        let rope = *unsafe { self.string_records.get_live(rope_id) };
-        let left = unsafe { self.string_records.get_live(left) }.text();
-        let right = unsafe { self.string_records.get_live(right) }.text();
-        let flat = self.string_arenas.flatten(rope.text(), left, right);
-        // SAFETY: the record is live and holds no parts.
-        unsafe { self.set_record(rope_id, StringRecord::flat(flat, rope.ascii())) };
+            None
+        });
+        let flat = self.string_arenas.flatten(root, leaves);
+        // SAFETY: the traversal is over, the root is live and owns no flat run.
+        unsafe { self.set_record(record_id, StringRecord::flat(flat, root.ascii())) };
     }
 
     /// Overwrites the record `record_id` with `record`, which needs no drop.

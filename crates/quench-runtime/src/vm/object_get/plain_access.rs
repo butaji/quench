@@ -63,7 +63,7 @@ impl Vm {
         if let Some(value) = self.plain_string_keyed_get(object, key) {
             return Some(value);
         }
-        if self.heap.string(key).is_some() {
+        if self.heap.is_string(key) {
             return None;
         }
         match self.heap.symbol_data(key) {

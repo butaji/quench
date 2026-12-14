@@ -121,7 +121,7 @@ impl Vm {
         let flags_text = self
             .programs
             .constant(program, site.flags_constant as usize)
-            .filter(|value| self.heap.string(*value).is_some())
+            .filter(|value| self.heap.is_string(*value))
             .ok_or_else(|| JsError::validation("RegExp literal flags are not a string".into()))?;
         Ok((source, flags_text))
     }

@@ -143,8 +143,7 @@ impl Vm {
     /// iterator and its `next` are intact.
     fn shape_iteration_intact(&mut self, shape: u32) -> bool {
         (self.shape.array_iteration == Some(shape) || self.array_shape_lacks_iterator(shape))
-            && self.fuse_intact(IntactFuse::ArrayIterator)
-            && self.fuse_intact(IntactFuse::ArrayIteratorNext)
+            && self.fresh_array_iteration_intact()
     }
 
     /// Whether spreading an array the VM just made (a rest array: its own present elements on

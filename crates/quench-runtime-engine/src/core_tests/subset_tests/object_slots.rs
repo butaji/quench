@@ -243,6 +243,29 @@ fn forwarding_constructors_keep_their_initializers_constant_fields() {
 }
 
 #[test]
+fn forwarded_fields_follow_the_initializer_across_storage_classes() {
+    // Warm an arena-backed plan, replace the initializer, then warm an inline plan.
+    let source = r#"
+(function () {
+    function Box() { this.initialize.apply(this, arguments); }
+    Box.prototype.initialize = function(x) { this.a = x; this.b = 7; this.c = x + 1; };
+    function make() {
+        var result;
+        for (var i = 0; i < 3000; ++i) result = new Box(i);
+        print(JSON.stringify(result));
+    }
+    make();
+    Box.prototype.initialize = function(x) { this.d = x; };
+    make();
+})();
+"#;
+    assert_eq!(
+        output(source),
+        [r#"{"a":2999,"b":7,"c":3000}"#, r#"{"d":2999}"#]
+    );
+}
+
+#[test]
 fn strict_compares_against_heap_constants_keep_their_results() {
     // A lane strict (in)equality against a string or BigInt constant
     // (`lane_jump_strict_constant_false`) is identity or equal contents: `typeof` names

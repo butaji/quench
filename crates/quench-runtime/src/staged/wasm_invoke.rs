@@ -93,6 +93,8 @@ impl<A: WasmActivation> PropertyFrame<Concrete> for WasmCallFrame<'_, A> {
 }
 
 impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Script;
+
     /// The function the record names, folded; the VM's call where the lane makes no calls inline.
     #[inline(always)]
     fn call_entry(&self, site: &Invocation) -> CallEntry {

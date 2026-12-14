@@ -365,24 +365,10 @@ impl Vm {
         self.own_array_length(object).map(Value::length)
     }
 
-    /// The `length` of a direct string, from the staged row over its record (`staged::strings`);
-    /// the rows' other forms (a rope, a slice, a length past int32) are read through the string.
-    #[inline(always)]
+    /// The primitive string's unit count as a JavaScript Number.
+    #[inline]
     pub fn string_length_value(&self, object: Value) -> Option<Value> {
-        // The row inline, the other forms out of line, so the hit is a straight line.
-        if let Some(length) = self.heap.string_bases().and_then(|bases| {
-            crate::staged::string_length::concrete_string_length(bases, object)
-        }) {
-            return Some(length);
-        }
-        self.string_length_general(object)
-    }
-
-    #[inline(never)]
-    fn string_length_general(&self, object: Value) -> Option<Value> {
-        self.heap
-            .string(object)
-            .map(|text| Value::length(text.len()))
+        self.string_length(object).map(Value::length)
     }
 
     /// The `length` of a direct array or string, from the one staged row over both record

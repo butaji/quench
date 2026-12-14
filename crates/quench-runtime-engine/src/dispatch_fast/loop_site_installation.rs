@@ -58,6 +58,7 @@ struct SiteContext<'a> {
     constants: &'a [Value],
     sites: &'a [quench_runtime::bytecode::FieldSite],
     records: &'a [RecordDraft],
+    diagnostics: bool,
     tiers: &'static Tiers,
     specializations: &'a std::cell::RefCell<Specializations>,
 }
@@ -80,7 +81,7 @@ pub(super) fn install_loop_sites<'live>(
     constants: &[Value],
     sites: &[quench_runtime::bytecode::FieldSite],
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-    tiers: &'static Tiers,
+    (diagnostics, tiers): (bool, &'static Tiers),
     specializations: &std::cell::RefCell<Specializations>,
     records: &mut [RecordDraft],
 ) -> Box<[LoopSite]> {
@@ -96,6 +97,7 @@ pub(super) fn install_loop_sites<'live>(
         constants,
         sites,
         records: &*records,
+        diagnostics,
         tiers,
         specializations,
     };
@@ -214,7 +216,7 @@ fn new_loop_site(
     analysis: SiteAnalysis,
 ) -> LoopSite {
     let (promotion_only, analysis_failure, call_boundary_pcs) = analysis;
-    let (decoded, tiers) = (ctx.decoded, ctx.tiers);
+    let (decoded, diagnostics, tiers) = (ctx.decoded, ctx.diagnostics, ctx.tiers);
     LoopSite {
         function: ctx.function_id,
         promotion_only,
@@ -232,6 +234,8 @@ fn new_loop_site(
         declines_in_row: std::cell::Cell::new(0),
         declines: Default::default(),
         skipped_entries: std::cell::Cell::new(0),
+        diagnostics,
+        counters: LoopSiteCounters::default(),
         tiers,
         tier: std::cell::RefCell::default(),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),

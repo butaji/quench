@@ -107,6 +107,7 @@ fn store_inlined_view(
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
     let proper_tail_calls = vm.execution.proper_tail_calls;
+    let diagnostics = vm.programs.js_jit_diagnostics_enabled();
     let (heap, tiers, specializations) = (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
     let view =
         vm.programs
@@ -120,6 +121,7 @@ fn store_inlined_view(
                     &|| masks.as_ref(),
                     sites,
                     crate::compiled::admission::record_plan(vm, kind),
+                    diagnostics,
                     proper_tail_calls,
                     tiers,
                     &|_| quench_runtime::staged::lifetime::Placement::Collector,

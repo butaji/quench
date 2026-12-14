@@ -60,6 +60,11 @@ pub(super) fn scalarize(
 
 fn candidates(stage: &Abstract) -> BitSet {
     let mut keep = BitSet::new(stage.sites.len());
+    for site in stage.objects.view_inputs.iter() {
+        if !stage.objects.released.contains(site) {
+            keep.insert(site);
+        }
+    }
     for view in stage.objects.views.values() {
         if !stage.objects.released.contains(view.backing as usize) {
             keep.insert(view.backing as usize);
@@ -143,10 +148,11 @@ fn check_body(
         let Some(row) = &body.before[pc] else {
             continue;
         };
-        let allowed = candidate(stage, body, (pc, instruction), row).map(|(site, effect)| {
-            edit(pc, site, effect);
-            site
-        });
+        let allowed =
+            candidate(stage, program, body, (pc, instruction), row).map(|(site, effect)| {
+                edit(pc, site, effect);
+                site
+            });
         let (reads, _) = transfer(
             instruction,
             program,
@@ -165,17 +171,43 @@ fn check_body(
 
 fn candidate(
     stage: &Abstract,
+    program: &ResidualProgram,
     body: &Solved,
     (pc, instruction): (usize, WideInstruction),
     row: &Snapshot,
 ) -> Option<(Site, Effect)> {
+    if instruction.op() == Op::GetIndex {
+        return element(stage, program, instruction, row);
+    }
     if let Some(Effect::FreshView(site)) = row.effect {
         return Some((stage.backing(site)?, Effect::Virtual));
     }
-    if instruction.op() == Op::Move && row.returned.is_none() {
+    if instruction.op().is_define_array_element() {
+        let slot = *row.slots.get(usize::from(instruction.register_b()))?;
+        let site = single(stage, slot)?;
+        return stage
+            .objects
+            .view_inputs
+            .contains(site as usize)
+            .then_some((site, Effect::Virtual));
+    }
+    if matches!(
+        instruction.op(),
+        Op::Move | Op::MakeArray | Op::MakeConstArray
+    ) && row.returned.is_none()
+    {
         let slot = body.normal_result(pc, instruction, instruction.result_register())?;
         return Some((group(stage, slot)?, Effect::Virtual));
     }
+    getter(stage, body, (pc, instruction), row)
+}
+
+fn getter(
+    stage: &Abstract,
+    body: &Solved,
+    (pc, instruction): (usize, WideInstruction),
+    row: &Snapshot,
+) -> Option<(Site, Effect)> {
     let Some(Effect::Field {
         base,
         atom,
@@ -196,4 +228,18 @@ fn candidate(
         return Some((backing, Effect::Virtual));
     }
     Some((backing, Effect::Constant(exact_number(result)?)))
+}
+
+fn element(
+    stage: &Abstract,
+    program: &ResidualProgram,
+    instruction: WideInstruction,
+    row: &Snapshot,
+) -> Option<(Site, Effect)> {
+    let base = instruction.operand_b().register_index()?;
+    let key = instruction.operand_c().register_index()?;
+    let site = single(stage, *row.slots.get(usize::from(base))?)?;
+    let range = row.slots.get(usize::from(key))?.integer_range()?;
+    let number = stage.initial_read(program, site, range)?;
+    Some((stage.backing(site)?, Effect::Constant(number)))
 }

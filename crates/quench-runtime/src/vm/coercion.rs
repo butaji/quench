@@ -472,14 +472,8 @@ pub fn immediate_typeof_index(value: Value) -> Option<usize> {
 /// zero, the IsHTMLDDA object, and every other cell truthy.
 #[inline(never)]
 pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
-    if let Some(length) = heap
-        .string_bases()
-        .and_then(|bases| crate::staged::string_length::concrete_string_length(bases, v))
-    {
-        return length != Value::integer(0);
-    }
-    if let Some(text) = heap.string(v) {
-        return !text.is_empty();
+    if let Some(length) = crate::staged::string_length::concrete_string_length(heap, v) {
+        return length != 0;
     }
     match heap.get(v) {
         Some(Cell::ExactInt64(value)) => *value != 0,

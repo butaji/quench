@@ -306,8 +306,8 @@ impl Vm {
     }
 
     pub(super) fn same_property_key(&self, left: Value, right: Value) -> bool {
-        if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
-            return l == r;
+        if let Some(equal) = self.heap.strings_equal(left, right) {
+            return equal;
         }
         self.heap.is_symbol(left) && self.heap.is_symbol(right) && left == right
     }

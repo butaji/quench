@@ -26,7 +26,7 @@ fn receiver_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
         }
         Receiver::Undefined => Some(stage.constant(Value::UNDEFINED.to_bits())),
         Receiver::This { path: None } => frame.field_this(stage, miss),
-        Receiver::This { path: Some(_) } if const { !F::THIS_PATHS } => None,
+        Receiver::This { path: Some(_) } if const { !F::CALL_FORMS.general() } => None,
         Receiver::This {
             path: Some((atom, cache_site)),
         } => get_field(
@@ -60,7 +60,7 @@ fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
         (Callee::Register(register), Identity::Guarded(_)) => {
             stage.load_u64(Region::Frame.mutable(), file, word_offset(register))
         }
-        (Callee::Method { .. }, Identity::Guarded(_)) if const { !F::METHOD_CALLEES } => {
+        (Callee::Method { .. }, Identity::Guarded(_)) if const { !F::CALL_FORMS.general() } => {
             return None;
         }
         (Callee::Method { atom, site: index }, Identity::Guarded(_)) => {

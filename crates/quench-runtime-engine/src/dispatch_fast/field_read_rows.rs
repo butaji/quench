@@ -132,7 +132,7 @@ fn requicken_length_other(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneIn
     if vm.array_length_value(receiver).is_some() {
         return;
     }
-    if vm.string_length(receiver).is_some() {
+    if vm.heap_reads().is_string(receiver) {
         // A site that reads a string's length mostly reads strings, as a scan over one does.
         requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_LENGTH_SITE), rewrite::Rule::Quicken);
     } else if length_read(vm, receiver).is_some() {

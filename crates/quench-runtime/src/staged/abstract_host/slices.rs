@@ -22,10 +22,11 @@ fn bound(arg: Option<&Slot>) -> Option<Value> {
 
 impl Abstract {
     /// Recheck every dependency when a later write or release reaches it.
-    fn pristine(&mut self, site: Site) -> bool {
+    pub(in crate::staged) fn pristine(&mut self, site: Site) -> bool {
         self.watch(Location::Object(site));
         !self.escaped()
             && !self.objects.released.contains(site as usize)
+            && !self.objects.modified.contains(site as usize)
             && !self.objects.links.contains_key(&site)
             && self.objects.fields(site).next().is_none()
     }

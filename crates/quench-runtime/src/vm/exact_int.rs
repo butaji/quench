@@ -195,8 +195,8 @@ impl Vm {
         if let (Some(l), Some(r)) = (left.as_number(), right.as_number()) {
             return l == r;
         }
-        if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
-            return l == r;
+        if let Some(equal) = self.heap.strings_equal(left, right) {
+            return equal;
         }
         match (self.as_exact_int64(left), self.as_exact_int64(right)) {
             (Some(l), Some(r)) => l == r,
@@ -222,10 +222,7 @@ impl Vm {
         if let (Some(l), Some(r)) = (left.as_number(), right.as_number()) {
             return l.partial_cmp(&r);
         }
-        if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
-            return Some(l.order(&r));
-        }
-        None
+        self.heap.string_order(left, right)
     }
 
     /// Zero-allocation numeric fast path for extended binary operators on inline `i32`/`f64` operands.

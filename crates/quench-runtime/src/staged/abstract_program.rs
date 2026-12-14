@@ -45,32 +45,41 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
         .then_some(first)
 }
 
-/// One literal argument partitions a function's incoming frames. Choosing
+/// One static argument partitions a function's incoming frames. Choosing
 /// one position avoids a Cartesian product, even on recursive paths.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Argument {
-    position: usize,
-    literal: u32,
+enum Argument {
+    Text { position: usize, literal: u32 },
+    View { position: usize, site: super::abstract_stage::Site },
 }
 
 impl Argument {
     #[cold]
     fn of(stage: &Abstract, args: &[Slot]) -> Option<Self> {
         let string = Type::language(crate::ValueType::String);
-        args.iter().enumerate().find_map(|(position, slot)| {
-            if slot.ty != string {
-                return None;
+        let object = Type::language(crate::ValueType::Object);
+        let mut view = None;
+        for (position, slot) in args.iter().enumerate() {
+            if slot.ty == string
+                && let Some(&[literal]) = stage.string_indices(&slot.value)
+            {
+                return Some(Self::Text { position, literal });
             }
-            let &[literal] = stage.string_indices(&slot.value)? else {
-                return None;
-            };
-            Some(Self { position, literal })
-        })
+            // Preserve the correlation between a view and its other arguments.
+            // Key by allocation site, never by a runtime object or index.
+            if view.is_none() && slot.ty == object && !stage.objects.views.is_empty()
+                && let &[site] = stage.sites(slot.value)
+                && stage.objects.views.contains_key(&site)
+            {
+                view = Some(Self::View { position, site });
+            }
+        }
+        view
     }
 }
 
 /// Bound residual code growth for a function consuming many different
-/// strings. Overflow joins the ordinary summary, as dynamic calls do.
+/// static inputs. Overflow joins the ordinary summary, as dynamic calls do.
 const MAX_VARIANTS: usize = 8;
 
 /// What the program solve knows of each function: the frame its calls enter it with, what it
@@ -94,7 +103,7 @@ pub struct Calls {
     prefix: Vec<Option<Vec<u32>>>,
     /// Original indices name general summaries. Extra indices name versions.
     origins: Vec<u32>,
-    /// Whether calls enter a version keyed by their literal argument (`project`). Without it,
+    /// Whether calls enter a version keyed by their static argument (`project`). Without it,
     /// every call of a source enters the source's one summary (`solve`).
     versioned: bool,
     versions: Vec<Vec<(Argument, u32)>>,
@@ -143,7 +152,7 @@ impl Calls {
     }
 
     /// The summary a call of `source` with `args` enters: a version keyed by
-    /// the literal argument when versioned, else the source's own summary.
+    /// the static argument when versioned, else the source's own summary.
     fn summary(&mut self, stage: &mut Abstract, source: u32, args: Option<&[Slot]>) -> u32 {
         match args.filter(|_| self.versioned).and_then(|args| Argument::of(stage, args)) {
             Some(key) => self.target(stage, source, key),
