@@ -50,7 +50,6 @@ fn main() {
     discover_strict_link();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../link_layout.rs");
-    println!("cargo:rerun-if-changed={NODE_API_DYNAMIC_LIST}");
     println!("cargo:rerun-if-env-changed={LINK_ORDER_ENV}");
     configure_openssl_engine();
     link_binaries_for_target();
@@ -96,28 +95,49 @@ fn configure_openssl_engine() {
     }
 }
 
+/// Files read only by the CLI linker. Anonymous constants give rustc the
+/// binary's dependencies without embedding their bytes or rebuilding the host.
+#[derive(Default)]
+struct BinaryInputs(String);
+
+impl BinaryInputs {
+    fn track(&mut self, name: &str) -> PathBuf {
+        use std::fmt::Write;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+        writeln!(self.0, "const _: &[u8] = include_bytes!({path:?});").unwrap();
+        path
+    }
+
+    fn emit(self) {
+        let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+        std::fs::write(out.join("cli_link_inputs.rs"), self.0).expect("write CLI link inputs");
+    }
+}
+
 /// The link arguments of the binaries for the target, then the link order's export.
 fn link_binaries_for_target() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let static_runtime = link_layout::static_runtime();
+    let mut inputs = BinaryInputs::default();
     if os == "linux" {
-        link_linux_binaries(static_runtime);
+        link_linux_binaries(static_runtime, &mut inputs);
     }
     let layout = link_layout::link_binaries(
         env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF),
     );
-    if layout.order.is_some() {
+    if let Some(driver) = layout.driver() {
+        inputs.track(driver);
         align_code_to_huge_pages();
     }
+    inputs.emit();
     export_link_arguments(layout);
 }
 
 /// The Linux link arguments: the dynamic list and the unwinder of a dynamic runtime, the
 /// deferred crypto probe, and the relocations of a static one.
-fn link_linux_binaries(static_runtime: bool) {
+fn link_linux_binaries(static_runtime: bool, inputs: &mut BinaryInputs) {
     if !static_runtime {
-        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
-            .join(NODE_API_DYNAMIC_LIST);
+        let list = inputs.track(NODE_API_DYNAMIC_LIST);
         println!(
             "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
             list.display()

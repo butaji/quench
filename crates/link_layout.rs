@@ -40,6 +40,11 @@ pub struct LinkLayout {
 }
 
 impl LinkLayout {
+    /// Only the ordered link reads the symbol resolution driver.
+    pub fn driver(&self) -> Option<&'static str> {
+        self.order.as_ref().map(|_| "../../tools/ordered-ld/cc")
+    }
+
     pub fn arguments(&self) -> impl Iterator<Item = String> + '_ {
         self.flags
             .iter()
@@ -92,7 +97,6 @@ fn order_functions(flags: &mut Vec<String>, name: &str) -> Option<PathBuf> {
         let directory = bundled_linker()?;
         flags.push(format!("-B{}/", directory.display()));
     }
-    println!("cargo::rerun-if-changed=../../tools/ordered-ld/cc");
     flags.push("-fuse-ld=lld".into());
     Some(order)
 }

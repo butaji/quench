@@ -278,3 +278,6 @@ mod math_library {
         tanh(x: f64) -> f64;
     }
 }
+
+// Link-only dependencies belong to this binary's dep-info (`build.rs`).
+include!(concat!(env!("OUT_DIR"), "/cli_link_inputs.rs"));
