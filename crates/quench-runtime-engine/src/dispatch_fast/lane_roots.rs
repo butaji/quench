@@ -10,6 +10,7 @@ use job_run::DispatchFastJobRunVm;
 use quench_runtime::bytecode::ProgramKind;
 use quench_runtime::vm::activation::{FrameRecord, JobResume, JobRoot};
 use quench_runtime::vm::dispatch_frame::ExecutingProgram;
+use quench_runtime::vm::engine_types::frame_lens::Resume;
 use quench_runtime::vm::pinned::Pinned;
 
 /// The frame index of no frame: reads that look a frame up find none, and any other is a state
@@ -342,18 +343,17 @@ impl Vm {
         self.leave_lane_floor(entered);
     }
     /// The activation at `depth` of a lane run with `root` becomes a frame whose call is in
-    /// frame `caller`, which resumes at `pc` after it. A job's bottom activation has no caller
+    /// frame `caller`, which resumes at `resume`. A job's bottom activation has no caller
     /// frame.
     pub(crate) fn resume_caller_frame(
         &mut self,
         root: LaneRoot,
         depth: usize,
         caller: usize,
-        pc: usize,
+        resume: Resume,
     ) {
         if depth > 0 || root.frame().is_some() {
-            self.frames[caller].pc = pc;
-            self.frames[caller].pc_is_resume = true;
+            put_resume(&mut self.frames[caller], resume);
         }
     }
 

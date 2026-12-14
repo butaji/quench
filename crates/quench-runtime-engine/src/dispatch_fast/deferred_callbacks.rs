@@ -1,6 +1,7 @@
 //! Deferred callbacks: the callbacks a lane defers to its caller and their completion.
 
 use super::*;
+use quench_runtime::vm::engine_types::frame_lens::Resume;
 
 #[quench_macros::ext(DispatchFastDeferredCallbacks)]
 impl Vm {
@@ -135,7 +136,7 @@ impl Vm {
             *boundary_frames = Some(made);
         }
         let frame = unsafe { (*cx).frame() };
-        self.frames[frame].pc = pc;
+        put_resume(&mut self.frames[frame], Resume::Exit(pc as u32));
         frame
     }
 
