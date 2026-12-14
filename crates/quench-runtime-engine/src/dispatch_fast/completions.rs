@@ -63,6 +63,8 @@ fn complete_by_kind_in_lane(
                 .map(|(r, next)| Resumed::At(r, next, Carried::script(cx)))
                 .or_else(|| complete_activation_in_lane(cx, ip, value))
         }
+        // An instance initializer a `super(...)` ran returns to the derived activation that bound `this`.
+        Some(Completion::InitializesThis) => super::derived_frames::initializer_returned_in_lane(cx),
         // A parent a `super(...)` runs binds `this` in its caller (`derived_frames::super_constructed_in_lane`).
         Some(Completion::SuperConstructs) => super::derived_frames::super_constructed_in_lane(cx, value)
             .or_else(|| complete_activation_in_lane(cx, ip, value)),

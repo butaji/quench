@@ -56,6 +56,7 @@ impl Vm {
                 CallCompletion::DerivedConstructor
             }
             Some(completion) if completion.constructs() => CallCompletion::Constructor(state.this),
+            Some(Completion::InitializesThis) => CallCompletion::Constructor(state.this),
             Some(Completion::SettlesPromise) => {
                 CallCompletion::Promise(self.settling_root(payload.settles()))
             }

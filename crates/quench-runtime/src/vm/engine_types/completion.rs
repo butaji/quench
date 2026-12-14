@@ -91,6 +91,10 @@ pub enum Completion {
     /// base parent's, whose return the caller binds as its `this`. Made a frame, its
     /// pending call is `CallCompletion::Constructor`, or `DerivedConstructor` where the parent is derived.
     SuperConstructs,
+    /// The instance initializer a `super(...)` binding `this` runs (`InitializeThis`) in the lane: its
+    /// result is discarded, and its caller resumes after the `InitializeThis` record it ran at. Made a
+    /// frame, its pending call is `CallCompletion::Constructor` of the bound `this`.
+    InitializesThis,
 }
 
 impl Completion {

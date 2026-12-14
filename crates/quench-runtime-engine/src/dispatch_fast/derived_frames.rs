@@ -1,11 +1,12 @@
 //! A derived class constructor's construction in the lane (one-frame-one-call.md F6). Its `new` activates it
 //! with `this` uninitialized (`derived_construct_miss`), its `super(...)` activates the parent's construction
 //! over the derived activation (`super_construct_in_lane`), and the parent's return binds the derived `this`
-//! and resumes after the `SuperCallCheck` and `InitializeThis` records the lane has made
-//! (`super_constructed_in_lane`). A derived return applies its rules in the lane
+//! and binds the derived `this`, then runs the derived class's instance initializer as a lane activation
+//! (`run_initializer_in_lane`, `Completion::InitializesThis`), which resumes after the `InitializeThis` record
+//! (`initializer_returned_in_lane`). A derived return applies its rules in the lane
 //! (`returns_and_completion::return_from_in_lane`). A `super(...)` the lane does not admit takes the general
-//! path: a body that is not the innermost lane activation, a derived class with an instance initializer (whose
-//! `InitializeThis` runs the initializer on the general path), a parent the lane does not activate.
+//! path: a body that is not the innermost lane activation, an initializer whose target does not activate over
+//! its registers, a parent the lane does not activate.
 use super::*;
 
 script_handler! {
@@ -88,15 +89,12 @@ script_handler! {
 }
 
 /// The running derived activation a `super(...)` binds `this` of, when the lane may bind it in place: the innermost
-/// activation, a `new` (`Completion::Constructs`) of a derived class constructor with no instance initializer, whose
-/// body runs and whose `this` is still uninitialized, whose arrows read no implicit binding (they would read the
-/// `this` the lane does not store in the environment), and whose `super(...)` does not return from the frame.
+/// activation, a `new` (`Completion::Constructs`) of a derived class constructor whose instance initializer (if any)
+/// activates, whose body runs and whose `this` is still uninitialized, whose arrows read no implicit binding (they
+/// would read the `this` the lane does not store in the environment), and whose `super(...)` does not return from
+/// the frame.
 #[inline]
-fn super_caller_in_lane(
-    cx: *mut LaneContext,
-    vm: &Vm,
-    i: &LaneInstruction,
-) -> Option<ActivationView> {
+fn super_caller_in_lane(cx: *mut LaneContext, vm: &mut Vm, i: &LaneInstruction) -> Option<ActivationView> {
     let top = vm.lane_stack.top_frame()?;
     // SAFETY: the context's program is the running one, which outlives the lane run.
     let code = unsafe { &*(*cx).code };
@@ -106,11 +104,79 @@ fn super_caller_in_lane(
     let admitted = registers.0 == top.window_ptr()
         && top.completion() == Some(Completion::Constructs)
         && function.derived_constructor
-        && function.instance_initializer().is_none()
         && !function.makes_arrows_reading_implicit_bindings(code)
         && registers.this().is_deleted()
-        && !i.returns_from_frame();
+        && !i.returns_from_frame()
+        && initializer_admitted(cx, vm, function, registers.env());
     admitted.then_some(top)
+}
+
+/// Whether the lane may run the instance initializer of `function`, a derived constructor whose `super(...)` binds
+/// `this` in an activation over the environment `env`: it has none, or its target activates over its registers.
+fn initializer_admitted(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    function: &quench_runtime::bytecode::Function,
+    env: Value,
+) -> bool {
+    function
+        .instance_initializer()
+        .is_none_or(|initializer| initializer_target_in_lane(cx, vm, initializer, env).is_some())
+}
+
+/// The target of the instance initializer `function` of the running program, over the environment `env` of its
+/// derived constructor, when it activates over its registers with no environment (`activation_form`) and its arrows
+/// read no implicit binding, as the constructor's own do not (`super_caller_in_lane`).
+fn initializer_target_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    function: u32,
+    env: Value,
+) -> Option<ScriptCallTarget> {
+    // SAFETY: the context's program is the running one, which outlives the lane run.
+    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
+    let target = vm.initializer_target(code, program, function, env)?;
+    let body = code.function_get(function as usize)?;
+    let form = super::body_calls::activation_form(&target, 0)?;
+    (!form.environment && !body.makes_arrows_reading_implicit_bindings(code)).then_some(target)
+}
+
+/// The instance initializer and its environment of the derived activation a `super(...)` has just bound `this` of
+/// (the running `top_frame`, after the parent's return); `None` where its constructor has none.
+fn initializer_after_super(cx: *mut LaneContext, vm: &Vm) -> Option<(u32, Value)> {
+    let function = vm.lane_stack.top_frame()?.function();
+    // SAFETY: the context's program is the running one, which outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let initializer = code.function_get(function as usize)?.instance_initializer()?;
+    // SAFETY: the running lane's context.
+    Some((initializer, unsafe { (*cx).registers }.env()))
+}
+
+/// Runs the instance initializer `function`, over environment `env`, of the derived activation whose `super(...)` bound
+/// its `this`: a lane activation on that `this`, completing as `Completion::InitializesThis`, whose return resumes after
+/// the `InitializeThis` record `after` (`initializer_returned_in_lane`). The admission (`super_caller_in_lane`) proved
+/// that its target activates, so no other target reaches the general path here.
+fn run_initializer_in_lane(cx: *mut LaneContext, after: Ip, function: u32, env: Value) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    let Some(target) = initializer_target_in_lane(cx, vm, function, env) else {
+        return Resumed::Exit(exit(after));
+    };
+    // SAFETY: the running lane's context.
+    let registers = unsafe { (*cx).registers };
+    match activate_initializer_in_lane(cx, registers, after, &target, registers.this()) {
+        Ok(next) => resumed_script(cx, next),
+        Err(next) => Resumed::Exit(next),
+    }
+}
+
+/// The return of an instance initializer `run_initializer_in_lane` activated (`Completion::InitializesThis`): its value
+/// is discarded, and the derived activation it ran for resumes after the `InitializeThis` record it ran at.
+#[inline(never)]
+pub(crate) fn initializer_returned_in_lane(cx: *mut LaneContext) -> Option<Resumed> {
+    let vm = unsafe { vm(cx) };
+    let frame = vm.lane_stack.pop_activation()?;
+    let (memory, _) = restore_caller_in_lane(cx, &frame);
+    Some(resume_at_in_lane(&frame, memory, following(frame.call()), None))
 }
 
 /// The receiver `super(...)` gives the parent `target`: `this` uninitialized for a derived parent, which binds its
@@ -193,12 +259,14 @@ pub(crate) fn super_constructed_in_lane(cx: *mut LaneContext, value: Value) -> O
     let check = following(call);
     // SAFETY: the record after `SuperCallCheck` is `InitializeThis` where the call binds `this`.
     let after = following(check);
-    let next = if unsafe { (*after).op() } == quench_runtime::bytecode::Op::InitializeThis {
-        following(after)
-    } else {
-        after
-    };
-    Some(resumed_script(cx, (registers, next)))
+    if unsafe { (*after).op() } != quench_runtime::bytecode::Op::InitializeThis {
+        return Some(resumed_script(cx, (registers, after)));
+    }
+    let next = following(after);
+    match initializer_after_super(cx, vm) {
+        Some((initializer, env)) => Some(run_initializer_in_lane(cx, after, initializer, env)),
+        None => Some(resumed_script(cx, (registers, next))),
+    }
 }
 
 script_handler! {

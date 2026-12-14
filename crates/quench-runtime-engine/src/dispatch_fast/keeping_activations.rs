@@ -51,6 +51,28 @@ pub(super) fn activate_super_in_lane(
     step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
 }
 
+/// `activate_keeping_in_lane` for the instance initializer a `super(...)` binding `this` runs
+/// (`derived_frames::run_initializer_in_lane`): no arguments, its receiver `this`, completing as
+/// `Completion::InitializesThis`, whose return resumes after the `InitializeThis` record `ip`.
+pub(super) fn activate_initializer_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    let call = &mut LaneKeepingCall::new::<false>(
+        cx,
+        (r, ip),
+        target,
+        ActivationArguments::Window(0),
+        (this, false),
+        None,
+    )
+    .completes_as(Completion::InitializesThis);
+    step_activation_of(&mut Concrete::new(std::ptr::null()), call, ())
+}
+
 /// A keeping activation of the lane (`staged::call_activation::ActivationCall`): `target`'s call at `ip`
 /// from registers `r`, passed `arguments`, its window shaped by `plan` (`KeepingFill`), its rest array
 /// made at binding.
