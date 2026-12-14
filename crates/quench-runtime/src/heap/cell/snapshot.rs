@@ -24,19 +24,9 @@ macro_rules! typed_array_kind_snapshot {
     };
 }
 for_each_typed_array!(typed_array_kind_snapshot);
-snapshot_enum!(iterator_kind: IteratorKind {
-    Array, ArrayKeys, ArrayValues, ArrayEntries, String, MapKeys, MapValues, MapEntries, SetValues,
-    SetEntries, Protocol, RegExpStringMatchAll, IntlSegments, Map, Filter, Take, Drop, FlatMap, Concat,
-    Zip, Generator, AsyncFromSync, AsyncGenerator,
-});
-snapshot_enum!(helper_phase: HelperPhase { Fresh, Running, Idle });
 snapshot_enum!(prototype_lookup: PrototypeLookupState { Ordinary, Setup, Ready });
 snapshot_enum!(structured_serialization: StructuredSerialization { Ordinary, Forbidden, TransferRequired });
 snapshot_enum!(symbol_kind: SymbolKind { Public, HostPrivate });
-snapshot_enum!(promise_state: crate::heap::PromiseState { Pending, Fulfilled, Rejected });
-snapshot_enum!(promise_rejection: crate::heap::PromiseRejectionPhase {
-    Unobserved, Observed, AwaitingReport, Reporting, Reported, HandledReported, Handled,
-});
 snapshot_enum!(lexical_binding_kind: crate::bytecode::LexicalBindingKind { Mutable, Immutable, FunctionName, PrivateName });
 
 /// The stack data tag of a call-site record, the third `StackData` variant.
@@ -62,7 +52,6 @@ mod tag {
     pub(super) const DATE: u8 = 20;
     pub(super) const REGEXP: u8 = 21;
     pub(super) const ERROR: u8 = 22;
-    pub(super) const PROMISE: u8 = 23;
     pub(super) const PROMISE_RESOLVING_STATE: u8 = 24;
     pub(super) const ACCESSOR_PAIR: u8 = 25;
     pub(super) const EXACT_INT64: u8 = 26;

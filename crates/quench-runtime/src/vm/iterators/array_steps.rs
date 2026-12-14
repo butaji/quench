@@ -40,7 +40,7 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         self.with_call_roots([iterator], |vm| {
             let (source, kind, index) = match vm.heap.iterator(iterator) {
-                Some(record) if !record.done && record.kind().is_array_iterator() => (
+                Some(record) if !record.is_done() && record.kind().is_array_iterator() => (
                     record.source,
                     record.kind(),
                     record.ext.position(record.index),
@@ -50,11 +50,11 @@ impl Vm {
             match vm.array_iterator_item(p, iterator, source, kind, index)? {
                 Some((value, _)) => Ok(Some(value)),
                 None => {
-                    if let Some(IteratorRecord { done, source, .. }) =
+                    if let Some(record) =
                         vm.heap.iterator_mut(iterator)
                     {
-                        *done = true;
-                        *source = Value::UNDEFINED;
+                        record.set_done(true);
+                        record.source = Value::UNDEFINED;
                     }
                     Ok(None)
                 }
@@ -131,14 +131,16 @@ impl Vm {
         let Some(record) = self.heap.iterator(iterator) else {
             return None;
         };
-        if record.done || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues) {
+        if record.is_done()
+            || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues)
+        {
             return None;
         }
         let (source, position) = (record.source, record.ext.position(record.index));
         let rest = self.present_values_from(source, position)?;
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
+            record.source = Value::UNDEFINED;
         }
         Some(rest)
     }
@@ -332,7 +334,9 @@ impl Vm {
         let Some(record) = self.heap.iterator(iterator) else {
             return None;
         };
-        if record.done || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues) {
+        if record.is_done()
+            || !matches!(record.kind(), IteratorKind::Array | IteratorKind::ArrayValues)
+        {
             return None;
         }
         let (source, position) = (record.source, record.ext.position(record.index));

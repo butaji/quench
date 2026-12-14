@@ -27,14 +27,12 @@ impl Vm {
             }
         }
         let iterator = self.get_iterator(p, source)?;
-        Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.async_from_sync_iterator),
-            source: iterator,
-            kind: IteratorKind::AsyncFromSync.code(),
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        }))
+        Ok(self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.async_from_sync_iterator),
+            iterator,
+            IteratorKind::AsyncFromSync.code(),
+            crate::heap::IteratorExt::default(),
+        )))
     }
 
     pub(in crate::vm) fn async_from_sync_result(
@@ -124,8 +122,8 @@ impl Vm {
                         elements.get(1).unwrap_or(Value::UNDEFINED),
                     )
                 });
-        if done && let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
+        if done && let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
         }
         self.iterator_result(value, done)
     }
@@ -150,8 +148,8 @@ impl Vm {
                 });
         if close_on_rejection {
             let _ = self.iterator_close(p, iterator);
-            if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-                *done = true;
+            if let Some(record) = self.heap.iterator_mut(iterator) {
+                record.set_done(true);
             }
         }
         Err(JsError::thrown(
@@ -169,8 +167,8 @@ impl Vm {
     ) -> Result<Value, JsError> {
         if close {
             let _ = self.iterator_close(p, iterator);
-            if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-                *done = true;
+            if let Some(record) = self.heap.iterator_mut(iterator) {
+                record.set_done(true);
             }
         }
         let reason = error

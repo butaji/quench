@@ -9,9 +9,7 @@ use super::slab::{read_slab, write_slab};
 use super::side_arena::ArenaKind;
 use super::*;
 use crate::snapshot::{ArenaSection, Reader, Snap, SnapshotError, SnapshotResult, Writer};
-use crate::staged::record_heads::USER_FUNCTION_CODE;
 use crate::vm::activation::GeneratorRecord;
-use super::cell::{IteratorKind, MAP_TAG, Native, SET_TAG};
 
 impl Heap {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -20,6 +18,7 @@ impl Heap {
             return Err(SnapshotError::unsupported("host contexts awaiting release"));
         }
         self.ensure_collections_settled()?;
+        self.ensure_promises_snapshottable()?;
         writer.u64s(&layouts::snapshot_rows());
         let images = [
             (ArenaKind::StringRecords, self.string_records.image_bytes()),
@@ -27,6 +26,8 @@ impl Heap {
             (ArenaKind::ArrayRecords, self.array_records.image_bytes()),
             (ArenaKind::FunctionRecords, self.function_records.image_bytes()),
             (ArenaKind::CollectionRecords, self.collection_records.image_bytes()),
+            (ArenaKind::PromiseRecords, self.promise_records.image_bytes()),
+            (ArenaKind::IteratorRecords, self.iterator_records.image_bytes()),
         ];
         writer.arena_sections(self.side_arenas(), &images);
         write_rare_table(writer, &self.extras_arena)?;
@@ -61,17 +62,25 @@ impl Heap {
         Ok(())
     }
 
-    /// The object, array and function records' index (their images are sections), then the
-    /// promise records, then the refusal of the families a snapshot cannot keep: suspended async
-    /// functions, Wasm vectors and Wasm GC objects.
+    /// Refuses a snapshot while a promise waits on a module's evaluation: no module record is kept.
+    fn ensure_promises_snapshottable(&self) -> SnapshotResult<()> {
+        let mut evaluating = false;
+        self.promise_records
+            .for_each_live(|_, promise| evaluating |= promise.record.module_evaluation());
+        if evaluating {
+            return Err(SnapshotError::unsupported("a module evaluation promise"));
+        }
+        Ok(())
+    }
+
+    /// The object, array, function and promise records' indexes (their images are sections), then
+    /// the refusal of the families a snapshot cannot keep: suspended async functions, Wasm vectors
+    /// and Wasm GC objects.
     fn write_object_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let extras = &self.extras_arena;
         write_image_index(writer, &self.object_records);
         write_image_index(writer, &self.array_records);
         write_image_index(writer, &self.function_records);
-        write_records(writer, &self.promise_records, |writer, record| {
-            record.write_snapshot(writer, extras)
-        })?;
+        write_image_index(writer, &self.promise_records);
         if self.await_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("a suspended async function"));
         }
@@ -94,9 +103,7 @@ impl Heap {
             .write_snapshot(writer, |writer, helper| helper.snap(writer))?;
         self.generators
             .write_snapshot(writer, |writer, record| record.snap(writer))?;
-        write_records(writer, &self.iterator_records, |writer, record| {
-            record.write_snapshot(writer, extras)
-        })?;
+        write_image_index(writer, &self.iterator_records);
         write_image_index(writer, &self.collection_records);
         write_records(writer, &self.environment_records, |writer, record| {
             record.write_snapshot(writer, extras)
@@ -210,21 +217,14 @@ impl Heap {
         read_image_index(reader, &mut heap.object_records, &images.objects)?;
         read_image_index(reader, &mut heap.array_records, &images.arrays)?;
         read_image_index(reader, &mut heap.function_records, &images.functions)?;
-        let promise_rare = &heap.promise_rare;
-        read_records(reader, &mut heap.promise_records, |reader| {
-            PromiseCell::read_snapshot(reader, promise_rare)
-        })?;
+        read_image_index(reader, &mut heap.promise_records, &images.promises)?;
         heap.iterator_helpers = BoxSlab::read_snapshot(reader, |reader| {
             <IteratorHelper as Snap>::unsnap(reader)
         })?;
         heap.generators = BoxSlab::read_snapshot(reader, |reader| {
             <GeneratorRecord as Snap>::unsnap(reader)
         })?;
-        read_records(
-            reader,
-            &mut heap.iterator_records,
-            IteratorRecord::read_snapshot,
-        )?;
+        read_image_index(reader, &mut heap.iterator_records, &images.iterators)?;
         read_image_index(reader, &mut heap.collection_records, &images.collections)?;
         read_records(
             reader,
@@ -368,39 +368,6 @@ fn read_layout_rows(reader: &mut Reader<'_>) -> SnapshotResult<()> {
     })
 }
 
-/// Checks, at the edge of a restore, that every live function, iterator and collection record holds
-/// codes the runtime decodes: a function's kind code is a native's or the user code, an iterator's
-/// kind is an `IteratorKind`, and a collection's tag is a Map's or a Set's. The core reads these codes
-/// as valid after this, so a restored heap whose codes fail is refused here, not decoded later.
-fn validate_restored_codes(heap: &Heap) -> SnapshotResult<()> {
-    let mut invalid: Option<&'static str> = None;
-    heap.array_records.for_each_live(|_, array| {
-        if !array.has_array_flag() {
-            invalid = invalid.or(Some("snapshot array without its array flag"));
-        }
-    });
-    heap.function_records.for_each_live(|_, function| {
-        let code = function.kind.code;
-        if code != USER_FUNCTION_CODE && Native::from_code(code).is_none() {
-            invalid = invalid.or(Some("snapshot function kind code does not decode"));
-        }
-    });
-    heap.iterator_records.for_each_live(|_, iterator| {
-        if IteratorKind::from_code(iterator.kind).is_none() {
-            invalid = invalid.or(Some("snapshot iterator kind code does not decode"));
-        }
-    });
-    heap.collection_records.for_each_live(|_, collection| {
-        if collection.tag != MAP_TAG && collection.tag != SET_TAG {
-            invalid = invalid.or(Some("snapshot collection tag does not decode"));
-        }
-    });
-    match invalid {
-        Some(message) => Err(SnapshotError(message.into())),
-        None => Ok(()),
-    }
-}
-
 /// Takes the section of `kind` out of the table.
 fn take_section(sections: &mut Vec<ArenaSection>, kind: ArenaKind) -> SnapshotResult<ArenaSection> {
     let at = sections
@@ -418,6 +385,8 @@ struct RecordSections {
     arrays: ArenaSection,
     functions: ArenaSection,
     collections: ArenaSection,
+    promises: ArenaSection,
+    iterators: ArenaSection,
 }
 
 impl RecordSections {
@@ -428,6 +397,8 @@ impl RecordSections {
             arrays: take_section(sections, ArenaKind::ArrayRecords)?,
             functions: take_section(sections, ArenaKind::FunctionRecords)?,
             collections: take_section(sections, ArenaKind::CollectionRecords)?,
+            promises: take_section(sections, ArenaKind::PromiseRecords)?,
+            iterators: take_section(sections, ArenaKind::IteratorRecords)?,
         })
     }
 }
@@ -494,6 +465,9 @@ fn read_records<T, const CAPACITY: usize, const HOLE: usize>(
     space.finish_snapshot_inserts();
     Ok(())
 }
+
+mod restored_codes;
+use restored_codes::validate_restored_codes;
 
 #[cfg(test)]
 mod tests;

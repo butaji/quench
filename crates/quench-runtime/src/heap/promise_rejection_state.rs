@@ -14,8 +14,9 @@ pub enum PromiseRejectionState {
     Handled(std::num::NonZeroU64),
 }
 
-/// `PromiseRejectionState` without its identifier, as the snapshot tags it.
+/// `PromiseRejectionState` without its identifier. A promise record keeps it as its `code`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum PromiseRejectionPhase {
     Unobserved,
     Observed,
@@ -24,6 +25,30 @@ pub enum PromiseRejectionPhase {
     Reported,
     HandledReported,
     Handled,
+}
+
+impl PromiseRejectionPhase {
+    const ALL: [Self; 7] = [
+        Self::Unobserved,
+        Self::Observed,
+        Self::AwaitingReport,
+        Self::Reporting,
+        Self::Reported,
+        Self::HandledReported,
+        Self::Handled,
+    ];
+
+    /// The `u8` code a promise record keeps the phase as; `from_code` takes it back.
+    #[inline]
+    pub(crate) const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The phase with this code, `None` for an unknown one.
+    #[inline]
+    pub(crate) fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
 }
 
 impl PromiseRejectionState {

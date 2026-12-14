@@ -194,19 +194,18 @@ pub use memory_stats::HeapMemoryComposition;
 mod pacing;
 mod parallel_mark;
 mod planned;
+mod promise_abandoned;
+mod promise_host_context;
 mod promise_record;
 mod promise_rejection_state;
 mod slab;
 use slab::Slab;
 mod prototypes;
-pub use promise_record::{
-    AbandonedHostContexts, PromiseCell, PromiseReaction, PromiseRecord, PromiseState,
-    StoredHostContext,
-};
+pub use promise_abandoned::AbandonedHostContexts;
+pub use promise_host_context::StoredHostContext;
+pub use promise_record::{PromiseCell, PromiseReaction, PromiseRecord, PromiseState};
 pub use promise_rejection_state::{PromiseRejectionPhase, PromiseRejectionState};
-pub(crate) use promise_record::{
-    FirstReaction, PendingReactions, PromiseRare, PromiseRareTable, PromiseRecordParts,
-};
+pub(crate) use promise_record::{FirstReaction, PendingReactions, PromiseRare, PromiseRareTable};
 mod budget;
 pub(crate) use budget::page_bytes;
 mod image_pages;

@@ -45,7 +45,7 @@ impl Vm {
         };
         if record.kind().is_array_values_iterator() {
             let (done, source, position) = (
-                record.done,
+                record.is_done(),
                 record.source,
                 record.ext.position(record.index),
             );

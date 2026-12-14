@@ -185,14 +185,12 @@ impl Vm {
     /// A fresh array iterator of `kind` over the object `source`, as `%Array.prototype.values%`
     /// and its kin make one.
     pub fn array_iterator_of(&mut self, kind: IteratorKind, source: Value) -> Value {
-        self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.array_iterator),
+        self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.array_iterator),
             source,
-            kind: kind.code(),
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        })
+            kind.code(),
+            crate::heap::IteratorExt::default(),
+        ))
     }
 }
 

@@ -243,18 +243,13 @@ impl Heap {
         generators: &BoxSlab<GeneratorRecord>,
         work: &mut Vec<Value>,
     ) {
-        let IteratorExt {
-            next_method,
-            helper,
-            generator,
-            ..
-        } = &iterator.ext;
+        let ext = &iterator.ext;
         work.push(iterator.source);
-        work.extend(*next_method);
-        if let Some(helper) = helpers.get(*helper) {
+        work.extend(ext.next_method());
+        if let Some(helper) = helpers.get(ext.helper) {
             Self::iterator_helper_edges(helper, work);
         }
-        if let Some(record) = generators.get(*generator) {
+        if let Some(record) = generators.get(ext.generator) {
             record.extend_roots(work);
         }
     }

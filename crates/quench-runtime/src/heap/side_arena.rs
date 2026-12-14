@@ -263,6 +263,10 @@ pub(crate) enum ArenaKind {
     FunctionRecords,
     /// The collection record space's records, verbatim (`records::image`).
     CollectionRecords,
+    /// The promise record space's records, verbatim (`records::image`).
+    PromiseRecords,
+    /// The iterator record space's records, verbatim (`records::image`).
+    IteratorRecords,
     /// Object extras: the out-of-line parts of an object record.
     Extras,
     /// Array element backings.

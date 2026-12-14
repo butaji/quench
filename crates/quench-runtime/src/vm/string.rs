@@ -319,14 +319,12 @@ impl Vm {
                 self.heap.alloc_string(text.into())
             }
         };
-        Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.string_iterator),
+        Ok(self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.string_iterator),
             source,
-            kind: IteratorKind::String.code(),
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        }))
+            IteratorKind::String.code(),
+            crate::heap::IteratorExt::default(),
+        )))
     }
 }
 

@@ -75,19 +75,64 @@ impl CollectionRecord {
 /// An iterator object: built-in iterators, iterator helpers and generators. The heap keeps
 /// it in the iterator record family (`Heap::iterator`).
 #[derive(Debug)]
+#[repr(C)]
 pub struct IteratorRecord {
     pub object: Object,
+    /// Zeroed padding from the object's 4-byte alignment to `source`'s 8.
+    pad: [u8; 4],
     pub source: Value,
     /// The `IteratorKind` code (`IteratorKind::code`); `kind()` decodes it.
     pub kind: u8,
+    /// 1 once the iterator is done, else 0: `is_done` and `set_done` read and write it.
+    pub(in crate::heap) done: u8,
+    /// Zeroed padding from the flags to `index`'s alignment.
+    pad_done: [u8; 2],
     /// Low half of the position within `source`; `IteratorExt::position` joins it with
     /// the upper half.
     pub index: u32,
-    pub done: bool,
     pub ext: IteratorExt,
 }
 
+// SAFETY: an iterator record is field by field: `object` is an `Object` (no address, `Relocatable`);
+// `pad` and `pad_done` are zeroed by `new`; `source` is a `Value` word; `kind` is an `IteratorKind`
+// code and `done` a 0-or-1 flag, both checked by `has_valid_codes`; `index` is an integer; `ext` is
+// an `IteratorExt` (its own impl). `repr(C)` lays them at 0, 16, 24, 25, 28 and 32, the pads
+// filling the gaps, so the record is 64 bytes with no other gap. No drop glue.
+unsafe impl crate::heap::side_arena::Relocatable for IteratorRecord {}
+const _: () = assert!(size_of::<IteratorRecord>() == 64 && size_of::<IteratorExt>() == 32);
+
 impl IteratorRecord {
+    /// A record of `kind` over `source`, not yet started: index 0, not done.
+    pub(crate) fn new(object: Object, source: Value, kind: u8, ext: IteratorExt) -> Self {
+        Self {
+            object,
+            pad: [0; 4],
+            source,
+            kind,
+            done: 0,
+            pad_done: [0; 2],
+            index: 0,
+            ext,
+        }
+    }
+
+    /// Whether the iterator is done.
+    #[inline]
+    pub fn is_done(&self) -> bool {
+        self.done != 0
+    }
+
+    #[inline]
+    pub fn set_done(&mut self, done: bool) {
+        self.done = u8::from(done);
+    }
+
+    /// Whether the kind and done codes decode and the extension's codes are valid, for a restored
+    /// record (`validate_restored_codes`).
+    pub(crate) fn has_valid_codes(&self) -> bool {
+        IteratorKind::from_code(self.kind).is_some() && self.done <= 1 && self.ext.has_valid_codes()
+    }
+
     /// The kind this record's code names. A restore checks every code (`validate_restored_codes`), so a
     /// record in the heap always decodes.
     #[inline]

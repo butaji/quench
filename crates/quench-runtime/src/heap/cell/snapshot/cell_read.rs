@@ -28,7 +28,6 @@ impl Cell {
             | tag::DATE
             | tag::REGEXP
             | tag::ERROR
-            | tag::PROMISE
             | tag::PROMISE_RESOLVING_STATE
             | tag::ACCESSOR_PAIR
             | tag::EXACT_INT64) => read_value_cell(t, reader),
@@ -162,7 +161,6 @@ fn read_value_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
         },
         tag::REGEXP => read_regexp(reader)?,
         tag::ERROR => Cell::Error(reader.string()?),
-        tag::PROMISE => Cell::Promise(Box::new(crate::heap::PromiseCell::read_snapshot(reader)?)),
         tag::PROMISE_RESOLVING_STATE => Cell::PromiseResolvingState {
             promise: reader.value()?,
             already_resolved: reader.bool()?,

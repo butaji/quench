@@ -3,9 +3,10 @@
 //! with the promise.
 use super::side_arena::NO_PART;
 use super::promise_rejection_state::{PromiseRejectionPhase, PromiseRejectionState};
+use super::promise_abandoned::AbandonedHostContexts;
+use super::promise_host_context::StoredHostContext;
 use super::slab::Slab;
 use super::{Object, Value};
-use crate::HostExecutionContext;
 
 /// The slab of `PromiseRare` that each promise record's `rare` names (`NO_PART` for none). The
 /// heap owns it (`Heap::promise_rare`), and a promise's slot is freed when the promise dies.
@@ -15,56 +16,59 @@ pub(crate) type PromiseRareTable = Slab<PromiseRare>;
 /// state. Two boxes cost a promise an allocation header and a rounding more (200k live
 /// promises: 177 -> 186 MiB).
 #[derive(Debug)]
+#[repr(C)]
 pub struct PromiseCell {
     pub(crate) object: Object,
+    /// Zeroed padding from the object's 4-byte alignment to the record's 8, so an image never
+    /// carries uninitialised bytes.
+    pad: [u8; 4],
     pub(crate) record: PromiseRecord,
 }
 
+impl PromiseCell {
+    #[inline]
+    pub(crate) fn new(object: Object, record: PromiseRecord) -> Self {
+        Self {
+            object,
+            pad: [0; 4],
+            record,
+        }
+    }
+}
+
+// SAFETY: a promise cell is field by field: `object` is an `Object` (no address, `Relocatable`);
+// `pad` is zeroed by `new`; `record` is a `PromiseRecord` (its own impl below). `repr(C)` lays
+// `object` at 0, the pad at 12 and `record` at 16, with no gap. No drop glue.
+unsafe impl crate::heap::side_arena::Relocatable for PromiseCell {}
+const _: () = assert!(size_of::<PromiseCell>() == 48);
+
+// SAFETY: a promise record is field by field: `first` is three `Value` words (no address, every
+// bit pattern valid); `rare` is a slot id of the promise rare table, checked by `has_valid_codes`;
+// `state`, `phase`, `has_first` and `module_evaluation` are codes or 0-or-1 flags, checked by
+// `has_valid_codes`. `repr(C)` lays them at 0, 24, 28, 29, 30 and 31 with no gap. No drop glue.
+unsafe impl crate::heap::side_arena::Relocatable for PromiseRecord {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum PromiseState {
     Pending,
     Fulfilled,
     Rejected,
 }
 
-/// An `Option<HostExecutionContext>` a promise record keeps in one word, where the option's
-/// tag would take a second: hosts number their contexts below `NO_HOST_CONTEXT`
-/// (`Host::create_promise_context`, `Host::capture_job_context`), which stands for none. A
-/// promise and each of its reactions keep one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StoredHostContext(u64);
+impl PromiseState {
+    const ALL: [Self; 3] = [Self::Pending, Self::Fulfilled, Self::Rejected];
 
-/// The `StoredHostContext` of no context; hosts never number one so.
-const NO_HOST_CONTEXT: u64 = u64::MAX;
-
-impl StoredHostContext {
-    pub(crate) fn get(self) -> Option<HostExecutionContext> {
-        (self.0 != NO_HOST_CONTEXT).then_some(HostExecutionContext(self.0))
+    /// The `u8` code a promise record keeps the state as; `from_code` takes it back.
+    #[inline]
+    pub(crate) const fn code(self) -> u8 {
+        self as u8
     }
 
-    /// The word the context is stored as, for a snapshot.
-    pub(crate) fn raw(self) -> u64 {
-        self.0
-    }
-
-    /// The context a stored word names (`raw`).
-    pub(crate) fn from_raw(raw: u64) -> Self {
-        Self(raw)
-    }
-}
-
-impl From<Option<HostExecutionContext>> for StoredHostContext {
-    fn from(context: Option<HostExecutionContext>) -> Self {
-        match context {
-            Some(HostExecutionContext(number)) => {
-                assert_ne!(
-                    number, NO_HOST_CONTEXT,
-                    "host contexts are numbered below NO_HOST_CONTEXT"
-                );
-                Self(number)
-            }
-            None => Self(NO_HOST_CONTEXT),
-        }
+    /// The state with this code, `None` for an unknown one.
+    #[inline]
+    pub(crate) fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(code)).copied()
     }
 }
 
@@ -87,6 +91,7 @@ pub(crate) type PromiseReactions = smallvec::SmallVec<[PromiseReaction; 1]>;
 /// (`PromiseRare`), named by `rare`: a slot id rather than a box keeps the record at 32 bytes
 /// and holds the rare part beside the other records, where a snapshot can write it.
 #[derive(Debug)]
+#[repr(C)]
 pub struct PromiseRecord {
     /// Pending: the first reaction's values, when `has_first`. Settled: `on_fulfilled` is
     /// the result, `on_rejected` is undefined, and `next` holds the rejection's identifier
@@ -95,19 +100,24 @@ pub struct PromiseRecord {
     /// The id of the record's `PromiseRare` in `PromiseRareTable`: the host contexts and, while
     /// pending, the reactions after the first. `NO_PART` when there is none.
     rare: u32,
-    state: PromiseState,
-    phase: PromiseRejectionPhase,
-    has_first: bool,
-    /// A module's async evaluation waits on this promise: settling it makes module
-    /// advancement due (`PromiseRuntime::async_module_settled`).
-    pub(crate) module_evaluation: bool,
+    /// The `PromiseState` code (`PromiseState::code`).
+    state: u8,
+    /// The `PromiseRejectionPhase` code (`PromiseRejectionPhase::code`).
+    phase: u8,
+    /// 1 when `first` holds a pending promise's first reaction, else 0.
+    has_first: u8,
+    /// 1 when a module's async evaluation waits on this promise: settling it makes module
+    /// advancement due (`PromiseRuntime::async_module_settled`), else 0.
+    module_evaluation: u8,
 }
 
-const _: () = assert!(size_of::<PromiseRecord>() == 32);
+// The fields pack with no gap: three `Value` words, then the id and four one-byte fields.
+const _: () = assert!(size_of::<PromiseRecord>() == size_of::<FirstReaction>() + 8);
 
 /// The values of a pending promise's first reaction, or a settled promise's result and
 /// rejection identifier (`PromiseRecord::first`); its host context is rare.
 #[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub(crate) struct FirstReaction {
     pub(crate) on_fulfilled: Value,
     pub(crate) on_rejected: Value,
@@ -154,23 +164,10 @@ impl PromiseRare {
     fn of(host_context: StoredHostContext) -> Self {
         Self {
             host_context,
-            first_context: StoredHostContext(NO_HOST_CONTEXT),
+            first_context: StoredHostContext::NONE,
             more: None,
         }
     }
-}
-
-/// A promise record's fields as a snapshot keeps them: the state, the first reaction's values
-/// (a settled promise's result and rejection identifier), whether there is a first reaction,
-/// the rejection's phase, and the rare part by id (`PromiseRareTable`).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PromiseRecordParts {
-    pub(crate) state: PromiseState,
-    pub(crate) first: FirstReaction,
-    pub(crate) has_first: bool,
-    pub(crate) phase: PromiseRejectionPhase,
-    pub(crate) module_evaluation: bool,
-    pub(crate) rare: u32,
 }
 
 impl PromiseRecord {
@@ -190,44 +187,30 @@ impl PromiseRecord {
         Self {
             first: NO_FIRST,
             rare,
-            state: PromiseState::Pending,
-            phase: PromiseRejectionPhase::Unobserved,
-            has_first: false,
-            module_evaluation: false,
+            state: PromiseState::Pending.code(),
+            phase: PromiseRejectionPhase::Unobserved.code(),
+            has_first: 0,
+            module_evaluation: 0,
         }
     }
 
-    /// The record's fields for a snapshot, its rare part named by id.
-    pub(crate) fn snapshot_parts(&self) -> PromiseRecordParts {
-        PromiseRecordParts {
-            state: self.state,
-            first: self.first,
-            has_first: self.has_first,
-            phase: self.phase,
-            module_evaluation: self.module_evaluation,
-            rare: self.rare,
-        }
-    }
-
-    /// The record of `parts`, or `None` when they contradict each other: a settled promise
-    /// with a first reaction, or a rejection phase its identifier cannot carry. The caller
-    /// checks that `parts.rare` names a live slot of the restored table.
-    pub(crate) fn from_snapshot_parts(parts: PromiseRecordParts) -> Option<Self> {
-        let record = Self {
-            first: parts.first,
-            rare: parts.rare,
-            state: parts.state,
-            phase: parts.phase,
-            has_first: parts.has_first,
-            module_evaluation: parts.module_evaluation,
+    /// Whether the codes and their combination decode, for a restored record: a settled promise
+    /// has no first reaction, its rejection phase takes the identifier it carries, and the rare
+    /// part it names is live. A snapshot writes no module evaluation promise, so none restores.
+    pub(crate) fn has_valid_codes(&self, table: &PromiseRareTable) -> bool {
+        let Some(state) = PromiseState::from_code(self.state) else {
+            return false;
         };
-        let settled = record.state != PromiseState::Pending;
-        if settled && record.has_first {
-            return None;
-        }
-        let id = if settled { record.rejection_id() } else { None };
-        PromiseRejectionState::from_parts(record.phase, id)?;
-        Some(record)
+        let Some(phase) = PromiseRejectionPhase::from_code(self.phase) else {
+            return false;
+        };
+        let settled = state != PromiseState::Pending;
+        let id = if settled { self.rejection_id() } else { None };
+        self.has_first <= 1
+            && self.module_evaluation == 0
+            && !(settled && self.has_first == 1)
+            && (self.rare == NO_PART || table.is_live(self.rare))
+            && PromiseRejectionState::from_parts(phase, id).is_some()
     }
 
     /// The record's rare part, where it has one.
@@ -241,7 +224,7 @@ impl PromiseRecord {
         if self.rare == NO_PART {
             self.rare = Self::insert_rare(
                 table,
-                PromiseRare::of(StoredHostContext(NO_HOST_CONTEXT)),
+                PromiseRare::of(StoredHostContext::NONE),
             );
         }
         table
@@ -253,18 +236,62 @@ impl PromiseRecord {
     #[inline(always)]
     pub(crate) fn host_context(&self, table: &PromiseRareTable) -> StoredHostContext {
         self.rare_ref(table)
-            .map_or(StoredHostContext(NO_HOST_CONTEXT), |rare| rare.host_context)
+            .map_or(StoredHostContext::NONE, |rare| rare.host_context)
+    }
+
+    /// [[PromiseState]], decoded from its code.
+    #[inline]
+    pub fn state(&self) -> PromiseState {
+        match PromiseState::from_code(self.state) {
+            Some(state) => state,
+            None => unreachable!("a promise record holds an unknown state code"),
+        }
     }
 
     #[inline]
-    pub fn state(&self) -> PromiseState {
-        self.state
+    pub(crate) fn set_state(&mut self, state: PromiseState) {
+        self.state = state.code();
+    }
+
+    /// The rejection phase, decoded from its code.
+    #[inline]
+    pub(crate) fn phase(&self) -> PromiseRejectionPhase {
+        match PromiseRejectionPhase::from_code(self.phase) {
+            Some(phase) => phase,
+            None => unreachable!("a promise record holds an unknown phase code"),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn set_phase(&mut self, phase: PromiseRejectionPhase) {
+        self.phase = phase.code();
+    }
+
+    #[inline]
+    pub(crate) fn has_first(&self) -> bool {
+        self.has_first != 0
+    }
+
+    #[inline]
+    pub(crate) fn set_has_first(&mut self, has_first: bool) {
+        self.has_first = u8::from(has_first);
+    }
+
+    /// Whether a module's async evaluation waits on this promise.
+    #[inline]
+    pub(crate) fn module_evaluation(&self) -> bool {
+        self.module_evaluation != 0
+    }
+
+    #[inline]
+    pub(crate) fn set_module_evaluation(&mut self, waits: bool) {
+        self.module_evaluation = u8::from(waits);
     }
 
     /// [[PromiseResult]]: undefined while pending.
     #[inline(always)]
     pub fn result(&self) -> Value {
-        if self.state == PromiseState::Pending {
+        if self.state() == PromiseState::Pending {
             Value::UNDEFINED
         } else {
             self.first.on_fulfilled
@@ -277,12 +304,12 @@ impl PromiseRecord {
     }
 
     pub(crate) fn rejection(&self) -> PromiseRejectionState {
-        let id = if self.state == PromiseState::Pending {
+        let id = if self.state() == PromiseState::Pending {
             None
         } else {
             self.rejection_id()
         };
-        PromiseRejectionState::from_parts(self.phase, id)
+        PromiseRejectionState::from_parts(self.phase(), id)
             .expect("a reported rejection keeps its identifier")
     }
 
@@ -290,7 +317,7 @@ impl PromiseRecord {
     /// rejection carries an identifier.
     pub(crate) fn set_rejection(&mut self, rejection: PromiseRejectionState) {
         let (phase, id) = rejection.parts();
-        if self.state != PromiseState::Pending {
+        if self.state() != PromiseState::Pending {
             self.first.next = Value::number(id.map_or(0, std::num::NonZeroU64::get) as f64);
         } else {
             assert!(
@@ -298,13 +325,13 @@ impl PromiseRecord {
                 "a pending promise's rejection has no identifier"
             );
         }
-        self.phase = phase;
+        self.set_phase(phase);
     }
 
     /// Adds a reaction to a pending promise.
     pub(crate) fn push_reaction(&mut self, table: &mut PromiseRareTable, reaction: PromiseReaction) {
-        debug_assert_eq!(self.state, PromiseState::Pending);
-        if self.has_first {
+        debug_assert_eq!(self.state(), PromiseState::Pending);
+        if self.has_first() {
             self.rare_mut(table)
                 .more
                 .get_or_insert_with(Default::default)
@@ -325,7 +352,7 @@ impl PromiseRecord {
         if execution_context.get().is_some() {
             self.rare_mut(table).first_context = execution_context;
         }
-        self.has_first = true;
+        self.set_has_first(true);
     }
 
     /// The pending promise's first reaction, with its host context.
@@ -337,7 +364,7 @@ impl PromiseRecord {
         } = self.first;
         let execution_context = self
             .rare_ref(table)
-            .map_or(StoredHostContext(NO_HOST_CONTEXT), |rare| rare.first_context);
+            .map_or(StoredHostContext::NONE, |rare| rare.first_context);
         PromiseReaction {
             on_fulfilled,
             on_rejected,
@@ -351,8 +378,8 @@ impl PromiseRecord {
         &'a self,
         table: &'a PromiseRareTable,
     ) -> impl Iterator<Item = PromiseReaction> + 'a {
-        let pending = self.state == PromiseState::Pending;
-        let first = (pending && self.has_first).then(|| self.first_reaction(table));
+        let pending = self.state() == PromiseState::Pending;
+        let first = (pending && self.has_first()).then(|| self.first_reaction(table));
         let more: &[PromiseReaction] = match self.rare_ref(table) {
             Some(rare) if pending => match &rare.more {
                 Some(more) => more.as_slice(),
@@ -371,10 +398,10 @@ impl PromiseRecord {
         state: PromiseState,
         result: Value,
     ) -> PromiseReactions {
-        debug_assert_eq!(self.state, PromiseState::Pending);
+        debug_assert_eq!(self.state(), PromiseState::Pending);
         debug_assert_ne!(state, PromiseState::Pending);
         let mut reactions = PromiseReactions::new();
-        if self.has_first {
+        if self.has_first() {
             reactions.push(self.first_reaction(table));
         }
         if let Some(rare) = table.get_mut(self.rare) {
@@ -392,8 +419,8 @@ impl PromiseRecord {
             table.remove(self.rare);
             self.rare = NO_PART;
         }
-        self.has_first = false;
-        self.state = state;
+        self.set_has_first(false);
+        self.set_state(state);
         self.first = FirstReaction {
             on_fulfilled: result,
             on_rejected: Value::UNDEFINED,
@@ -435,40 +462,5 @@ impl PromiseRecord {
             roots.push(reaction.on_rejected);
             roots.push(reaction.next);
         }
-    }
-}
-
-/// The host contexts of promises the sweep freed, for the host to release: the job tokens of
-/// reactions that never ran (`Host::release_job_context`) and the promises' own contexts
-/// (`Host::release_promise_contexts`). The host allocates the two kinds independently, so
-/// their numbers can coincide and each kind keeps its own list.
-#[derive(Debug, Default)]
-pub struct AbandonedHostContexts {
-    pub(crate) jobs: Vec<HostExecutionContext>,
-    pub(crate) promises: Vec<HostExecutionContext>,
-}
-
-impl AbandonedHostContexts {
-    /// The contexts a dead promise's record held, read from its rare part in `table`.
-    pub(crate) fn abandon(&mut self, record: &PromiseRecord, table: &PromiseRareTable) {
-        // Plain loops: most dead promises are settled, with no reactions, under a host that
-        // gave them no context, and an adapter chain costs each of them its setup.
-        for reaction in record.reactions(table) {
-            if let Some(context) = reaction.execution_context.get() {
-                self.jobs.push(context);
-            }
-        }
-        if let Some(context) = record.host_context(table).get() {
-            self.promises.push(context);
-        }
-    }
-
-    pub(crate) fn append(&mut self, other: Self) {
-        self.jobs.extend(other.jobs);
-        self.promises.extend(other.promises);
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.jobs.is_empty() && self.promises.is_empty()
     }
 }

@@ -131,17 +131,12 @@ impl Vm {
                 global: flags.contains('g'),
                 unicode: flags.contains('u') || flags.contains('v'),
             });
-        Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.proto.regexp_string_iterator),
-            source: matcher,
-            kind: IteratorKind::RegExpStringMatchAll.code(),
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt {
-                helper,
-                ..Default::default()
-            },
-        }))
+        Ok(self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(self.proto.regexp_string_iterator),
+            matcher,
+            IteratorKind::RegExpStringMatchAll.code(),
+            crate::heap::IteratorExt::with_helper(helper),
+        )))
     }
 
     pub(in crate::vm) fn regexp_to_length_value(

@@ -90,10 +90,9 @@ impl Vm {
             None
         };
         let record = PromiseRecord::pending(&mut self.heap.promise_rare, host_context.into());
-        let promise = self.heap.alloc_promise(crate::heap::PromiseCell {
-            object: Self::empty_object(prototype),
-            record,
-        });
+        let promise = self
+            .heap
+            .alloc_promise(crate::heap::PromiseCell::new(Self::empty_object(prototype), record));
         if let Some(identity) = host_context {
             let mut context = crate::NativeContext::new(self);
             let resource = context.scoped_value(promise);

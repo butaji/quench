@@ -1,63 +1,8 @@
-//! Snapshot records of promises, and the promise rare parts they name (`PromiseRareTable`).
+//! The promise rare parts a snapshot keeps in a slab (`PromiseRareTable`). Promise records are
+//! record images (`records::image`), so they have no encoding here.
 
 use super::*;
-use crate::heap::{PromiseRare, PromiseRareTable, PromiseRecordParts, StoredHostContext};
-
-impl crate::heap::PromiseCell {
-    /// The promise's object, its record's fields and the id of its rare part, which the heap's
-    /// slab writes beside the records (`write_promise_rare`).
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut Writer,
-        extras: &impl ExtrasRead,
-    ) -> SnapshotResult<()> {
-        let parts = self.record.snapshot_parts();
-        // A snapshot holds no module record (`PromiseRuntime::write_snapshot`), so no promise
-        // is a module's evaluation promise.
-        if parts.module_evaluation {
-            return Err(SnapshotError::unsupported("a module evaluation promise"));
-        }
-        write_object(writer, extras, &self.object)?;
-        promise_state::write(writer, parts.state);
-        writer.value(parts.first.on_fulfilled);
-        writer.value(parts.first.on_rejected);
-        writer.value(parts.first.next);
-        writer.bool(parts.has_first);
-        promise_rejection::write(writer, parts.phase);
-        writer.u32(parts.rare);
-        Ok(())
-    }
-
-    /// Reads a promise `write_snapshot` wrote; `rare` is the restored table its id names.
-    pub(crate) fn read_snapshot(
-        reader: &mut Reader<'_>,
-        rare: &PromiseRareTable,
-    ) -> SnapshotResult<Self> {
-        let object = read_object(reader)?;
-        let state = promise_state::read(reader)?;
-        let first = crate::heap::FirstReaction {
-            on_fulfilled: reader.value()?,
-            on_rejected: reader.value()?,
-            next: reader.value()?,
-        };
-        let has_first = reader.bool()?;
-        let phase = promise_rejection::read(reader)?;
-        let id = reader.u32()?;
-        if id != crate::heap::side_arena::NO_PART && !rare.is_live(id) {
-            return Err(SnapshotError("a promise's rare part is not in the snapshot".into()));
-        }
-        let record = crate::heap::PromiseRecord::from_snapshot_parts(PromiseRecordParts {
-            state,
-            first,
-            has_first,
-            phase,
-            module_evaluation: false,
-            rare: id,
-        })
-        .ok_or_else(|| SnapshotError("a promise's state contradicts its reactions or rejection".into()))?;
-        Ok(Self { object, record })
-    }
-}
+use crate::heap::{PromiseRare, StoredHostContext};
 
 /// One promise rare part, in the slab's slot order: its host contexts, then the reactions past
 /// its first, which are present when the flag says so.

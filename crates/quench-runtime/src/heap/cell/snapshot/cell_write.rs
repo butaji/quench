@@ -29,7 +29,6 @@ impl Cell {
             | Self::Date { .. }
             | Self::RegExp { .. }
             | Self::Error(_)
-            | Self::Promise(_)
             | Self::PromiseResolvingState { .. }
             | Self::AccessorPair { .. } => write_value_cell(self, writer, extras),
             Self::WasmTag {
@@ -50,6 +49,7 @@ fn unsupported_cell(cell: &Cell) -> SnapshotError {
     SnapshotError::unsupported(match cell {
         Cell::ArrayFromAsyncState(_) | Cell::AwaitState(_) => "a suspended async operation",
         Cell::Coroutine(_) => "a coroutine",
+        Cell::Promise(_) => "a promise outside its record space",
         Cell::TemporalDuration { .. }
         | Cell::TemporalPlainDate { .. }
         | Cell::TemporalPlainDateTime { .. }
@@ -266,10 +266,6 @@ fn write_value_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) 
         Cell::Error(message) => {
             writer.u8(tag::ERROR);
             writer.str(message);
-        }
-        Cell::Promise(promise) => {
-            writer.u8(tag::PROMISE);
-            promise.write_snapshot(writer, extras)?;
         }
         Cell::PromiseResolvingState {
             promise,

@@ -207,9 +207,9 @@ impl Vm {
     /// Marks the array iterator `iterator` done, past its array's end.
     #[inline(always)]
     pub(in crate::vm) fn finish_array_iterator(&mut self, iterator: Value) {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
+            record.source = Value::UNDEFINED;
         }
     }
 
@@ -254,8 +254,8 @@ impl Vm {
             return Some(Some(self.iterator_item_value(item)));
         }
         // Nothing is left: the iterator is done, as the native's step leaves it.
-        if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
         }
         Some(None)
     }
@@ -265,7 +265,7 @@ impl Vm {
     #[inline(always)]
     fn live_iterator_position(&self, iterator: Value) -> Option<(IteratorKind, Value, usize)> {
         let record = self.heap.iterator(iterator)?;
-        if record.done {
+        if record.is_done() {
             return None;
         }
         Some((record.kind(), record.source, record.ext.position(record.index)))

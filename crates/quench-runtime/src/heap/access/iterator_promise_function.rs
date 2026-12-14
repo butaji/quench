@@ -44,7 +44,10 @@ impl Heap {
         let Some(record) = self.iterator_mut(iterator) else {
             return false;
         };
-        if record.source != collection || record.done || !record.kind().is_collection_iterator() {
+        if record.source != collection
+            || record.is_done()
+            || !record.kind().is_collection_iterator()
+        {
             return false;
         }
         let position = move_slot(record.ext.position(record.index));

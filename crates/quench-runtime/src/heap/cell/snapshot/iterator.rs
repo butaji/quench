@@ -1,60 +1,7 @@
-//! Snapshot records of iterators and the helpers they run.
+//! Snapshot codecs of the iterator helpers their slab holds. Iterator records are record images
+//! (`records::image`), so they have no encoding here.
 
 use super::*;
-
-impl IteratorRecord {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut Writer,
-        extras: &impl ExtrasRead,
-    ) -> SnapshotResult<()> {
-        let Self {
-            object,
-            source,
-            index,
-            done,
-            ext,
-            ..
-        } = self;
-        let IteratorExt {
-            position_high,
-            next_method,
-            helper,
-            helper_phase,
-            generator,
-        } = ext;
-        // The helper state and generator record are in their slabs, written before the records:
-        // the record writes their ids.
-        write_object(writer, extras, object)?;
-        writer.value(*source);
-        iterator_kind::write(writer, self.kind());
-        writer.u32(*index);
-        writer.bool(*done);
-        writer.u32(*position_high);
-        writer.option_value(*next_method);
-        helper_phase::write(writer, *helper_phase);
-        writer.u32(*helper);
-        writer.u32(*generator);
-        Ok(())
-    }
-
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self {
-            object: read_object(reader)?,
-            source: reader.value()?,
-            kind: iterator_kind::read(reader)?.code(),
-            index: reader.u32()?,
-            done: reader.bool()?,
-            ext: IteratorExt {
-                position_high: reader.u32()?,
-                next_method: reader.option_value()?,
-                helper_phase: helper_phase::read(reader)?,
-                helper: reader.u32()?,
-                generator: reader.u32()?,
-            },
-        })
-    }
-}
 
 /// `IteratorHelper` tags, in declaration order.
 mod helper_tag {

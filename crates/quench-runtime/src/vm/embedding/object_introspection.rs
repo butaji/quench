@@ -274,12 +274,9 @@ impl Vm {
         record: &IteratorRecord,
     ) -> Option<crate::CollectionPreview<Value>> {
         let IteratorRecord {
-            source,
-            index,
-            done,
-            ext,
-            ..
+            source, index, ext, ..
         } = record;
+        let done = record.is_done();
         let kind = record.kind();
         let is_key_value = match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::SetValues => false,
@@ -288,7 +285,7 @@ impl Vm {
         };
         let mut output = Vec::new();
         let mut position = ext.position(*index);
-        if !*done {
+        if !done {
             self.push_live_iterator_entries(
                 *source,
                 &kind,

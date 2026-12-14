@@ -104,12 +104,12 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
             let (source, kind, index) = match vm.heap.iterator(this) {
-                Some(record) if !record.done => (
+                Some(record) if !record.is_done() => (
                     record.source,
                     record.kind(),
                     record.ext.position(record.index),
                 ),
-                Some(IteratorRecord { done: true, .. }) => {
+                Some(record) if record.is_done() => {
                     return vm.iterator_result(Value::UNDEFINED, true);
                 }
                 _ => return vm.iterator_next_unrecorded(p, this, args),
@@ -179,7 +179,7 @@ impl Vm {
         source: Value,
     ) -> Result<Value, JsError> {
         let next_method = match self.heap.iterator(this) {
-            Some(IteratorRecord { ext, .. }) if let Some(next_method) = ext.next_method => {
+            Some(record) if let Some(next_method) = record.ext.next_method() => {
                 next_method
             }
             _ => {
@@ -232,10 +232,10 @@ impl Vm {
         this: Value,
         kind: IteratorKind,
     ) -> Result<Value, JsError> {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(this) {
-            *done = true;
+        if let Some(record) = self.heap.iterator_mut(this) {
+            record.set_done(true);
             if kind.is_array_iterator() {
-                *source = Value::UNDEFINED;
+                record.source = Value::UNDEFINED;
             }
         }
         self.iterator_result(Value::UNDEFINED, true)
@@ -252,8 +252,8 @@ impl Vm {
         let (input, _, _) = state;
         let result = self.regexp_exec_value(p, source, input)?;
         if result.is_null() {
-            if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
-                *done = true;
+            if let Some(record) = self.heap.iterator_mut(this) {
+                record.set_done(true);
             }
             return self.iterator_result(Value::UNDEFINED, true);
         }
@@ -309,8 +309,8 @@ impl Vm {
                     true,
                 )?;
             }
-        } else if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
-            *done = true;
+        } else if let Some(record) = self.heap.iterator_mut(this) {
+            record.set_done(true);
         }
         self.iterator_result(result, false)
     }
@@ -326,7 +326,7 @@ impl Vm {
             return None;
         }
         let record = self.heap.iterator(iterator)?;
-        if record.done {
+        if record.is_done() {
             return self.iterator_result(Value::UNDEFINED, true).ok();
         }
         let kind = record.kind();
@@ -373,9 +373,9 @@ impl Vm {
 
     /// The done result of a plain array iterator whose position is past its elements.
     fn exhaust_array_iterator(&mut self, iterator: Value) -> Option<Value> {
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
+        if let Some(record) = self.heap.iterator_mut(iterator) {
+            record.set_done(true);
+            record.source = Value::UNDEFINED;
         }
         self.iterator_result(Value::UNDEFINED, true).ok()
     }

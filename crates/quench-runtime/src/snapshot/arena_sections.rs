@@ -26,6 +26,8 @@ snapshot_enum!(arena_kind: ArenaKind {
     ArrayRecords,
     FunctionRecords,
     CollectionRecords,
+    PromiseRecords,
+    IteratorRecords,
     Extras,
     Elements,
     Strings,

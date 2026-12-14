@@ -116,14 +116,12 @@ fn publish_family(
     if let PublicationFamily::Array = family {
         heap.alloc_new_array(object, ArrayElements::new())
     } else if let PublicationFamily::Iterator = family {
-        heap.alloc_iterator(IteratorRecord {
+        heap.alloc_iterator(IteratorRecord::new(
             object,
-            source: Value::NULL,
-            kind: IteratorKind::Array.code(),
-            index: 0,
-            done: false,
-            ext: IteratorExt::default(),
-        })
+            Value::NULL,
+            IteratorKind::Array.code(),
+            IteratorExt::default(),
+        ))
     } else if let PublicationFamily::Function = family {
         heap.alloc_function(
             FunctionRecord::new(object, FunctionKind::User(crate::vm::ProgramId::MAIN, 0), Value::NULL)
@@ -142,10 +140,10 @@ fn publish_cell(
 ) -> Value {
     let cell = match family {
         PublicationFamily::Array => unreachable!("an array is allocated as a record"),
-        PublicationFamily::Promise => Cell::Promise(Box::new(PromiseCell {
+        PublicationFamily::Promise => Cell::Promise(Box::new(PromiseCell::new(
             object,
-            record: PromiseRecord::pending(&mut heap.promise_rare, None.into()),
-        })),
+            PromiseRecord::pending(&mut heap.promise_rare, None.into()),
+        ))),
         PublicationFamily::Function => {
             unreachable!("a function is allocated as a record")
         }

@@ -164,18 +164,17 @@ impl Vm {
         frame: Box<Frame>,
         realm: Value,
     ) -> Result<Value, JsError> {
-        let generator = self.heap.alloc_iterator(IteratorRecord {
+        let kind = if is_async {
+            IteratorKind::AsyncGenerator
+        } else {
+            IteratorKind::Generator
+        };
+        let generator = self.heap.alloc_iterator(IteratorRecord::new(
             object,
-            source: Value::NULL,
-            kind: if is_async {
-                IteratorKind::AsyncGenerator.code()
-            } else {
-                IteratorKind::Generator.code()
-            },
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        });
+            Value::NULL,
+            kind.code(),
+            crate::heap::IteratorExt::default(),
+        ));
         let Some(IteratorRecord { source, .. }) = self.heap.iterator_mut(generator) else {
             self.pool_frame(frame);
             return Err(JsError(

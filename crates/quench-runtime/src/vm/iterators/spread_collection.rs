@@ -211,14 +211,12 @@ impl Vm {
         kind: IteratorKind,
     ) -> Result<Value, JsError> {
         let prototype = self.collection_iterator_prototype(source, kind)?;
-        let iterator = self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(prototype),
+        let iterator = self.heap.alloc_iterator(IteratorRecord::new(
+            Self::empty_object(prototype),
             source,
-            kind: kind.code(),
-            index: 0,
-            done: false,
-            ext: crate::heap::IteratorExt::default(),
-        });
+            kind.code(),
+            crate::heap::IteratorExt::default(),
+        ));
         let registered = self.heap.register_collection_iterator(source, iterator);
         // Finished and collected iterators stay registered until the collection compacts or
         // clears; pruning at each doubling bounds the registry by twice its running iterators

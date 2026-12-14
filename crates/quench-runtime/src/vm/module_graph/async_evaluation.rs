@@ -344,7 +344,7 @@ impl Vm {
     /// becomes due when it settles, or now if it already has.
     pub(in crate::vm) fn watch_module_evaluation(&mut self, promise: Value) {
         let settled = self.promise_record_mut(promise).is_none_or(|record| {
-            record.module_evaluation = true;
+            record.set_module_evaluation(true);
             record.state() != PromiseState::Pending
         });
         self.realm.promise.async_module_settled |= settled;

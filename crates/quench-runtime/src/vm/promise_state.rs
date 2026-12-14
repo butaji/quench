@@ -175,7 +175,7 @@ impl Vm {
             if record.state() != PromiseState::Pending {
                 return Ok(());
             }
-            let module_evaluation = record.module_evaluation;
+            let module_evaluation = record.module_evaluation();
             // Whether to queue the report once the host's settled hook has run, which may
             // observe the rejection first.
             let notify_unhandled = state == PromiseState::Rejected

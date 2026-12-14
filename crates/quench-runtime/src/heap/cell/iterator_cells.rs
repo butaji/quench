@@ -192,21 +192,103 @@ pub enum IteratorConsumer {
 /// wrapped iterators and generators, while built-in stepping only reads `source`, `kind`,
 /// `index` and `done`.
 #[quench_macros::test_visible]
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
+#[repr(C)]
 pub struct IteratorExt {
+    /// The cached `next` method, meaningful only while `flags` has `NEXT_METHOD_PRESENT`.
+    next_method_value: Value,
     /// Upper half of the iterator position; nonzero only for array-likes iterated past
     /// 2^32 elements, whose lengths reach 2^53 - 1.
     pub(crate) position_high: u32,
-    pub(crate) next_method: Option<Value>,
     /// The helper state in `Heap::iterator_helpers`; `NO_PART` for none.
     pub(crate) helper: u32,
-    /// Where `helper` is in its life; the record's `done` ends it.
-    pub(crate) helper_phase: HelperPhase,
     /// The generator record in `Heap::generators`; `NO_PART` for none.
     pub generator: u32,
+    /// Bit `NEXT_METHOD_PRESENT`: the record caches a `next` method. Every other bit is zero.
+    flags: u32,
+    /// The `HelperPhase` code (`HelperPhase::code`): where `helper` is in its life.
+    helper_phase: u8,
+    /// Zeroed padding to the record's 8-byte alignment, so an image never carries uninitialised bytes.
+    pad: [u8; 7],
 }
 
+/// The `flags` bit a cached `next` method sets.
+const NEXT_METHOD_PRESENT: u32 = 1;
+
+impl Default for IteratorExt {
+    fn default() -> Self {
+        Self {
+            next_method_value: Value::UNDEFINED,
+            position_high: 0,
+            helper: NO_PART,
+            generator: NO_PART,
+            flags: 0,
+            helper_phase: HelperPhase::Fresh.code(),
+            pad: [0; 7],
+        }
+    }
+}
+
+// SAFETY: an iterator extension is field by field: `next_method_value` is a `Value` word (no
+// address, every bit pattern valid); `position_high`, `helper`, `generator` and `flags` are integers;
+// `helper_phase` is a code and `flags` a set of bits, both checked by `has_valid_codes`; `pad` is
+// zeroed by `default`. `repr(C)` lays them at 0, 8, 12, 16, 20, 24 and 25 with no gap. No drop glue.
+unsafe impl crate::heap::side_arena::Relocatable for IteratorExt {}
+
 impl IteratorExt {
+    /// An extension whose helper state is `helper`, with no `next` method cached.
+    pub(crate) fn with_helper(helper: u32) -> Self {
+        Self {
+            helper,
+            ..Self::default()
+        }
+    }
+
+    /// An extension caching `next_method`, which is none for no cached method.
+    pub(crate) fn with_next_method(next_method: Option<Value>) -> Self {
+        let mut ext = Self::default();
+        ext.set_next_method(next_method);
+        ext
+    }
+
+    /// The cached `next` method, or `None` when the record caches none.
+    #[inline]
+    pub(crate) fn next_method(&self) -> Option<Value> {
+        (self.flags & NEXT_METHOD_PRESENT != 0).then_some(self.next_method_value)
+    }
+
+    /// Caches `next_method`, or forgets the cached method for `None`.
+    #[inline]
+    pub(crate) fn set_next_method(&mut self, next_method: Option<Value>) {
+        self.flags = match next_method {
+            Some(value) => {
+                self.next_method_value = value;
+                NEXT_METHOD_PRESENT
+            }
+            None => 0,
+        };
+    }
+
+    /// Where `helper` is in its life, decoded from its code.
+    #[inline]
+    pub(crate) fn helper_phase(&self) -> HelperPhase {
+        match HelperPhase::from_code(self.helper_phase) {
+            Some(phase) => phase,
+            None => unreachable!("an iterator record holds an unknown helper phase code"),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn set_helper_phase(&mut self, phase: HelperPhase) {
+        self.helper_phase = phase.code();
+    }
+
+    /// Whether the phase code decodes and `flags` holds only its defined bit, for a restored record.
+    pub(crate) fn has_valid_codes(&self) -> bool {
+        self.flags & !NEXT_METHOD_PRESENT == 0
+            && HelperPhase::from_code(self.helper_phase).is_some()
+    }
+
     /// Whether the record is a generator's, which its `generator` id names.
     #[inline]
     pub fn has_generator(&self) -> bool {
