@@ -23,11 +23,8 @@ pub use control::{
     ret, unreachable,
 };
 mod arithmetic;
-pub use arithmetic::{
-    conjoin, count, difference, incremented, is_null, non_negative, offset, scaled, sign_extended,
-    sum, truncated,
-};
+pub use arithmetic::sign_extended;
 mod calls;
-pub use calls::{call, table_call};
+pub use calls::call;
 mod memory;
 pub use memory::{data_address, slot_address};
