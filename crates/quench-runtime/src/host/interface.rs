@@ -38,6 +38,16 @@ pub enum HostIntrinsic {
     /// Other shapes, and ranges past the sequence, are the host's.
     SequenceUnpackOneBased,
     StringSliceOneBased,
+    /// Lua's `math.fmod` over two numbers: the remainder of truncated division. A zero integer
+    /// divisor is the host's error.
+    FloatRemainderTruncated,
+    /// Lua's `math.modf` over one number: the integral part and the fraction, as two returns.
+    FloatSplit,
+    /// `select('#', ...)`: the count of the arguments after the selector.
+    RestCount,
+    /// `select(n, ...)`: the arguments from position `n` on, a negative `n` counting back from the
+    /// last. Any other selector, and a zero or out-of-range `n` below the first, is the host's.
+    RestFrom,
     /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
     /// present metatable, or an argument of another type, is left to the host function.
     SetMetaDescriptor,

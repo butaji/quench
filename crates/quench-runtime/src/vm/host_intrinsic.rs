@@ -79,6 +79,8 @@ impl Vm {
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
             HostIntrinsic::TakeFirstExtraReturn => Some(self.take_first_extra_return()),
             HostIntrinsic::PackTrailingReturns => self.intrinsic_pack_trailing_returns(args),
+            HostIntrinsic::FloatRemainderTruncated => self.intrinsic_float_remainder(args),
+            HostIntrinsic::FloatSplit => self.intrinsic_float_split(args),
             _ => None,
         }
     }
@@ -102,6 +104,8 @@ impl Vm {
             HostIntrinsic::SequenceRemoveOneBased => self.intrinsic_sequence_remove_one_based(args),
             HostIntrinsic::SequenceUnpackOneBased => self.intrinsic_sequence_unpack_one_based(args),
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
+            HostIntrinsic::RestCount => self.intrinsic_rest_count(args),
+            HostIntrinsic::RestFrom => self.intrinsic_rest_from(args),
             HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
             _ => None,
         }

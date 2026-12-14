@@ -33,7 +33,7 @@ quench_runtime::host_functions! {
         global "next" (1, beside) => b::host_next, RawNext;
         global "pairs" (1, beside) => b::host_pairs;
         global "ipairs" (1, beside) => b::host_ipairs;
-        global "select" (1, beside) => bl::host_select;
+        global "select" (1, beside) => bl::host_select, RestFrom;
         global "load" (1, beside) => bl::host_load [bl::LOAD_GLOBAL];
         global "loadfile" (1, beside) => bl::host_loadfile;
         global "dofile" (1, beside) => bl::host_dofile;
@@ -48,11 +48,11 @@ quench_runtime::host_functions! {
         method "math_deg" (1, beside) => m::host_math_deg as "deg";
         method "math_exp" (1, beside) => m::host_math_exp as "exp";
         method "math_floor" (1, beside) => m::host_math_floor as "floor", ExactFloor;
-        method "math_fmod" (2, beside) => m::host_math_fmod as "fmod";
+        method "math_fmod" (2, beside) => m::host_math_fmod as "fmod", FloatRemainderTruncated;
         method "math_log" (1, beside) => m::host_math_log as "log";
         method "math_max" (1, beside) => m::host_math_max as "max";
         method "math_min" (1, beside) => m::host_math_min as "min";
-        method "math_modf" (1, beside) => m::host_math_modf as "modf";
+        method "math_modf" (1, beside) => m::host_math_modf as "modf", FloatSplit;
         method "math_rad" (1, beside) => m::host_math_rad as "rad";
         method "math_random" (0, beside) => m::host_math_random as "random";
         method "math_randomseed" (0, beside) => m::host_math_randomseed as "randomseed";
