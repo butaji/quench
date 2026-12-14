@@ -3,7 +3,7 @@
 //! so a record can hold it as a `u32` and a startup image keeps it verbatim.
 //!
 //! The header is `RunHeader`: five `u32` fields in three words (`ELEMENT_RUN_HEADER_WORDS`), the
-//! four fields of `ArrayHeaderHead` and the front room. Its owner count lives in the run's own header words, so `retain` and
+//! four owner, length, capacity and others fields and the front room. Its owner count lives in the run's own header words, so `retain` and
 //! `release` change the count where the stencils will read it. The two empty backings are fixed
 //! runs (`EMPTY_RUN`, `EMPTY_ONE_BASED_RUN`): they count no owner and are never freed, as the
 //! static empty headers are not.
@@ -16,8 +16,14 @@
 //! run is in this arena beside every other.
 
 use super::side_arena::{ArenaId, SideArena};
+use crate::staged::element_run_layout::{
+    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
+    ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET,
+    ELEMENT_RUN_STRIDE, RunHeaderWords,
+};
 use crate::staged::encodings::{DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 use crate::staged::object_encoding::{BIASED, HEADER_CAPACITY_MASK, KEEP_WIDE};
+use std::mem::{align_of, size_of};
 
 /// A run's header, at its first word. Its fields are read and written by offset, so the consts
 /// below name each field's place for generated code. `align(8)` rounds the five `u32` fields
@@ -38,29 +44,17 @@ pub(crate) struct RunHeader {
 }
 
 /// Words a run's header takes, ahead of its elements.
-pub(crate) const ELEMENT_RUN_HEADER_WORDS: usize = std::mem::size_of::<RunHeader>() / 8;
-const _: () = assert!(std::mem::size_of::<RunHeader>() % 8 == 0);
-
-/// The word each header field sits in, counted from the run's first word.
-pub(crate) const RUN_OWNERS_WORD: usize = std::mem::offset_of!(RunHeader, owners) / 8;
-/// The word of the `len` field.
-pub(crate) const RUN_LEN_WORD: usize = std::mem::offset_of!(RunHeader, len) / 8;
-/// The word of the `capacity` field.
-pub(crate) const RUN_CAPACITY_WORD: usize = std::mem::offset_of!(RunHeader, capacity) / 8;
-/// The word of the `others` field.
-pub(crate) const RUN_OTHERS_WORD: usize = std::mem::offset_of!(RunHeader, others) / 8;
-/// The word of the `front` field.
-pub(crate) const RUN_FRONT_WORD: usize = std::mem::offset_of!(RunHeader, front) / 8;
-/// The byte offset of the `owners` field within its run.
-pub(crate) const RUN_OWNERS_BYTE: usize = std::mem::offset_of!(RunHeader, owners);
-/// The byte offset of the `len` field within its run.
-pub(crate) const RUN_LEN_BYTE: usize = std::mem::offset_of!(RunHeader, len);
-/// The byte offset of the `capacity` field within its run.
-pub(crate) const RUN_CAPACITY_BYTE: usize = std::mem::offset_of!(RunHeader, capacity);
-/// The byte offset of the `others` field within its run.
-pub(crate) const RUN_OTHERS_BYTE: usize = std::mem::offset_of!(RunHeader, others);
-/// The byte offset of the `front` field within its run.
-pub(crate) const RUN_FRONT_BYTE: usize = std::mem::offset_of!(RunHeader, front);
+pub(crate) const ELEMENT_RUN_HEADER_WORDS: usize = ELEMENT_RUN_HEADER_BYTES / size_of::<u64>();
+// The header's layout is `staged::element_run_layout`, the single source the stencils share; these
+// checks keep `RunHeader` equal to it.
+const _: () = assert!(size_of::<RunHeader>() == ELEMENT_RUN_HEADER_BYTES);
+const _: () = assert!(align_of::<RunHeader>() == align_of::<RunHeaderWords>());
+const _: () = assert!(std::mem::offset_of!(RunHeader, owners) == ELEMENT_RUN_OWNERS_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, len) == ELEMENT_RUN_LEN_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, capacity) == ELEMENT_RUN_CAPACITY_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, others) == ELEMENT_RUN_OTHERS_OFFSET);
+const _: () = assert!(std::mem::offset_of!(RunHeader, front) == ELEMENT_RUN_FRONT_OFFSET);
+const _: () = assert!(ELEMENT_RUN_STRIDE as usize == size_of::<u64>());
 
 /// How a run stores its values: a `Value` word each, a narrow `u32` each (two to a word), or a
 /// raw double word each (`DOUBLE_LEN`).
@@ -371,6 +365,20 @@ impl ElementArena {
         // SAFETY: `from` holds `keep` values from its first value, and `to` has room for them
         // (its capacity is at least `keep`). The runs are distinct, so the ranges do not overlap.
         unsafe { std::ptr::copy_nonoverlapping(source, target, keep * width) };
+    }
+}
+
+impl ElementArena {
+    /// The runs' base address, fixed for the arena's life: the base staged code adds `run * stride` to.
+    pub(crate) fn runs_base(&self) -> *const u64 {
+        self.words.base_ptr()
+    }
+}
+
+impl crate::heap::Heap {
+    /// The element arena's run base (`staged::Table::ElementRuns`).
+    pub fn element_run_base(&self) -> *const u64 {
+        self.element_arena.runs_base()
     }
 }
 

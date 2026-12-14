@@ -104,7 +104,7 @@ impl UniqueElements {
     }
 
     /// The first value, for native code that writes the run and keeps its count of other
-    /// values (`OTHERS_FROM_VALUES`).
+    /// values (the header's others field).
     #[inline]
     pub fn as_mut_ptr(&mut self, arena: &mut ElementArena) -> *mut Value {
         self.0.wide_ptr_mut(arena)

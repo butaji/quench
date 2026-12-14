@@ -1,6 +1,6 @@
 //! The native readers' views of the fixed record layouts: where an array, function, object or environment
 //! record keeps the words generated code reads, each derived from the storage types themselves.
-use super::{array_elements, cell, extras_arena, records, thin_slice};
+use super::{cell, extras_arena, records, thin_slice};
 use crate::staged::layout_offsets as L;
 pub use crate::staged::layout_offsets::{
     NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT,
@@ -152,22 +152,8 @@ const _: () = assert!(
     L::NATIVE_ARRAY_LAYOUT.extras_elements_offset == cell::NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET
 );
 const _: () = assert!(
-    L::NATIVE_ARRAY_LAYOUT.elements_header_offset == array_elements::NATIVE_HEADER_POINTER_OFFSET
+    L::NATIVE_ARRAY_LAYOUT.capacity_mask == crate::staged::object_encoding::HEADER_CAPACITY_MASK
 );
-const _: () = assert!(
-    L::NATIVE_ARRAY_LAYOUT.header_length_offset == array_elements::NATIVE_HEADER_LENGTH_OFFSET
-);
-const _: () = assert!(
-    L::NATIVE_ARRAY_LAYOUT.header_values_offset == array_elements::NATIVE_HEADER_VALUES_OFFSET
-);
-const _: () = assert!(
-    L::NATIVE_ARRAY_LAYOUT.header_owners_offset == array_elements::NATIVE_HEADER_OWNERS_OFFSET
-);
-const _: () = assert!(
-    L::NATIVE_ARRAY_LAYOUT.header_capacity_offset == array_elements::NATIVE_HEADER_CAPACITY_OFFSET
-);
-const _: () =
-    assert!(L::NATIVE_ARRAY_LAYOUT.capacity_mask == array_elements::NATIVE_HEADER_CAPACITY_MASK);
 const _: () = assert!(L::NATIVE_ARRAY_LAYOUT.object_offset == cell::NATIVE_ARRAY_OBJECT_OFFSET);
 const _: () = assert!(L::NATIVE_ARRAY_LAYOUT.frozen_mask == crate::value_vec::VALUE_VEC_FROZEN);
 const _: () =

@@ -31,11 +31,11 @@ fn backing_of(
     let record_address = record.as_mut_ptr() as u64;
     let mut stage = stage();
     store_backing_pointers(&mut stage, record_address, header, meta);
-    let values = header + ARRAY.header_values_offset as u64;
+    let values = header + crate::heap::ELEMENT_RUN_HEADER_BYTES as u64;
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
-        ARRAY.header_length_offset as i32,
+        crate::heap::ELEMENT_RUN_LEN_OFFSET as i32,
     );
     (
         Backing {
@@ -103,7 +103,7 @@ fn pop_answers_undefined_when_empty_the_last_value_and_leaves_at_a_hole() {
     let others = s.load_u32(
         Region::Elements.mutable(),
         backing.values,
-        crate::heap::OTHERS_FROM_VALUES,
+        crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
     );
     assert_eq!(others, 0, "the double left the count of others");
     let (backing, _) = backing_of(&mut elements, 0, 0, &mut record);
@@ -215,7 +215,7 @@ fn store_backing_pointers(stage: &mut Concrete, record_address: u64, header: u64
     stage.store_u64(
         Region::Payload.mutable(),
         record_address,
-        (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
+        ARRAY.elements_offset as i32,
         header,
     );
     let layout = crate::heap::layouts::intern(u64::from(meta) << u32::BITS);

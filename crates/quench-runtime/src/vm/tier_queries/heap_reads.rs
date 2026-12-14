@@ -98,6 +98,8 @@ heap_reads! {
     fn object_record_base() -> Option<*const Object>;
     /// The extras arena's record base (`Heap::extras_record_base`).
     fn extras_record_base() -> *const crate::heap::extras_arena::ExtrasRecord;
+    /// The element arena's run base (`Heap::element_run_base`).
+    fn element_run_base() -> *const u64;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
     /// The property value arena's base (`Heap::arena_values_base`).

@@ -7,7 +7,7 @@
 
 use super::region::Region;
 use super::{Concrete, Stage, elements};
-use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 use crate::heap::NATIVE_ITERATOR_LAYOUT as ITERATOR;
 use crate::value::ValueLayout;
 
@@ -73,14 +73,14 @@ pub(crate) fn array_values_next<S: Stage>(
     let length = stage.load_u32(
         Region::Elements.mutable(),
         header,
-        ARRAY.header_length_offset as i32,
+        ELEMENT_RUN_LEN_OFFSET as i32,
     );
     // A narrow or double backing (`ArrayElements::is_encoded`) flags its length's top bits:
     // its words are no values.
     let encoded = stage.ugt_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let wide = stage.not(encoded);
     stage.guard(wide, miss)?;
-    let values = stage.add_imm(header, ARRAY.header_values_offset as u64);
+    let values = elements::first_value(stage, header);
     let (_, element) = elements::dense_element(stage, values, length, position, miss)?;
     let moved = stage.add_imm(position, 1u32);
     stage.store_u32(at, record, ITERATOR.index_offset as i32, moved);

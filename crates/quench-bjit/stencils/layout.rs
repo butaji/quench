@@ -26,6 +26,10 @@ pub(crate) mod object_encoding;
 #[path = "../../quench-runtime/src/staged/object_extras.rs"]
 pub(crate) mod object_extras;
 
+/// The element run header's layout, as the stencils read it (`RunHeaderWords`).
+#[path = "../../quench-runtime/src/staged/element_run_layout.rs"]
+pub(crate) mod element_run_layout;
+
 /// The head of a property buffer, instantiated with a word base (`PropertyBufferHead`).
 #[path = "../../quench-runtime/src/staged/property_buffer.rs"]
 pub(crate) mod property_buffer;

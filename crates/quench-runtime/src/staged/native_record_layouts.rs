@@ -148,18 +148,13 @@ pub struct NativeArrayLayout {
     pub record_capacity: usize,
     pub record_size: usize,
     pub record_align: usize,
-    /// Where an array record keeps its backing's header pointer without extras: its
-    /// object's payload word. With extras, that word points at them (`NATIVE_OBJECT_LAYOUT`'s
-    /// extras tag), and they keep the pointer at `extras_elements_offset`.
+    /// Where an array record keeps its backing's element run id without extras: its object's
+    /// payload word. With extras, that word points at them (`NATIVE_OBJECT_LAYOUT`'s extras tag),
+    /// and they keep the run id at `extras_elements_offset`. The run's header is
+    /// `staged::element_run_layout`.
     pub elements_offset: usize,
     pub extras_elements_offset: usize,
-    pub elements_header_offset: usize,
-    pub header_length_offset: usize,
-    pub header_values_offset: usize,
-    /// The backing's owner count, one where no other array shares it.
-    pub header_owners_offset: usize,
-    /// The backing's capacity word: the values it has room for, under `capacity_mask`.
-    pub header_capacity_offset: usize,
+    /// The capacity word's flags are cleared by this mask: the values the backing has room for.
     pub capacity_mask: u32,
     /// The record's object part, whose meta and payload words `NATIVE_OBJECT_LAYOUT` names.
     pub object_offset: usize,
@@ -176,11 +171,6 @@ pub const NATIVE_ARRAY_LAYOUT: NativeArrayLayout = NativeArrayLayout {
     record_align: align_of::<super::record_heads::ObjectHead>(),
     elements_offset: core::mem::offset_of!(super::record_heads::ObjectHead, payload),
     extras_elements_offset: RECORD_ELEMENTS_OFFSET,
-    elements_header_offset: 0,
-    header_length_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, len),
-    header_values_offset: size_of::<super::record_heads::ArrayHeaderHead>(),
-    header_owners_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, owners),
-    header_capacity_offset: core::mem::offset_of!(super::record_heads::ArrayHeaderHead, capacity),
     capacity_mask: HEADER_CAPACITY_MASK,
     object_offset: 0,
     frozen_mask: VALUE_VEC_FROZEN,

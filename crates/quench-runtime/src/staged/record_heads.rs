@@ -33,19 +33,6 @@ pub struct WasmGcHead {
     pub ty: u32,
 }
 
-/// A dense element backing's header (`heap::array_elements::Header`), the words before its values.
-#[repr(C)]
-pub struct ArrayHeaderHead {
-    /// Owners of this backing; zero where no owner counts it.
-    pub(crate) owners: u32,
-    /// The number of values the backing holds.
-    pub(crate) len: u32,
-    /// Room for values after the header, with the allocator's flags in the bits it sets.
-    pub(crate) capacity: u32,
-    /// How many values below `len` are not int32s, holes included (`OTHERS_UNKNOWN` when uncounted).
-    pub(crate) others: u32,
-}
-
 /// What native code reads of a typed array's view record (`heap::typed_view::NativeView`): the first
 /// element's address, the publication stamp, the element count, the kind, and the three flags.
 #[repr(C)]

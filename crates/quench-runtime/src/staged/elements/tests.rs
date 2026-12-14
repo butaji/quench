@@ -160,7 +160,7 @@ fn others_of(elements: &mut crate::heap::UniqueElements) -> u64 {
     Concrete::new(std::ptr::null()).load_u32(
         crate::staged::Region::Elements.mutable(),
         elements.as_mut_ptr() as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
     )
 }
 
@@ -211,7 +211,7 @@ fn a_full_backing_leaves_until_its_count_is_unknown(elements: &mut crate::heap::
         &mut Concrete::new(std::ptr::null()),
         crate::staged::Region::Elements.mutable(),
         elements.as_mut_ptr() as u64,
-        crate::heap::OTHERS_FROM_VALUES,
+        crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
         u64::from(crate::heap::OTHERS_UNKNOWN),
     );
     elements.reserve(1);
@@ -227,11 +227,10 @@ fn a_full_backing_leaves_until_its_count_is_unknown(elements: &mut crate::heap::
 }
 
 /// `append_in_room` on `Concrete` over `elements`' own backing, whose header sits
-/// `header_values_offset` before its values.
+/// `ELEMENT_RUN_HEADER_BYTES` before its values.
 fn append_in_room_of(elements: &mut crate::heap::UniqueElements, value: Value) -> Option<u64> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let values = elements.as_mut_ptr() as u64;
-    let header = values - ARRAY.header_values_offset as u64;
+    let header = values - crate::heap::ELEMENT_RUN_HEADER_BYTES as u64;
     let backing = Backing {
         record: 0,
         header,

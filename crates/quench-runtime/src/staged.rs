@@ -85,6 +85,7 @@ pub mod native_record_layouts;
 pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
 pub(crate) mod object_extras;
+pub(crate) mod element_run_layout;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;

@@ -145,10 +145,14 @@ mod tracing_children;
 pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
 mod typed_view;
+pub(crate) use crate::staged::element_run_layout::{
+    ELEMENT_RUN_CAPACITY_OFFSET, ELEMENT_RUN_FRONT_OFFSET, ELEMENT_RUN_HEADER_BYTES,
+    ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE,
+};
 #[allow(unused_imports)]
 pub use array_elements::{
     ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES, LEN_FLAGS_MASK,
-    LENGTH_FROM_VALUES, Origin, OTHERS_FROM_VALUES, OTHERS_UNKNOWN,
+    Origin, OTHERS_UNKNOWN,
     UniqueElements,
 };
 use typed_view::TypedViewTable;

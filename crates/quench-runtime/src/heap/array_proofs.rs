@@ -22,7 +22,7 @@
 //! whose base register holds the proved value needs no other guard. Retirement zeroes the
 //! bounds, so a retired slot proves nothing and its accesses take their generic records,
 //! which are exact. Native loop code appends within capacity without retiring
-//! (`LENGTH_FROM_VALUES`): a proof then bounds fewer elements than the array has, which
+//! (the header's length field): a proof then bounds fewer elements than the array has, which
 //! only declines more accesses. The lane retires its proofs itself where its own state
 //! could carry one past a change: entering a nested run, ending its own, and restoring a
 //! context a native's callback copied.
