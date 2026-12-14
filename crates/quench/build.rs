@@ -101,16 +101,13 @@ fn link_binaries_for_target() {
     if os == "linux" {
         link_linux_binaries(static_runtime);
     }
-    let arguments = link_layout::link_binaries(
+    let layout = link_layout::link_binaries(
         env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF),
     );
-    if arguments
-        .iter()
-        .any(|argument| argument.starts_with(ORDER_OPTION))
-    {
+    if layout.order.is_some() {
         align_code_to_huge_pages();
     }
-    export_link_arguments(&arguments);
+    export_link_arguments(layout);
 }
 
 /// The Linux link arguments: the dynamic list and the unwinder of a dynamic runtime, the
@@ -188,38 +185,27 @@ fn defer_crypto_capabilities() {
 /// restore and the native entry, which the CLI's corpus never runs.
 const IMAGE_ORDER: &str = "link/x86_64-linux-image.order";
 
-/// The linker option that names a symbol order.
-const ORDER_OPTION: &str = "-Wl,--symbol-ordering-file=";
-
 /// `quench compile` links native images as this crate's binaries are linked (`aot/link.rs`),
 /// with the image start's functions laid ahead of the run order (the linker takes one order).
-fn export_link_arguments(arguments: &[String]) {
-    println!("cargo::rerun-if-changed={IMAGE_ORDER}");
+fn export_link_arguments(mut layout: link_layout::LinkLayout) {
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    let image_order =
-        Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(IMAGE_ORDER);
-    let arguments: Vec<String> = arguments
-        .iter()
-        .map(|argument| {
-            let (Some(run_order), Ok(start)) = (
-                argument.strip_prefix(ORDER_OPTION),
-                std::fs::read_to_string(&image_order),
-            ) else {
-                return argument.clone();
-            };
-            let run = std::fs::read_to_string(run_order).expect("read the run link order");
+    if let Some(order) = &mut layout.order {
+        println!("cargo::rerun-if-changed={IMAGE_ORDER}");
+        if let Ok(start) = std::fs::read_to_string(IMAGE_ORDER) {
+            let run = std::fs::read_to_string(&*order).expect("read the run link order");
             let mut seen = std::collections::HashSet::new();
-            let combined: String = start
-                .lines()
-                .chain(run.lines())
-                .filter(|symbol| seen.insert(*symbol))
-                .map(|symbol| format!("{symbol}\n"))
-                .collect();
-            let path = out.join("image.order");
-            std::fs::write(&path, combined).expect("write the image link order");
-            format!("{ORDER_OPTION}{}", path.display())
-        })
-        .collect();
+            let mut combined = String::with_capacity(start.len() + run.len());
+            for symbol in start.lines().chain(run.lines()) {
+                if seen.insert(symbol) {
+                    combined.push_str(symbol);
+                    combined.push('\n');
+                }
+            }
+            *order = out.join("image.order");
+            std::fs::write(&*order, combined).expect("write the image link order");
+        }
+    }
+    let arguments: Vec<_> = layout.arguments().collect();
     std::fs::write(
         out.join("executable_link_args.rs"),
         format!("&{arguments:?}"),
