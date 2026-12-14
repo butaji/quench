@@ -136,6 +136,24 @@ fn undefined_plus_one_beside_an_int32_may_be_nan() {
 }
 
 #[test]
+fn an_undefined_variable_plus_one_is_a_number_not_a_bigint() {
+    let returned = solved_from_script("function f() { var x; x = x + 1; return x; } f();", "f").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "f returns {returned:?}");
+}
+
+#[test]
+fn an_undefined_variable_incremented_is_a_number_not_a_bigint() {
+    let returned = solved_from_script("function f() { var x; x++; return x; } f();", "f").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "f returns {returned:?}");
+}
+
+#[test]
+fn a_bigint_operand_keeps_the_bigint_answer() {
+    let returned = solved_from_script("function f() { var b = 3n; return b + 1n; } f();", "f").returned;
+    assert!(Type::language(ValueType::BigInt).is_subtype(returned.ty), "f returns {returned:?}");
+}
+
+#[test]
 fn a_normal_return_carries_the_callees_definite_stores() {
     returns(
         "var x; function init() { x = 42; } function setup() { init(); }
