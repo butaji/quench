@@ -120,9 +120,35 @@ impl Flow<'_> {
         }
     }
 
-    /// Under nullish-or-false truth every number, including zero, is
-    /// present. Both successors must discard the original value.
+    /// A declaration overwrites the dead-zone marker before any observer
+    /// if its initializer only moves registers or loads constants. Keep the
+    /// initializing store itself, including its captured cell and all uses.
+    fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
+        let Some((program, ..)) = self.program.as_ref() else { return false };
+        if !program.function(source as usize).handlers.is_empty() || self.code[pc].returns_from_frame() {
+            return false;
+        }
+        for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
+            if self.blocks.leaders.contains(at) || row.returns_from_frame() {
+                return false;
+            }
+            match Operation::<(), ()>::decode(row, self.context) {
+                Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
+                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     fn observed(&mut self, pc: usize, frame: &mut AbstractFrame, effect: Option<Effect>) -> Option<Effect> {
+        if let Some(Effect::Open(slot)) = effect
+            && self.overwritten_open(frame.at.0, pc, slot)
+        {
+            return Some(Effect::Virtual);
+        }
+        // Under nullish-or-false truth every number is present. Both
+        // successors must discard the original numeric payload.
         let Some(Effect::Recognize { callee, .. }) = effect else { return effect };
         let result = self.code[pc].result_register();
         if !self.presence_only(frame.at.0, pc, result) {
