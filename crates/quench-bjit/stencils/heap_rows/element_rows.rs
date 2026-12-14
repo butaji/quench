@@ -1,7 +1,7 @@
 //! The element rows of the heap rows: dense and typed array reads and stores, the array and typed-array lengths, the
 //! array append, and the dispatch of the element family (`heap_rows.rs`).
 
-use crate::stage::bound_stage;
+use crate::stage::{StencilStage, bound_stage};
 use super::*;
 
 /// `DirectArray`: continues where the register at hole 1 holds a direct array.

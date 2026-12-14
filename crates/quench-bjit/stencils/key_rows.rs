@@ -10,7 +10,7 @@ use crate::codes::{
 use crate::heap_rows::word_at;
 use crate::numeric::{HOLE_A, HOLE_B, Out, S};
 use crate::places::{DEST, LEFT, Places, finish_fast};
-use crate::stage::{StencilStage, bound_stage};
+use crate::stage::bound_stage;
 use crate::staged::stencil_rows::{
     HeldInstanceOf, step_held_instanceof_of,
     step_for_in_next_of, step_iterator_result_of, step_property_key_of, step_typeof_index_of,

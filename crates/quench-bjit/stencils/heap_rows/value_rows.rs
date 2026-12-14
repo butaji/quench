@@ -1,7 +1,7 @@
 //! The value rows of the heap rows: a string's code unit and integer parse, and an empty object or array taken from
 //! its cursor's run (`heap_rows.rs`).
 
-use crate::stage::bound_stage;
+use crate::stage::{StencilStage, bound_stage};
 use super::*;
 
 
@@ -67,7 +67,7 @@ fn empty_allocation<const KIND: u8>(payload: usize) -> Option<u64> {
         tag,
     };
     let cursor = word_at(payload, cursor_at);
-    step_empty_allocation_of(&mut bound_stage(&s, 0), cursor, template, ())
+    step_empty_allocation_of(&mut StencilStage::from_hole(0), cursor, template, ())
 }
 
 /// An empty allocation of kind `KIND` (`EMPTY_OBJECT_ROW` or `EMPTY_ARRAY_ROW`): while the kind's cursor has a
