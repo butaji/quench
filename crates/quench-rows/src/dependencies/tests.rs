@@ -197,11 +197,11 @@ fn a_dependency_list_keeps_at_most_twice_its_live_frames() {
 #[test]
 fn replacing_one_reader_does_not_rescan_the_stable_readers_each_time() {
     const READERS: usize = 1024;
+    let mut registry = Dependencies::new();
     let stamp = [Stamp {
         dependency: LAYOUT,
         generation: registry.generation(LAYOUT),
     }];
-    let stamp = [Stamp { dependency: LAYOUT, generation: registry.generation(LAYOUT) }];
     let mut live: Vec<_> = (0..READERS).map(|_| registry.enroll(&stamp)).collect();
     let mut cleanups = 0;
     for _ in 0..READERS {
