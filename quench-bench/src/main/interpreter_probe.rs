@@ -6,11 +6,23 @@ use crate::tier_differential::{TIER_EVENTS_MARKER, TRACE_ENV, TRACE_VALUE};
 pub(crate) const INTERPRETER_PROOF: &str = "no guest JIT path observed in the hot-loop probe";
 const LOOP: &str = "let sum=0; for(let i=0;i<500000;i++) sum+=i; console.log(sum)";
 
+pub(super) fn command(engine: &EngineSpec) -> Vec<String> {
+    let mut command = vec![
+        format!("{TRACE_ENV}={TRACE_VALUE}"),
+        engine.executable.display().to_string(),
+    ];
+    command.extend(engine.argv.iter().cloned());
+    command.extend(["-e".into(), LOOP.into()]);
+    command
+}
+
 pub(super) fn prove(engine: &mut EngineSpec) {
     let mut env = engine.env.clone();
     env.insert(TRACE_ENV.into(), TRACE_VALUE.into());
-    let mut args: Vec<_> = engine.argv.iter().map(String::as_str).collect();
-    args.extend(["-e", LOOP]);
+    let [_, _, args @ ..] = engine.jit_proof_command.as_slice() else {
+        unreachable!("the probe command names its environment and binary")
+    };
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
     let result = capture(&engine.executable, &args, &env);
     let events = idle_trace(&result.stderr);
     if result.status != 0
@@ -26,13 +38,6 @@ pub(super) fn prove(engine: &mut EngineSpec) {
             result.stderr,
         ));
     }
-    engine.jit_proof_command = vec![
-        format!("{TRACE_ENV}={TRACE_VALUE}"),
-        engine.executable.display().to_string(),
-    ];
-    engine
-        .jit_proof_command
-        .extend(args.into_iter().map(String::from));
     engine.jit_proof = format!("{INTERPRETER_PROOF}\n{}", events.unwrap());
 }
 

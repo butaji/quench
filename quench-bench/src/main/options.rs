@@ -431,17 +431,21 @@ fn fixed_work_pair_launches_the_selected_mode_on_both_sides() {
     options.fixed_work = true;
     for mode in [JitMode::Jit, JitMode::NoJit] {
         options.jit_mode = mode;
-        let pair = crate::prepare_quench_pair(&options);
+        let pair = crate::engines::quench_pair_specs(&options);
         assert_eq!(pair.len(), 2);
         for engine in pair {
             if mode == JitMode::NoJit {
                 assert_eq!(engine.argv, ["--no-jit"]);
                 assert_eq!(engine.jit_mode, "interpreter");
+                let command = &engine.jit_proof_command;
+                assert_eq!(command[1], engine.executable.display().to_string());
+                assert!(command[2..].starts_with(&engine.argv));
+                assert_eq!(command[2 + engine.argv.len()], "-e");
             } else {
                 assert!(engine.argv.is_empty());
                 assert_eq!(engine.jit_mode, "enabled-by-default");
+                assert_eq!(engine.jit_proof_command[1..], engine.argv);
             }
-            assert_eq!(engine.jit_proof_command[1..], engine.argv);
         }
     }
 }

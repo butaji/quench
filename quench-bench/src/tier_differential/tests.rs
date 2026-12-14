@@ -93,3 +93,17 @@ fn mismatching_modes_are_named() {
     ];
     assert_eq!(mismatches(&runs), ["b-jit"]);
 }
+
+#[test]
+fn engagement_covers_every_vm_in_one_process() {
+    let idle = r#"QUENCH_TIER_EVENTS {"entered":0,"osr_entered":0,"osr_left":0}"#;
+    let loop_entry = r#"QUENCH_TIER_EVENTS {"entered":0,"osr_entered":292,"osr_left":100}"#;
+    let residual = r#"QUENCH_TIER_EVENTS {"residual":1}"#;
+    for active in [loop_entry, residual] {
+        assert_eq!(parse_engaged(&format!("{idle}\n{active}")), Some(true));
+        assert_eq!(parse_engaged(&format!("{active}\n{idle}")), Some(true));
+    }
+    assert_eq!(parse_engaged(&format!("{idle}\n{idle}")), Some(false));
+    assert_eq!(parse_engaged(&format!("diagnostic {residual}")), None);
+    assert_eq!(parse_engaged("QUENCH_TIER_EVENTS {}"), None);
+}

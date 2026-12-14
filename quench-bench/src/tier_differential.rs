@@ -179,26 +179,25 @@ fn validated(config: Config) -> Config {
     config
 }
 
-/// The unsigned number that follows `key` in `line`, when there is one.
-fn counter(line: &str, key: &str) -> Option<u64> {
-    let rest = &line[line.find(key)? + key.len()..];
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok()
+/// A process may first report a VM used for projection and then one that
+/// executed the script. Any observed entry establishes engagement.
+fn parse_engaged(stderr: &str) -> Option<bool> {
+    stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(TIER_EVENTS_MARKER))
+        .filter_map(event_engaged)
+        .reduce(|a, b| a || b)
 }
 
-/// Whether the tier-events trace line in `stderr` reports engagement; `None` when it is absent.
-fn parse_engaged(stderr: &str) -> Option<bool> {
-    let line = stderr
-        .lines()
-        .find(|line| line.contains(TIER_EVENTS_MARKER))?;
-    // The default and u-jit modes may run the whole script as its residual program instead.
-    if counter(line, "\"residual\":").is_some_and(|runs| runs > 0) {
-        return Some(true);
+fn event_engaged(json: &str) -> Option<bool> {
+    let event: serde_json::Value = serde_json::from_str(json).ok()?;
+    if let Some(runs) = event["residual"].as_u64() {
+        return Some(runs > 0);
     }
-    let entered = counter(line, "\"entered\":")?;
-    let osr_entered = counter(line, "\"osr_entered\":")?;
-    let osr_left = counter(line, "\"osr_left\":")?;
-    Some(entered > 0 || osr_entered + osr_left > 0)
+    let entered = event["entered"].as_u64()?;
+    let osr_entered = event["osr_entered"].as_u64()?;
+    let osr_left = event["osr_left"].as_u64()?;
+    Some(entered > 0 || osr_entered > 0 || osr_left > 0)
 }
 
 /// Runs `command` to completion or kills it at the timeout (reported as no exit code).

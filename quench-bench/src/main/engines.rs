@@ -185,7 +185,7 @@ pub(crate) fn quickjs_engine(options: &Options) -> EngineSpec {
 }
 
 pub(crate) fn quench_engine(options: &Options) -> EngineSpec {
-    quench_at(options, "quench", &options.quench)
+    prove_mode(options, quench_at(options, "quench", &options.quench))
 }
 
 fn quench_at(options: &Options, name: &'static str, path: &Path) -> EngineSpec {
@@ -207,7 +207,7 @@ fn quench_at(options: &Options, name: &'static str, path: &Path) -> EngineSpec {
         quench.jit_mode = "enabled-by-default";
         quench.jit_proof = default_jit_proof(options);
     } else {
-        interpreter_probe::prove(&mut quench);
+        quench.jit_proof_command = interpreter_probe::command(&quench);
     }
     quench
 }
@@ -280,8 +280,20 @@ pub(crate) fn with_experiment_notes(options: &Options, proof: String) -> String 
 }
 
 pub(crate) fn prepare_quench_pair(options: &Options) -> Vec<EngineSpec> {
+    quench_pair_specs(options).into_iter().map(|engine| prove_mode(options, engine)).collect()
+}
+
+fn prove_mode(options: &Options, mut engine: EngineSpec) -> EngineSpec {
+    if options.jit_mode == JitMode::NoJit {
+        interpreter_probe::prove(&mut engine);
+    }
+    engine
+}
+
+/// Both commands are determined before either probe executes.
+pub(super) fn quench_pair_specs(options: &Options) -> [EngineSpec; 2] {
     let peer = options.quench_peer.as_ref().expect("pair mode has a peer");
-    vec![
+    [
         quench_at(options, "quench_baseline", &options.quench),
         quench_at(options, "quench_candidate", peer),
     ]
