@@ -241,7 +241,22 @@ impl Calls {
     /// Joins `frame` into the frame function `callee` is entered with; its next solve starts there
     /// where that grew.
     #[cold]
-    pub(super) fn enter(&mut self, stage: &mut Abstract, callee: u32, frame: AbstractFrame) {
+    pub(super) fn enter(
+        &mut self,
+        stage: &mut Abstract,
+        program: &ResidualProgram,
+        callee: u32,
+        mut frame: AbstractFrame,
+    ) {
+        // Frame entry initializes the reserved plain-call receiver even in a
+        // reused register file. Other scratch registers can still be stale.
+        let function = program.function(self.source(callee) as usize);
+        if function.initial_register == crate::bytecode::InitialRegister::Undefined
+            && let Some(register) = function.undefined_register
+            && let Some(slot) = frame.slots.get_mut(usize::from(register))
+        {
+            *slot = super::abstract_objects::undefined();
+        }
         let index = callee as usize;
         let grew = match &mut self.entries[index] {
             Some(known) => known.join_round(stage, &frame, true),
@@ -385,7 +400,7 @@ fn propagate(
     stage.readers.pending = BitSet::new(functions);
     let mut bodies: Vec<_> = (0..functions).map(|_| None).collect();
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
-    calls.enter(stage, entry, frame);
+    calls.enter(stage, program, entry, frame);
     while let Some(index) = calls.next() {
         let Some(entry) = calls.entries[index].clone() else {
             continue;
@@ -424,7 +439,7 @@ fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut C
         stage.entered_again(released);
         let mut any = entered(stage, program, (Slot::ANY, &anything), released);
         stage.callback_entry(released, &mut any);
-        calls.enter(stage, released, any);
+        calls.enter(stage, program, released, any);
         calls.pass_extras(stage, program, released, &anything);
     }
 }

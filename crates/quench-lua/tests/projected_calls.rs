@@ -39,7 +39,11 @@ fn zero_results_drop_the_last_register_and_one_nil_keeps_it() {
              local function g(a,b) return a end
              g('prefix', f())"
         ));
-        assert_eq!(bodies[1].as_ref().unwrap().count, count);
+        let callee = bodies[1].as_ref().unwrap();
+        assert_eq!(callee.count, count);
+        assert_eq!(callee.returned.ty, quench_runtime::typed_ir::Type::UNDEFINED);
+        let root = bodies[0].as_ref().unwrap();
+        assert_eq!(root.returned.ty, callee.returned.ty);
         assert_eq!(applied(&bodies), [expected]);
     }
 }
