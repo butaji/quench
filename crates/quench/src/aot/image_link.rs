@@ -4,7 +4,7 @@ use object::elf::ELFMAG as ELF_MAGIC;
 use std::{fs, path::Path, process::Command};
 
 /// The support object, compiled for the target this compiler runs on (`build.rs`).
-const SUPPORT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/replay_support.o"));
+const SUPPORT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quench_replay.o"));
 
 /// Links `object`, whose entry is `main`, with the support object this compiler carries at
 /// `output`, stripped of symbols unless `QUENCH_KEEP_SYMBOLS` keeps them, and without sections no call reaches.

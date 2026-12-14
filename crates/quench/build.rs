@@ -17,6 +17,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "../dep_info.rs"]
+mod dep_info;
 #[path = "../link_layout.rs"]
 mod link_layout;
 #[path = "build/unwind_tables.rs"]
@@ -245,33 +247,30 @@ fn configure_icu() {
 /// The source an image links beside its emitted code (`src/aot/replay_support.rs`).
 const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 
-/// Compiles the images' support for this build's target to `OUT_DIR/replay_support.o`,
+/// Compiles the images' support for this build's target to `OUT_DIR/quench_replay.o`,
 /// which `quench compile` carries (`aot::image_link`): an object of `core` and C library calls
 /// alone, so an image links it with the C library and nothing else, in the time a link takes.
 fn build_replay_support() {
-    println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
-    println!("cargo:rerun-if-changed=build/unwind_tables.rs");
-    println!("cargo:rerun-if-changed=src/aot/replay_support");
-    println!("cargo:rerun-if-changed=../quench-alloc/src/region_bytes.rs");
-    println!("cargo:rerun-if-changed=src/aot/unwind.rs");
-    println!("cargo:rerun-if-changed=src/modules/readline_rules.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/number_radix.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/number_shortest.rs");
-    println!("cargo:rerun-if-changed=../quench-runtime/src/line_terminators.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    let status = compile_replay_support(&out);
+    let manifest =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR"));
+    let status = compile_replay_support(&manifest, &out);
     assert!(
         status.success(),
         "the strict image support failed to compile"
     );
-    unwind_tables::drop_unwind_tables(&out.join("replay_support.o"));
+    let deps = std::fs::read_to_string(out.join("quench_replay.d"))
+        .expect("read rustc dependencies for the image support");
+    let sources = dep_info::sources(&manifest, &out, &deps)
+        .expect("missing image support sources in rustc dependencies");
+    for source in sources {
+        println!("cargo:rerun-if-changed={}", source.display());
+    }
+    unwind_tables::drop_unwind_tables(&out.join("quench_replay.o"));
 }
 
-/// The `rustc` run that compiles the support object to `out/replay_support.o` for this target.
-fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
+/// The `rustc` run that compiles the support object to `out/quench_replay.o` for this target.
+fn compile_replay_support(manifest: &Path, out: &Path) -> std::process::ExitStatus {
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     std::process::Command::new(rustc)
         .args([
@@ -280,7 +279,7 @@ fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
             "--crate-type",
             "lib",
             "--emit",
-            "obj",
+            "obj,dep-info",
             "--crate-name",
             "quench_replay",
         ])
@@ -300,9 +299,9 @@ fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
         .args(["-C", support_relocation_model()])
         .arg("--target")
         .arg(env::var("TARGET").expect("Cargo sets TARGET"))
-        .arg("-o")
-        .arg(out.join("replay_support.o"))
-        .arg(Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(REPLAY_SUPPORT))
+        .arg("--out-dir")
+        .arg(out)
+        .arg(manifest.join(REPLAY_SUPPORT))
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .status()

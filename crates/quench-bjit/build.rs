@@ -38,6 +38,8 @@ mod layout;
 #[path = "../quench-stack/src/projection.rs"]
 mod projection;
 use catalog::{library, supernode_rules, supernodes};
+#[path = "../dep_info.rs"]
+mod dep_info;
 #[path = "build/inputs.rs"]
 mod inputs;
 #[path = "build/instances.rs"]
