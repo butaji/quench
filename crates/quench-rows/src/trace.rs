@@ -36,6 +36,10 @@ impl Trace {
     pub fn of(step: Step) -> Self {
         Trace(vec![step])
     }
+    /// One ordered step per leaf, including pure leaves.
+    pub(crate) fn atoms(effects: impl Iterator<Item = Effects>) -> Self {
+        Self(effects.map(Step::Atom).collect())
+    }
     /// `self`, then `other`.
     pub fn then(mut self, other: Trace) -> Trace {
         self.0.extend(other.0);
