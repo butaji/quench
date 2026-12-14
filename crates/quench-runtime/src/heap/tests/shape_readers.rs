@@ -221,3 +221,45 @@ fn subscribe_publication_reader(heap: &mut Heap) -> Rc<dyn DependentCode> {
     ));
     reader
 }
+
+/// Exercise the actual property write. A cached value, its native reader
+/// and a live execution must all notice replacement on the same holder.
+#[test]
+fn replacing_a_held_value_retires_only_its_readers() {
+    for prototype in [false, true] {
+        check_held_write(prototype);
+    }
+}
+
+fn check_held_write(prototype: bool) {
+    use crate::code_dependencies::{Invalidation, PublishedCode};
+    let mut heap = Heap::new();
+    heap.track_slot_representations(&[(0, None), (1, None), (1, None)]);
+    let [holder, control] = [1, 2].map(|shape| {
+        let object = heap.alloc_object_with_properties(Value::NULL, shape, &[Value::integer(1)]);
+        if prototype {
+            heap.mark_prototype(object);
+        } else {
+            heap.mark_own_constant(object).unwrap();
+        }
+        let shape = heap.object(object).unwrap().exact_shape();
+        let watch = crate::heap::watch_prototype_values(shape).unwrap();
+        let flag = Invalidation::default();
+        let code = Rc::new(PublishedCode::with_invalidation(object, flag.clone()));
+        let reader: Rc<dyn DependentCode> = code.clone();
+        assert!(crate::heap::subscribe_prototype_values(shape, &reader));
+        (object, watch, flag, code)
+    });
+    let (object, watch, flag, code) = holder;
+    let active = code.lease().unwrap();
+    assert!(watch.is_published() && !flag.is_set());
+    heap.property_set(object, 0, Value::integer(2));
+    assert!(flag.is_set() && !watch.is_published());
+    assert!(code.lease().is_none());
+    assert_eq!(*active, object);
+    let (other, watch, flag, code) = control;
+    assert!(watch.is_published() && !flag.is_set());
+    assert_eq!(*code.lease().unwrap(), other);
+    heap.property_set(other, 0, Value::integer(2));
+    assert!(flag.is_set() && !watch.is_published());
+}
