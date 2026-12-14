@@ -31,5 +31,10 @@ quench-runtime-engine = { path = "../quench-runtime-engine", default-features = 
 # The BaseJIT stencil tables the engine reads (`quench_bjit::rustc`), built apart from the runtime crates.
 quench-stencils = { path = "../quench-stencils", optional = true }
 
+[dev-dependencies]
+# The execution tests compile their JS inputs. Keep the core’s unit tests independent
+# of the engine, native code generation and stencils.
+quench-runtime = { path = "../quench-runtime", default-features = false, features = ["source"] }
+
 [lints]
 workspace = true

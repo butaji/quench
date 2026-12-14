@@ -3,7 +3,7 @@
 
 use quench_runtime::{Engine, ExecutionMode, Runtime, SystemHost};
 
-const SOURCE: &str = include_str!("fixtures/suspended-frames.js");
+const SOURCE: &str = include_str!("../../quench-runtime/tests/fixtures/suspended-frames.js");
 
 fn run(mode: ExecutionMode) -> String {
     let outcome = Engine::specialize(SOURCE, "suspended-frames.js")
