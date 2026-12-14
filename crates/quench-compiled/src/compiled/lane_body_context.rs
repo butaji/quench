@@ -61,7 +61,7 @@ impl LaneEntry {
     pub fn install(self, dispatch: &mut JsStepDispatch) {
         dispatch.program_id = self.program_id;
         dispatch.field_entries = self.field_entries;
-        dispatch.lane_context = self.lane_context;
+        dispatch.bind_lane_context(self.lane_context);
         dispatch.native_registers = self.native_registers;
         (dispatch.native_locals, dispatch.local_count) = self.native_locals;
         dispatch.environment_storage = self.environment_storage;
@@ -132,7 +132,7 @@ impl BodyRunContext {
         let owner = std::ptr::from_ref(interrupt);
         // The lane context is the entry's own activation, written by every entry; the other
         // words stand for the whole run.
-        self.dispatch.lane_context = run.lane_context;
+        self.dispatch.bind_lane_context(run.lane_context);
         let rebound = LaneRun::of(&self.dispatch) != run;
         if rebound {
             self.dispatch.field_entries = field_entries();
