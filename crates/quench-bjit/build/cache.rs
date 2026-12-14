@@ -26,6 +26,9 @@ const UTF8_TWO_BYTES: usize = 2;
 const UTF8_THREE_BYTES: usize = 3;
 const UTF8_FOUR_BYTES: usize = 4;
 
+/// Hex digits in one FNV-128 digest.
+const DIGEST_WIDTH: usize = 32;
+
 /// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
 /// two different inputs never share a key in practice.
 #[derive(Clone, Copy)]
@@ -62,7 +65,7 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &str) -> String {
         hash.field(arg.as_bytes());
     }
     hash.field(closure.as_bytes());
-    format!("{:032x}", hash.0)
+    format!("{:0DIGEST_WIDTH$x}", hash.0)
 }
 
 /// Copy the family digest before appending a shard's two generated sources.
@@ -87,7 +90,7 @@ impl Inputs {
 
     pub(super) fn fingerprint(self, rustc: &Path, args: &[String]) -> String {
         let Self(Fnv(hash)) = self;
-        object_key(rustc, args, &format!("{hash:032x}"))
+        object_key(rustc, args, &format!("{hash:0DIGEST_WIDTH$x}"))
     }
 }
 
@@ -106,9 +109,7 @@ struct Stamp {
 impl Stamp {
     fn parse(line: &str) -> Option<Self> {
         let (inputs, key) = line.split_once(' ')?;
-        let digest = |s: &str| {
-            s.len() == u128::BITS as usize / 4 && s.bytes().all(|b| b.is_ascii_hexdigit())
-        };
+        let digest = |s: &str| s.len() == DIGEST_WIDTH && s.bytes().all(|b| b.is_ascii_hexdigit());
         (digest(inputs) && digest(key)).then(|| Self {
             inputs: inputs.into(),
             key: key.into(),
@@ -293,8 +294,8 @@ mod tests {
 
     #[test]
     fn shard_keys_require_a_complete_matching_stamp() {
-        let input = "a".repeat(32);
-        let key = "b".repeat(32);
+        let input = "a".repeat(DIGEST_WIDTH);
+        let key = "b".repeat(DIGEST_WIDTH);
         assert_eq!(
             History::read(&format!("{input} {key}")).lookup(&input),
             Some(key.as_str())
@@ -303,7 +304,7 @@ mod tests {
             key.clone(),
             format!("{input} "),
             format!("{input} 12"),
-            format!("{input} {}", "z".repeat(32)),
+            format!("{input} {}", "z".repeat(DIGEST_WIDTH)),
             format!("{key} {key}"),
         ] {
             assert_eq!(History::read(&stamp).lookup(&input), None);
@@ -322,11 +323,16 @@ mod tests {
             (2, false, Some(3)),
         ] {
             let history = History::read(&text);
-            let inputs = format!("{input:032x}");
-            let key = format!("{:032x}", input + 10);
+            let inputs = format!("{input:0DIGEST_WIDTH$x}");
+            let key = format!("{:0DIGEST_WIDTH$x}", input + 10);
             assert_eq!(history.lookup(&inputs), hit.then_some(key.as_str()));
             let old = history.record(&inputs, &key, |next| text = next);
-            assert_eq!(old, retained.map(|n| format!("{:032x}", n + 10)).as_deref());
+            assert_eq!(
+                old,
+                retained
+                    .map(|n| format!("{:0DIGEST_WIDTH$x}", n + 10))
+                    .as_deref()
+            );
             assert!(text.lines().count() <= 2);
         }
     }
