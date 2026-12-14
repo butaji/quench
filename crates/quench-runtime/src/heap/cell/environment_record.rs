@@ -6,6 +6,7 @@ use crate::heap::environment_arena::EnvironmentRun;
 /// An environment: a function activation's captured bindings (`slots`), its parent's link,
 /// its function and its scope. A record of its own family (`Value::direct_environment`).
 #[derive(Debug)]
+#[repr(C)]
 pub struct EnvironmentRecord {
     pub parent: Value,
     pub function: u32,
@@ -13,6 +14,14 @@ pub struct EnvironmentRecord {
     pub slots: EnvironmentRun,
     pub scope: EnvironmentScopeRef,
 }
+
+// SAFETY: an environment record holds ids only, no address: its parent is a `Value` word, its
+// function and slots are `u32` ids (the function's index and the run's word index in the environment
+// arena), and its scope is two `u32` words (`EnvironmentScopeRef`). `repr(C)` lays them at 0, 8, 12,
+// 16 and 20 with no gap, so the record is 24 bytes with no padding, and every bit pattern is a valid
+// record. The slots and the scope name storage kept elsewhere (the arena and the scope slab), which
+// a snapshot writes as its own sections.
+unsafe impl crate::heap::side_arena::Relocatable for EnvironmentRecord {}
 
 /// An environment's provenance and dynamic-scope state: consulted for eval, `with` and
 /// name resolution, while slot reads only need `parent`, `function` and `slots`. An owned
@@ -60,6 +69,7 @@ pub const OWNED_SCOPE_TAG: u32 = u32::MAX;
 /// where index zero is the activation scope that names only the program. An owned scope's
 /// id is its slot in the heap's scope slab. `Copy`: a record holds the handle, not the scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
 pub struct EnvironmentScopeRef {
     tag: u32,
     id: u32,

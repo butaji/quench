@@ -32,6 +32,7 @@ impl Heap {
             (ArenaKind::PromiseRecords, self.promise_records.image_bytes()),
             (ArenaKind::IteratorRecords, self.iterator_records.image_bytes()),
             (ArenaKind::SymbolRecords, self.symbol_records.image_bytes()),
+            (ArenaKind::EnvironmentRecords, self.environment_records.image_bytes()),
             (ArenaKind::SmallStringRecords, self.small_strings.image_bytes()),
         ];
         writer.arena_sections(self.side_arenas(), &images);
@@ -110,9 +111,7 @@ impl Heap {
         write_image_index(writer, &self.iterator_records);
         write_image_index(writer, &self.collection_records);
         write_slab(writer, &self.environment_scopes, write_environment_scope)?;
-        write_records(writer, &self.environment_records, |writer, record| {
-            record.write_snapshot(writer)
-        })?;
+        write_image_index(writer, &self.environment_records);
         write_image_index(writer, &self.symbol_records);
         write_image_index(writer, &self.string_records);
         // Every small string was written out above, so each record names its text's run.
@@ -208,7 +207,6 @@ impl Heap {
         Ok(())
     }
 
-    /// Restores every record space in the order `write_snapshot` wrote them.
     /// Drops every restored environment's collection link (`EnvironmentRuns::unlink`): a snapshot's
     /// links name the collections of the saved heap, which this heap's epochs may repeat.
     fn clear_restored_environment_links(&mut self) {
@@ -217,6 +215,7 @@ impl Heap {
             .for_each_live(|_, environment| runs.unlink(environment.slots));
     }
 
+    /// Restores every record space in the order `write_snapshot` wrote them.
     fn read_record_spaces(
         heap: &mut Self,
         reader: &mut Reader<'_>,
@@ -235,11 +234,7 @@ impl Heap {
         read_image_index(reader, &mut heap.iterator_records, &images.iterators)?;
         read_image_index(reader, &mut heap.collection_records, &images.collections)?;
         heap.environment_scopes = read_slab(reader, read_environment_scope, "environment scopes")?;
-        read_records(
-            reader,
-            &mut heap.environment_records,
-            EnvironmentRecord::read_snapshot,
-        )?;
+        read_image_index(reader, &mut heap.environment_records, &images.environments)?;
         heap.clear_restored_environment_links();
         read_image_index(reader, &mut heap.symbol_records, &images.symbols)?;
         heap.string_parts.get_mut().clear();
@@ -394,6 +389,7 @@ struct RecordSections {
     promises: ArenaSection,
     iterators: ArenaSection,
     symbols: ArenaSection,
+    environments: ArenaSection,
     small: ArenaSection,
 }
 
@@ -408,6 +404,7 @@ impl RecordSections {
             promises: take_section(sections, ArenaKind::PromiseRecords)?,
             iterators: take_section(sections, ArenaKind::IteratorRecords)?,
             symbols: take_section(sections, ArenaKind::SymbolRecords)?,
+            environments: take_section(sections, ArenaKind::EnvironmentRecords)?,
             small: take_section(sections, ArenaKind::SmallStringRecords)?,
         })
     }
@@ -438,42 +435,6 @@ fn read_image_index<T: super::side_arena::Relocatable, const CAPACITY: usize, co
     space
         .restore_image(pages, high_water, &live)
         .ok_or_else(|| SnapshotError("snapshot records do not fit their space".into()))
-}
-
-fn write_records<T, const CAPACITY: usize, const HOLE: usize>(
-    writer: &mut Writer,
-    space: &records::RecordSpace<T, CAPACITY, HOLE>,
-    mut write: impl FnMut(&mut Writer, &T) -> SnapshotResult<()>,
-) -> SnapshotResult<()> {
-    writer.len(space.initialized_count());
-    let mut result = Ok(());
-    space.for_each_live(|id, record| {
-        if result.is_ok() {
-            writer.u32(id);
-            result = write(writer, record);
-        }
-    });
-    result?;
-    writer.u32(space.high_water_id());
-    Ok(())
-}
-
-fn read_records<T, const CAPACITY: usize, const HOLE: usize>(
-    reader: &mut Reader<'_>,
-    space: &mut records::RecordSpace<T, CAPACITY, HOLE>,
-    mut read: impl FnMut(&mut Reader<'_>) -> SnapshotResult<T>,
-) -> SnapshotResult<()> {
-    let live = reader.len()?;
-    for _ in 0..live {
-        let id = reader.u32()?;
-        let record = read(reader)?;
-        if !space.insert_snapshot(id, record) {
-            return Err(SnapshotError("snapshot record out of order".into()));
-        }
-    }
-    let _high_water = reader.u32()?;
-    space.finish_snapshot_inserts();
-    Ok(())
 }
 
 mod restored_codes;

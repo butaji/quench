@@ -1,40 +1,6 @@
 //! Snapshot records of environments and the scopes they own.
 
 use super::*;
-use crate::heap::EnvironmentRun;
-
-impl EnvironmentRecord {
-    /// The record's words: its parent, function, the id of its run (`environment_arena`) and its
-    /// scope. The run's slots are in the environment arena's section, which a restore maps verbatim.
-    pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let Self {
-            parent,
-            function,
-            slots,
-            scope,
-        } = self;
-        writer.value(*parent);
-        writer.u32(*function);
-        writer.u32(slots.raw());
-        let (tag, id) = scope.words();
-        writer.u32(tag);
-        writer.u32(id);
-        Ok(())
-    }
-
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let parent = reader.value()?;
-        let function = reader.u32()?;
-        let slots = EnvironmentRun::from_raw(reader.u32()?);
-        let (tag, id) = (reader.u32()?, reader.u32()?);
-        Ok(Self {
-            parent,
-            function,
-            slots,
-            scope: EnvironmentScopeRef::from_words(tag, id),
-        })
-    }
-}
 
 /// Writes an owned scope, the value of a slot of the scope slab (`write_slab`).
 pub(in crate::heap) fn write_environment_scope(
