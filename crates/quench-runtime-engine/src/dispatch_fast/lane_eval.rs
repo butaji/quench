@@ -266,13 +266,11 @@ script_handler! {
     }
 }
 
-script_handler! {
+miss_projection! {
     /// The miss arm of the direct-eval row: the general step runs the call, which makes the eval's
     /// own frames and raises its errors.
     #[inline(never)]
-    fn direct_eval_miss<>(cx, r, ip, i, view) {
-        exit(cx, LaneExit::At((ip) as usize))
-    }
+    fn direct_eval_miss<>(cx, r, ip, i, view) => exit LaneExit::At((ip) as usize)
 }
 
 /// The handler of a direct eval call in a function whose window activations run it.

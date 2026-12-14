@@ -133,6 +133,9 @@ macro_rules! lane_handler {
 /// instead; `=> let Some(r) = $test, resume` continues as the `Resumed` the test answers (`resume!`).
 /// Every miss of this shape is one declaration, so the miss tables name the handler alone.
 ///
+/// `=> enter FORM, TARGET = RESOLVE [, else sibling!(H)]` resolves the target, then enters it by `enter_resolved`
+/// (its `None` takes the fallback too). `=> exit REASON [, when TEST]` leaves the lane by `exit`, where TEST holds.
+///
 /// A leading `@lane`, `@return` or `@view` names the definer that defines the handler (`lane_handler!`,
 /// `return_handler!`, `view_handler!`); without one it is `script_handler!`. A `@raw` after the definer
 /// makes the fallback continue with the raw view rather than `Carried::script_in` of it.
@@ -141,6 +144,54 @@ macro_rules! lane_handler {
 /// TEST's `PAT` binds, then takes the general step (or `H` where TEST misses). `=> let Some(v) = $test, carry,
 /// then { … }` runs the statements after the test succeeds, before the result is written.
 macro_rules! miss_projection {
+    // A handler that resolves its target and enters it (`enter_resolved`): the fallback where the target does not
+    // resolve or the form declines it, else the form's own result.
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => enter $($decl:tt)+) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $(let $pro = $init;)* => enter $($decl)+);
+    };
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => enter $form:expr, $target:pat = $resolve:expr $(, else sibling!($sibling:ident))?) => {
+        $definer! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                let Some($target) = $resolve else {
+                    miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?)
+                };
+                match enter_resolved($cx, $r, $ip, $i, $target, $form) {
+                    Some(resumed) => resume!($cx, resumed),
+                    None => miss_fallback!($cx, $r, $ip, $view, $carry $(, $sibling)?),
+                }
+            }
+        }
+    };
+    // A handler that leaves the lane by `$reason` (`exit`), or by it where `$test` holds, else takes the general step.
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => exit $reason:expr) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $(let $pro = $init;)* => exit $reason);
+    };
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => exit $reason:expr) => {
+        $definer! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                exit($cx, $reason)
+            }
+        }
+    };
+    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => exit $reason:expr, when $test:expr) => {
+        miss_projection!(@define script_handler script_in; $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $(let $pro = $init;)* => exit $reason, when $test);
+    };
+    (@define $definer:ident $carry:ident; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $(let $pro:pat = $init:expr;)* => exit $reason:expr, when $test:expr) => {
+        $definer! {
+            $(#[$meta])*
+            $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) {
+                $(let $pro = $init;)*
+                if $test {
+                    return exit($cx, $reason);
+                }
+                miss_fallback!($cx, $r, $ip, $view, $carry)
+            }
+        }
+    };
     (@lane @raw $($decl:tt)*) => { miss_projection!(@define lane_handler raw; $($decl)*) };
     (@lane $($decl:tt)*) => { miss_projection!(@define lane_handler script_in; $($decl)*) };
     (@return @raw $($decl:tt)*) => { miss_projection!(@define return_handler raw; $($decl)*) };

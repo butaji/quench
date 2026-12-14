@@ -2,11 +2,9 @@
 
 use super::*;
 
-view_handler! {
+miss_projection! { @view
     /// Not a lane instruction: the general path executes it.
-    pub(super) fn exit_lane<>(cx, r, ip, i, view) {
-        exit(cx, LaneExit::At((ip) as usize))
-    }
+    pub(super) fn exit_lane<>(cx, r, ip, i, view) => exit LaneExit::At((ip) as usize)
 }
 
 lane_handler! {
