@@ -151,7 +151,7 @@ pub type quench_engine_vm_deferred_callback_in_lane =
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_execution_mode = fn(&Vm) -> ExecutionMode;
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_load_ahead_images = fn(&mut Vm, AheadImages) -> ();
+pub type quench_engine_vm_load_ahead_images = fn(&mut Vm, AheadImages) -> Result<(), String>;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_set_execution_mode = fn(&mut Vm, ExecutionMode) -> ();
 #[allow(non_camel_case_types)]

@@ -229,9 +229,14 @@ impl Vm {
     }
 
     /// Takes `images`, links them into this VM, and keeps them for the program they were
-    /// compiled from, whenever it runs.
-    pub fn load_ahead_images(&mut self, mut images: AheadImages) {
-        images.linked = live::install(&images.image, self).ok();
+    /// compiled from, whenever it runs. Images that do not link are kept unlinked (their lane
+    /// bodies do not install), and the link error is returned.
+    pub fn load_ahead_images(&mut self, mut images: AheadImages) -> Result<(), String> {
+        let (linked, outcome) = match live::install(&images.image, self) {
+            Ok(linked_image) => (Some(linked_image), Ok(())),
+            Err(error) => (None, Err(error)),
+        };
+        images.linked = linked;
         // A linked image's bodies are compiled already: they enter under `--no-jit` too, as a
         // system-linked image's do (`load_linked_image`).
         // Their activations' `this` is no binding the lane checked, so the lane trusts none (`note_lane_this`).
@@ -240,6 +245,7 @@ impl Vm {
             crate::compiled::lane_interface::retire_this_trust(self);
         }
         self.programs.add_ahead_images(images);
+        outcome
     }
 
     /// Keeps the image the system linker placed at `table` for the program it was compiled from

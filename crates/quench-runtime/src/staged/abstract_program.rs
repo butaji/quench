@@ -167,7 +167,8 @@ impl Calls {
     }
 
     /// Direct edges need an exact script target. A forwarded argument list
-    /// or a construction keeps the general summary for that function.
+    /// or a construction keeps the general summary for that function. Only
+    /// `project` sizes `versions`; `solve` keeps one summary per source.
     #[cold]
     pub(super) fn resolve(
         &mut self,

@@ -14,6 +14,7 @@ use super::host_rows::HostRow;
 use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 
+pub(in crate::staged) mod callbacks;
 mod numbers;
 mod slices;
 

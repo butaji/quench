@@ -2,7 +2,7 @@ use crate::Value;
 use crate::bitset::BitSet;
 use crate::code_dependencies::{self as deps, space};
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
-use crate::typed_ir::SlotType;
+use crate::typed_ir::{Referent, SlotObservation, SlotType};
 use rustc_hash::FxHashMap;
 
 mod buffer;
@@ -423,6 +423,9 @@ pub(crate) struct ValueArena {
     /// slot holds a value of its owner's type; code subscribed to the observation
     /// (`subscribe_slot_observation`) is retired before any other value lands.
     owner_types: Vec<SlotType>,
+    /// Per owner shape, the referent every object in its slots names (`Referent`), joined beside
+    /// `owner_types` by the same stores and reset with it.
+    owner_referents: Vec<Referent>,
     /// Whether writes join their values' classes (`ValueArena::track`): only a runtime whose
     /// native code reads representations keeps them.
     tracking: bool,
@@ -463,6 +466,7 @@ impl Default for ValueArena {
             shape_chains: Vec::new(),
             chain_owners: Vec::new(),
             owner_types: Vec::new(),
+            owner_referents: Vec::new(),
             tracking: false,
             owner_epoch: 0,
             prototype_shape_mutations: 0,

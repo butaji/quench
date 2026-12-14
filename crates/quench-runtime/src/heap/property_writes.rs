@@ -1,6 +1,8 @@
 //! Property writes: narrow runs, value slots, and the logged, hinted and arena stores.
 
 use super::*;
+use crate::typed_ir::Referent;
+use smallvec::SmallVec;
 
 impl Heap {
     /// Observes the value before writing the named object's slot.
@@ -9,12 +11,34 @@ impl Heap {
         if !self.properties.tracks() {
             return;
         }
+        let referent = self.stored_referent(value);
         if let Some(data) = self.object(object) {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < self.properties.shape_length(shape) {
-                self.properties.note_slot_value(shape, slot, value);
+                self.properties.note_slot_value(shape, slot, value, referent);
             }
         }
+    }
+
+    /// The referent a store of `value` joins (`direct_referent`).
+    #[inline]
+    pub(super) fn stored_referent(&self, value: Value) -> Referent {
+        direct_referent(&self.object_records, value)
+    }
+
+    /// The referents the values of `values` join, one per value, read before any arena borrow.
+    /// Empty where the arena does not track or no value is a direct object: `referent_at` then
+    /// reads every referent as `Unseen`.
+    #[inline]
+    pub(super) fn stored_referents(
+        &self,
+        values: &[Value],
+    ) -> SmallVec<[Referent; INLINE_PROPERTY_COUNT]> {
+        let direct = values.iter().any(|value| value.direct_object_index().is_some());
+        if !self.properties.tracks() || !direct {
+            return SmallVec::new();
+        }
+        values.iter().map(|&value| self.stored_referent(value)).collect()
     }
 
     /// `property_set` of a primitive `value` over a primitive in `slot` of a cell object
@@ -45,7 +69,7 @@ impl Heap {
         if properties.tracks() {
             let shape = data.exact_shape();
             if shape == data.shape() && slot < properties.shape_length(shape) {
-                properties.note_slot_value(shape, slot, value);
+                properties.note_slot_value(shape, slot, value, Referent::Unseen);
             }
         }
         data.note_value_write(slot);
@@ -153,8 +177,9 @@ impl Heap {
             return unsafe { self.record_property_set_unlogged(record_id, slot, value, layout) };
         }
         // SAFETY: the caller proves the record live; `&mut self` is exclusive.
+        let referent = self.stored_referent(value);
         let data = unsafe { self.object_records.get_live_mut_storing(record_id, value) };
-        store_exact_slot(data, &mut self.properties, slot, value, layout)
+        store_exact_slot(data, &mut self.properties, slot, value, layout, referent)
     }
 
     /// Whether the write barrier logs a store of `value` into the object record `record_id`
@@ -180,8 +205,9 @@ impl Heap {
         layout: PropertyStoreLayout,
     ) -> bool {
         // SAFETY: the caller's contract; `&mut self` is exclusive.
+        let referent = self.stored_referent(value);
         let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
-        store_exact_slot(data, &mut self.properties, slot, value, layout)
+        store_exact_slot(data, &mut self.properties, slot, value, layout, referent)
     }
 
     /// A tracked arena's store through a lane record's hint, the layout id `hint`
@@ -242,7 +268,14 @@ impl Heap {
         // unnarrowable store, or a marked object, takes the joining store below.
         if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
-            && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }
+            && unsafe {
+                self.properties.held_slot_word(
+                    crate::staged::ic::layout_shape(hint),
+                    usize::from(slot),
+                    value,
+                    self.stored_referent(value),
+                )
+            }
             && let Some(narrow) = value.to_narrow()
         {
             // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
@@ -280,7 +313,7 @@ impl Heap {
         // SAFETY: the caller's contract.
         if !unsafe {
             self.properties
-                .held_slot_word(shape, usize::from(slot), value)
+                .held_slot_word(shape, usize::from(slot), value, self.stored_referent(value))
         } {
             return false;
         }
@@ -294,5 +327,23 @@ impl Heap {
         // SAFETY: the run holds the shape's slots.
         unsafe { self.properties.set_flat_at(start, usize::from(slot), value) };
         true
+    }
+}
+
+/// The referent a store of `value` joins, read from the object records `records`: the exact shape
+/// of a direct object, `Mixed` where it is a dictionary object's (whose shape names no layout), and
+/// `Unseen` for any other value.
+#[inline]
+pub(super) fn direct_referent(records: &ObjectRecordSpace, value: Value) -> Referent {
+    let Some(record_id) = value.direct_object_index() else {
+        return Referent::Unseen;
+    };
+    // SAFETY: direct-object Values name live records, retired after weak pruning.
+    let object = unsafe { records.get_live(record_id) };
+    let shape = object.exact_shape();
+    if shape == object.shape() {
+        Referent::Shape(shape)
+    } else {
+        Referent::Mixed
     }
 }

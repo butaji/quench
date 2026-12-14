@@ -185,6 +185,7 @@ impl Heap {
         let Some(record_id) = object.direct_object_index() else {
             return self.property_set(object, slot, value);
         };
+        let referent = self.stored_referent(value);
         let Self {
             object_records,
             properties,
@@ -200,7 +201,7 @@ impl Heap {
         if properties.tracks() {
             let shape = data.exact_shape();
             if shape == data.shape() {
-                properties.note_slot_value(shape, slot, value);
+                properties.note_slot_value(shape, slot, value, referent);
             }
         }
     }
@@ -236,7 +237,7 @@ impl Heap {
     #[inline(always)]
     pub(super) fn admit_object_contents(&mut self, object: &Object) {
         if self.properties.tracks() {
-            join_object_slot_values(object, &mut self.properties);
+            join_object_slot_values(object, &mut self.properties, &self.object_records);
         }
     }
 }

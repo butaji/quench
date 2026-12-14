@@ -24,6 +24,7 @@ impl ValueArena {
             shape_chains: _,
             chain_owners: _,
             owner_types: _,
+            owner_referents: _,
             tracking: _,
             dictionaries: _,
             free_dictionaries: _,

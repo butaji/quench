@@ -61,7 +61,9 @@ pub use quench_runtime::vm::engine_types::LaneImage;
 /// (`jit_backend::NativeTarget`, never the build host's CPU unless asked for by name).
 pub use quench_runtime::vm::native_code::NativeTarget as ImageTarget;
 
-/// Lowers every function of `program` under `facts` for `target`.
+/// Lowers every function of `program` under `facts` for `target`. A function whose lowering refuses runs in its
+/// interpreted form (`interpreted_function`) while the others keep their compiled bodies; each such function is
+/// listed in `AotImage::declined` as `(function id, refusal)`, ascending by id, and reported under `QUENCH_TRACE=js-jit`.
 #[cfg(feature = "jit")]
 pub fn lower(
     program: &ResidualProgram,
@@ -74,12 +76,33 @@ pub fn lower(
     }
     let mut symbols = symbols::SymbolTable::new(program);
     let mut sites = std::collections::BTreeMap::new();
+    let mut declined = Vec::new();
     let functions = (0..program.function_count() as u32)
-        .map(|id| lower_function(program, facts, target, id, (&mut symbols, &mut sites)))
-        .collect::<Result<Vec<_>, String>>()?;
+        .map(|id| {
+            lower_function(program, facts, target, id, (&mut symbols, &mut sites)).unwrap_or_else(
+                |refusal| {
+                    declined.push((id, refusal.into()));
+                    interpreted_function(program, id)
+                },
+            )
+        })
+        .collect();
     let mut image = assemble(program, functions, symbols.finish(), &sites)?;
     image.regexps = regexps(program);
+    report_declined(&declined);
+    image.declined = declined;
     Ok(image)
+}
+
+/// Prints each declined function as one line when the `js-jit` channel is on.
+#[cfg(feature = "jit")]
+fn report_declined(declined: &[(u32, Box<str>)]) {
+    if !quench_runtime::trace::Channel::JsJit.on() {
+        return;
+    }
+    for (function, refusal) in declined {
+        eprintln!("QUENCH_DECLINED function={function} refusal={refusal}");
+    }
 }
 
 /// The image of `program`: its `functions`, with what their bodies name (`symbols`), each named call
@@ -118,6 +141,7 @@ fn assemble(
         calls,
         wasm: None,
         regexps: Vec::new(),
+        declined: Vec::new(),
     })
 }
 
@@ -234,25 +258,28 @@ fn wasm_rows(
 /// of a function the instance's tier did not link rows for.
 fn interpreted_functions(program: &ResidualProgram) -> Vec<AotFunction> {
     (0..program.function_count() as u32)
-        .map(|function| {
-            let records = program.function(function as usize).instructions().count() as u32;
-            let code = quench_runtime::vm::native_code::relocatable_code::RelocatableCode {
-                code: Box::default(),
-                relocations: Box::default(),
-            };
-            let base = base::BaseImage {
-                code,
-                pc_offsets: vec![base::UNENTERED_PC_OFFSET; records as usize].into(),
-                generic: (0..records).collect(),
-                scratch: 0,
-            };
-            AotFunction {
-                id: function,
-                base,
-                lane: None,
-            }
-        })
+        .map(|function| interpreted_function(program, function))
         .collect()
+}
+
+/// Function `id` in its interpreted form: an all-generic base body and no lane body, so the interpreter runs it.
+fn interpreted_function(program: &ResidualProgram, id: u32) -> AotFunction {
+    let records = program.function(id as usize).instructions().count() as u32;
+    let code = quench_runtime::vm::native_code::relocatable_code::RelocatableCode {
+        code: Box::default(),
+        relocations: Box::default(),
+    };
+    let base = base::BaseImage {
+        code,
+        pc_offsets: vec![base::UNENTERED_PC_OFFSET; records as usize].into(),
+        generic: (0..records).collect(),
+        scratch: 0,
+    };
+    AotFunction {
+        id,
+        base,
+        lane: None,
+    }
 }
 
 /// One function: its base body always, its lane body where it lowers native records, the

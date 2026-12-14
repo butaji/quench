@@ -14,6 +14,7 @@ mod numbers;
 
 use super::homes::{self, Registers, Reps, Vars};
 use super::module::Module;
+use super::refusal::{Missing, Refused};
 use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
     Builder, FunctionBuilderContext,
@@ -46,15 +47,15 @@ pub(super) struct Signature {
 }
 
 /// The solve of reached function `index`.
-fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> {
+fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, Missing> {
     module.solved[index as usize]
         .as_ref()
-        .ok_or_else(|| format!("function {index} is not reached"))
+        .ok_or(Missing::NotReached { function: index })
 }
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
+fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
     let solved = solved(module, index)?;
     let function = module.program.function(solved.source as usize);
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
@@ -70,7 +71,7 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
         let at = usize::from(register);
         let op = instruction.op();
         reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
-            .map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
+            .map_err(|why| Refused::at_instruction(pc, op, why))?;
     }
     let wraps = match function.handlers.is_empty() {
         true => wrapped(module, (&code, &solved), &reps),
@@ -87,14 +88,14 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), String> {
     Ok((reps, wraps))
 }
 
-fn parameter_reps(module: &Module<'_>, index: u32, reps: &mut [Reps]) -> Result<(), String> {
+fn parameter_reps(module: &Module<'_>, index: u32, reps: &mut [Reps]) -> Result<(), Missing> {
     let solve = solved(module, index)?;
     let function = module.program.function(solve.source as usize);
     if let Some(Some(entry)) = solve.before.first() {
         for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
             let at = usize::from(home);
             let rep = homes::rep_of(&module.stage(), entry.slots[at])
-                .map_err(|why| format!("parameter {at}: {why}"))?;
+                .map_err(|why| Missing::Parameter { at, why: Box::new(why) })?;
             reps[at] = reps[at].with(rep)?;
         }
     }
@@ -110,7 +111,7 @@ fn definition_reps(
     (pc, instruction): (usize, WideInstruction),
     (register, returning): (Register, bool),
     mut reps: Reps,
-) -> Result<Reps, String> {
+) -> Result<Reps, Missing> {
     let solved = solved(module, index)?;
     let stage = module.stage();
     if returning {
@@ -151,7 +152,7 @@ fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), r
 }
 
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
-pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, String> {
+pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, Refused> {
     let (reps, wraps) = reps(module, index)?;
     let mut signature = Signature {
         params: Vec::new(),
@@ -169,7 +170,7 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
         let solve = solved(module, index)?;
         signature.parameters(module, solve)?;
         signature.returned = homes::rep_of(&module.stage(), solve.returned)
-            .map_err(|why| format!("its return: {why}"))?;
+            .map_err(|why| Missing::Return(Box::new(why)))?;
         signature.returns.extend(signature.returned.and_then(homes::machine));
     }
     Ok(signature)
@@ -178,9 +179,9 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
 impl Signature {
     /// Derive each parameter's machine type and home together. A value held
     /// entirely by the solve consumes no argument in the residual call.
-    fn parameters(&mut self, module: &Module<'_>, solve: &Solved) -> Result<(), String> {
+    fn parameters(&mut self, module: &Module<'_>, solve: &Solved) -> Result<(), Missing> {
         let function = module.program.function(solve.source as usize);
-        let homes = closed::parameter_homes(&module.stage(), function, solve.source)?;
+        let homes = closed::parameter_homes(&module.stage(), function, solve.source).map_err(Missing::Parameters)?;
         let entry = solve.before.first().and_then(Option::as_ref);
         if entry.is_some_and(|row| {
             homes::rep_of(&module.stage(), row.this).ok().flatten() == Some(Rep::Word)
@@ -219,10 +220,10 @@ pub(super) fn define(
     module: &Module<'_>,
     context: &mut FunctionBuilderContext,
     index: u32,
-) -> Result<ir::Function, String> {
+) -> Result<ir::Function, Refused> {
     let (declared, signature) = module.declared[index as usize]
         .as_ref()
-        .ok_or("a function without its declaration")?;
+        .ok_or(Missing::Undeclared)?;
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, *declared);
     let mut function = ir::Function::with_name_signature(name, module.abi(signature));
     let mut builder = Builder::new(&mut function, context);
@@ -271,7 +272,7 @@ impl<'f> Definer<'_, '_, 'f> {
     }
 
     /// Every instruction of the function, in order, each block opened at its leader.
-    pub(super) fn body(&mut self, code: &[WideInstruction]) -> Result<(), String> {
+    pub(super) fn body(&mut self, code: &[WideInstruction]) -> Result<(), Refused> {
         let solved = solved(self.module, self.index)?;
         let mut open = false;
         for (pc, &instruction) in code.iter().enumerate() {
@@ -291,9 +292,9 @@ impl<'f> Definer<'_, '_, 'f> {
                 open = false;
                 continue;
             };
-            open = self.instruction(pc, instruction, before).map_err(|why| {
-                format!("pc {pc} {:?}: {why}", instruction.op())
-            })?;
+            open = self
+                .instruction(pc, instruction, before)
+                .map_err(|why| Refused::at_instruction(pc, instruction.op(), why))?;
         }
         if open {
             code::unreachable(self.builder);
@@ -307,12 +308,11 @@ impl<'f> Definer<'_, '_, 'f> {
         pc: usize,
         instruction: WideInstruction,
         before: &Snapshot,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Missing> {
         let (instruction, returning) = instruction.split_return();
         let falls = self.step(pc, instruction, before)?;
         if returning {
-            let after = before.returned.as_deref()
-                .ok_or("a fused return without a normal result")?;
+            let after = before.returned.as_deref().ok_or(Missing::NoReturnValue)?;
             self.ret(instruction.result_register(), after)?;
             return Ok(false);
         }
@@ -325,7 +325,7 @@ impl<'f> Definer<'_, '_, 'f> {
         pc: usize,
         instruction: WideInstruction,
         before: &Snapshot,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Missing> {
         if self.static_fold(pc, instruction, before)? {
             return Ok(falls_into_next(pc, instruction));
         }
@@ -338,11 +338,11 @@ impl<'f> Definer<'_, '_, 'f> {
         }
     }
 
-    fn environment_plan(&mut self, effect: Option<Effect>) -> Result<Option<closed::SlotAt>, String> {
+    fn environment_plan(&mut self, effect: Option<Effect>) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
         module.storage.cell(&module.stage(), effect, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells))
-        })
+        }).map_err(Missing::Storage)
     }
 
     fn plans(
@@ -350,7 +350,7 @@ impl<'f> Definer<'_, '_, 'f> {
         pc: usize,
         instruction: WideInstruction,
         before: &Snapshot,
-    ) -> Result<ClosedPlans, String> {
+    ) -> Result<ClosedPlans, Missing> {
         let host = self.host_value(before)?;
         let (field, store) = self.field_plans(pc, instruction, before)?;
         let allocated = match before.effect {
@@ -399,16 +399,16 @@ impl<'f> Definer<'_, '_, 'f> {
         instruction: WideInstruction,
         before: &Snapshot,
         plans: ClosedPlans,
-    ) -> Result<Stepped, String> {
+    ) -> Result<Stepped, Missing> {
         let (facts, context) = (self.module.facts, self.module.context);
         let wrapped = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = Some((wrapped, pc));
         let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)
-            .map_err(|_| "its row leaves a guard the facts do not decide".to_owned())?;
+            .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {
             return Err(why);
         }
-        stepped.ok_or_else(|| format!("no closed row ({:?})", instruction.op().staged()))
+        stepped.ok_or_else(|| Missing::NoClosedRow { family: instruction.op().staged() })
     }
 }

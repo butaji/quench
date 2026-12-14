@@ -13,12 +13,15 @@ mod function;
 mod homes;
 #[path = "projection/module.rs"]
 mod module;
+#[path = "projection/refusal.rs"]
+mod refusal;
 #[path = "projection/tier.rs"]
 mod tier;
 
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use std::path::Path;
 use quench_runtime::staged::abstract_stage::Abstract;
+use refusal::{ProgramRefusal, Rule};
 
 /// Select the embedding with the front end, before path canonicalization.
 /// Inspecting source for dynamic code never needs to instantiate a realm.
@@ -44,7 +47,7 @@ pub(super) const BARE: bool = cfg!(all(
 ));
 
 /// The projection's object of a program, or why it refuses it.
-pub(super) type Built = Result<Plan, String>;
+pub(super) type Built = Result<Plan, ProgramRefusal>;
 
 pub(super) use tier::Plan;
 
@@ -61,7 +64,7 @@ fn program_object(
     scope: ProjectionScope,
 ) -> Built {
     if !BARE {
-        return Err("no bare support object on this target".into());
+        return Err(ProgramRefusal::Program(Rule::NoBareSupport));
     }
     let (program, realm) = specialized(entry)?;
     if matches!(scope, ProjectionScope::Online)
@@ -76,8 +79,10 @@ fn program_object(
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
     let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
     quench_rows::lifecycle::specialize(&program, &contract, &mut aot).map_err(|decline| match decline {
-        quench_rows::lifecycle::Decline::Refused(reason) => reason,
-        quench_rows::lifecycle::Decline::NothingToSpecialize => "no fact to specialize on".to_owned(),
+        quench_rows::lifecycle::Decline::Refused(refusal) => refusal,
+        quench_rows::lifecycle::Decline::NothingToSpecialize => {
+            ProgramRefusal::Program(Rule::NoFactToSpecialize)
+        }
     })
 }
 
@@ -171,7 +176,7 @@ impl Cached {
             }
             Err(reason) => {
                 std::fs::create_dir_all(&self.directory).ok()?;
-                let _ = std::fs::write(&self.refused, reason);
+                let _ = std::fs::write(&self.refused, reason.to_string());
                 None
             }
         }
@@ -201,22 +206,22 @@ pub(super) fn dynamic_code<'p>(files: impl IntoIterator<Item = &'p Path>) -> Opt
 
 /// The program of the script `entry`: a Lua chunk as its front-end compiles it, an ES module as one, any
 /// other wrapped as a CommonJS module is, as TypeScript where its extension names it.
-fn specialized(entry: &Path) -> Result<(quench_runtime::ResidualProgram, Realm), String> {
-    let source =
-        std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
+fn specialized(entry: &Path) -> Result<(quench_runtime::ResidualProgram, Realm), Rule> {
+    let source = std::fs::read_to_string(entry)
+        .map_err(|error| Rule::Frontend(format!("{}: {error}", entry.display())))?;
     let name = entry.display().to_string();
     if entry.extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()) {
         let chunk = quench_lua::file_chunk_name(&name);
-        let program = quench_lua::compiler::compile_chunk(source.as_bytes(), &chunk)?;
+        let program = quench_lua::compiler::compile_chunk(source.as_bytes(), &chunk).map_err(Rule::Frontend)?;
         return Ok((program, lua_realm));
     }
     script(entry, &source, &name).map(|program| (program, node_realm as Realm))
 }
 
-fn script(entry: &Path, source: &str, name: &str) -> Result<quench_runtime::ResidualProgram, String> {
+fn script(entry: &Path, source: &str, name: &str) -> Result<quench_runtime::ResidualProgram, Rule> {
     use quench_runtime::Engine;
     let module =
-        crate::host::shared_vm::commonjs::source_kind(entry)? == quench_runtime::SourceKind::Module;
+        crate::host::shared_vm::commonjs::source_kind(entry).map_err(Rule::Frontend)? == quench_runtime::SourceKind::Module;
     let typescript = entry
         .extension()
         .and_then(|extension| extension.to_str())
@@ -237,10 +242,6 @@ fn script(entry: &Path, source: &str, name: &str) -> Result<quench_runtime::Resi
         (false, false) => Engine::specialize(&wrapped(), name),
     };
     specialized.map_err(|diagnostics| {
-        diagnostics
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("; ")
+        Rule::Frontend(diagnostics.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
     })
 }

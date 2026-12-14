@@ -126,12 +126,9 @@ impl Vm {
             .ok_or("native JS program is missing")?;
         match code {
             NativeJsCode::Placed(table) => self.load_linked_image(&program, table),
-            NativeJsCode::Eager(file) => {
-                self.load_ahead_images(quench_runtime::vm::engine_types::AheadImages::from_bytes(
-                    file,
-                )?);
-                Ok(())
-            }
+            NativeJsCode::Eager(file) => self.load_ahead_images(
+                quench_runtime::vm::engine_types::AheadImages::from_bytes(file)?,
+            ),
         }
     }
 

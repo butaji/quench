@@ -98,7 +98,8 @@ impl Heap {
             .object(owner)
             .expect("property owner is an object")
             .is_array();
-        self.properties.note_shape_values(shape, values);
+        let referents = self.stored_referents(values);
+        self.properties.note_shape_values(shape, values, &referents);
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {
             let (object, arena) = self
@@ -155,24 +156,28 @@ impl Heap {
         self.register_shape_layouts(layouts);
     }
 
-    /// Visits every live object-bearing record and legacy cell with the property arena.
-    pub(super) fn visit_live_objects(&mut self, mut visit: impl FnMut(&Object, &mut ValueArena)) {
+    /// Visits every live object-bearing record and legacy cell with the property arena and the
+    /// object records, which name the referents of the values they hold.
+    pub(super) fn visit_live_objects(
+        &mut self,
+        mut visit: impl FnMut(&Object, &mut ValueArena, &ObjectRecordSpace),
+    ) {
         let properties = &mut self.properties;
-        self.object_records
-            .for_each_live(|_, object| visit(object, properties));
+        let records = &self.object_records;
+        records.for_each_live(|_, object| visit(object, properties, records));
         self.array_records
-            .for_each_live(|_, array| visit(array, properties));
+            .for_each_live(|_, array| visit(array, properties, records));
         self.function_records
-            .for_each_live(|_, function| visit(&function.object, properties));
+            .for_each_live(|_, function| visit(&function.object, properties, records));
         self.promise_records
-            .for_each_live(|_, promise| visit(&promise.object, properties));
+            .for_each_live(|_, promise| visit(&promise.object, properties, records));
         self.iterator_records
-            .for_each_live(|_, iterator| visit(&iterator.object, properties));
+            .for_each_live(|_, iterator| visit(&iterator.object, properties, records));
         self.collection_records
-            .for_each_live(|_, collection| visit(&collection.object, properties));
+            .for_each_live(|_, collection| visit(&collection.object, properties, records));
         for slot in self.slots.iter() {
             if let Some(object) = slot.cell.as_ref().and_then(Cell::object) {
-                visit(object, properties);
+                visit(object, properties, records);
             }
         }
     }

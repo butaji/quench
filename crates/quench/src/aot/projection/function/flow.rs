@@ -1,5 +1,6 @@
 //! The control a function's rows end in, realized as jumps, blocks and returns.
 use super::super::homes;
+use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::{self, Flow};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
@@ -13,7 +14,7 @@ impl Definer<'_, '_, '_> {
         instruction: WideInstruction,
         flow: Flow,
         before: &quench_runtime::staged::abstract_frame::Snapshot,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Missing> {
         let target = || instruction.jump_target() as usize;
         match flow {
             Flow::Jump => {
@@ -25,18 +26,18 @@ impl Definer<'_, '_, '_> {
                 closed::branch(self.builder, condition, taken, on);
             }
             Flow::Return(register) => self.ret(register, before)?,
-            Flow::Raise(_) => return Err("a throw".into()),
-            Flow::Table(..) => return Err("a branch table".into()),
+            Flow::Raise(_) => return Err(Missing::Throw),
+            Flow::Table(..) => return Err(Missing::BranchTable),
         }
         Ok(false)
     }
 
-    pub(super) fn block(&self, pc: usize) -> Result<ir::Block, String> {
+    pub(super) fn block(&self, pc: usize) -> Result<ir::Block, Missing> {
         self.blocks
             .get(pc)
             .copied()
             .flatten()
-            .ok_or_else(|| format!("no block at pc {pc}"))
+            .ok_or(Missing::NoBlock { pc })
     }
 
     /// Returns `register` as the signature returns it; the entry returns status 0.
@@ -44,7 +45,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         register: Register,
         before: &quench_runtime::staged::abstract_frame::Snapshot,
-    ) -> Result<(), String> {
+    ) -> Result<(), Missing> {
         if self.index == self.module.entry {
             let status = code::constant(self.builder, types::I32, 0);
             code::ret(self.builder, &[status]);

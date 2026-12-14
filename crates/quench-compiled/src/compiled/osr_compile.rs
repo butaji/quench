@@ -70,7 +70,8 @@ pub enum OsrCompile {
     Done(Box<CompiledOsrRegion>),
     /// A fact it took changed meanwhile: the next entry may compile from fresh facts.
     Stale,
-    Failed,
+    /// The compile produced no code, and why.
+    Failed(super::Refusal),
 }
 
 /// The function's full decoded code as a plain lane unit: the loop coverage selects

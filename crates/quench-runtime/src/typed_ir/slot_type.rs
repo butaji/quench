@@ -179,6 +179,75 @@ impl SlotType {
     }
 }
 
+/// The exact referent every value a slot holds names, joined beside its `SlotType`: the shape of a
+/// direct object. `Mixed` once two different referents join.
+///
+/// A reader that relies on `Shape(S)` must also hold a shape-departure dependency on `S`
+/// (`subscribe_shape`): an object in the slot changing shape is no store into the slot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Referent {
+    /// No store has joined a referent yet.
+    Unseen,
+    Shape(u32),
+    Mixed,
+}
+
+impl Referent {
+    /// The least referent holding both: `Unseen` is its identity, and distinct referents mix.
+    #[inline]
+    pub(crate) fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unseen, other) | (other, Self::Unseen) => other,
+            (left, right) if left == right => left,
+            _ => Self::Mixed,
+        }
+    }
+
+    /// The referent a store of a value of `class` joins without reading the heap: `Mixed` where the
+    /// class holds direct objects, whose shapes the arena cannot read, and `Unseen` otherwise.
+    #[inline(always)]
+    pub(crate) fn unread_class(class: SlotType) -> Self {
+        if CLASSES[class as usize] & DIRECT_OBJECT != 0 {
+            Self::Mixed
+        } else {
+            Self::Unseen
+        }
+    }
+}
+
+/// A slot's recorded type and referent: every value the slot holds is of `class`, and where the
+/// class is `DirectObject`, of the one shape the referent names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SlotObservation {
+    class: SlotType,
+    referent: Referent,
+}
+
+impl SlotObservation {
+    pub(crate) fn new(class: SlotType, referent: Referent) -> Self {
+        Self { class, referent }
+    }
+
+    pub(crate) fn class(self) -> SlotType {
+        self.class
+    }
+
+    pub(crate) fn referent(self) -> Referent {
+        self.referent
+    }
+
+    /// The type of the slot's values: `Type::direct_object(S)` where every one is a direct object of
+    /// shape `S`, and the class's type otherwise.
+    pub fn ty(self) -> Type {
+        match self.referent {
+            Referent::Shape(shape) if self.class == SlotType::DirectObject => {
+                Type::direct_object(shape)
+            }
+            _ => self.class.ty(),
+        }
+    }
+}
+
 /// The label of each slot type, by discriminant (declaration order).
 const LABELS: [&str; 13] = [
     "no_live_object",

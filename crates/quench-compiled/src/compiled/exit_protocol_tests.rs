@@ -6,10 +6,8 @@ use crate::compiled::{LaneExit, LoopRegion};
 use quench_bjit::call_record::BodyStatus;
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::ExitKind;
-use quench_runtime::vm::engine_types::ExitSig;
 use quench_runtime::vm::engine_types::ExitSite;
 use quench_runtime::vm::engine_types::ExitTable;
-use quench_runtime::vm::engine_types::Source;
 use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 use std::collections::HashMap;
 

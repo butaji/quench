@@ -350,6 +350,14 @@ fn report_rejects(rejects: &BTreeMap<String, u64>) {
     }
 }
 
+/// Counts a loop region the OSR compile refused, under its refusal.
+pub fn note_refusal(why: super::Refusal) {
+    note(|totals, rejects| {
+        totals.rejected += 1;
+        *rejects.entry(why.to_string()).or_default() += 1;
+    });
+}
+
 fn note(update: impl FnOnce(&mut Totals, &mut BTreeMap<String, u64>)) {
     if !counted() {
         return;
