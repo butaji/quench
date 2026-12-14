@@ -1,5 +1,6 @@
 //! Calls the lane answers in place for their common case (else `native_call_miss`), and
 //! for-in's step (`listed_for_in_next`, the loop exit's row).
+use quench_runtime::staged::Arenas;
 use super::getters::{GetterMemo, LaneGetter};
 use super::*;
 use quench_runtime::staged::Concrete;
@@ -287,7 +288,7 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
     #[inline(always)]
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         arguments: u64,
         _miss: (),

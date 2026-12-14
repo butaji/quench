@@ -13,7 +13,7 @@ use crate::layout::{
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{Passed, Resolve, Stage, StagedRecordSpace, Table};
+use crate::staged::{ArenaStage, Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
@@ -339,6 +339,42 @@ impl Stage for StencilStage {
         None
     }
     #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        records: u64,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
+        crate::staged::object::walk_prototypes_loop(self, records, object, target, max_depth)
+    }
+    /// `fill_by_rows` with volatile stores: the window's prefix, the arguments it holds room for,
+    /// then `undefined`. The stores are volatile so LLVM cannot make the loop a `memcpy` or `memset`
+    /// call, which a stencil may not make. The window's `registers` words lie at the lane stack's
+    /// top, which admission proved free.
+    #[inline(always)]
+    fn fill_window(
+        &mut self,
+        top: u64,
+        undefined: u64,
+        prefix: &[u64],
+        passed: Passed<'_, u64>,
+        registers: u16,
+    ) {
+        let mut next = 0_usize;
+        for bits in prefix.iter().take(usize::from(registers)) {
+            store_window_word(top, next, *bits);
+            next += 1;
+        }
+        next = store_passed(self, top, passed, registers, next);
+        for register in next..usize::from(registers) {
+            store_window_word(top, register, undefined);
+        }
+    }
+}
+
+impl ArenaStage for StencilStage {
+    #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             // The arena's header is the allocator's own, whose base native code reads each time.
@@ -373,39 +409,6 @@ impl Stage for StencilStage {
             ),
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,
-        }
-    }
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: u64,
-        object: u64,
-        target: u64,
-        max_depth: u32,
-    ) -> (bool, bool) {
-        crate::staged::object::walk_prototypes_loop(self, records, object, target, max_depth)
-    }
-    /// `fill_by_rows` with volatile stores: the window's prefix, the arguments it holds room for,
-    /// then `undefined`. The stores are volatile so LLVM cannot make the loop a `memcpy` or `memset`
-    /// call, which a stencil may not make. The window's `registers` words lie at the lane stack's
-    /// top, which admission proved free.
-    #[inline(always)]
-    fn fill_window(
-        &mut self,
-        top: u64,
-        undefined: u64,
-        prefix: &[u64],
-        passed: Passed<'_, u64>,
-        registers: u16,
-    ) {
-        let mut next = 0_usize;
-        for bits in prefix.iter().take(usize::from(registers)) {
-            store_window_word(top, next, *bits);
-            next += 1;
-        }
-        next = store_passed(self, top, passed, registers, next);
-        for register in next..usize::from(registers) {
-            store_window_word(top, register, undefined);
         }
     }
 }

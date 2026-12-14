@@ -14,7 +14,7 @@ pub(crate) mod requicken_trait;
 pub(crate) mod word_ops;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use stage::{
-    Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
+    ArenaStage, Passed, Resolve, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) type Concrete = crate::stage::StencilStage;

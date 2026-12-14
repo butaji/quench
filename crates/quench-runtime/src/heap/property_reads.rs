@@ -17,11 +17,6 @@ impl PropertyTables {
 }
 
 impl Heap {
-    pub fn property_tables(&self) -> PropertyTables {
-        PropertyTables::of(&self.properties, &self.extras_arena)
-    }
-
-
     #[inline]
     pub(crate) fn sparse_get(&self, object: Value, index: usize) -> Option<Value> {
         self.object(object)?.sparse(&self.extras_arena)?.values.get(&index).copied()
@@ -125,7 +120,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
-        unsafe { read_exact_slot(object, self.property_tables(), slot) }
+        unsafe { read_exact_slot(object, self, slot) }
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety
@@ -141,7 +136,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_own_field_hit(
                 object,
-                self.property_tables(),
+                self,
                 shape,
                 slot,
             )
@@ -161,7 +156,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_global_field_hit(
                 object,
-                self.property_tables(),
+                self,
                 shape,
                 slot,
             )
@@ -181,7 +176,7 @@ impl Heap {
         unsafe {
             crate::staged::concrete_hinted_own_field_hit::<FORM>(
                 object,
-                self.property_tables(),
+                self,
                 hint,
                 slot,
             )

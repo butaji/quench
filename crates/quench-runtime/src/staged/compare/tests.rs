@@ -187,12 +187,12 @@ fn run(frame: &mut Probe, comparison: Comparison, negate: bool) -> Step<u64, Edg
         right: Operand::register(1),
         negate,
     };
-    crate::staged::step(&mut Concrete::new(std::ptr::null()), frame, operation)
+    crate::staged::step(&mut Concrete::new(), frame, operation)
 }
 
 /// The edge a comparison jump of registers 0 and 1 takes on the interpreter's stage.
 fn edge(comparison: Comparison, [left, right]: [Value; 2], negate: bool) -> Edge {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = ConcreteFrame {
         registers: vec![left.to_bits(), right.to_bits()],
         heap: None,

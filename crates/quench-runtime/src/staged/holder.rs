@@ -18,7 +18,7 @@ pub(crate) unsafe fn concrete_holder_read(
     watch: *const crate::code_dependencies::PublishedCode<()>,
     value: crate::Value,
 ) -> Option<crate::Value> {
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     holder_read(
         &mut stage,
         record as *const crate::heap::Object as u64,
@@ -42,7 +42,7 @@ pub(crate) unsafe fn concrete_own_constant_read(
     watch: *const crate::code_dependencies::PublishedCode<()>,
     value: crate::Value,
 ) -> Option<crate::Value> {
-    let mut stage = super::Concrete::new(std::ptr::null());
+    let mut stage = super::Concrete::new();
     super::ic::own_constant_read(
         &mut stage,
         record as *const crate::heap::Object as u64,

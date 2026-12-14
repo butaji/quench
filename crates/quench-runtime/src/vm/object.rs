@@ -296,7 +296,7 @@ impl Vm {
         // site one of its sites, and the record table and arena the heap's own; the read ends here.
         let value = unsafe {
             crate::staged::concrete_site_own_read(
-                self.heap.property_tables(),
+                &self.heap,
                 (entries, records),
                 object,
                 offset,
@@ -324,7 +324,7 @@ impl Vm {
         // SAFETY: as `primary_own_field_hit`, for both sites.
         let value = unsafe {
             crate::staged::concrete_site_own_chain(
-                self.heap.property_tables(),
+                &self.heap,
                 (entries, records),
                 base,
                 (offset(first), offset(second)),

@@ -174,11 +174,11 @@ pub enum FloatUnary {
 pub fn float_unary(operation: FloatUnary, value: f64) -> f64 {
     match operation {
         FloatUnary::Round => f64::from_bits(round(
-            &mut Concrete::new(core::ptr::null()),
+            &mut Concrete::new(),
             value.to_bits(),
         )),
         FloatUnary::Sign => {
-            f64::from_bits(sign(&mut Concrete::new(core::ptr::null()), value.to_bits()))
+            f64::from_bits(sign(&mut Concrete::new(), value.to_bits()))
         }
         primitive => float_primitive(primitive, value),
     }

@@ -2,11 +2,11 @@
 //! element arena, an extras record, a layout entry, a property-value run, an environment run) by
 //! its index, and the one way to an address is `Id::resolve`, the family's table base plus the
 //! index times its stride. A word loaded from an id field is an `Id`, never an address
-//! (`load_id`), and `Stage::table` takes a `Resolve` only this module makes, so no staged code
+//! (`load_id`), and `ArenaStage::table` takes a `Resolve` only this module makes, so no staged code
 //! can add a field offset to an id or reach a table base around its family: reading an id as a
 //! pointer does not compile.
 
-use super::{Stage, Table};
+use super::{ArenaStage, Stage, Table};
 use super::super::region::Access;
 use std::marker::PhantomData;
 
@@ -34,7 +34,7 @@ impl<W: Copy, F: Family> Id<W, F> {
     /// The address of the record this id names: the family's table base plus the index times the
     /// stride. The one place a staged id becomes an address.
     #[inline(always)]
-    pub(crate) fn resolve<S: Stage<Word = W>>(self, stage: &mut S) -> W {
+    pub(crate) fn resolve<S: ArenaStage<Word = W>>(self, stage: &mut S) -> W {
         let offset = stage.mul_imm(self.index, F::STRIDE);
         let base = stage.table(F::TABLE, Resolve(()));
         stage.add(base, offset)

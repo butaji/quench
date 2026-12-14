@@ -30,5 +30,5 @@ pub(super) fn requicken(cx: *mut LaneContext, ip: Ip, row: LaneRow, rule: Rule) 
 pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow, rule: Rule) {
     // SAFETY: the function's contract.
     let record = unsafe { LaneRecord::new(base, ip, lane_row!(general_step_in_lane), trusted_rows()) };
-    let _ = Concrete::new(std::ptr::null()).requicken(record, row, rule, ());
+    let _ = Concrete::new().requicken(record, row, rule, ());
 }

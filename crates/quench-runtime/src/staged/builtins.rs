@@ -326,7 +326,7 @@ pub(crate) fn concrete_number_predicate(
     native: super::call_native::NumberNative,
     value: Value,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let answer =
         super::call_native::step_number_native_of(&mut stage, native, &[value.to_bits()], ());
     answer == Some(Value::boolean(true).to_bits())
@@ -336,7 +336,7 @@ pub(crate) fn concrete_number_predicate(
 /// when either is no Number.
 #[inline(always)]
 pub(crate) fn concrete_same_number(left: Value, right: Value) -> Option<bool> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let answer = super::call_native::step_number_native_of(
         &mut stage,
         super::call_native::NumberNative::SameValue,

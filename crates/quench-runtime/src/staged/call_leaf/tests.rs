@@ -2,7 +2,7 @@ use super::*;
 use crate::staged::Concrete;
 
 fn concrete() -> Concrete {
-    Concrete::new(std::ptr::null())
+    Concrete::new()
 }
 
 #[test]

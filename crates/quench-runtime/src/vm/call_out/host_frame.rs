@@ -1,6 +1,7 @@
 //! The host frame of staged rows: the VM answers a row's call-out in place, with no suspension.
 
 use super::*;
+use crate::staged::Arenas;
 
 /// Where a host frame's row reads and writes its registers and call-out operands: the site owner's
 /// (`OwnerRegisters`, a VM frame or window), or a register file its runner keeps, such as a lane
@@ -165,7 +166,7 @@ impl<R: HostRegisters> Frame<Concrete> for HostFrame<'_, R> {
     /// `SetFunctionName` of `function` to the program atom `name` at cache `site`: the VM's naming.
     fn set_function_name(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         function: u64,
         name: u32,
         site: u16,

@@ -12,10 +12,7 @@ fn run(
     values: &[Value],
     heap: Option<&Heap>,
 ) -> (Step<u64, Edge>, Vec<u64>) {
-    let mut stage = match heap {
-        Some(heap) => Concrete::reading(heap),
-        None => Concrete::new(std::ptr::null()),
-    };
+    let mut stage = Concrete::reading(heap.unwrap_or(&Heap::new()));
     let mut registers: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
     registers.push(0);
     let mut frame = ConcreteFrame { registers, heap };

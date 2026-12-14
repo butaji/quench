@@ -38,7 +38,7 @@ fn a_read_leaves_past_the_elements_at_a_negative_index_and_for_a_kind_without_a_
         view,
     };
     assert!(matches!(
-        step(&mut Concrete::new(std::ptr::null()), &mut frame, READ),
+        step(&mut Concrete::new(), &mut frame, READ),
         Step::Unresolved
     ));
 }
@@ -139,7 +139,7 @@ fn a_published_views_proof_reads_each_kinds_elements_through_a_site_kind_or_the_
                 "{kind:?}: a site kind folds"
             );
             for index in 0..3 {
-                let word = typed_read(&mut Concrete::new(std::ptr::null()), view, index, ())
+                let word = typed_read(&mut Concrete::new(), view, index, ())
                     .expect("an element reads");
                 assert_eq!(
                     word,
@@ -238,7 +238,7 @@ fn an_integer_kinds_element_reads_as_its_int32_word_inside_its_range_and_other_k
         .expect("a published view of the kind proves");
         for index in 0..3 {
             let number = read(kind, &bytes[index as usize * kind.width()..]);
-            let word = typed_read_integer(&mut Concrete::new(std::ptr::null()), view, index, ());
+            let word = typed_read_integer(&mut Concrete::new(), view, index, ());
             assert_eq!(word.is_some(), native.is_int32(), "{kind:?}");
             if let Some(word) = word {
                 assert_eq!(f64::from(word as u32 as i32), number, "{kind:?}[{index}]");

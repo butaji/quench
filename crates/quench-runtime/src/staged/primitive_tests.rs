@@ -8,7 +8,7 @@ use super::{Concrete, NumericStage, Stage};
 const BYTES: [u8; 8] = [0xFF, 0x80, 0x01, 0xC0, 0x00, 0x00, 0x80, 0x3F];
 
 fn stage() -> Concrete {
-    Concrete::new(std::ptr::null())
+    Concrete::new()
 }
 
 #[test]

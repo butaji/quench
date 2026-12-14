@@ -11,7 +11,7 @@ use crate::heap::ElementArena;
 fn dense_headers_keep_origin_independent_of_length_and_encoding() {
     use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     for origin in [Origin::Zero, Origin::One] {
         for encoding in [0, NARROW_LEN, DOUBLE_LEN] {
             for length in [0, 1, !LEN_FLAGS_MASK] {
@@ -47,7 +47,7 @@ fn span_keys() -> [Value; 14] {
 #[test]
 fn a_span_checks_the_full_key_before_addressing_either_origin() {
     let values = [Value::TRUE, Value::FALSE];
-    let mut stage = Concrete::new(core::ptr::null());
+    let mut stage = Concrete::new();
     for origin in [0, 1] {
         let view = DenseView {
             values: values.as_ptr() as u64,
@@ -94,7 +94,7 @@ fn a_packed_view_reads_a_hole_as_the_value_its_consumer_rejects_and_still_leaves
     };
     let read = |packed, index| {
         read_element(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             view(packed),
             index,
             (),
@@ -126,7 +126,7 @@ fn double_view(words: &mut [u64]) -> DenseView<u64> {
 fn a_double_view_reads_numbers_canonically_and_replaces_numbers_as_binary64() {
     let mut words = [3.0f64.to_bits(), Value::DELETED.to_bits(), 0.5f64.to_bits()];
     let view = double_view(&mut words);
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     assert_eq!(
         read_element(&mut stage, view, 0, ()),
         Some(Value::integer(3).to_bits()),
@@ -169,7 +169,7 @@ fn append(
     let (length, capacity) = (elements.len(&*arena) as u64, elements.capacity(&*arena) as u64);
     let values = elements.as_mut_ptr(arena) as u64;
     append_element(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         values,
         length,
         capacity,
@@ -181,7 +181,7 @@ fn append(
 
 /// The count of others `elements`' own backing holds.
 fn others_of(arena: &mut ElementArena, elements: &mut crate::heap::UniqueElements) -> u64 {
-    Concrete::new(std::ptr::null()).load_u32(
+    Concrete::new().load_u32(
         crate::staged::Region::Elements.mutable(),
         elements.as_mut_ptr(arena) as u64,
         crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
@@ -244,7 +244,7 @@ fn a_full_backing_leaves_until_its_count_is_unknown(
         "a full backing leaves"
     );
     crate::staged::Stage::store_u32(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         crate::staged::Region::Elements.mutable(),
         elements.as_mut_ptr(arena) as u64,
         crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
@@ -278,7 +278,7 @@ fn append_in_room_of(
         length: elements.len(&*arena) as u64,
     };
     append_in_room(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         backing,
         value.to_bits(),
         (),

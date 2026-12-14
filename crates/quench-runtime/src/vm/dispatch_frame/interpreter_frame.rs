@@ -29,6 +29,7 @@ mod numeric_rows;
 mod row_run;
 mod setup;
 use allocation::make_allocation;
+use crate::staged::Arenas;
 pub(in crate::vm) use frame_types::{
     InterpreterControl, InterpreterFact, InterpreterFrame, RowRun,
 };
@@ -351,7 +352,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn set_function_name(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         function: u64,
         name: u32,
         site: u16,

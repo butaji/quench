@@ -1,4 +1,5 @@
 //! `String.prototype.replace` whose result only `.length` reads.
+use quench_runtime::staged::Arenas;
 use super::native_calls::{in_place_site, kept_outcome, window_at};
 use super::*;
 use quench_runtime::staged::Concrete;
@@ -51,7 +52,7 @@ struct ReplaceLength<'a> {
 impl InPlaceBody<Concrete> for ReplaceLength<'_> {
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         arguments: u64,
         _miss: (),

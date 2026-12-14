@@ -1,5 +1,6 @@
 //! dispatch_fast: keeping activations.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{
@@ -125,7 +126,7 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
         }
     }
 
-    fn room(&mut self, _stage: &mut Concrete, _argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, self.needed())
     }
 
@@ -144,7 +145,7 @@ impl EntersCall<Concrete> for LaneKeepingCall<'_> {
     type Window = KeepingFill<u64>;
 
     #[inline(always)]
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, KeepingFill<u64>) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, KeepingFill<u64>) {
         let registers = unsafe { vm(self.cx) }
             .lane_stack
             .values
@@ -173,7 +174,7 @@ impl EntersCall<Concrete> for LaneKeepingCall<'_> {
     #[inline(always)]
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         _bound: (u16, ()),
     ) -> (Registers, Ip) {

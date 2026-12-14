@@ -22,7 +22,7 @@ impl<'a> HeapReads<'a> {
 impl HeapReads<'_> {
     /// The read stage of this heap's arenas (`Concrete::reading`).
     #[inline(always)]
-    pub fn reading_stage(self) -> crate::staged::Concrete {
+    pub fn reading_stage(self) -> crate::staged::Concrete<crate::staged::Arenas> {
         crate::staged::Concrete::reading(self.0)
     }
 }
@@ -116,8 +116,6 @@ heap_reads! {
     fn environment_header_address(run: crate::heap::EnvironmentRun) -> *const usize;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
-    /// The tables for all property storage forms.
-    fn property_tables() -> crate::heap::PropertyTables;
     /// The native property values (`Heap::native_property_values`).
     fn native_property_values() -> (*const Value, usize);
     /// A string's contents (`Heap::string`).

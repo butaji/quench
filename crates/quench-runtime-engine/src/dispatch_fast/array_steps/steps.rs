@@ -1,6 +1,7 @@
 //! The return side of the array callback methods: each callback's return applies its step to the
 //! innermost iteration and either enters the callback again for the next element in place or
 //! retires the activation to its caller and finishes the iteration.
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::array_iteration::{self as step_rules, Kind};
@@ -244,12 +245,12 @@ impl CallbackReturned<Concrete> for LaneCallbackReturned<'_> {
         Kind::of(self.step.iteration.native)
     }
 
-    fn apply(&mut self, _: &mut Concrete, result: u64) -> Option<u64> {
+    fn apply(&mut self, _: &mut Concrete<Arenas>, result: u64) -> Option<u64> {
         apply_step_value_in_lane(unsafe { vm(self.cx) }, self.step, Value::from_bits(result))
             .map(Value::to_bits)
     }
 
-    fn depth(&mut self, _: &mut Concrete) -> (u64, u64) {
+    fn depth(&mut self, _: &mut Concrete<Arenas>) -> (u64, u64) {
         let stack = &unsafe { vm(self.cx) }.lane_stack;
         (
             stack.activation_count() as u64,
@@ -257,7 +258,7 @@ impl CallbackReturned<Concrete> for LaneCallbackReturned<'_> {
         )
     }
 
-    fn again(&mut self, _: &mut Concrete) -> Option<Resumed> {
+    fn again(&mut self, _: &mut Concrete<Arenas>) -> Option<Resumed> {
         let start = step_header_again_in_lane(self.cx, self.step, &self.header)?;
         // SAFETY: the entry made the callback's registers the context's.
         Some(Resumed::At(
@@ -267,7 +268,7 @@ impl CallbackReturned<Concrete> for LaneCallbackReturned<'_> {
         ))
     }
 
-    fn finish(&mut self, _: &mut Concrete, applied: Option<u64>) -> Resumed {
+    fn finish(&mut self, _: &mut Concrete<Arenas>, applied: Option<u64>) -> Resumed {
         finish_step_header_in_lane(self.cx, &self.header, applied.map(Value::from_bits))
     }
 }

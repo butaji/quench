@@ -65,7 +65,7 @@ pub(crate) fn admit_depth<S: Stage>(
 #[inline(always)]
 pub fn concrete_below(count: u64, limit: u64) -> bool {
     admit_depth(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         count,
         limit,
         (),
@@ -93,7 +93,7 @@ pub(crate) fn admit_callback<S: Stage>(
 #[inline(always)]
 pub fn concrete_admit_callback(count: u64, limit: u64, free: u64, needed: u64) -> bool {
     admit_callback(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         count,
         limit,
         free,

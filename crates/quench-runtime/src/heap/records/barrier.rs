@@ -41,7 +41,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline(always)]
     fn barrier_marked(&self, id: RecordId) -> bool {
         // A live id belongs to an initialized block, so the staged bit test reads within the table.
-        let mut stage = crate::staged::Concrete::new(core::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         crate::staged::barrier::mark_bit(&mut stage, self.blocks.as_ptr() as u64, u64::from(id))
             != 0
     }

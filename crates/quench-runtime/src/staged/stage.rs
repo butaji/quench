@@ -359,10 +359,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `cond`'s value where this stage knows it: the interpreter always does, a specializer
     /// never does for a value read from the heap.
     fn known(&self, cond: Self::Cond) -> Option<bool>;
-    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
-    /// code can make, so a table base is reached through a family's id and nowhere else.
-    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
-
     /// A call's window of `registers` words at `top`: the `prefix` constants (a bound function's
     /// arguments), then the `passed` arguments, the rest `undefined` (a word the caller made). A
     /// stage with a tuned fill runs it instead (`Concrete`).
@@ -487,4 +483,11 @@ pub trait Stage: Machine + crate::projection::Sealed {
     {
         super::object::walk_prototypes(self, records, object, target, max_depth)
     }
+}
+
+/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
+pub trait ArenaStage: Stage {
+    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
+    /// code can make, so a table base is reached through a family's id and nowhere else.
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
 }

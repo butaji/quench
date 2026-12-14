@@ -3,6 +3,7 @@
 //! String, Map or Set iterator in place (`Vm::step_in_place`); any other step, a generator's
 //! among them, takes the general step.
 
+use quench_runtime::staged::Arenas;
 use super::super::*;
 use quench_runtime::staged::call_iteration::{
     InPlace, IterationFrame, StepAtoms, StepReads, StepSite, step_iteration_of,
@@ -71,11 +72,11 @@ struct LaneIteration {
 impl IterationFrame<Concrete> for LaneIteration {
     type Control = Ip;
 
-    fn window(&mut self, _stage: &mut Concrete) -> u64 {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         self.r.0.expose_provenance() as u64
     }
 
-    fn register(&mut self, _stage: &mut Concrete, register: u16) -> u64 {
+    fn register(&mut self, _stage: &mut Concrete<Arenas>, register: u16) -> u64 {
         self.r.get(register).to_bits()
     }
 
@@ -89,7 +90,7 @@ impl IterationFrame<Concrete> for LaneIteration {
 
     fn step_in_place(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         method: u64,
         iterator: u64,
     ) -> Option<InPlace<u64>> {

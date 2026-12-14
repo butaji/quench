@@ -3,7 +3,7 @@
 //! `Stage`, so the interpreter (`Concrete`) and the native tiers (`Emit`, the stencils) run the one definition.
 
 use super::Shaped;
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::ic::Reached;
 use super::object::{
     Form, Layout, PackedAccess, arena_run, extras_record, has_extras, inline_storage, own_layout,
@@ -48,7 +48,7 @@ pub(crate) fn holder_read<S: Stage>(
 /// compare), or the watch on its prototype's values no longer holds. The field is then the tagged
 /// slot `LoadSlot` reads, as a getter's own-field return is.
 #[inline(always)]
-pub(crate) fn getter_own_read<S: Stage>(
+pub(crate) fn getter_own_read<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     guard: u64,
@@ -288,7 +288,7 @@ pub fn form_of_layout(id: u32) -> Form {
 
 /// `IcOp::LoadSlot`: the value at `slot` of the reached record.
 #[inline(always)]
-pub(super) fn load_slot<S: Stage>(
+pub(super) fn load_slot<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
     (slot, rep): (u16, Representation),
@@ -304,7 +304,7 @@ pub(super) fn load_slot<S: Stage>(
 /// and keeps `storage_len` values in `form`. A caller that proved it before reads through it
 /// again instead of proving it twice (`property::kept_slot`).
 #[inline(always)]
-pub(super) fn slot_layout<S: Stage>(
+pub(super) fn slot_layout<S: ArenaStage>(
     stage: &mut S,
     at: &Reached<S::Word, S::Cond>,
     form: Form,
@@ -346,7 +346,7 @@ pub(super) fn shape_word<S: Stage>(stage: &mut S, at: &Reached<S::Word, S::Cond>
 /// `IcOp::PrototypeConstants`: the value `values` pair with the link of `record`'s prototype.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn prototype_constants<S: Stage>(
+pub(super) fn prototype_constants<S: ArenaStage>(
     stage: &mut S,
     receiver: Shaped<S::Word>,
     values: &[(u32, u64)],
@@ -370,7 +370,7 @@ pub(super) fn prototype_constants<S: Stage>(
 /// prototype link is the holder's.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn holder_constant<S: Stage>(
+pub(super) fn holder_constant<S: ArenaStage>(
     stage: &mut S,
     receiver: Shaped<S::Word>,
     key: u32,
@@ -387,7 +387,7 @@ pub(super) fn holder_constant<S: Stage>(
 /// `IcOp::LoadPrototypeSlot` of the record at `record`.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-pub(super) fn prototype_slot<S: Stage>(
+pub(super) fn prototype_slot<S: ArenaStage>(
     stage: &mut S,
     holder: Shaped<S::Word>,
     slot: u16,

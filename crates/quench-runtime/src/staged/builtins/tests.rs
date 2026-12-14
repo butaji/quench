@@ -5,7 +5,7 @@ use crate::heap::{
 };
 
 fn stage() -> Concrete {
-    Concrete::new(std::ptr::null())
+    Concrete::new()
 }
 
 #[test]

@@ -4,6 +4,7 @@
 use super::*;
 use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
 use super::super::stage::id_of_bits;
+use crate::staged::{ArenaStage};
 
 #[path = "backing/writes.rs"]
 mod writes;
@@ -24,7 +25,7 @@ pub struct Backing<W> {
 /// (leaving at `miss`) for any other value, or before the first array record exists
 /// (`record_base` zero), or for a narrow or double backing (`ENCODED_LEN`).
 #[inline(always)]
-pub fn array_backing<S: Stage>(
+pub fn array_backing<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -57,7 +58,7 @@ fn guarded_array_record<S: Stage>(
 /// decoded (`object::decode_narrow`); `None` (leaving at `miss`) for any other base, past the
 /// elements or at a hole.
 #[inline(always)]
-pub(crate) fn any_backing_element<S: Stage>(
+pub(crate) fn any_backing_element<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     object_records: Option<S::Word>,
@@ -84,7 +85,7 @@ pub(crate) fn any_backing_element<S: Stage>(
 
 /// `any_backing_element` of the direct array `base`: its inline element or its backing's.
 #[inline(always)]
-fn array_element<S: Stage>(
+fn array_element<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -137,7 +138,7 @@ fn backed_element<S: Stage>(
 /// `array_backing` up to the length load: the backing with its length word's flags
 /// (`ENCODED_LEN`) left in. Declines inline element arrays (`OBJECT_INLINE_STORAGE`).
 #[inline(always)]
-pub(super) fn flagged_backing<S: Stage>(
+pub(super) fn flagged_backing<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -158,7 +159,7 @@ pub(super) fn flagged_backing<S: Stage>(
 /// so one read serves both families; an object without extras holds no element and leaves at
 /// `miss`, as does any other value.
 #[inline(always)]
-pub(crate) fn indexed_header<S: Stage>(
+pub(crate) fn indexed_header<S: ArenaStage>(
     stage: &mut S,
     array_records: S::Word,
     object_records: Option<S::Word>,
@@ -182,7 +183,7 @@ pub(crate) fn indexed_header<S: Stage>(
 /// The header of the direct object `base`'s indexed store, in its extras (`ExtrasRecord::elements`,
 /// as an element run); `None` (leaving at `miss`) for any other value or an object without extras.
 #[inline(always)]
-fn object_header<S: Stage>(
+fn object_header<S: ArenaStage>(
     stage: &mut S,
     object_records: S::Word,
     base: S::Word,
@@ -206,7 +207,7 @@ fn object_header<S: Stage>(
 /// The first value and the flagged length word (`ENCODED_LEN`) of `base`'s indexed store
 /// (`indexed_header`).
 #[inline(always)]
-pub(crate) fn indexed_backing<S: Stage>(
+pub(crate) fn indexed_backing<S: ArenaStage>(
     stage: &mut S,
     array_records: S::Word,
     object_records: Option<S::Word>,
@@ -301,7 +302,7 @@ pub fn array_record<S: Stage>(stage: &mut S, record_base: S::Word, base: S::Word
 /// The backing of the array record `record`: its header is one load (`array_header`), its
 /// length word another, a narrow or double backing's flags (`ENCODED_LEN`) left in.
 #[inline(always)]
-pub fn record_backing<S: Stage>(
+pub fn record_backing<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     miss: S::Miss,
@@ -325,7 +326,7 @@ pub fn record_backing<S: Stage>(
 /// where the word is plain. An array with extras (named properties, a prototype, sparse or arguments
 /// facts) leaves at `miss`.
 #[inline(always)]
-pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn array_header<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let word = stage.load_u64(
         Region::Payload.mutable(),

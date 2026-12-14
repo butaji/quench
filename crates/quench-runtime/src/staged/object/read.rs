@@ -300,16 +300,16 @@ pub fn decode_narrow_through<S: Stage>(
 /// of `own_layout` and `read_slot`.
 ///
 /// # Safety
-/// `object` is a live record whose exact shape covers `slot`, and `tables` belong to
-/// the same live heap as the object.
+/// `object` is a live record whose exact shape covers `slot`, and `heap` is the live heap
+/// the object belongs to.
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub unsafe fn concrete_own_read(
     object: &crate::heap::Object,
-    tables: crate::heap::PropertyTables,
+    heap: &crate::heap::Heap,
     slot: usize,
 ) -> crate::Value {
-    let mut stage = Concrete::for_properties(tables);
+    let mut stage = Concrete::reading(heap);
     let record = object as *const crate::heap::Object as u64;
     let word = header_u32(
         &mut stage,

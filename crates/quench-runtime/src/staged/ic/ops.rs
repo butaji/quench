@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::staged::string_layout::StringBases;
+use crate::staged::{ArenaStage};
 
 /// The op kinds a group's match does not take, as one pattern: a group's arms and this pattern cover
 /// every `IcOp`, so the compiler checks each group.
@@ -72,7 +73,7 @@ macro_rules! other_kinds {
 /// One op of `run` over the record `at` reached: `Continue` to the next op, or `Break` with the read
 /// (`None` where a guard left at `miss`).
 #[inline(always)]
-pub(super) fn run_op<S: Stage>(
+pub(super) fn run_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
     at: &mut Reached<S::Word, S::Cond>,
@@ -104,7 +105,7 @@ pub(super) fn run_op<S: Stage>(
 /// Out of line only in an unoptimized build (`cfg(quench_unoptimized)`).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-fn step_prototype<S: Stage>(
+fn step_prototype<S: ArenaStage>(
     stage: &mut S,
     at: &mut Reached<S::Word, S::Cond>,
     records: Option<S::Word>,
@@ -163,7 +164,7 @@ fn run_guard_op<S: Stage>(
 
 /// The load ops: the value at a slot of the guarded record, or of its holder, ends the read.
 #[inline(always)]
-fn run_load_op<S: Stage>(
+fn run_load_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
     at: &mut Reached<S::Word, S::Cond>,
@@ -204,7 +205,7 @@ fn run_load_op<S: Stage>(
 
 /// The reads a prototype hint or a getter answered for the record `record`: each ends the read.
 #[inline(always)]
-fn run_held_op<S: Stage>(
+fn run_held_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
     record: S::Word,

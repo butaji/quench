@@ -6,7 +6,7 @@ use super::*;
 /// The read stage of the running lane's VM (`Concrete::reading`): what a row that resolves an element,
 /// extras or environment id reads its bases through.
 #[inline(always)]
-pub(crate) fn read_stage(cx: *mut LaneContext) -> Concrete {
+pub(crate) fn read_stage(cx: *mut LaneContext) -> Concrete<Arenas> {
     // SAFETY: `cx` is the running lane's context, and its VM is live for the lane's run.
     unsafe { vm(cx) }.heap_reads().reading_stage()
 }

@@ -5,7 +5,7 @@ use crate::staged::Concrete;
 
 /// The interpreter's reading of `run`: `None` for a miss.
 fn concrete(heap: &Heap, ops: &[IcOp], object: Value) -> Option<Value> {
-    let mut stage = Concrete::for_properties(heap.property_tables());
+    let mut stage = Concrete::reading(heap);
     let record = heap.object(object)? as *const Object as u64;
     let records = heap.object_record_base()? as u64;
     run(&mut stage, ops, Reached::bare(record), Some(records), ()).map(Value::from_bits)

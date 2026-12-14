@@ -174,7 +174,7 @@ impl Vm {
     fn string_well_formed(&mut self, native: Native, this: Value) -> Result<Value, JsError> {
         let text = self.string_receiver_text(this)?;
         let span = crate::staged::spans::concrete_span(text.units());
-        let mut stage = crate::staged::Concrete::new(std::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         let lone = if span.form.wide() {
             crate::staged::strings::lone_surrogate_row(&mut stage, span.units, span.length, 0)
         } else {

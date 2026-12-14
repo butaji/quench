@@ -314,18 +314,18 @@ pub(crate) unsafe fn window_slot_write(
     if !environment.is_deleted() {
         vm.write_barrier(environment);
     }
-    let runs = vm.heap_reads().environment_run_base();
+    let mut stage = vm.heap_reads().reading_stage();
     let storage = storage as u64;
     if define {
         return unsafe {
             quench_runtime::staged::environment::concrete_environment_slot_define(
-                runs, storage, slot, value,
+                &mut stage, storage, slot, value,
             )
         };
     }
     unsafe {
         quench_runtime::staged::environment::concrete_environment_slot_store(
-            runs, storage, slot, value,
+            &mut stage, storage, slot, value,
         )
     }
 }
@@ -341,13 +341,13 @@ pub(super) unsafe fn environment_read(
     unsafe { environment_of(cx, None, window) }.map(|(storage, _)| storage)
 }
 
-/// The arena base of the environment runs (`Table::EnvironmentRuns`), which the staged environment
-/// reads and stores take beside a storage.
+/// The read stage of the running lane's VM, which the staged environment reads and stores take beside a
+/// storage (its environment-run base among the arena bases).
 ///
 /// # Safety
 /// `cx` is the running lane's context.
-pub(super) unsafe fn environment_run_base(cx: *mut LaneContext) -> *const u64 {
-    unsafe { vm(cx) }.heap_reads().environment_run_base()
+pub(super) unsafe fn environment_stage(cx: *mut LaneContext) -> Concrete<Arenas> {
+    unsafe { vm(cx) }.heap_reads().reading_stage()
 }
 
 /// `EnvironmentReads::write`: the storage `environment_of` finds for a store to `slot`, after the

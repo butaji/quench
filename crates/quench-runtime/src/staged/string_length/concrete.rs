@@ -9,7 +9,7 @@ use crate::staged::Concrete;
 #[inline]
 pub(crate) fn concrete_string_length(heap: &crate::heap::Heap, value: Value) -> Option<usize> {
     if let Some(bases) = heap.string_bases() {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         if let Some(count) = record_length(&mut stage, bases.records, value.to_bits(), ()) {
             return Some(count as usize);
         }
@@ -25,6 +25,6 @@ pub(crate) fn concrete_length_of(
     strings: StringBases<u64>,
     value: Value,
 ) -> Option<Value> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     length_of(&mut stage, (arrays as u64, strings), value.to_bits(), ()).map(Value::from_bits)
 }

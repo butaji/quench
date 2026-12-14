@@ -17,7 +17,7 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::{Concrete, ElementFrame, NumericStage, Operation, Stage, Step};
+use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
 use crate::bytecode::{Operand, Register};
@@ -75,7 +75,7 @@ impl<W, P> Operation<W, P> {
 
 /// The dense view of `base` this access proves and keeps, from the array records.
 #[inline(always)]
-fn prove_and_keep<S: Stage, F: ElementFrame<S>>(
+fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: S::Word,
@@ -92,7 +92,7 @@ fn prove_and_keep<S: Stage, F: ElementFrame<S>>(
 /// The dense view of `base` the frame kept of an earlier access, else the one this access proves
 /// and keeps.
 #[inline(always)]
-fn dense_view<S: Stage, F: ElementFrame<S>>(
+fn dense_view<S: ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: S::Word,

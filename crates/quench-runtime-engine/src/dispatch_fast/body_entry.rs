@@ -12,7 +12,7 @@ use quench_runtime::staged::call::{EntryRoom, room_fits};
 #[inline(always)]
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
     room_fits(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         vm.lane_stack.entry_room(u64::from(target.room), 1, 0),
     )
 }

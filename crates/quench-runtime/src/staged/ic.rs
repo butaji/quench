@@ -147,7 +147,7 @@ impl<W, C> Reached<W, C> {
 /// `miss` where a guard fails. `None` where the stage leaves at `miss`, or the list ends
 /// before a load.
 #[inline(always)]
-pub(crate) fn run<S: Stage>(
+pub(crate) fn run<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
@@ -168,7 +168,7 @@ pub(crate) fn run<S: Stage>(
 /// there kept every arm and counted holes at run time. Only that site unrolls: inlined at every
 /// `run`, the copies tripled the compile time of a heap shard.
 #[inline(always)]
-pub(crate) fn run_unrolled<S: Stage>(
+pub(crate) fn run_unrolled<S: ArenaStage>(
     stage: &mut S,
     ops: &[IcOp<'_>],
     mut at: Reached<S::Word, S::Cond>,
@@ -214,7 +214,7 @@ fn auxiliary_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// alike. The auxiliary word proves the shape and, by its storage-form bits, where the values live, so a flat
 /// run is one test away; `None`, leaving at `miss`, for another shape.
 #[inline(always)]
-pub(crate) fn own_field<S: Stage>(
+pub(crate) fn own_field<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     shape: u32,
@@ -249,7 +249,7 @@ pub(crate) fn own_field<S: Stage>(
 /// The own field of a record whose shape is `expected` but whose storage form is not the exact-shape word's, read through its formed layout.
 #[cfg_attr(not(stencil_build), cold, inline(never))]
 #[cfg_attr(stencil_build, inline(always))]
-fn own_field_miss<S: Stage>(
+fn own_field_miss<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     word: S::Word,

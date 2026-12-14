@@ -1,5 +1,6 @@
 //! dispatch_fast: read memos.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 
@@ -263,7 +264,7 @@ impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
     #[inline(always)]
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         _arguments: u64,
         _miss: (),

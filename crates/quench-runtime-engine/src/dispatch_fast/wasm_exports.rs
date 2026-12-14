@@ -229,7 +229,7 @@ fn export_storage_admitted(vm: &Vm, frame_storage_bytes: usize) -> bool {
 fn export_activation_admitted(vm: &Vm, count: usize) -> bool {
     let stack = &vm.lane_stack;
     room_fits(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         stack.entry_room(0, 1, 0),
     ) && stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(count)
 }

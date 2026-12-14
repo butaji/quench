@@ -1,5 +1,6 @@
 //! dispatch_fast: lane native calls.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 
@@ -145,12 +146,12 @@ pub(super) struct LaneCompleted {
 impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneCompleted {
     type Out = Resumed;
 
-    fn registers(&mut self, _: &mut Concrete) -> u64 {
+    fn registers(&mut self, _: &mut Concrete<Arenas>) -> u64 {
         // SAFETY: the running lane's context.
         unsafe { (*self.cx).registers }.0.expose_provenance() as u64
     }
 
-    fn returned(&mut self, _: &mut Concrete, value: u64) -> Resumed {
+    fn returned(&mut self, _: &mut Concrete<Arenas>, value: u64) -> Resumed {
         let (cx, ip, value) = (self.cx, self.ip, Value::from_bits(value));
         let Some(resumed) = complete_activation_in_lane(cx, ip, value) else {
             // A frame of a script run retires in place, as its `Return` would.
@@ -162,7 +163,7 @@ impl quench_runtime::staged::call_complete::CallCompleted<Concrete> for LaneComp
         resumed
     }
 
-    fn following(&mut self, _: &mut Concrete) -> Resumed {
+    fn following(&mut self, _: &mut Concrete<Arenas>) -> Resumed {
         // SAFETY: the running lane's context.
         Resumed::At(
             unsafe { (*self.cx).registers },

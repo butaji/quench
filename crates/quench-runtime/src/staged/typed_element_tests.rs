@@ -195,7 +195,7 @@ fn run(
         ],
         view,
     };
-    match step(&mut Concrete::new(std::ptr::null()), &mut frame, operation) {
+    match step(&mut Concrete::new(), &mut frame, operation) {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,
         Step::Control(_) => unreachable!("an element access transfers no control"),
@@ -263,7 +263,7 @@ fn proof(heap: &Heap, base: Value, access: ViewAccess) -> Option<TypedView<u64>>
         relocations: crate::heap::buffer_relocations_address().addr() as u64,
     };
     prove_typed_view(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         records,
         base.to_bits(),
         access,

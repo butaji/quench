@@ -1,5 +1,6 @@
 //! Lane activations' completions: what a return yields to the call it completes, by the
 //! completion its activation was made with (`Completion`).
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_complete::{
@@ -153,7 +154,7 @@ fn returning_plain_run(cx: *mut LaneContext, mut window: Registers) -> Option<us
 
 /// The result word of the call record `call` a plain frame's header names, for the staged returns.
 #[inline(always)]
-fn plain_destination(_: &mut Concrete, call: u64) -> u64 {
+fn plain_destination(_: &mut Concrete<Arenas>, call: u64) -> u64 {
     // SAFETY: a plain frame's call record belongs to the caller's live view (a trampoline's header
     // names the trampoline's record, which keeps its result).
     u64::from(unsafe { (*std::ptr::with_exposed_provenance::<LaneInstruction>(call as usize)).a })

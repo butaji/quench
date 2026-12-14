@@ -9,7 +9,7 @@ use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
+    Allocation, ArithFrame, Arenas, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
     FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
@@ -18,7 +18,7 @@ use quench_runtime::typed_ir::Type;
 /// A record and its run ID belong to the same heap. Bind the tables only when
 /// the frame requests records, so a proven span needs neither lookup.
 #[inline(always)]
-fn bind_array_records(stage: &mut Concrete, machine: &Vm) -> u64 {
+fn bind_array_records(stage: &mut Concrete<Arenas>, machine: &Vm) -> u64 {
     *stage = Concrete::storing_in(machine);
     machine.heap_reads().live_array_records() as u64
 }

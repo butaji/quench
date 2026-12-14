@@ -1,5 +1,6 @@
 //! Reads that meet an accessor: answered without an activation where the getter's call runs
 //! no guest code. The answers and activations are `AccessorCall`'s (`accessor_protocol.rs`).
+use quench_runtime::staged::Arenas;
 use super::lane_frame::LaneControl;
 use super::*;
 use quench_runtime::staged::call_getter::{
@@ -34,7 +35,7 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
     type Value = Value;
 
     #[inline(always)]
-    fn kind(&mut self, _: &mut Concrete, getter: Value) -> GetterKind {
+    fn kind(&mut self, _: &mut Concrete<Arenas>, getter: Value) -> GetterKind {
         match unsafe { vm(self.cx) }.function_record(getter).map(FunctionRecord::kind) {
             Some(FunctionKind::Native(_)) => GetterKind::Native,
             _ => GetterKind::Script,
@@ -42,12 +43,12 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
     }
 
     #[inline(always)]
-    fn target(&mut self, _: &mut Concrete, getter: Value) -> Option<ScriptCallTarget> {
+    fn target(&mut self, _: &mut Concrete<Arenas>, getter: Value) -> Option<ScriptCallTarget> {
         script_target_in_lane(self.cx, getter)
     }
 
     #[inline(always)]
-    fn pure_native(&mut self, _: &mut Concrete, getter: Value, base: Value) -> Option<Value> {
+    fn pure_native(&mut self, _: &mut Concrete<Arenas>, getter: Value, base: Value) -> Option<Value> {
         unsafe { vm(self.cx) }.pure_native_getter_value(getter, base)
     }
 
@@ -55,7 +56,7 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
     #[inline(always)]
     fn read_answer(
         &mut self,
-        _: &mut Concrete,
+        _: &mut Concrete<Arenas>,
         target: &ScriptCallTarget,
         base: Value,
     ) -> Option<Value> {
@@ -91,7 +92,7 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
     /// returns for receivers of its layout (`Vm::memoize_getter_answer`, `getter_forward`); a
     /// capture read (`() => binding`) has none.
     #[inline(always)]
-    fn memoize(&mut self, _: &mut Concrete, target: &ScriptCallTarget, getter: Value, base: Value) {
+    fn memoize(&mut self, _: &mut Concrete<Arenas>, target: &ScriptCallTarget, getter: Value, base: Value) {
         let site = match self.memo {
             _ if target.entry == CallEntry::ReadsCapture => return,
             GetterMemo::Site(site) => site,
@@ -168,21 +169,21 @@ impl<'a> GetterCall<Concrete> for LaneGetter<'a> {
 
     /// The registers are the context's again: the answer's read may have made the activations frames.
     #[inline(always)]
-    fn answer(&mut self, _: &mut Concrete, value: Value) -> Self::Out {
+    fn answer(&mut self, _: &mut Concrete<Arenas>, value: Value) -> Self::Out {
         let r = unsafe { (*self.answer.cx).registers };
         r.set(self.i.a, value);
         Ok((r, following(self.ip)))
     }
 
     #[inline(always)]
-    fn call_native(&mut self, _: &mut Concrete, getter: Value, base: Value) -> Self::Out {
+    fn call_native(&mut self, _: &mut Concrete<Arenas>, getter: Value, base: Value) -> Self::Out {
         call_native_getter(self.answer.cx, self.ip, self.i, getter, base)
     }
 
     #[inline(always)]
     fn call(
         &mut self,
-        _: &mut Concrete,
+        _: &mut Concrete<Arenas>,
         getter: Value,
         base: Value,
         target: Option<ScriptCallTarget>,

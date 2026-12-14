@@ -276,7 +276,7 @@ fn scan_forward(
     range: Range<usize>,
     needle: &Needle,
 ) -> Option<usize> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let key = needle.narrow.map(|key| [u64::from(key)]);
     // A backing with no hole (`holds_no_hole`) has no hole word for the walk to stop on.
     let holed = !elements.holds_no_hole(arena);

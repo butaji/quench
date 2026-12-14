@@ -25,7 +25,7 @@ pub fn returns_callee_completion<S: Stage>(stage: &mut S, call: S::Word) -> S::C
 #[inline(always)]
 pub fn concrete_returns_callee_completion(result: Register) -> bool {
     returns_callee_completion(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         u64::from(result),
     )
 }
@@ -83,7 +83,7 @@ pub fn step_call_completed_of<S: Stage, C: CallCompleted<S>>(
 #[inline(always)]
 pub fn concrete_write_call_result(registers: u64, result: Register, value: Value) {
     write_call_result(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         registers,
         result,
         value.to_bits(),
@@ -105,7 +105,7 @@ pub(crate) fn call_result<S: Stage>(
 #[inline(always)]
 pub fn concrete_call_result(registers: u64, result: Register) -> Value {
     Value::from_bits(call_result(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         registers,
         result,
     ))
@@ -127,7 +127,7 @@ pub(crate) fn returning_this<S: Stage>(stage: &mut S, window: S::Word) -> S::Wor
 #[inline(always)]
 pub fn concrete_returning_this(window: u64) -> Value {
     Value::from_bits(returning_this(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         window,
     ))
 }
@@ -238,7 +238,7 @@ pub(crate) fn settles_in_lane<S: Stage>(stage: &mut S, observes_lifecycle: S::Co
 #[inline(always)]
 pub fn concrete_settles_in_lane(observes_lifecycle: bool) -> bool {
     settles_in_lane(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         observes_lifecycle,
     )
 }
@@ -259,7 +259,7 @@ pub(crate) fn settles_without_promise<S: Stage>(
 /// `settles_without_promise` on machine facts.
 #[inline(always)]
 pub fn concrete_settles_without_promise(rooted: bool, object: bool) -> bool {
-    settles_without_promise(&mut super::Concrete::new(std::ptr::null()), rooted, object)
+    settles_without_promise(&mut super::Concrete::new(), rooted, object)
 }
 
 /// Whether a returning call is admitted to the lane: it is, unless the host makes the call a
@@ -279,7 +279,7 @@ pub(crate) fn admits_returning_call<S: Stage>(
 #[inline(always)]
 pub fn concrete_admits_returning_call(proper_tail_calls: bool, strict: bool) -> bool {
     admits_returning_call(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         proper_tail_calls,
         strict,
     )
@@ -309,7 +309,7 @@ pub fn completes_plainly<S: Stage>(stage: &mut S, packed: S::Word) -> S::Cond {
 /// return adds for frames that carry a side record.
 #[inline(always)]
 pub(crate) fn concrete_frame_completes_plainly(window: u64) -> bool {
-    let stage = &mut super::Concrete::new(std::ptr::null());
+    let stage = &mut super::Concrete::new();
     let packed = frame_packed(stage, window);
     completes_plainly(stage, packed)
 }
@@ -355,7 +355,7 @@ pub fn concrete_side_flags(
     owns: bool,
 ) -> u64 {
     side_flags(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         keeps,
         env,
         crosses,
@@ -384,7 +384,7 @@ pub(crate) fn write_side_flags<S: Stage>(stage: &mut S, window: S::Word, flags: 
 /// `write_side_flags` on machine words.
 #[inline(always)]
 pub fn concrete_write_side_flags(window: u64, flags: u64) {
-    write_side_flags(&mut super::Concrete::new(std::ptr::null()), window, flags);
+    write_side_flags(&mut super::Concrete::new(), window, flags);
 }
 
 /// What a side record's completion runs past the header's pop, selected by the flags of the
@@ -410,7 +410,7 @@ pub(crate) fn side_completion<S: Stage>(stage: &mut S, packed: S::Word) -> SideC
 /// `side_completion` on a machine word.
 #[inline(always)]
 pub fn concrete_side_completion(packed: u64) -> SideCompletion<bool> {
-    side_completion(&mut super::Concrete::new(std::ptr::null()), packed)
+    side_completion(&mut super::Concrete::new(), packed)
 }
 
 #[cfg(test)]

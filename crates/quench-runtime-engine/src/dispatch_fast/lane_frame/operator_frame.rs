@@ -2,6 +2,7 @@
 //! the register file, the carried accumulator, the record's operand reads and the lane context its pure operators,
 //! steady decisions, `typeof` names and array records are answered in, and nothing else of the lane frame.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// The frame an operator row steps over (`operator_frame`, `OperatorFrame::step`): the operator capability
@@ -152,14 +153,14 @@ impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
     value_frame_steps!();
 
     #[inline(always)]
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         self.read_value(register).to_bits()
     }
 
     /// The truth its word decides; a string's or another cell's is the row's miss, as the lane frame without a
     /// heap leaves it.
     #[inline(always)]
-    fn truthiness(&mut self, _stage: &mut Concrete, register: Register) -> Option<bool> {
+    fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
         self.read_value(register).truthiness()
     }
 
@@ -167,7 +168,7 @@ impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
     #[inline(always)]
     fn type_of(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         word: u64,
     ) -> Option<quench_runtime::staged::value::TypeofKind> {
         // SAFETY: the running lane's context, live for the row's step.
@@ -176,21 +177,21 @@ impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
 
     /// The interned `typeof` result string of the name index `name` (`typeof_string_in_lane`).
     #[inline(always)]
-    fn typeof_string(&mut self, _stage: &mut Concrete, name: u64) -> Option<(u64, Boxing)> {
+    fn typeof_string(&mut self, _stage: &mut Concrete<Arenas>, name: u64) -> Option<(u64, Boxing)> {
         // SAFETY: as `type_of`.
         unsafe { typeof_string_in_lane(self.cx, name) }.map(|text| (text.to_bits(), Boxing::Value))
     }
 
     /// `value instanceof constructor` by the steady decision (`Decisions::instance`).
     #[inline(always)]
-    fn instance_of(&mut self, _stage: &mut Concrete, value: u64, constructor: u64) -> Option<bool> {
+    fn instance_of(&mut self, _stage: &mut Concrete<Arenas>, value: u64, constructor: u64) -> Option<bool> {
         self.decisions()?
             .instance(Value::from_bits(value), Value::from_bits(constructor))
     }
 
     /// The live object record table an `instanceof` walk addresses.
     #[inline(always)]
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         self.decisions()?.records()
     }
 }
@@ -215,20 +216,20 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for Operator
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorFrame<ACC> {
     /// The live array record table of the lane's heap.
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<u64> {
         // SAFETY: the running lane's context and heap, live for the row.
         Some(super::bind_array_records(stage, unsafe { vm(self.cx) }))
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
     #[inline(always)]
-    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn index_free_chain(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(quench_runtime::tier_surface::index_free_chain_link())
     }
 
     /// The live object record table of the lane's heap, where a direct object's elements live.
     #[inline(always)]
-    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn indexed_object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         // SAFETY: as in `array_records`.
         Some(unsafe { vm(self.cx) }.heap_reads().live_object_records() as u64)
     }
@@ -247,7 +248,7 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorF
     #[inline(always)]
     fn array_store_gate(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         base: u64,
         value: u64,
         _miss: (),

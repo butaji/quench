@@ -151,7 +151,7 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {}
 /// The `typeof` name index the row defines for `value`, or `None` where it leaves for the
 /// value's cell.
 fn typeof_index_of(value: Value) -> Option<u64> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits(), 0],
         heap: None,

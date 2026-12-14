@@ -177,7 +177,7 @@ pub mod row_facts;
 pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
-pub use concrete::Concrete;
+pub use concrete::{Arenas, Concrete, NoArenas};
 pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
@@ -380,7 +380,7 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    ArenaStage, ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 
 mod register_frame;

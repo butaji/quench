@@ -191,7 +191,7 @@ pub(super) unsafe fn fill_prepared_values_in_lane<const N: usize>(
 ) -> *mut Value {
     // The callback family's window row of held words (`staged::call_callback::fill_callback_words`).
     quench_runtime::staged::call_callback::fill_callback_words(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut quench_runtime::staged::Concrete::new(),
         registers.expose_provenance() as u64,
         values.map(Value::to_bits),
         entry.window(),

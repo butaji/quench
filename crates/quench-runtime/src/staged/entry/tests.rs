@@ -35,7 +35,7 @@ fn an_entry_read_matches_the_hinted_read_in_both_storage_forms_and_misses_on_the
         let by_entry = concrete_read_entry(&heap, object, &entry);
         // SAFETY: the hint's shape and slot are the record's own.
         let by_hint = unsafe {
-            crate::staged::concrete_own_field_hit(record, heap.property_tables(), shape, slot)
+            crate::staged::concrete_own_field_hit(record, &heap, shape, slot)
         };
         assert_eq!(by_entry, by_hint, "slot {slot}");
         assert_eq!(by_entry, Some(Value::integer(10 * (i32::from(slot) + 1))));
@@ -85,7 +85,7 @@ fn prototype_and_receiver(heap: &mut Heap, count: usize) -> (Value, Value) {
 /// Reads `object` through the cache entry `entry`, as a site read does.
 fn read_through(heap: &Heap, object: Value, entry: [u32; 4]) -> Option<Value> {
     let records = heap.object_record_base().expect("object records exist") as u64;
-    let mut stage = crate::staged::Concrete::for_properties(heap.property_tables());
+    let mut stage = crate::staged::Concrete::reading(heap);
     site_read(
         &mut stage,
         (entry.as_ptr() as u64, records, 0),
@@ -171,7 +171,7 @@ fn a_site_chain_reads_the_second_field_of_the_first_value() {
     ];
     let records = heap.object_record_base().expect("object records exist") as u64;
     let read = |object: Value| {
-        let mut stage = crate::staged::Concrete::for_properties(heap.property_tables());
+        let mut stage = crate::staged::Concrete::reading(&heap);
         site_chain(
             &mut stage,
             (entries.as_ptr() as u64, records, 0),

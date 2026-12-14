@@ -136,9 +136,9 @@ pub(super) fn join_object_slot_values(
 /// # Safety
 /// The slot exists and the object is not in dictionary storage.
 #[inline(always)]
-pub(super) unsafe fn read_exact_slot(object: &Object, tables: PropertyTables, slot: usize) -> Value {
-    // SAFETY: the caller proves the exact slot exists; the tables are the arenas' bases.
-    unsafe { crate::staged::concrete_own_read(object, tables, slot) }
+pub(super) unsafe fn read_exact_slot(object: &Object, heap: &Heap, slot: usize) -> Value {
+    // SAFETY: the caller proves the exact slot exists; `heap` holds the object.
+    unsafe { crate::staged::concrete_own_read(object, heap, slot) }
 }
 
 /// Whether a store that `widened` its slot's owner is left to the caller: a native-preserving

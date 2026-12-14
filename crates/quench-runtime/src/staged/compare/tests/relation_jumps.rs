@@ -159,7 +159,7 @@ fn an_instanceof_jump_without_a_vm_or_registers_leaves_the_row() {
         ),
         "no VM leaves the row"
     );
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let operation = Operation::CompareJump {
         comparison: Comparison::Instanceof,
         left: Operand::register(0),
@@ -245,7 +245,7 @@ fn a_membership_jump_without_a_vm_or_registers_leaves_the_row() {
         ),
         "no VM leaves the row"
     );
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     frame.answer = Some(true);
     frame.calls.clear();
     let operation = Operation::CompareJump {
