@@ -28,10 +28,10 @@ pub(crate) mod trusted_this_rows {
 // `generated_row_handler` names the instance of the shard `row_shard` picks.
 macro_rules! untrusted_row_shards {
     ($($shard:ident)*) => {
-        $(mod $shard {
+        handler_modules!([$($shard)*] {
             use super::super::*;
             include!("../generated_row.rs");
-        })*
+        });
         /// The lane handler of opcode `OP`'s staged row at accumulator field `ACC` and site fact `FLAG`
         /// (`generated_row!`, `generated_row.rs`). Its instances are many and large, and rustc keeps all
         /// instances of one function in its module's codegen unit, so the body lives in `ROW_SHARDS` shard

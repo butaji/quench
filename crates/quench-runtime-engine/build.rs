@@ -88,5 +88,10 @@ fn main() {
         "cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={:016x}",
         build_id()
     );
+    println!("cargo::rustc-check-cfg=cfg(quench_check)");
+    println!("cargo::rerun-if-env-changed=QUENCH_NO_STENCILS");
+    if env::var("QUENCH_NO_STENCILS").as_deref() == Ok("check") {
+        println!("cargo::rustc-cfg=quench_check");
+    }
     lane_cfgs();
 }

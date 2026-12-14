@@ -29,10 +29,12 @@ rustflags = ["-D", "warnings", "-Z", "merge-functions=disabled", "-Z", "threads=
 # screens of a settled tree.
 [alias]
 # Check both CLIs and their full Rust dependency graph while the optimized build
-# holds its target lock. Metadata checks need no executable stencil objects.
+# holds its target lock. Metadata checks need no executable stencil objects or duplicate LLVM units.
 qcheck = [
     "check", "--locked", "--target-dir", "target/qcheck",
-    "--config", "env.QUENCH_NO_STENCILS='1'",
+    "--config", "env.QUENCH_NO_STENCILS='check'",
+    # Restoring the engine's large dependency graph costs more than checking its shared bodies.
+    "--config", "profile.dev.package.quench-runtime-engine.incremental=false",
     "-p", "quench", "--bin", "quench", "-p", "quench-lua", "--bin", "quench-lua",
 ]
 quench = "build --profile experiment -p quench --bin quench"

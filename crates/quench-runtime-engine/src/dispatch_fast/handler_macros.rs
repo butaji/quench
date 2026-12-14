@@ -145,6 +145,20 @@ macro_rules! view_handler {
     };
 }
 
+/// Shards partition identical handler definitions into LLVM units. Metadata
+/// checking needs one body per family, but still checks the full selector table.
+macro_rules! handler_modules {
+    ($vis:vis [$first:ident $($rest:ident)*] $body:tt) => {
+        $vis mod $first $body
+        $(
+            #[cfg(not(quench_check))]
+            $vis mod $rest $body
+            #[cfg(quench_check)]
+            $vis use self::$first as $rest;
+        )*
+    };
+}
+
 /// `lane_handler!` (or `script_handler!`, `$kind`) for a handler with many const instances: rustc keeps all
 /// instances of one generic function in its module's codegen unit, so the body is defined in `ROW_SHARDS` shard modules
 /// (`$mods::s*`), a run of them per staged step family (`row_shard`), and `$handler::<..>()` names the instance of the shard its parameters pick, as
@@ -153,7 +167,13 @@ macro_rules! view_handler {
 macro_rules! sharded_handler {
     (@mods $mods:ident [$($shard:ident)*] $item:tt) => {
         #[allow(non_snake_case)]
-        pub(crate) mod $mods { $(pub(crate) mod $shard { #[allow(unused_imports)] use super::super::*; sharded_handler!(@item $item); })* }
+        pub(crate) mod $mods {
+            handler_modules!(pub(crate) [$($shard)*] {
+                #[allow(unused_imports)]
+                use super::super::*;
+                sharded_handler!(@item $item);
+            });
+        }
     };
     (@item { $($item:tt)* }) => { $($item)* };
     (@instance $mods:ident $shard:ident $name:ident [$($param:ident),*]) => { $mods::$shard::$name::<$($param),*> };
