@@ -103,7 +103,7 @@ const _: () = assert!(size_of::<IteratorRecord>() == 64 && size_of::<IteratorExt
 
 impl IteratorRecord {
     /// A record of `kind` over `source`, not yet started: index 0, not done.
-    pub(crate) fn new(object: Object, source: Value, kind: u8, ext: IteratorExt) -> Self {
+    pub fn new(object: Object, source: Value, kind: u8, ext: IteratorExt) -> Self {
         Self {
             object,
             pad: [0; 4],

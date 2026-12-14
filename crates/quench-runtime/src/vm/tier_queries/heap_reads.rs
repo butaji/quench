@@ -104,6 +104,8 @@ heap_reads! {
     fn element_run_base() -> *const u64;
     /// The environment arena's run base (`Heap::environment_run_base`).
     fn environment_run_base() -> *const u64;
+    /// The header address of an environment run (`Heap::environment_header_address`).
+    fn environment_header_address(run: crate::heap::EnvironmentRun) -> *const usize;
     /// The live record arena (`Heap::live_object_records`).
     fn live_object_records() -> *const Object;
     /// The tables for all property storage forms.

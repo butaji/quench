@@ -352,6 +352,11 @@ impl crate::heap::Heap {
     pub fn environment_run_base(&self) -> *const u64 {
         self.environment_runs.base()
     }
+
+    /// The header address of the environment run `run` (`EnvironmentRuns::header_address`).
+    pub fn environment_header_address(&self, run: crate::heap::EnvironmentRun) -> *const usize {
+        self.environment_runs.header_address(run)
+    }
 }
 
 /// The read primitive of an element arena: the words of a run from its first word. The arena and

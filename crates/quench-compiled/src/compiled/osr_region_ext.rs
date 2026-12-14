@@ -54,7 +54,7 @@ pub(super) fn captures_key(vm: &Vm, frame: usize) -> (usize, u64) {
     let slots = vm
         .current_capture_slots(frame)
         .filter(|(_, root)| root.is_none())
-        .map_or(0, |(slots, _)| slots.addr());
+        .map_or(0, |(slots, _)| vm.heap_reads().environment_header_address(slots) as usize);
     (slots, vm.heap_reads().native_layout_epoch())
 }
 

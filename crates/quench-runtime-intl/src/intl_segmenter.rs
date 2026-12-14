@@ -202,14 +202,12 @@ impl Vm {
             if native == Native::IntlSegmenterSegmentsIterator {
                 let prototype =
                     vm.realm.intrinsics.intl_segment_iterator_prototypes[&vm.realm.globals];
-                return Ok(vm.allocate_iterator(IteratorRecord {
-                    object: Self::empty_object(prototype),
-                    source: data,
-                    kind: IteratorKind::IntlSegments.code(),
-                    index: 0,
-                    done: false,
-                    ext: quench_runtime::library_surface::IteratorExt::default(),
-                }));
+                return Ok(vm.allocate_iterator(IteratorRecord::new(
+                    Self::empty_object(prototype),
+                    data,
+                    IteratorKind::IntlSegments.code(),
+                    quench_runtime::library_surface::IteratorExt::default(),
+                )));
             }
             let index = vm.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
             let index = if index.is_nan() { 0.0 } else { index.trunc() };
@@ -303,7 +301,7 @@ impl Vm {
                 Some(record) if record.kind() == IteratorKind::IntlSegments => (
                     record.source,
                     record.ext.position(record.index),
-                    record.done,
+                    record.is_done(),
                 ),
                 _ => return Err(vm.type_error(p, "incompatible Segment Iterator receiver".into())),
             };
@@ -318,8 +316,8 @@ impl Vm {
                     vm.iterator_result(value, false)
                 }
                 None => {
-                    if let Some(IteratorRecord { done, .. }) = vm.iterator_mut(iterator) {
-                        *done = true;
+                    if let Some(record) = vm.iterator_mut(iterator) {
+                        record.set_done(true);
                     }
                     vm.iterator_result(Value::UNDEFINED, true)
                 }

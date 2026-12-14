@@ -89,7 +89,7 @@ impl Vm {
             .insert(global, prototype);
         let fallback_symbol =
             self.allocate_symbol(Some(
-                "IntlLegacyConstructedSymbol".into(),
+                "IntlLegacyConstructedSymbol",
             ));
         self.realm
             .intrinsics

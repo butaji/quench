@@ -134,7 +134,11 @@ impl JsStepDispatch {
                 }
                 // SAFETY: the frame's current memo owns these slots through this
                 // collection epoch. Only dense, non-projected storage is admitted.
-                unsafe { &*slots }.native_dense_view()
+                unsafe {
+                    quench_runtime::tier_surface::EnvironmentRuns::native_storage_view(
+                        vm.heap_reads().environment_header_address(slots),
+                    )
+                }
             })
             .unwrap_or((std::ptr::null(), 0));
         // The stores bit holds only while the slots are the ones it was admitted for.
