@@ -18,13 +18,8 @@ pub(super) fn specialize_returning_binaries(
     constants: &[Value],
     records: &mut [RecordDraft],
 ) {
-    let returning_binary = lane_row!(
-        returning_row;
-        quench_runtime::bytecode::BINARY_ROW as u16,
-        NOT_LEAF,
-        protocol_family::RETURN | (returning_code(RETURNING_BINARY, NOT_LEAF) as u16)
-    )
-    .kind();
+    let returning_binary =
+        returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF).kind();
     for (pc, &instruction) in decoded.iter().enumerate() {
         if records[pc].kind() == returning_binary {
             specialize_returning_operator(instruction, constants, &mut records[pc]);
@@ -32,21 +27,18 @@ pub(super) fn specialize_returning_binaries(
     }
 }
 
-/// Whether `instruction` is a plain `Binary` of an arithmetic operator (`arithmetic_operators!`).
-fn arithmetic_binary_operator(instruction: WideInstruction) -> bool {
-    macro_rules! pick {
-        ($op:expr) => {
-            ()
-        };
-    }
-    let Some((operator, ..)) =
-        quench_runtime::staged::meaning_facts::binary_operator_operands(instruction)
-    else {
-        return false;
+macro_rules! one_operator {
+    ($op:expr) => {
+        $op
     };
-    instruction.result_flags() == 0
-        && instruction.numeric_local_target().is_none()
-        && arithmetic_operators!(operator, pick).is_some()
+}
+
+/// The generated binary row proves which operand layout we can decode. Fusion and
+/// quickening agree on which result forms can keep an operator in the lane.
+fn plain_binary(kind: RowKind, instruction: WideInstruction) -> Option<(usize, u32)> {
+    let acc = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(kind)?;
+    (instruction.result_flags() == 0 && instruction.numeric_local_target().is_none())
+        .then(|| (acc, instruction.binary_operator()))
 }
 
 /// Returns the fixed unary row handler when `instruction` is a plain `Unary` with a dedicated
@@ -84,14 +76,10 @@ fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRow> {
 /// Whether `plain_operator_row` rewrites a plain `(handler, instruction)` record to a
 /// dedicated operator/equality/unary row after fusion, so fusion and raw-double propagation leave it separate.
 pub(crate) fn uses_plain_operator_row(kind: RowKind, instruction: WideInstruction) -> bool {
-    if plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(kind) == Some(0) {
-        return instruction.result_flags() == 0
-            && instruction.numeric_local_target().is_none()
-            && (arithmetic_binary_operator(instruction)
-                || quench_runtime::vm::operations::equality_operator(
-                    instruction.binary_operator(),
-                )
-                .is_some());
+    if let Some((acc, operator)) = plain_binary(kind, instruction) {
+        return acc == 0
+            && (arithmetic_operators!(operator, one_operator).is_some()
+                || quench_runtime::vm::operations::equality_operator(operator).is_some());
     }
     plain_row_accumulator::<{ quench_runtime::staged::UNARY_ROW }>(kind) == Some(0)
         && fixed_unary_handler(instruction).is_some()
@@ -146,14 +134,10 @@ fn specialize_operator_record(
     speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
 ) {
     use lane_frame::OPERANDS_REGISTER_INT32;
-    let Some(acc) = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(record.kind())
-    else {
+    let Some((acc, operator)) = plain_binary(record.kind(), instruction) else {
         return;
     };
-    if instruction.result_flags() != 0 || instruction.numeric_local_target().is_some() {
-        return;
-    }
-    let site = OperatorSite { pc, operator: instruction.binary_operator() };
+    let site = OperatorSite { pc, operator };
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let form = operand_form(constants, left, right);
     if form == OPERANDS_REGISTER_INT32 {
@@ -314,11 +298,6 @@ const OPERATOR_FORMS: usize = PLAIN_FORMS + PROVEN_FORMS;
 /// projects to.
 const OPERATOR_GUARDS: [[LaneRow; OPERATOR_FORMS]; ARITHMETIC_OPERATORS] =
     arithmetic_operators!(all operator_forms);
-macro_rules! one_operator {
-    ($op:expr) => {
-        $op
-    };
-}
 /// Every quickened operator row, the forms `project_operator` projects over.
 const OPERATOR_GUARD_ROWS: &[LaneRow] = OPERATOR_GUARDS.as_flattened();
 /// The arithmetic operators (`arithmetic_operators!`).
