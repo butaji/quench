@@ -242,3 +242,44 @@ fn exit_uses_the_final_counter_and_includes_zero_iterations() {
         assert_eq!(retained, !folded, "{bound} {read}");
     }
 }
+
+#[test]
+fn one_counter_bounds_each_exact_stride_independently() {
+    for (size, start, step, read, folded) in [
+        (32, "0", "p+=4", "p+3", true),
+        (31, "0", "p+=4", "p+3", false),
+        (32, "31", "p-=4", "p-3", true),
+        (32, "30", "p-=4", "p-3", false),
+        (32, "0", "p+=4; p++", "p", false),
+        (32, "0", "p+=4.5", "p", false),
+        (32, "0", "p+=4; p=40", "p", false),
+        (32, "0", "p+=2147483647", "p", false),
+    ] {
+        let bodies = project(&format!("function f() {{
+            const a=new Uint16Array({size});
+            let p={start}, q=1, v=0;
+            for(let j=0;j<8;j++) {{
+                v=a[{read}]+a[q];
+                {step}; q+=3;
+            }}
+            return v;
+        }} f();"));
+        let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+        let retained = body.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::FreshView(_))));
+        assert_eq!(retained, !folded, "{size} {start} {step} {read}");
+    }
+}
+
+#[test]
+fn exit_of_one_stride_seeds_a_reverse_traversal() {
+    let bodies = project("function f() {
+        const a=new Uint16Array(32);
+        let p=0, v=0;
+        for(let j=0;j<8;j++) p+=4;
+        p-=4;
+        for(let j=7;j>=0;j--) {v=a[p]; p-=4;}
+        return v;
+    } f();");
+    let body = bodies.iter().flatten().find(|body| body.source == 1).unwrap();
+    assert!(!body.before.iter().flatten().any(|row| matches!(row.effect, Some(Effect::FreshView(_)))));
+}
