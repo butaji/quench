@@ -58,7 +58,7 @@ impl Vm {
         slot: usize,
     ) -> Option<Value> {
         self.root_global_lexical_atom(program, function, slot)
-            .and_then(|atom| self.realm.global_lexical_bindings.get(&atom).copied())
+            .and_then(|atom| self.realm.binding(atom))
     }
 
     /// Runs the root activation `root` of `p` to completion, recorded in `active_roots` while it
@@ -177,7 +177,7 @@ impl Vm {
         p: &ResidualProgram,
         atom: Atom,
     ) -> Result<Value, JsError> {
-        let Some(value) = self.realm.global_lexical_bindings.get(&atom).copied() else {
+        let Some(value) = self.realm.binding(atom) else {
             return Err(self.uninitialized_binding_error(p, atom));
         };
         self.checked_binding_read(p, atom, value)
@@ -190,7 +190,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         self.load_global_lexical_binding(p, atom)?;
-        if self.realm.immutable_global_lexical_bindings.contains(atom as usize) {
+        if self.realm.is_immutable(atom) {
             return Err(self.type_error(p, "Assignment to constant variable.".into()));
         }
         self.bind_global_lexical(atom, value);
@@ -207,7 +207,7 @@ impl Vm {
             // A live script owns its slots until its bindings are retained in the
             // realm. Captures must then read the realm record, even in later scripts.
             crate::bytecode::RootSlotRule::GlobalLexical(atom) => {
-                !self.realm.global_lexical_bindings.contains_key(&atom)
+                !self.realm.has_binding(atom)
             }
             crate::bytecode::RootSlotRule::GlobalVar(_) | crate::bytecode::RootSlotRule::Import => {
                 false
@@ -229,7 +229,7 @@ impl Vm {
         owner: VarOwner,
         atom: Atom,
     ) -> bool {
-        !self.realm.global_lexical_declarations.contains(&atom)
+        !self.realm.declares(atom)
             && self.global_scope_names_resolve_statically(p, owner)
     }
 

@@ -56,7 +56,7 @@ impl Vm {
         if native != Native::Error {
             let error_constructor = self.native_value(Native::Error);
             if let Some(function) = self.object_data_mut(constructor) {
-                function.set_proto(error_constructor);
+                function.mutation().set_prototype(error_constructor);
             }
         }
         Ok(())

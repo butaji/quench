@@ -1,5 +1,6 @@
 //! Heap and collector tests: slab and identity.
 
+use crate::heap::mutation::Integrity;
 use super::*;
 
 #[test]
@@ -65,8 +66,8 @@ fn object_integrity_metadata_survives_collection() {
     let mut heap = Heap::new();
     let object = heap.alloc_object(plain_object());
     if let Some(data) = heap.object_record_mut(object) {
-        data.set_extensible(false);
-        data.set_frozen(true);
+        data.mutation().set_integrity(Integrity::Extensible(false));
+        data.mutation().set_integrity(Integrity::Frozen(true));
     }
     let garbage = (0..512)
         .map(|_| heap.alloc(Cell::Error("garbage".into())))

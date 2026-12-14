@@ -1,5 +1,6 @@
 //! The element rows on the concrete stage, against the heap's own array model.
 
+use crate::heap::mutation::Integrity;
 use super::element_rows::concrete_record_replace;
 use super::elements::concrete_record_element;
 use super::test_words::{ANSWER, READ, WRITE};
@@ -254,7 +255,7 @@ fn the_frameless_arms_are_the_rows_dense_arms() {
         !concrete_record_replace(records, array, 1, Value::integer(1)),
         "a hole is the store's to add"
     );
-    heap.array_mut(array).unwrap().set_frozen(true);
+    heap.array_mut(array).unwrap().mutation().set_integrity(Integrity::Frozen(true));
     assert!(
         !concrete_record_replace(records, array, 0, Value::integer(1)),
         "a frozen array"

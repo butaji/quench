@@ -64,7 +64,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.object_data_mut(prototype)
             .expect("async iterator prototype is an object")
-            .set_proto(parent);
+            .mutation().set_prototype(parent);
         for (symbol_name, native, function_name) in [
             (
                 "asyncIterator",

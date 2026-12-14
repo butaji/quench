@@ -139,7 +139,7 @@ impl Vm {
         let function = self.native_with_env(Native::FunctionBoundCall, env);
         self.object_data_mut(function)
             .expect("bound function has object storage")
-            .set_proto(parts.prototype);
+            .mutation().set_prototype(parts.prototype);
         let length_atom = self.atom.length;
         self.set_property_with_attributes(
             function,

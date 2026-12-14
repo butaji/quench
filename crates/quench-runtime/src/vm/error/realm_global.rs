@@ -134,7 +134,7 @@ impl Vm {
         self.set_builtin_value_named(global, "SharedArrayBuffer", shared_array_buffer)?;
         self.object_data_mut(global)
             .expect("realm global is an object")
-            .set_proto(object_prototype);
+            .mutation().set_prototype(object_prototype);
         Ok((function, object_prototype))
     }
 
@@ -321,10 +321,10 @@ impl Vm {
             self.install_realm_error(program, global, object_prototype)?;
         self.object_data_mut(type_error_prototype)
             .expect("realm TypeError prototype")
-            .set_proto(realm_error_prototype);
+            .mutation().set_prototype(realm_error_prototype);
         self.object_data_mut(type_error)
             .expect("realm TypeError constructor")
-            .set_proto(realm_error_constructor);
+            .mutation().set_prototype(realm_error_constructor);
         self.set_builtin_function_name(type_error, "TypeError")?;
         self.install_error_constructor_rows(
             program,
@@ -426,7 +426,7 @@ impl Vm {
             self.set_builtin_value_named(global, name, constructor)?;
             self.object_data_mut(constructor)
                 .unwrap()
-                .set_proto(realm_error_constructor);
+                .mutation().set_prototype(realm_error_constructor);
         }
         Ok(())
     }

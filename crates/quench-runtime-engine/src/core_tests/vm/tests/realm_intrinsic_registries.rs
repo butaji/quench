@@ -50,12 +50,12 @@ fn realm_lexical_state_follows_the_active_global_and_stays_rooted() {
     let second_global = vm.object();
     vm.realm.globals = first_global;
     let first_binding = vm.intern_atom("firstRealmBinding");
-    declare_global_lexical(&mut vm, first_binding, 1.0);
+    declare_global_lexical(&mut vm, "firstRealmBinding", 1.0);
 
     assert_eq!(vm.switch_realm_global(second_global), first_global);
     assert_global_lexical_absent(&vm, first_binding);
     let second_binding = vm.intern_atom("secondRealmBinding");
-    declare_global_lexical(&mut vm, second_binding, 2.0);
+    declare_global_lexical(&mut vm, "secondRealmBinding", 2.0);
 
     let program = Engine::specialize("print(0);", "realm-switch.js").unwrap();
     vm.collect_now(&program);
@@ -70,24 +70,22 @@ fn realm_lexical_state_follows_the_active_global_and_stays_rooted() {
     assert_global_lexical_bound(&vm, second_binding, 2.0);
 }
 
-/// Declares a lexical binding in the active realm's global scope with its initial value.
-fn declare_global_lexical(vm: &mut Vm, binding: quench_runtime::bytecode::Atom, value: f64) {
-    vm.realm.global_lexical_declarations.insert(binding);
-    vm.realm
-        .global_lexical_bindings
-        .insert(binding, Value::number(value));
+/// Declares a lexical binding `name` in the active realm's global scope with its initial value.
+fn declare_global_lexical(vm: &mut Vm, name: &str, value: f64) {
+    let program = Engine::specialize(&format!("let {name} = {value};"), "realm-lexical.js").unwrap();
+    vm.execute(&program).unwrap();
 }
 
 fn assert_global_lexical_bound(vm: &Vm, binding: quench_runtime::bytecode::Atom, value: f64) {
-    assert!(vm.realm.global_lexical_declarations.contains(&binding));
+    assert!(vm.realm.declares(binding));
     assert_eq!(
-        vm.realm.global_lexical_bindings.get(&binding),
+        vm.realm.binding(binding),
         Some(&Value::number(value))
     );
 }
 
 fn assert_global_lexical_absent(vm: &Vm, binding: quench_runtime::bytecode::Atom) {
-    assert!(!vm.realm.global_lexical_declarations.contains(&binding));
+    assert!(!vm.realm.declares(binding));
 }
 
 /// The intrinsic objects one realm registers in the engine's realm registries.

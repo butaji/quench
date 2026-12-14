@@ -167,9 +167,8 @@ impl Object {
         self.proto_link().prototype()
     }
 
-    pub fn set_proto(&mut self, proto: Value) {
-        self.note_constant_write();
-        self.note_prototype_layout_change();
+    /// The raw prototype write; `Mutation::set_prototype` notifies first.
+    pub(in crate::heap) fn set_proto(&mut self, proto: Value) {
         self.set_meta((self.meta() & !PROTO_INDEX_BITS) | Self::encode_proto(proto));
     }
 
@@ -180,7 +179,7 @@ impl Object {
     /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
     #[inline(always)]
-    pub(super) fn note_prototype_layout_change(&self) {
+    pub(in crate::heap) fn note_prototype_layout_change(&self) {
         if self.was_used_as_prototype() {
             self.note_watched_layout_change();
         }
