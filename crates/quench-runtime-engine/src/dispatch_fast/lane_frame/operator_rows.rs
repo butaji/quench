@@ -64,7 +64,7 @@ script_handler! {
 }
 
 /// The activation completed with the value its returning record made (`returning_operator_row` and its miss).
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) -> Resumed {
     by_leaf!(
         LEAF,
@@ -348,7 +348,7 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
     }
 }
 /// The Number step of a row whose binary operator `OPERATOR` is static: only the arm `binary_number_kind` names.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_binary_number<
     const OPERATOR: u8,
     S: quench_runtime::staged::NumericStage,

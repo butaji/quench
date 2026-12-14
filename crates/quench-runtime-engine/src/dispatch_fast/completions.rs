@@ -247,7 +247,7 @@ pub(crate) fn frame_return(vm: &mut Vm, call: Ip, value: Value) -> Ip {
 /// `LaneView::specialize_leaf_returns`) completes the running leaf call first
 /// (`complete_leaf_in_lane`); with no leaf running (a call that took no leaf entry), it returns
 /// as any record does.
-#[inline(always)]
+#[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn complete_plain_activation_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     value: Value,
