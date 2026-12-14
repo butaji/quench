@@ -337,7 +337,7 @@ fn scalar_calls(solved: &[Option<Solved>]) -> bool {
             Effect::Direct(_) | Effect::Line | Effect::Alias(_) | Effect::Constant(_) | Effect::Choice(_) | Effect::Recognize { .. }
             | Effect::Branch(_) | Effect::Literal(_) | Effect::Input(_) | Effect::TextNumber(_)
             | Effect::Concatenate(_) | Effect::EmptyRecord(_) | Effect::Open(_)
-            | Effect::Environment { .. } | Effect::Field { .. } => true,
+            | Effect::Environment { .. } | Effect::Field { .. } | Effect::Allocated(_) | Effect::Element { .. } => true,
         })
 }
 

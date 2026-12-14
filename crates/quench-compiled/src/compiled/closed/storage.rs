@@ -22,9 +22,33 @@ struct Record {
     first: usize,
     count: usize,
     words: usize,
+    /// The place every element of an array site's records holds, past the field words; `None` where the
+    /// site's elements keep no word (no dense length, or a representation no element word holds).
+    elements: Option<Place>,
+    /// How many elements each record holds, the site's dense length (`Abstract::dense_at`) where `elements` is set.
+    length: usize,
 }
 
 type Store = ((Site, u32), Option<Rep>);
+
+/// An element store of an array site: the site and the representation the stored value keeps.
+type ElementStore = (Site, Option<Rep>);
+
+/// The element store of an array value `base` holds `value` in: each of its sites keeps the value's representation.
+/// A value whose representation is unknown leaves its sites' elements unplaced, so the rows that read or write them
+/// refuse while the rest of the module still compiles.
+fn collect_element(
+    stage: &Abstract,
+    (elements, unplaced): (&mut Vec<ElementStore>, &mut Vec<Site>),
+    base: quench_runtime::staged::abstract_frame::Slot,
+    value: quench_runtime::staged::abstract_frame::Slot,
+) {
+    let sites = stage.sites(base.value);
+    match rep_of(stage, value) {
+        Ok(rep) => elements.extend(sites.iter().map(|&site| (site, rep))),
+        Err(_) => unplaced.extend_from_slice(sites),
+    }
+}
 
 /// A packed field has no setter and cannot change an array's length.
 fn collect_fields(
@@ -48,6 +72,8 @@ impl Storage {
     pub fn of(stage: &Abstract, solved: &[Option<Solved>]) -> Result<Self, String> {
         let mut cells = Vec::new();
         let mut stores = Vec::new();
+        let mut elements = Vec::new();
+        let mut unplaced = Vec::new();
         for (index, solve) in solved.iter().enumerate() {
             let Some(solve) = solve else { continue };
             for (pc, row) in solve.before.iter().enumerate() {
@@ -72,13 +98,33 @@ impl Storage {
                         collect_fields(stage, &mut stores, base, atom, rep)
                             .map_err(|why| at("store", why.to_owned()))?;
                     }
+                    Some(Effect::Element { base, write: Some(value), .. }) if stage.host_value(base).is_none() => collect_element(stage, (&mut elements, &mut unplaced), base, value),
                     _ => {}
                 }
             }
         }
         let mut storage = Self::with_cells(cells);
         storage.seal(&mut stores)?;
+        storage.seal_elements(stage, &mut elements, &unplaced);
         Ok(storage)
+    }
+
+    /// Each array site's elements keep one place: the join of every store and definition to its records, placed past
+    /// the field words and `dense_at` long. A site whose stores do not join, or that code may hole, keeps none.
+    fn seal_elements(&mut self, stage: &Abstract, elements: &mut [ElementStore], unplaced: &[Site]) {
+        elements.sort_unstable_by_key(|store| store.0);
+        for group in elements.chunk_by(|a, b| a.0 == b.0) {
+            let site = group[0].0;
+            let joined = group.iter().try_fold(None, |known, &(_, rep)| join(known, rep));
+            let (Ok(rep), false) = (joined, unplaced.contains(&site)) else { continue };
+            let (Some(held), Some(length)) = (rep.and_then(held_of), stage.dense_at(site)) else { continue };
+            if self.records.len() <= site as usize {
+                self.records.resize(site as usize + 1, Record::default());
+            }
+            let record = &mut self.records[site as usize];
+            record.elements = Some(Place::word(record.words, held));
+            record.length = length as usize;
+        }
     }
 
     fn with_cells(slots: Vec<Option<Rep>>) -> Self {
@@ -116,12 +162,25 @@ impl Storage {
         Ok(())
     }
 
-    /// Even a record with no residual fields needs a distinct address.
+    /// Even a record with no residual fields needs a distinct address: its field words, then its elements.
     pub fn bytes(&self, site: Site) -> usize {
         self.records
             .get(site as usize)
-            .map_or(1, |r| r.words.max(1))
+            .map_or(1, |r| (r.words + r.length).max(1))
             * FIELD_BYTES
+    }
+
+    /// The element place every record of `sites` keeps (`Record::elements`), where they agree. `None` where the sites keep
+    /// no element word.
+    pub fn element_place(&self, sites: &[Site]) -> Result<Option<Place>, String> {
+        let mut places = sites.iter().map(|&site| self.records.get(site as usize).and_then(|r| r.elements));
+        let first = places.next().ok_or("an element of a value no array holds")?;
+        for other in places {
+            if other != first {
+                return Err("an element the records of its base keep at different places".into());
+            }
+        }
+        Ok(first)
     }
 
     /// A single load or store is valid only when every possible base
@@ -165,6 +224,18 @@ impl Storage {
                 Held::Int32 | Held::Byte => continue,
             };
             super::field_write(builder, address, place, value);
+        }
+        // An element a literal has not defined yet is `undefined` too, since a collection may run before its definition.
+        if let Some(elements) = record.elements {
+            let value = match elements.held {
+                Held::Word => closed_code::absent(builder, Absent::Undefined),
+                Held::Float64 => closed_code::absent_number(builder, Absent::Undefined),
+                Held::Int32 | Held::Byte => return,
+            };
+            for index in 0..record.length {
+                let at = Place::word(record.words + index, elements.held);
+                super::field_write(builder, address, at, value);
+            }
         }
     }
 

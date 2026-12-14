@@ -64,6 +64,17 @@ pub enum Effect {
         atom: u32,
         access: Access,
     },
+    /// A fresh array literal (`Allocation::Array`, `ArrayOf`) held at its site. Its definitions follow
+    /// as `Element` stores, and its records' element place is the storage's.
+    Allocated(crate::staged::abstract_stage::Site),
+    /// An indexed access of `base`'s elements. `bounded`: the key's int32 lies within the records' fixed
+    /// elements, so the access is one word of them (`Abstract::within_elements`). `write` is the value an
+    /// element store or a literal's definition stores; `None` for a read.
+    Element {
+        base: Slot,
+        bounded: bool,
+        write: Option<Slot>,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
