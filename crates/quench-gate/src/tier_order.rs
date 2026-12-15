@@ -22,7 +22,17 @@ use std::{
 
 use quench_tier_corpus::paths::TIER_ORDER;
 
-use crate::{build::NODE, config::Config, cparity, process, step::Verdict, tiers::INTERPRETER};
+use crate::{
+    build::NODE,
+    config::Config,
+    cparity,
+    ir::Ir,
+    ir_budget::callgrind::total_of,
+    ledger::LedgerMode,
+    process,
+    step::Verdict,
+    tiers::INTERPRETER,
+};
 
 const EXTRA_CORPUS: &str = "QUENCH_TIER_ORDER_CORPUS";
 /// The JIT tiers patch the code they emit (call links, stubs): valgrind must see each write, or it runs
@@ -33,8 +43,6 @@ const CALLGRIND: [&str; 4] = [
     "--smc-check=all",
     "--callgrind-out-file=/dev/null",
 ];
-/// The line callgrind ends its report with, before the total.
-pub(crate) const COLLECTED: &str = "Collected : ";
 /// Cold runs, every compile on the running thread.
 const ENVIRONMENT: [(&str, &str); 3] = [
     ("QUENCH_COMPILE_CACHE", ""),
@@ -85,7 +93,7 @@ fn instructions(
     host: &Path,
     flag: Option<&str>,
     program: &Path,
-) -> Result<u64, String> {
+) -> Result<Ir, String> {
     let mut command = config.command(process::VALGRIND);
     command
         .args(CALLGRIND)
@@ -102,26 +110,22 @@ fn instructions(
             run.excerpt()
         ));
     }
-    run.stderr
-        .lines()
-        .find_map(|line| line.split_once(COLLECTED))
-        .and_then(|(_, total)| total.trim().parse().ok())
-        .ok_or_else(|| {
-            format!(
-                "{} {}: callgrind reported no total\n{}",
-                program.display(),
-                flag.unwrap_or("default"),
-                run.excerpt()
-            )
-        })
+    total_of(&run.stderr).ok_or_else(|| {
+        format!(
+            "{} {}: callgrind reported no total\n{}",
+            program.display(),
+            flag.unwrap_or("default"),
+            run.excerpt()
+        )
+    })
 }
 
 /// The violations of `counts` (Ir by mode) for the program `name`.
-pub fn violations(name: &str, counts: &BTreeMap<&str, u64>) -> Vec<String> {
+pub fn violations(name: &str, counts: &BTreeMap<&str, Ir>) -> Vec<String> {
     ORDER
         .iter()
         .filter_map(|(higher, lower)| {
-            let (high, low) = (*counts.get(higher)?, *counts.get(lower)?);
+            let (high, low) = (counts.get(higher)?.0, counts.get(lower)?.0);
             (high > low + low / SAME_COUNT_DIVISOR).then(|| format!("{name} {higher}>{lower}"))
         })
         .collect()
@@ -139,13 +143,13 @@ fn measure_runs(
     config: &Config,
     host: &Path,
     programs: &[PathBuf],
-) -> BTreeMap<(usize, usize), Result<u64, String>> {
+) -> BTreeMap<(usize, usize), Result<Ir, String>> {
     // Each (program, mode) run is its own callgrind process: `config.jobs` of them at once.
     let runs: Vec<(usize, usize)> = (0..programs.len())
         .flat_map(|program| (0..MODES.len()).map(move |mode| (program, mode)))
         .collect();
     let next = AtomicUsize::new(0);
-    let measured: Mutex<BTreeMap<(usize, usize), Result<u64, String>>> = Mutex::default();
+    let measured: Mutex<BTreeMap<(usize, usize), Result<Ir, String>>> = Mutex::default();
     thread::scope(|scope| {
         for _ in 0..config.jobs.min(runs.len()) {
             scope.spawn(|| {
@@ -167,7 +171,7 @@ fn measure_runs(
 /// Each program's table line (its counts by mode), and the violations among them.
 fn tabulate(
     programs: &[PathBuf],
-    measured: &mut BTreeMap<(usize, usize), Result<u64, String>>,
+    measured: &mut BTreeMap<(usize, usize), Result<Ir, String>>,
 ) -> Result<(Vec<String>, BTreeSet<String>), String> {
     let mut found = BTreeSet::new();
     let mut table = Vec::new();
@@ -177,7 +181,7 @@ fn tabulate(
             .and_then(|stem| stem.to_str())
             .unwrap_or_default()
             .to_owned();
-        let mut counts = BTreeMap::new();
+        let mut counts: BTreeMap<&str, Ir> = BTreeMap::new();
         for (mode_index, (mode, _)) in MODES.iter().enumerate() {
             counts.insert(
                 *mode,
@@ -239,15 +243,15 @@ pub fn run(config: &Config) -> Verdict {
     let new: Vec<&String> = found.difference(&recorded).collect();
     let gone = recorded.difference(&found).count();
     let kept = kept_lines(&recorded, &found, &table);
-    if new.is_empty() || config.record {
-        let lines: BTreeSet<&String> = if config.record {
+    if new.is_empty() || config.ledger == LedgerMode::Record {
+        let lines: BTreeSet<&String> = if config.ledger == LedgerMode::Record {
             found.iter().chain(kept.iter().copied()).collect()
         } else {
             kept
         };
         write_list(&path, &lines)?;
     }
-    if new.is_empty() || config.record {
+    if new.is_empty() || config.ledger == LedgerMode::Record {
         Ok(format!(
             "{} programs in tier order but the listed {}; {gone} fixed and removed\n{}",
             table.len(),
@@ -274,13 +278,13 @@ mod tests {
     #[test]
     fn a_higher_tier_over_the_lower_one_is_a_violation() {
         let counts = BTreeMap::from([
-            ("no-jit", 1000),
-            ("b-jit", 1100),
-            ("u-jit", 1000),
-            ("default", 1101),
+            ("no-jit", Ir(1000)),
+            ("b-jit", Ir(1100)),
+            ("u-jit", Ir(1000)),
+            ("default", Ir(1101)),
         ]);
         assert_eq!(violations("k", &counts), vec!["k b-jit>no-jit".to_owned()]);
-        let close = BTreeMap::from([("no-jit", 1000), ("b-jit", 1003)]);
+        let close = BTreeMap::from([("no-jit", Ir(1000)), ("b-jit", Ir(1003))]);
         assert!(violations("k", &close).is_empty());
     }
 }

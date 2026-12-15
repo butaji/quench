@@ -2,12 +2,16 @@
 //! self costs and the records its handlers entered, and the split of an op's count by function.
 
 use super::*;
+use crate::ir::Ir;
+
+/// The line callgrind ends its stderr report with, before the total.
+const COLLECTED: &str = "Collected : ";
 
 /// One callgrind dump: its total, and the self instructions of each function in it.
 #[derive(Default)]
 pub(crate) struct Dump {
-    pub(super) total: u64,
-    pub(crate) functions: BTreeMap<String, u64>,
+    pub(super) total: Ir,
+    pub(crate) functions: BTreeMap<String, Ir>,
     /// Entries into lane handlers (callgrind counts a handler's tail jump to the next as a call):
     /// the records the interpreter dispatched.
     pub(super) entries: u64,
@@ -60,6 +64,21 @@ fn path_segments(full: &str) -> Vec<&str> {
     }
     segments.push(&full[start..]);
     segments
+}
+
+/// The total a callgrind report line states: `Collected : N` on stderr, or the `totals: N` or
+/// `summary: N` line of an output file.
+fn total_line(line: &str) -> Option<Ir> {
+    let rest = line
+        .strip_prefix("summary: ")
+        .or_else(|| line.strip_prefix("totals: "))
+        .or_else(|| line.split_once(COLLECTED).map(|(_, rest)| rest))?;
+    rest.split_whitespace().next()?.parse().ok()
+}
+
+/// The total Ir of a callgrind text (a stderr report or an output file): its last total line.
+pub(crate) fn total_of(text: &str) -> Option<Ir> {
+    text.lines().rev().find_map(total_line)
 }
 
 /// Every callgrind dump in `directory`, in dump order. Callgrind compresses a name to `(id)`
@@ -120,11 +139,8 @@ fn parse_dump(text: &str, names: &mut BTreeMap<String, String>) -> Dump {
             if callee_handler {
                 dump.entries += leading_count(rest);
             }
-        } else if let Some(total) = line
-            .strip_prefix("summary: ")
-            .or_else(|| line.strip_prefix("totals: "))
-        {
-            dump.total = leading_count(total);
+        } else if let Some(total) = total_line(line) {
+            dump.total = total;
         } else if line
             .starts_with(|first: char| first.is_ascii_digit() || matches!(first, '+' | '-' | '*'))
         {
@@ -136,7 +152,8 @@ fn parse_dump(text: &str, names: &mut BTreeMap<String, String>) -> Dump {
             let (Some(function), Some(count)) = (&current, last_count(line)) else {
                 continue;
             };
-            *dump.functions.entry(function.clone()).or_default() += count;
+            let slot = dump.functions.entry(function.clone()).or_default();
+            *slot = *slot + count;
         }
     }
     dump
@@ -151,10 +168,10 @@ fn leading_count(text: &str) -> u64 {
 }
 
 /// The last whitespace-separated token of a cost line, as its instruction count.
-fn last_count(line: &str) -> Option<u64> {
+fn last_count(line: &str) -> Option<Ir> {
     line.split_whitespace()
         .last()
-        .and_then(|count| count.parse::<u64>().ok())
+        .and_then(|count| count.parse().ok())
 }
 
 /// One op's count per iteration split by function, largest share first.
@@ -165,11 +182,8 @@ pub(super) fn split(shorter: &Dump, longer: &Dump) -> Split {
         .functions
         .iter()
         .map(|(name, count)| {
-            (
-                name.clone(),
-                (*count as f64 - shorter.functions.get(name).copied().unwrap_or(0) as f64)
-                    / ITERATIONS as f64,
-            )
+            let before = shorter.functions.get(name).copied().unwrap_or_default();
+            (name.clone(), Ir::per_iter(*count, before, ITERATIONS))
         })
         .filter(|(_, share)| share.abs() >= SHARE_FLOOR)
         .collect();

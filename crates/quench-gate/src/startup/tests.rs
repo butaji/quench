@@ -27,14 +27,14 @@ fn executed_functions_are_those_with_instructions() {
 #[test]
 fn totals_come_from_the_last_totals_line() {
     let text = "summary: 5\nfn=(1) main\n1 3\ntotals: 42\n";
-    assert_eq!(parse_totals(text), Some(42));
+    assert_eq!(total_of(text), Some(Ir(42)));
 }
 
 #[test]
 fn totals_fall_back_to_the_summary_line() {
-    assert_eq!(parse_totals("summary: 7\n"), Some(7));
-    assert_eq!(parse_totals("events: Ir\n"), None);
-    assert_eq!(parse_totals("totals: many\n"), None);
+    assert_eq!(total_of("summary: 7\n"), Some(Ir(7)));
+    assert_eq!(total_of("events: Ir\n"), None);
+    assert_eq!(total_of("totals: many\n"), None);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_run_without_debt_write_fails_on_slack_and_on_missing_rows() {
         ("empty", "--no-jit", "ir", 1000),
         ("gone", "--no-jit", "ir", 7),
     ]);
-    let settled = settle(&measured, &ceilings, false);
+    let settled = settle(&measured, &ceilings, LedgerMode::Hold);
     assert_eq!(settled.failures.len(), 3);
     assert!(settled.failures.iter().any(
         |line| line.contains("empty --no-jit ir") && line.contains("lower the ceiling to 850")
@@ -112,7 +112,7 @@ fn debt_write_only_lowers_ceilings_and_fails_only_when_over() {
         ("hello", "--no-jit", "ir", 1000),
         ("gone", "--no-jit", "ir", 7),
     ]);
-    let settled = settle(&measured, &ceilings, true);
+    let settled = settle(&measured, &ceilings, LedgerMode::Record);
     assert!(settled.failures.is_empty());
     assert_eq!(
         settled.next,
@@ -124,7 +124,7 @@ fn debt_write_only_lowers_ceilings_and_fails_only_when_over() {
     );
 
     let over = rows(&[("hello", "--no-jit", "ir", 1100)]);
-    let settled = settle(&over, &ceilings, true);
+    let settled = settle(&over, &ceilings, LedgerMode::Record);
     assert_eq!(settled.failures.len(), 1);
     assert_eq!(settled.next[&key("hello", "--no-jit", "ir")], 1000);
 }
