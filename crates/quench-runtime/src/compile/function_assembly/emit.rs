@@ -144,6 +144,26 @@ pub(in crate::compile) fn emit_prologue(
     function.code.len() as u32
 }
 
+/// Emits the statements of the function's body: a streamed body's as they were checked, else its
+/// statements from the source.
+fn emit_body_statements(
+    function: &mut FunctionCompiler<'_, '_>,
+    source: &FunctionSource<'_, '_, '_>,
+    streamed: Option<statement_stream::StreamedBody>,
+) {
+    match streamed {
+        Some(streamed) => {
+            if !function.streamed_body(streamed) {
+                function.owner.reject(
+                    Span::new(streamed.start, streamed.end),
+                    "SyntaxError: a streamed function body does not parse as checked",
+                );
+            }
+        }
+        None => function.function_body_statements(source.body),
+    }
+}
+
 /// Emits the function's body, from its hoisted declarations to its return.
 pub(in crate::compile) fn emit_function_body(
     function: &mut FunctionCompiler<'_, '_>,
@@ -156,17 +176,7 @@ pub(in crate::compile) fn emit_function_body(
     if let Some(body) = source.options.implicit_body {
         function.emit_implicit_body(body);
     }
-    match streamed {
-        Some(streamed) => {
-            if !function.streamed_body(streamed) {
-                function.owner.reject(
-                    Span::new(streamed.start, streamed.end),
-                    "SyntaxError: a streamed function body does not parse as checked",
-                );
-            }
-        }
-        None => function.function_body_statements(source.body),
-    }
+    emit_body_statements(function, source, streamed);
     let result = if let Some(expression) = source.expression_body {
         function.expression(expression)
     } else {

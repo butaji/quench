@@ -124,11 +124,7 @@ pub(crate) fn resume_called_generator(
     {
         return None;
     }
-    // SAFETY: the call's window is registers of the running function.
-    let sent = unsafe { call_window_in_lane(r, i) }
-        .first()
-        .copied()
-        .unwrap_or(Value::UNDEFINED);
+    let sent = super::async_requests::first_window_value_in_lane(r, i);
     resume_generator_in_lane(
         cx,
         r,
@@ -202,6 +198,14 @@ pub(crate) use quench_runtime::vm::engine_types::WindowPlan;
 
 pub(crate) use quench_runtime::vm::engine_types::SHARED_PLANS;
 
+/// The activation depth a generator resume runs at, or `None` where the stack's limit refuses it.
+fn admit_resume_depth(vm: &mut Vm) -> Option<usize> {
+    quench_runtime::staged::call_iteration::concrete_admit_resume(
+        vm.lane_stack.activation_count(),
+        vm.lane_stack.activation_limit.get(),
+    )
+}
+
 /// The activation of `generator`, a suspended generator the lane admits
 /// (`Vm::window_layout`) that `method` steps (`steps_as_generator`), made over its
 /// record's register file for the call record at `ip` of the running function, whose registers
@@ -227,10 +231,7 @@ pub(crate) fn resume_generator_in_lane(
     let code = unsafe { &*(*cx).code };
     let (record, suspended) = resumable_generator_frame(vm, generator)?;
     let frame = suspended.window().0;
-    let depth = quench_runtime::staged::call_iteration::concrete_admit_resume(
-        vm.lane_stack.activation_count(),
-        vm.lane_stack.activation_limit.get(),
-    )?;
+    let depth = admit_resume_depth(vm)?;
     // SAFETY: the record keeps the frame boxed, and the reference ends with the statement.
     let plan = *unsafe { record_window_plan(vm, code, frame) }?;
     vm.resume_generator_window((generator, record), suspended, method, sent, depth);

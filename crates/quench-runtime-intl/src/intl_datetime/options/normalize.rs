@@ -118,6 +118,19 @@ impl Vm {
             "month" => text_option::<MonthOption>(self, p, key, value, flags),
             "timeZoneName" => text_option::<TimeZoneNameOption>(self, p, key, value, flags),
             "dateStyle" | "timeStyle" => text_option::<StyleOption>(self, p, key, value, flags),
+            _ => self.normalize_valued_option(p, key, value),
+        }
+    }
+
+    /// Reads an option that normalizes to a value of its own: the zone, the hour-12 flag, the
+    /// fractional digits, the calendar and the numbering system. Any other key stores nothing.
+    fn normalize_valued_option(
+        &mut self,
+        p: &ResidualProgram,
+        key: &str,
+        value: Value,
+    ) -> Result<Option<Value>, JsError> {
+        match key {
             "timeZone" => self.normalize_time_zone_option(p, value),
             "hour12" => Ok(Some(if self.truthy(value) {
                 Value::TRUE

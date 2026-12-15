@@ -215,19 +215,26 @@ fn write_reference_cell(
             writer.value(*target);
             writer.value(*handler);
         }
-        Cell::BindingReference {
-            environment,
-            slot,
-            kind,
-        } => {
-            writer.u8(tag::BINDING_REFERENCE);
-            writer.value(*environment);
-            writer.u16(*slot);
-            lexical_binding_kind::write(writer, *kind);
-        }
+        Cell::BindingReference { .. } => write_binding_reference(cell, writer),
         _ => unreachable!("the reference group holds only realm, proxy and binding cells"),
     }
     Ok(())
+}
+
+/// A binding reference: its environment, its slot and the binding's kind.
+fn write_binding_reference(cell: &Cell, writer: &mut Writer) {
+    let Cell::BindingReference {
+        environment,
+        slot,
+        kind,
+    } = cell
+    else {
+        unreachable!("write_binding_reference takes a binding reference")
+    };
+    writer.u8(tag::BINDING_REFERENCE);
+    writer.value(*environment);
+    writer.u16(*slot);
+    lexical_binding_kind::write(writer, *kind);
 }
 
 fn write_value_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {

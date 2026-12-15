@@ -20,45 +20,21 @@ impl FunctionCompiler<'_, '_> {
         await_values: bool,
     ) {
         let error = self.frame_temporary("for-of-body-error");
-        let skip_cleanup = self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        let skip_cleanup = self.forward_jump();
         let cleanup = self.code.len() as u32;
         let exclusions = self.iterator_close_exclusions(start, end);
         let slot = self.local_slot(error);
         let with_depth = self.with_depth;
 
-        self.emit(
-            Op::IteratorCleanupPop,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        self.emit_iterator_cleanup_pop();
         self.close_loop_iterator(iterator, await_values);
         let close_end = self.code.len() as u32;
-        let close_ok = self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        let close_ok = self.forward_jump();
         let close_error = self.code.len() as u32;
         self.push_close_error_handler(cleanup, close_end, close_error);
 
         let original_error = self.load_atom(error);
-        self.emit(
-            Op::Throw,
-            original_error,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        self.emit_throw(original_error);
         let (return_target, return_slot) = self.generator_return_target(iterator, await_values);
         self.push_handlers_excluding(start, end, &exclusions, |start, end| {
             crate::bytecode::Handler {
@@ -105,6 +81,17 @@ impl FunctionCompiler<'_, '_> {
         });
     }
 
+    /// Throws the value in `value` (`Throw`).
+    fn emit_throw(&mut self, value: Register) {
+        self.emit(
+            Op::Throw,
+            value,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+    }
+
     /// The return path of a generator's loop: the code that closes the iterator and returns the
     /// original return value, with its target and slot, or `(None, None)` outside a generator.
     fn generator_return_target(
@@ -117,13 +104,7 @@ impl FunctionCompiler<'_, '_> {
         }
         let return_atom = self.frame_temporary("for-of-body-return");
         let return_target = self.code.len() as u32;
-        self.emit(
-            Op::IteratorCleanupPop,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        );
+        self.emit_iterator_cleanup_pop();
         self.close_loop_iterator(iterator, await_values);
         // This loop has closed. Compile the original return through the
         // remaining loop/finally owners, as for an explicit return statement.

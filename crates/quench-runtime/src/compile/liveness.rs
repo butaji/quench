@@ -303,6 +303,20 @@ fn indexed_operand_uses(
     }
 }
 
+/// The registers an operand field `field` reads: the register or constant its operand names.
+fn operand_field_uses(
+    instruction: WideInstruction,
+    field: InstructionField,
+    fields: &[FieldSite],
+) -> RegisterSet {
+    let input_operand = match field {
+        InstructionField::B => instruction.operand_b(),
+        InstructionField::C => instruction.operand_c(),
+        InstructionField::A => return RegisterSet::default(),
+    };
+    operand(input_operand.0, fields)
+}
+
 fn field_uses(
     instruction: WideInstruction,
     field: InstructionField,
@@ -319,14 +333,7 @@ fn field_uses(
             range(window.base, window.count)
         }
         layout if layout.reads_register() => register_bit(field_register(instruction, field)),
-        layout if layout.is_operand_field() => {
-            let input_operand = match field {
-                InstructionField::B => instruction.operand_b(),
-                InstructionField::C => instruction.operand_c(),
-                InstructionField::A => return RegisterSet::default(),
-            };
-            operand(input_operand.0, fields)
-        }
+        layout if layout.is_operand_field() => operand_field_uses(instruction, field, fields),
         FieldLayout::FieldBase => field_base(instruction, fields),
         FieldLayout::OptionalReadRegister => instruction
             .optional_register_b()

@@ -149,13 +149,7 @@ impl FunctionCompiler<'_, '_> {
             .iter()
             .position(|element| matches!(element, AccumulatedElement::Spread(_)))
             .unwrap_or(elements.len());
-        self.emit(
-            Op::MakeArray,
-            dst,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            prefix as u32,
-        );
+        self.emit_make_array(dst, prefix);
         let element_temporaries = self.regs.next_reg;
         let mut holes = 0u32;
         for (index, element) in elements.iter().enumerate() {
@@ -169,13 +163,7 @@ impl FunctionCompiler<'_, '_> {
             };
             let value = self.expression(expression);
             if index < prefix {
-                self.emit(
-                    Op::DefineArrayElement,
-                    value,
-                    dst,
-                    Register::from_raw(0),
-                    index as u32,
-                );
+                self.define_prefix_element(dst, value, index);
             } else {
                 self.append_array(dst, Some(value), spread, holes);
                 holes = 0;
@@ -186,6 +174,28 @@ impl FunctionCompiler<'_, '_> {
             self.append_array(dst, None, false, holes);
         }
         dst
+    }
+
+    /// Makes the array `dst` with `prefix` elements to define by index (`MakeArray`).
+    fn emit_make_array(&mut self, dst: Register, prefix: usize) {
+        self.emit(
+            Op::MakeArray,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            prefix as u32,
+        );
+    }
+
+    /// Defines the element at static `index` of the array `dst`: one of the elements before the first spread.
+    fn define_prefix_element(&mut self, dst: Register, value: Register, index: usize) {
+        self.emit(
+            Op::DefineArrayElement,
+            value,
+            dst,
+            Register::from_raw(0),
+            index as u32,
+        );
     }
 
     /// Appends `value` (or `holes` holes when it is `None`) to the array in `dst`.

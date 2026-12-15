@@ -73,7 +73,6 @@ impl Object {
         let kept = crate::value_vec::EXOTIC_ACCESS;
         let auxiliary = (auxiliary & !crate::value_vec::CONSTANT_FORM) | (current & kept);
         let flags = meta & !(VALUE_VEC_INTEGRITY_BITS | OBJECT_INLINE_STORAGE);
-        let position = start & VALUE_VEC_START_BITS;
         if properties.has_inline_property_storage() {
             let meta = flags | (start & VALUE_VEC_INTEGRITY_BITS) | OBJECT_INLINE_STORAGE;
             // Inline storage leaves the payload word alone, and its form is decided here.
@@ -85,16 +84,35 @@ impl Object {
             let form = OBJECT_INLINE_STORAGE | extra_form;
             self.set_header(meta, (auxiliary & !crate::value_vec::STORAGE_FORM) | form);
         } else {
-            self.set_header(flags | (start & VALUE_VEC_INTEGRITY_BITS), auxiliary);
-            self.set_storage_position(extras, elements, position);
-            if properties.is_narrow() {
-                // Only a plain object's values take a narrow run: its payload is the position.
-                debug_assert!(!self.has_extras() && self.meta() & OBJECT_ARRAY == 0);
-                self.payload |= NARROW_RUN_TAG;
-            }
-            let form = self.storage_form();
-            self.set_aux((self.aux() & !crate::value_vec::STORAGE_FORM) | form);
+            self.initialize_out_of_line_properties(
+                properties,
+                extras,
+                elements,
+                (flags, start, auxiliary),
+            );
         }
     }
 
+    /// The out-of-line half of `initialize_properties`: the properties take a run of their own,
+    /// and the header names it. `(flags, start, auxiliary)` are the words that call computed.
+    #[cold]
+    #[inline(never)]
+    fn initialize_out_of_line_properties(
+        &mut self,
+        properties: ValueVec,
+        extras: &mut ExtrasArena,
+        elements: &mut ElementArena,
+        (flags, start, auxiliary): (u32, u32, u32),
+    ) {
+        let position = start & VALUE_VEC_START_BITS;
+        self.set_header(flags | (start & VALUE_VEC_INTEGRITY_BITS), auxiliary);
+        self.set_storage_position(extras, elements, position);
+        if properties.is_narrow() {
+            // Only a plain object's values take a narrow run: its payload is the position.
+            debug_assert!(!self.has_extras() && self.meta() & OBJECT_ARRAY == 0);
+            self.payload |= NARROW_RUN_TAG;
+        }
+        let form = self.storage_form();
+        self.set_aux((self.aux() & !crate::value_vec::STORAGE_FORM) | form);
+    }
 }

@@ -115,12 +115,34 @@ unsafe fn facts(record: LaneRecord, current: RowKind, to: RowKind) -> u8 {
         | (u8::from(LOCAL_KINDS.contains(&to)) * LOCAL_TO)
 }
 
-/// The outcome of the first case whose mask and value the facts `facts` match.
+/// The number of fact patterns a switch can hold: one per combination of the fact bits.
+const FACT_PATTERNS: usize = 1 << 4;
+
+/// The outcome of every fact pattern: the first case whose mask and value the pattern matches,
+/// indexed by the pattern, so a switch reads its outcome in one load.
+const OUTCOMES: [Outcome; FACT_PATTERNS] = outcome_table();
+
+const fn outcome_table() -> [Outcome; FACT_PATTERNS] {
+    let mut table = [Outcome::Plain; FACT_PATTERNS];
+    let mut pattern = 0;
+    while pattern < FACT_PATTERNS {
+        let mut case = 0;
+        while case < CASES.len() {
+            let (mask, value, outcome) = CASES[case];
+            if pattern as u8 & mask == value {
+                table[pattern] = outcome;
+                break;
+            }
+            case += 1;
+        }
+        pattern += 1;
+    }
+    table
+}
+
+/// The outcome of the first case whose mask and value the facts `facts` match (`OUTCOMES`).
 fn outcome(facts: u8) -> Outcome {
-    CASES
-        .iter()
-        .find(|(mask, value, _)| facts & *mask == *value)
-        .map_or(Outcome::Plain, |case| case.2)
+    OUTCOMES[usize::from(facts)]
 }
 
 /// The trusted form of `row` among `trusted`, or `row` when the lane has none for it.

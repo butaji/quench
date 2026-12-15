@@ -26,17 +26,7 @@ impl LaneDependencies {
         let field_caches = field_cache_owners(loads.clone(), direct);
         // A slot typed as one exact object shape (`Type::direct_object`) holds that shape only while the object in
         // it keeps its shape, so the loaded object's shape departs with the code too.
-        let mut departure_shapes: Vec<_> = loads
-            .flat_map(|load| load.holder.map(ShapeId::from_raw).into_iter().chain(load.ty.object_shape()))
-            .chain(
-                direct
-                    .iter()
-                    .filter_map(|callee| callee.body.as_ref())
-                    .flat_map(|body| body.dependencies.departure_shapes.iter().copied()),
-            )
-            .collect();
-        departure_shapes.sort_unstable();
-        departure_shapes.dedup();
+        let departure_shapes = departure_shapes_of(loads, direct);
         let callees = direct
             .iter()
             .filter_map(|callee| callee.body.clone())
@@ -48,6 +38,25 @@ impl LaneDependencies {
             callees,
         }
     }
+}
+
+/// The shapes whose departure retires the body: each loaded object's shape, and the shapes its direct callees depend on.
+fn departure_shapes_of(
+    loads: impl Iterator<Item = std::rc::Rc<NativeFieldLoad>>,
+    direct: &[DirectCallee],
+) -> Vec<ShapeId> {
+    let mut shapes: Vec<ShapeId> = loads
+        .flat_map(|load| load.holder.map(ShapeId::from_raw).into_iter().chain(load.ty.object_shape()))
+        .chain(
+            direct
+                .iter()
+                .filter_map(|callee| callee.body.as_ref())
+                .flat_map(|body| body.dependencies.departure_shapes.iter().copied()),
+        )
+        .collect();
+    shapes.sort_unstable();
+    shapes.dedup();
+    shapes
 }
 
 /// The field cache sites the loads and the direct callees' bodies read, each once: a step of any of their shape sets

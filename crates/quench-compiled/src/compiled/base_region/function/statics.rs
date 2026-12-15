@@ -43,3 +43,18 @@ pub(super) fn name_hole(
     *free = Some((hole as u8, symbol));
     Ok(())
 }
+
+fn process_statics() -> [(u64, crate::aot_image::Symbol); 2] {
+    use crate::aot_image::Symbol;
+
+    [
+        (
+            quench_runtime::value::narrow_upper_words() as u64,
+            Symbol::NarrowUpperWords,
+        ),
+        (
+            quench_runtime::execution_interrupt::attention_address(),
+            Symbol::Attention,
+        ),
+    ]
+}

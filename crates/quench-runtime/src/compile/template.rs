@@ -48,23 +48,7 @@ impl FunctionCompiler<'_, '_> {
             Register::from_raw(0),
             0,
         );
-        self.emit(
-            ARRAY_MAKE,
-            strings,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            value.quasi.quasis.len() as u32,
-        );
-        let raw_strings = self.reg();
-        self.emit(
-            ARRAY_MAKE,
-            raw_strings,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            value.quasi.quasis.len() as u32,
-        );
-        self.store_template_strings(value, strings, raw_strings);
-        self.freeze_template_strings(strings, raw_strings);
+        self.make_template_object(value, strings);
         self.emit(
             TEMPLATE_CACHE_STORE,
             strings,
@@ -74,6 +58,17 @@ impl FunctionCompiler<'_, '_> {
         );
         self.patch(cached_template);
         self.call_tagged_template(value, tag, this, strings)
+    }
+
+    /// Builds the template object of a tagged template into `strings`: its cooked and raw arrays,
+    /// filled from the quasis and frozen.
+    fn make_template_object(&mut self, value: &oxc_ast::ast::TaggedTemplateExpression<'_>, strings: Register) {
+        let quasis = value.quasi.quasis.len() as u32;
+        self.emit(ARRAY_MAKE, strings, Register::from_raw(0), Register::from_raw(0), quasis);
+        let raw_strings = self.reg();
+        self.emit(ARRAY_MAKE, raw_strings, Register::from_raw(0), Register::from_raw(0), quasis);
+        self.store_template_strings(value, strings, raw_strings);
+        self.freeze_template_strings(strings, raw_strings);
     }
 
     /// Stores each quasi's cooked and raw text at its index in the template's two arrays.
@@ -140,18 +135,7 @@ impl FunctionCompiler<'_, '_> {
             .map(|expression| self.expression(expression))
             .collect::<Vec<_>>();
         let base = self.regs.next_reg;
-        let strings_arg = self.reg();
-        self.emit(
-            REGISTER_MOVE,
-            strings_arg,
-            strings,
-            Register::from_raw(0),
-            0,
-        );
-        for value in substitutions {
-            let argument = self.reg();
-            self.emit(REGISTER_MOVE, argument, value, Register::from_raw(0), 0);
-        }
+        self.copy_template_call_arguments(strings, &substitutions);
         let result = self.reg();
         self.emit(
             CALL_INVOKE,
@@ -166,6 +150,16 @@ impl FunctionCompiler<'_, '_> {
             ),
         );
         result
+    }
+
+    /// Copies the template object, then each substitution, into the call's argument window in order.
+    fn copy_template_call_arguments(&mut self, strings: Register, substitutions: &[Register]) {
+        let strings_arg = self.reg();
+        self.emit(REGISTER_MOVE, strings_arg, strings, Register::from_raw(0), 0);
+        for &value in substitutions {
+            let argument = self.reg();
+            self.emit(REGISTER_MOVE, argument, value, Register::from_raw(0), 0);
+        }
     }
 
     /// `"text" + a + b ...`: every `+` has a string on its left, so the chain is one
@@ -208,40 +202,54 @@ impl FunctionCompiler<'_, '_> {
         for _ in &parts {
             self.reg();
         }
-        for (offset, (operand, text)) in parts.iter().enumerate() {
-            let slot = base.offset(offset as u16);
-            match (text, operand) {
-                (Some(constant), _) => {
-                    let constant = self.owner.constant(constant.clone());
-                    self.emit(
-                        CONSTANT_LOAD,
-                        slot,
-                        Register::from_raw(0),
-                        Register::from_raw(0),
-                        constant,
-                    );
-                }
-                (None, Some(operand)) => {
-                    let value = self.expression(operand);
-                    self.emit(
-                        UNARY_OP,
-                        slot,
-                        value,
-                        Register::from_raw(0),
-                        crate::bytecode::UNARY_ADD_OPERAND_STRING,
-                    );
-                }
-                (None, None) => unreachable!("a part is a constant or an operand"),
-            }
+        for (offset, part) in parts.iter().enumerate() {
+            self.load_concat_part(base.offset(offset as u16), part);
         }
+        self.emit_string_concat(base, parts.len());
+        base
+    }
+
+    /// Joins the `count` string parts from `base` on into `base` (`StringConcat`).
+    fn emit_string_concat(&mut self, base: Register, count: usize) {
         self.emit(
             STRING_CONCAT,
             base,
             base,
-            Register::from_raw(parts.len() as u16),
+            Register::from_raw(count as u16),
             0,
         );
-        base
+    }
+
+    /// Loads one part of a string concatenation into `slot`: a constant text, or an operand
+    /// converted to a string.
+    fn load_concat_part(
+        &mut self,
+        slot: Register,
+        (operand, text): &(Option<&Expression<'_>>, Option<Constant>),
+    ) {
+        match (text, operand) {
+            (Some(constant), _) => {
+                let constant = self.owner.constant(constant.clone());
+                self.emit(
+                    CONSTANT_LOAD,
+                    slot,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    constant,
+                );
+            }
+            (None, Some(operand)) => {
+                let value = self.expression(operand);
+                self.emit(
+                    UNARY_OP,
+                    slot,
+                    value,
+                    Register::from_raw(0),
+                    crate::bytecode::UNARY_ADD_OPERAND_STRING,
+                );
+            }
+            (None, None) => unreachable!("a part is a constant or an operand"),
+        }
     }
 
     fn set_template_descriptor_field(&mut self, descriptor: Register, name: &str, value: Register) {
@@ -318,13 +326,7 @@ impl FunctionCompiler<'_, '_> {
         }
         let slot = self.emit_template_parts(template, last, base);
         debug_assert_eq!(slot.index() - base.index(), parts);
-        self.emit(
-            STRING_CONCAT,
-            base,
-            base,
-            Register::from_raw(parts as u16),
-            0,
-        );
+        self.emit_string_concat(base, parts);
         base
     }
 
@@ -352,23 +354,27 @@ impl FunctionCompiler<'_, '_> {
             let Some(expression) = template.expressions.get(index) else {
                 break;
             };
-            let value = self.expression(expression);
-            // The last substitution is converted by `StringConcat` itself: no evaluation
-            // follows it, so nothing can observe when its ToString runs.
-            if index == last {
-                self.emit(REGISTER_MOVE, slot, value, Register::from_raw(0), 0);
-            } else {
-                self.emit(
-                    UNARY_OP,
-                    slot,
-                    value,
-                    Register::from_raw(0),
-                    crate::bytecode::UNARY_TO_STRING_PRIMITIVE,
-                );
-            }
+            self.emit_substitution_part(slot, expression, index == last);
             slot = slot.offset(1);
         }
         slot
+    }
+
+    /// Writes one substitution into `slot` as a string. The last one is left for `StringConcat`
+    /// to convert itself: no evaluation follows it, so nothing can observe when its ToString runs.
+    fn emit_substitution_part(&mut self, slot: Register, expression: &Expression<'_>, last: bool) {
+        let value = self.expression(expression);
+        if last {
+            self.emit(REGISTER_MOVE, slot, value, Register::from_raw(0), 0);
+        } else {
+            self.emit(
+                UNARY_OP,
+                slot,
+                value,
+                Register::from_raw(0),
+                crate::bytecode::UNARY_TO_STRING_PRIMITIVE,
+            );
+        }
     }
 }
 

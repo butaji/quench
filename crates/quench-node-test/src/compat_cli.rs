@@ -277,20 +277,25 @@ fn run_suite(fixtures: &[PathBuf], quiet: bool, repository: &Path) -> Result<Sui
         if !quiet {
             print_case_line(fixture, &outcome, observation.worker.as_ref());
         }
-        match outcome {
-            Verdict::Pass => summary.passed += 1,
-            Verdict::Skip { .. } => summary.skipped += 1,
-            Verdict::Fail { .. }
-            | Verdict::GuestExit { .. }
-            | Verdict::Timeout
-            | Verdict::Crash
-            | Verdict::Unclassified => {
-                summary.failed += 1;
-                summary.failed_names.push(fixture.display().to_string());
-            }
-        }
+        tally(&mut summary, fixture, outcome);
     }
     Ok(summary)
+}
+
+/// Counts one case's `outcome` in the suite's `summary`, naming the fixture when it failed.
+fn tally(summary: &mut SuiteSummary, fixture: &Path, outcome: Verdict) {
+    match outcome {
+        Verdict::Pass => summary.passed += 1,
+        Verdict::Skip { .. } => summary.skipped += 1,
+        Verdict::Fail { .. }
+        | Verdict::GuestExit { .. }
+        | Verdict::Timeout
+        | Verdict::Crash
+        | Verdict::Unclassified => {
+            summary.failed += 1;
+            summary.failed_names.push(fixture.display().to_string());
+        }
+    }
 }
 
 /// Print the per-case verdict line, with the verdict's reason when it has one.

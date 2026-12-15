@@ -430,6 +430,14 @@ fn counted_frame(heap: &Heap, array: Value) -> Probe {
 
 #[test]
 fn a_repeated_store_spends_only_the_taken_edges_it_commits() {
+    for fuel in [0, 1, 4, 7, u32::MAX] {
+        assert_repeated_store_spends(fuel);
+    }
+}
+
+/// Runs the repeated store of a counted loop's body with `fuel` and checks it against the scalar
+/// steps of the same latch: the taken edges spent, the registers, and the written prefix.
+fn assert_repeated_store_spends(fuel: u32) {
     use crate::bytecode::LoopWindow;
     use crate::staged::counted_loop::{CountedLoop, LoopPhase};
     let [base, key, value, window] = [0, 1, 2, 3].map(Register::from_raw);
@@ -442,20 +450,18 @@ fn a_repeated_store_spends_only_the_taken_edges_it_commits() {
         Operation::LoadConst { destination: value, constant: Constant::untyped(Value::TRUE) },
         Operation::ElementWrite { value, base, key, strict: false },
     ];
-    for fuel in [0, 1, 4, 7, u32::MAX] {
-        let mut heap = Heap::new();
-        let array = array_of(&mut heap, &[Value::integer(0); 10]);
-        let mut batch = counted_frame(&heap, array);
-        let mut scalar = counted_frame(&heap, array);
-        let mut stage = batch.stage;
-        let spent = latch.repeat_store(&mut stage, &mut batch, body, fuel).unwrap_or(0);
-        assert_eq!(spent, fuel.min(7));
-        for _ in 0..spent {
-            assert!(matches!(step(&mut stage, &mut scalar, latch), Step::Control(Edge::Target)));
-        }
-        assert_eq!(batch.registers, scalar.registers);
-        assert_written_prefix(&heap, array, spent);
+    let mut heap = Heap::new();
+    let array = array_of(&mut heap, &[Value::integer(0); 10]);
+    let mut batch = counted_frame(&heap, array);
+    let mut scalar = counted_frame(&heap, array);
+    let mut stage = batch.stage;
+    let spent = latch.repeat_store(&mut stage, &mut batch, body, fuel).unwrap_or(0);
+    assert_eq!(spent, fuel.min(7));
+    for _ in 0..spent {
+        assert!(matches!(step(&mut stage, &mut scalar, latch), Step::Control(Edge::Target)));
     }
+    assert_eq!(batch.registers, scalar.registers);
+    assert_written_prefix(&heap, array, spent);
 }
 
 fn assert_written_prefix(heap: &Heap, array: Value, spent: u32) {

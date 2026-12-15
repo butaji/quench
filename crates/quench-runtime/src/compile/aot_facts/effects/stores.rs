@@ -69,10 +69,48 @@ fn unfollowed_writes(
 }
 
 /// The binding written by a decoded store, including names that can alias a global.
-fn binding_store(ctx: &Ctx<'_>, pc: usize, operation: Operation<(), ()>, state: &[AotSlot], events: &mut Events) {
+fn binding_store(
+    ctx: &Ctx<'_>,
+    pc: usize,
+    operation: Operation<(), ()>,
+    state: &[AotSlot],
+    events: &mut Events,
+) {
     match operation {
-        // A captured or global binding is no parameter: a store of it stays as the flow proves
-        // it even in the prologue, where a register store may be overwritten by an argument.
+        Operation::StoreEnvLocal { .. }
+        | Operation::StoreLocalPlain { .. }
+        | Operation::IncDecLocal { .. } => local_store(ctx, pc, operation, state, events),
+        Operation::StoreCapture {
+            source,
+            depth,
+            slot,
+        } => capture_store(ctx, pc, (source, depth, slot), state, events),
+        Operation::GlobalWrite { source, atom, .. } => write(
+            ctx,
+            pc,
+            true,
+            events,
+            Key::Global(atom),
+            state[source.index()],
+        ),
+        Operation::SetField { atom, .. }
+            | Operation::StoreField { atom, .. }
+            | Operation::FieldStoreMiss { atom, .. }
+            | Operation::FieldAdd { atom, .. } => write(ctx, pc, true, events, Key::Global(atom), AotSlot::UNKNOWN),
+        _ => {}
+    }
+}
+
+/// The store of a local binding: a captured or global binding is no parameter, so a store of it stays as the
+/// flow proves it even in the prologue, where a register store may be overwritten by an argument.
+fn local_store(
+    ctx: &Ctx<'_>,
+    pc: usize,
+    operation: Operation<(), ()>,
+    state: &[AotSlot],
+    events: &mut Events,
+) {
+    match operation {
         Operation::StoreEnvLocal { source, slot, .. } => write(
             ctx,
             pc,
@@ -89,11 +127,6 @@ fn binding_store(ctx: &Ctx<'_>, pc: usize, operation: Operation<(), ()>, state: 
             ctx.scope.binding(ctx.id, slot),
             state[source.index()],
         ),
-        Operation::StoreCapture {
-            source,
-            depth,
-            slot,
-        } => capture_store(ctx, pc, (source, depth, slot), state, events),
         Operation::IncDecLocal { local, .. } => write(
             ctx,
             pc,
@@ -102,18 +135,6 @@ fn binding_store(ctx: &Ctx<'_>, pc: usize, operation: Operation<(), ()>, state: 
             ctx.scope.binding(ctx.id, local.raw()),
             AotSlot::UNKNOWN,
         ),
-        Operation::GlobalWrite { source, atom, .. } => write(
-            ctx,
-            pc,
-            true,
-            events,
-            Key::Global(atom),
-            state[source.index()],
-        ),
-        Operation::SetField { atom, .. }
-            | Operation::StoreField { atom, .. }
-            | Operation::FieldStoreMiss { atom, .. }
-            | Operation::FieldAdd { atom, .. } => write(ctx, pc, true, events, Key::Global(atom), AotSlot::UNKNOWN),
         _ => {}
     }
 }

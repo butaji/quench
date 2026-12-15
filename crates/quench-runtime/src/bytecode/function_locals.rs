@@ -469,14 +469,25 @@ impl Function {
             || self.kind.class_initializer()
             || self.instance_initializer().is_some()
             || self.inherited_with_scope
-            || self.instructions_of(name_bindings::may_read_binding).any(|instruction| {
-                name_bindings::reads_hidden_name(instruction, tables)
-                    && !(new_target_answered && name_bindings::names_new_target(instruction, tables))
-                    || instruction.op().updates_implicit_binding()
-                        && !crate::staged::strict_reference_step(instruction)
-            })
+            || self
+                .instructions_of(name_bindings::may_read_binding)
+                .any(|instruction| reads_implicit_binding(instruction, tables, new_target_answered))
             // A direct eval beside names resolved through a scope may declare dynamic bindings, which only
             // a frame (or a suspended record) keeps: the scope's other names the window's handlers serve.
             || self.evals_in_scope() && self.instructions_of(Op::reads_scope_binding).next().is_some()
     }
+}
+
+/// Whether one instruction reads an implicit binding that the function's own frame must supply:
+/// a hidden name other than `new.target` once that is answered, or an implicit binding update.
+fn reads_implicit_binding(
+    instruction: WideInstruction,
+    tables: &impl FactTables,
+    new_target_answered: bool,
+) -> bool {
+    let reads_hidden = name_bindings::reads_hidden_name(instruction, tables)
+        && !(new_target_answered && name_bindings::names_new_target(instruction, tables));
+    reads_hidden
+        || instruction.op().updates_implicit_binding()
+            && !crate::staged::strict_reference_step(instruction)
 }

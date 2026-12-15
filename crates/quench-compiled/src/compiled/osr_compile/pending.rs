@@ -67,6 +67,12 @@ impl PendingOsrRegion {
                 )));
             }
         };
+        Ok(self.finish(vm, lowered))
+    }
+
+    /// The compile of a lowering that finished: its calls are subscribed under the facts it lowered
+    /// with, and its code is published unless a fact changed or its code failed to lower.
+    fn finish(mut self: Box<Self>, vm: &mut quench_runtime::vm::Vm, lowered: LoopLowered) -> OsrCompile {
         let LoopLowered {
             plan,
             stable,
@@ -80,13 +86,13 @@ impl PendingOsrRegion {
         let code = match code {
             Ok(code) => code,
             Err(rejection) => {
-                return Ok(OsrCompile::Failed(Refusal::Rejected(rejection)));
+                return OsrCompile::Failed(Refusal::Rejected(rejection));
             }
         };
         let Some(calls) = plan_calls(&mut self, plan, (stable, roots), &mut facts, programs) else {
-            return Ok(OsrCompile::Stale);
+            return OsrCompile::Stale;
         };
-        Ok(publish(*self, (code.as_slice(), certificate), clif.as_deref(), &rows, calls))
+        publish(*self, (code.as_slice(), certificate), clif.as_deref(), &rows, calls)
     }
 }
 

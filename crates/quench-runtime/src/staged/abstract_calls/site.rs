@@ -91,28 +91,49 @@ pub(super) fn constructed_effect(
     effect: Effect,
     result: Slot,
 ) -> Effect {
-    if site.receiver == Receiver::Allocated
+    time_record(stage, site, array, &effect, result)
+        .or_else(|| fresh_error(stage, &effect, result))
+        .or_else(|| fresh_elements(stage, &effect, result))
+        .unwrap_or(effect)
+}
+
+/// A `Date` constructed with no arguments at an allocated receiver is a time record.
+fn time_record(
+    stage: &Abstract,
+    site: &Invocation,
+    array: Option<Register>,
+    effect: &Effect,
+    result: Slot,
+) -> Option<Effect> {
+    let constructed = site.receiver == Receiver::Allocated
         && !site.forwards
         && array.is_none()
         && site.arguments.count() == 0
         && stage.dates(result)
-        && matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Time))
-    {
-        return Effect::TimeRecord(result);
+        && matches!(effect, Effect::Callee(slot) if stage.made(*slot) == Some(Made::Time));
+    constructed.then_some(Effect::TimeRecord(result))
+}
+
+/// An Error record a construction makes is one fresh site, its message held at it (`Target::Allocated`).
+fn fresh_error(stage: &Abstract, effect: &Effect, result: Slot) -> Option<Effect> {
+    let made_error = matches!(effect, Effect::Callee(slot) if matches!(stage.made(*slot), Some(Made::Error(_))));
+    if !made_error {
+        return None;
     }
-    // An Error record a construction makes is one fresh site, its message held at it (`Target::Allocated`).
-    if matches!(effect, Effect::Callee(slot) if matches!(stage.made(slot), Some(Made::Error(_))))
-        && let &[made] = stage.sites(result.value)
-        && stage.error_class(made).is_some()
-    {
-        return Effect::Allocated(made);
+    let &[made] = stage.sites(result.value) else {
+        return None;
+    };
+    stage.error_class(made).is_some().then_some(Effect::Allocated(made))
+}
+
+/// An array a construction makes with a dense length is one fresh site, its elements held at it.
+fn fresh_elements(stage: &Abstract, effect: &Effect, result: Slot) -> Option<Effect> {
+    let made_elements = matches!(effect, Effect::Callee(slot) if stage.made(*slot) == Some(Made::Elements));
+    if !made_elements {
+        return None;
     }
-    // An array a construction makes with a dense length is one fresh site, its elements held at it.
-    if matches!(effect, Effect::Callee(slot) if stage.made(slot) == Some(Made::Elements))
-        && let &[made] = stage.sites(result.value)
-        && stage.dense_at(made).is_some()
-    {
-        return Effect::Allocated(made);
-    }
-    effect
+    let &[made] = stage.sites(result.value) else {
+        return None;
+    };
+    stage.dense_at(made).is_some().then_some(Effect::Allocated(made))
 }

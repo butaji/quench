@@ -40,6 +40,19 @@ impl Vm {
             DurationNative::TemporalDurationNegated => {
                 self.duration_negation(p, this, DurationSignOperation::Negated)
             }
+            _ => self.temporal_duration_methods(p, call, this, args),
+        }
+    }
+
+    /// The Duration methods past the constructor and the arithmetic, and the sign and blank getters.
+    fn temporal_duration_methods(
+        &mut self,
+        p: &ResidualProgram,
+        call: DurationNative,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             DurationNative::TemporalDurationTotal => self.temporal_duration_total(p, this, args),
             DurationNative::TemporalDurationRound => self.temporal_duration_round(p, this, args),
             DurationNative::TemporalDurationToString => self.duration_to_string(p, this, args),
@@ -48,6 +61,20 @@ impl Vm {
                 p,
                 "Temporal.Duration.prototype.valueOf is not allowed".into(),
             )),
+            DurationNative::TemporalDurationSignGetter => self.duration_sign_getter(p, this),
+            DurationNative::TemporalDurationBlankGetter => self.duration_blank_getter(p, this),
+            _ => self.temporal_duration_date_getters(p, call, this),
+        }
+    }
+
+    /// The Duration's date field getters, from years through days.
+    fn temporal_duration_date_getters(
+        &mut self,
+        p: &ResidualProgram,
+        call: DurationNative,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        match call {
             DurationNative::TemporalDurationYearsGetter => {
                 self.duration_field_getter(p, this, DURATION_YEARS_FIELD)
             }
@@ -60,6 +87,18 @@ impl Vm {
             DurationNative::TemporalDurationDaysGetter => {
                 self.duration_field_getter(p, this, DURATION_DAYS_FIELD)
             }
+            _ => self.temporal_duration_time_getters(p, call, this),
+        }
+    }
+
+    /// The Duration's time field getters, from hours through nanoseconds.
+    fn temporal_duration_time_getters(
+        &mut self,
+        p: &ResidualProgram,
+        call: DurationNative,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        match call {
             DurationNative::TemporalDurationHoursGetter => {
                 self.duration_field_getter(p, this, DURATION_HOURS_FIELD)
             }
@@ -78,8 +117,7 @@ impl Vm {
             DurationNative::TemporalDurationNanosecondsGetter => {
                 self.duration_field_getter(p, this, DURATION_NANOSECONDS_FIELD)
             }
-            DurationNative::TemporalDurationSignGetter => self.duration_sign_getter(p, this),
-            DurationNative::TemporalDurationBlankGetter => self.duration_blank_getter(p, this),
+            _ => unreachable!("the Duration routes before this one route their natives"),
         }
     }
 

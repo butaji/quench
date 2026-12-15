@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 /// Whether `b` may be part of an unquoted LLVM name.
 fn is_name_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$' | b'-')
+    matches!(b, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'$' | b'-')
 }
 
 /// The name at the start of `text` (after its `@`): quoted or a run of name bytes.
@@ -21,7 +21,11 @@ fn read_name(text: &str) -> &str {
             .map_or(b.len(), |p| 1 + p);
         return &text[1..close];
     }
-    let end = b.iter().take_while(|&&x| is_name_byte(x)).count();
+    // The unoptimized build script scans every mangled name at each use.
+    let mut end = 0;
+    while end < b.len() && is_name_byte(b[end]) {
+        end += 1;
+    }
     &text[..end]
 }
 

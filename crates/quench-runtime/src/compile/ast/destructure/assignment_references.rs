@@ -103,13 +103,7 @@ impl FunctionCompiler<'_, '_> {
         match reference {
             AssignmentReference::Index { object, key } => {
                 if require_object {
-                    self.emit(
-                        Op::RequireObjectCoercible,
-                        Register::from_raw(0),
-                        object,
-                        Register::from_raw(0),
-                        0,
-                    );
+                    self.emit_require_object_coercible(object);
                 }
                 AssignmentReference::Index { object, key }
             }
@@ -119,13 +113,7 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => {
                 if require_object {
-                    self.emit(
-                        Op::RequireObjectCoercible,
-                        Register::from_raw(0),
-                        base,
-                        Register::from_raw(0),
-                        0,
-                    );
+                    self.emit_require_object_coercible(base);
                 }
                 let converted = self.reg();
                 self.emit(Op::ToPropertyKey, converted, key, Register::from_raw(0), 0);
@@ -137,6 +125,17 @@ impl FunctionCompiler<'_, '_> {
             }
             other => other,
         }
+    }
+
+    /// Throws unless the value in `object` is coercible to an object (`RequireObjectCoercible`).
+    fn emit_require_object_coercible(&mut self, object: Register) {
+        self.emit(
+            Op::RequireObjectCoercible,
+            Register::from_raw(0),
+            object,
+            Register::from_raw(0),
+            0,
+        );
     }
 
     pub(in crate::compile::ast) fn prepare_assignment_reference(
@@ -268,13 +267,7 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => self.super_set(base, key, value, receiver),
             AssignmentReference::PrivateField { object, atom } => {
-                self.emit(
-                    Op::CheckPrivate,
-                    object,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    atom.raw(),
-                );
+                self.check_private_member(object, atom);
                 let site = self.owner.cache_site();
                 self.emit_set_field(value, object, site, atom);
             }
@@ -282,6 +275,17 @@ impl FunctionCompiler<'_, '_> {
                 self.emit_set_index(value, object, key, self.strict);
             }
         }
+    }
+
+    /// Throws unless the object in `object` has the private member `atom` (`CheckPrivate`).
+    fn check_private_member(&mut self, object: Register, atom: Atom) {
+        self.emit(
+            Op::CheckPrivate,
+            object,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            atom.raw(),
+        );
     }
 
     /// Stores into the binding `atom`: through the resolved `environment` when the name resolves

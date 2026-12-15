@@ -318,7 +318,12 @@ impl Vm {
         })
     }
 
-    /// Reads the formatter's hidden slots that shape the digits, with their defaults.
+    /// The hidden option slot `key` of `object`, or `default` where the slot holds none.
+fn hidden_option_or<T: OptionEnum>(vm: &Vm, object: Value, key: &str, default: T) -> T {
+    hidden_option(vm, object, key).unwrap_or(default)
+}
+
+/// Reads the formatter's hidden slots that shape the digits, with their defaults.
     fn format_settings(&self, this: Value) -> FormatSettings {
         FormatSettings {
             minimum_fraction_digits: self
@@ -337,29 +342,22 @@ impl Vm {
             rounding_increment: self
                 .slot_number(this, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT)
                 .unwrap_or(1.0) as usize,
-            notation: hidden_option(self, this, NUMBER_FORMAT_NOTATION_SLOT)
-                .unwrap_or(Notation::Standard),
-            compact_display: hidden_option(self, this, NUMBER_FORMAT_COMPACT_DISPLAY_SLOT)
-                .unwrap_or(CompactDisplay::Short),
+            notation: hidden_option_or(self, this, NUMBER_FORMAT_NOTATION_SLOT, Notation::Standard),
+            compact_display: hidden_option_or(self, this, NUMBER_FORMAT_COMPACT_DISPLAY_SLOT, CompactDisplay::Short),
             numbering_system: self.slot_text(this, NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT, "latn"),
             grouping_mode: self.slot_text(this, NUMBER_FORMAT_GROUPING_MODE_SLOT, "auto"),
             minimum_integer_digits: self
                 .slot_number(this, NUMBER_FORMAT_MIN_INTEGER_SLOT)
                 .unwrap_or(1.0) as usize,
             unit: self.hidden_string(this, NUMBER_FORMAT_UNIT_SLOT),
-            unit_display: hidden_option(self, this, NUMBER_FORMAT_UNIT_DISPLAY_SLOT)
-                .unwrap_or(UnitDisplay::Short),
+            unit_display: hidden_option_or(self, this, NUMBER_FORMAT_UNIT_DISPLAY_SLOT, UnitDisplay::Short),
             currency: self
                 .hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
                 .filter(|currency| !currency.is_empty()),
-            currency_display: hidden_option(self, this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
-                .unwrap_or(CurrencyDisplay::Symbol),
-            currency_sign: hidden_option(self, this, NUMBER_FORMAT_CURRENCY_SIGN_SLOT)
-                .unwrap_or(CurrencySign::Standard),
-            rounding_priority: hidden_option(self, this, NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT)
-                .unwrap_or(RoundingPriority::Auto),
-            sign_display: hidden_option(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT)
-                .unwrap_or(SignDisplay::Auto),
+            currency_display: hidden_option_or(self, this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT, CurrencyDisplay::Symbol),
+            currency_sign: hidden_option_or(self, this, NUMBER_FORMAT_CURRENCY_SIGN_SLOT, CurrencySign::Standard),
+            rounding_priority: hidden_option_or(self, this, NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT, RoundingPriority::Auto),
+            sign_display: hidden_option_or(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT, SignDisplay::Auto),
         }
     }
 
@@ -371,8 +369,7 @@ impl Vm {
 
     /// The rounding mode the formatter stored, `HalfExpand` when the slot is missing.
     fn rounding_mode_slot(&self, this: Value) -> RoundingMode {
-        hidden_option(self, this, NUMBER_FORMAT_ROUNDING_MODE_SLOT)
-            .unwrap_or(RoundingMode::HalfExpand)
+        hidden_option_or(self, this, NUMBER_FORMAT_ROUNDING_MODE_SLOT, RoundingMode::HalfExpand)
     }
 
     /// The number a hidden slot holds, if it holds one.

@@ -76,6 +76,15 @@ pub(super) fn resumed_activation_in_lane<'a>(
     }
 }
 
+/// The body left at a native call: the callee's activation the call made, entered at its entry.
+fn callee_left_in_lane(cx: *mut LaneContext) -> LaneBodyLeft {
+    let mut carried = Carried::script(cx);
+    // SAFETY: `body_call_helper` set both before the body left.
+    let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee.callee_entry) };
+    carried.acc = Slot::of(unsafe { (*cx).callee.callee_acc });
+    LaneBodyLeft::Resume(registers, resume, carried)
+}
+
 /// Where the lane continues after native code of the activation with registers `r`, a body of
 /// `root`'s or a region's, left with `exit`: in the innermost of the native frames it left inside, which
 /// the lane links and continues in first (`native_frames::advance_into_frames`; a leave into a callee's
@@ -109,13 +118,7 @@ pub(super) fn frames_resumed_in_lane(
             LaneBodyLeft::Resume(registers, resume, carried)
         }
         // A native call made its callee's activation and left the lane there.
-        crate::compiled::LaneExit::Callee => {
-            let mut carried = Carried::script(cx);
-            // SAFETY: `body_call_helper` set both before the body left.
-            let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee.callee_entry) };
-            carried.acc = Slot::of(unsafe { (*cx).callee.callee_acc });
-            LaneBodyLeft::Resume(registers, resume, carried)
-        }
+        crate::compiled::LaneExit::Callee => callee_left_in_lane(cx),
         // SAFETY: the record that completes the activation is one of its function's.
         crate::compiled::LaneExit::Returned { pc, value } => LaneBodyLeft::Completed(unsafe { base.add(pc) }, value),
         crate::compiled::LaneExit::Retired { pc, value } => retired_at_in_lane(cx, r, pc, value),

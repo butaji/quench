@@ -3,6 +3,7 @@ use icu_calendar::{
     AnyCalendar, Date,
     types::{Month, YearInfo},
 };
+use icu_calendar::AnyCalendarKind;
 use quench_temporal::CalendarId;
 use quench_temporal::Overflow;
 
@@ -250,6 +251,16 @@ pub fn calendar_month_from_code(year: i32, code: &str, calendar: CalendarId) -> 
     {
         return Some(month);
     }
+    resolved_month(year, code, (number, leap), kind)
+}
+
+/// The ordinal of the month `code` names in `year` of `kind`, when that date reads back the same code.
+fn resolved_month(
+    year: i32,
+    code: &str,
+    (number, leap): (u8, bool),
+    kind: AnyCalendarKind,
+) -> Option<u32> {
     let month_code = if leap {
         Month::leap(number)
     } else {

@@ -93,8 +93,17 @@ fn inlined_unit(
     Some(unit)
 }
 
-/// Derives the view of the unit's records as `function`'s second record array, stores it with its
-/// program, and makes its call markers (`mark_call`).
+/// The register masks of `unit`'s records in `function`, shared with the view derived from them.
+fn unit_register_masks(
+    code: &quench_runtime::ResidualProgram,
+    unit: &crate::compiled::lane_unit::Unit,
+    function: u32,
+) -> Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>> {
+    unit.register_masks(code, function)
+        .map(|masks| std::rc::Rc::new(masks.into_owned()))
+}
+
+/// Derives the unit's records as `function`'s second record array, stores it with its program, and marks its calls.
 fn store_inlined_view(
     vm: &mut Vm,
     program: ProgramId,
@@ -103,9 +112,7 @@ fn store_inlined_view(
     body: &quench_runtime::bytecode::Function,
     unit: &crate::compiled::lane_unit::Unit,
 ) -> Option<*const LaneView> {
-    let masks = unit
-        .register_masks(code, function)
-        .map(|masks| std::rc::Rc::new(masks.into_owned()));
+    let masks = unit_register_masks(code, unit, function);
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
     let proper_tail_calls = vm.profile.proper_tail_calls;
     let (heap, tiers, specializations) =

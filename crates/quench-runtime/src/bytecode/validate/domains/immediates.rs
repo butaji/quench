@@ -39,8 +39,16 @@ pub(super) fn operator_immediate_in_bounds(
             instruction.function_name_prefix() <= super::super::super::FUNCTION_NAME_PREFIX_SETTER
         }
         R::PropertyDefinitionMode => instruction.property_definition_mode().is_some(),
-        // Control-flow validation bounds the entries and checks that each is a jump. The
-        // remaining roles are bounded by the site, index and register checks of their callers.
+        _ => remaining_role_in_bounds(instruction, role),
+    }
+}
+
+/// Whether a role's bounds its callers check, so that the immediate itself is in bounds.
+/// Control-flow validation bounds the entries and checks that each is a jump; the remaining
+/// roles are bounded by the site, index and register checks of their callers.
+fn bounded_by_callers(role: super::super::super::ImmediateRole) -> bool {
+    use super::super::super::ImmediateRole as R;
+    match role {
         R::IntCaseMinimum
         | R::BranchTableCases
         | R::FieldLookup
@@ -64,32 +72,26 @@ pub(super) fn operator_immediate_in_bounds(
         | R::MethodSiteIndex
         | R::ObjectSiteIndex
         | R::SuperinstructionIndex => true,
-        // Without the WebAssembly frontend no record names a Wasm role: the image's compiler
-        // validated them, and this build runs the image's code, not its module bytes.
-        #[cfg(not(feature = "wasm"))]
-        R::WasmSimdOperator
-        | R::WasmMemoryLoadOperator
-        | R::WasmMemoryStoreOperator
-        | R::WasmMemoryOffset
-        | R::WasmInstanceSlot
-        | R::WasmAtomicOperator
-        | R::WasmI32Immediate
-        | R::WasmI32UnaryOperator
-        | R::WasmI31Operator
-        | R::WasmExternalConversion
-        | R::WasmReferenceTarget
-        | R::WasmNonNullCheck
-        | R::WasmGcTypeIndex
-        | R::WasmGcField
-        | R::WasmExceptionFieldIndex
-        | R::WasmI64BinaryOperator
-        | R::WasmI64UnaryOperator
-        | R::WasmScalarConversionOperator
-        | R::WasmF32BinaryOperator
-        | R::WasmF32UnaryOperator
-        | R::WasmF64BinaryOperator
-        | R::WasmF64UnaryOperator => true,
-        #[cfg(feature = "wasm")]
-        _ => wasm_immediate_in_bounds(instruction),
+        _ => false,
     }
+}
+
+/// The roles the operator arms do not name. Those bounded by their callers are in bounds; the
+/// WebAssembly roles are the WebAssembly front end's.
+#[cfg(feature = "wasm")]
+fn remaining_role_in_bounds(
+    instruction: super::super::super::WideInstruction,
+    role: super::super::super::ImmediateRole,
+) -> bool {
+    bounded_by_callers(role) || wasm_immediate_in_bounds(instruction)
+}
+
+/// Without the WebAssembly frontend no record names a Wasm role: the image's compiler validated
+/// them, and this build runs the image's code, not its module bytes.
+#[cfg(not(feature = "wasm"))]
+fn remaining_role_in_bounds(
+    _instruction: super::super::super::WideInstruction,
+    _role: super::super::super::ImmediateRole,
+) -> bool {
+    true
 }

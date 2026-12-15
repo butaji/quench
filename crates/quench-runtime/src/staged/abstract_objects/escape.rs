@@ -180,7 +180,8 @@ impl Abstract {
     /// A site that newly leaves re-runs the readers that relied on it.
     pub(in crate::staged) fn leak(&mut self, slots: impl IntoIterator<Item = Slot>) {
         for slot in slots {
-            for site in self.sites(slot.value).to_vec() {
+            for index in 0..self.sites(slot.value).len() {
+                let site = self.sites(slot.value)[index];
                 if self.objects.leaked.insert_growing(site as usize) {
                     self.changed(Location::Object(site));
                 }

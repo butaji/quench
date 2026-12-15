@@ -183,20 +183,7 @@ fn base_pending(
     calls: RegionCalls,
     invalidation: Invalidation,
 ) -> PendingOsrRegion {
-    let held = calls
-        .callees
-        .captured_identities(region.header as usize..=region.backedge as usize)
-        .map(|(_, callee)| callee)
-        .collect();
-    let owned = (
-        std::mem::take(&mut body.frames),
-        calls.callees.owned,
-        std::mem::take(&mut body.records),
-    );
-    let calls = CallCode {
-        held,
-        ..CallCode::of(owned, registers, invalidation)
-    };
+    let calls = base_call_code(region, calls, &mut body, registers, invalidation);
     let facts = base_facts(observation, &mut body, &calls);
     PendingOsrRegion {
         code: ready_lowered(body.rows, body.code, body.certificate),
@@ -214,6 +201,31 @@ fn base_pending(
         call_frame: (registers, calls.invalidation.clone()),
         calls: Some(calls),
         directs: Vec::new(),
+    }
+}
+
+/// The calls of BaseJIT's `body`: the callees the loop's header-to-backedge span holds, with the frames and
+/// records the body owns, and the call state they run under.
+fn base_call_code(
+    region: &LoopRegion,
+    calls: RegionCalls,
+    body: &mut Body,
+    registers: u16,
+    invalidation: Invalidation,
+) -> CallCode {
+    let held = calls
+        .callees
+        .captured_identities(region.header as usize..=region.backedge as usize)
+        .map(|(_, callee)| callee)
+        .collect();
+    let owned = (
+        std::mem::take(&mut body.frames),
+        calls.callees.owned,
+        std::mem::take(&mut body.records),
+    );
+    CallCode {
+        held,
+        ..CallCode::of(owned, registers, invalidation)
     }
 }
 

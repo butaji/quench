@@ -61,7 +61,7 @@ pub(crate) fn lay_out_entries<S: Stage>(
     stage.store_u64(at, storage, words_at(0), count);
     let zero = stage.constant(0);
     stage.store_u64(at, storage, words_at(1), zero);
-    stage.store_u64(at, storage, words_at(2), zero);
+    stage.store_u64(at, storage, words_at(u32::from(STORAGE_WORDS) - 1), zero);
 }
 
 /// Writes the three leading entries at `entries`: `ENTRY_ENVIRONMENT` (`environment`, `DELETED`

@@ -119,6 +119,15 @@ impl Vm {
             options.maximum_fraction_digits =
                 Some(maximum_default.max(options.minimum_fraction_digits));
         }
+        self.check_fraction_digit_bounds(p, options)
+    }
+
+    /// Rejects a maximum fraction digit count below the minimum.
+    fn check_fraction_digit_bounds(
+        &mut self,
+        p: &ResidualProgram,
+        options: &NumberFormatOptions,
+    ) -> Result<(), JsError> {
         if options
             .maximum_fraction_digits
             .is_some_and(|maximum| maximum < options.minimum_fraction_digits)

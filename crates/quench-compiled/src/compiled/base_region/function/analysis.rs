@@ -106,17 +106,9 @@ pub(super) fn prove(
     decoded: &mut [Decoded],
 ) -> (bool, ReturnFact) {
     let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
-    // The entry seeds the direct objects the caller guarantees: the declared ones, and each shape-checked receiver (`Heap::Shape`).
-    let objects: Vec<Register> = super::super::declared::exact_objects(guards, prototypes)
-        .into_iter()
-        .chain(shapes.iter().map(|proto| proto.register))
-        .collect();
+    let objects = entry_objects(guards, prototypes, shapes);
     let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
-    let layouts: Vec<(Register, LayoutId)> = prototypes
-        .iter()
-        .filter_map(|proto| Some((proto.register, proto.layout?)))
-        .chain(shapes.iter().filter_map(|proto| Some((proto.register, proto.layout?))))
-        .collect();
+    let layouts = entry_layouts(prototypes, shapes);
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
     super::super::repr::keep_typed_reads(homes, decoded);
@@ -133,6 +125,23 @@ pub(super) fn prove(
     // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
     // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
     (decoded.iter().any(|row| row.admitted && !row.recheck), returns)
+}
+
+/// The direct objects the entry seeds: the declared ones the caller guarantees, and each shape-checked receiver (`Heap::Shape`).
+fn entry_objects(guards: &[EntryGuard], prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<Register> {
+    super::super::declared::exact_objects(guards, prototypes)
+        .into_iter()
+        .chain(shapes.iter().map(|proto| proto.register))
+        .collect()
+}
+
+/// The layouts of the entry's checked receivers, each with its register.
+fn entry_layouts(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Register, LayoutId)> {
+    prototypes
+        .iter()
+        .filter_map(|proto| Some((proto.register, proto.layout?)))
+        .chain(shapes.iter().filter_map(|proto| Some((proto.register, proto.layout?))))
+        .collect()
 }
 
 /// The exact shape each receiver the entry checks holds (`proofs::settle`), with no layout (the proofs supply it): a class-typed receiver's with its link, a loop

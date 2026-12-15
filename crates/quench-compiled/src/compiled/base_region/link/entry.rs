@@ -225,36 +225,19 @@ fn proven_pin_row(dst: Place, offset: u64) -> Result<EntryRow, Refusal> {
 
 /// The guards of the entered pinned integer and float homes, in pin order.
 fn pin_rows(layout: &Layout, entered: &[usize], key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = Vec::new();
-    for (pin, web) in layout
-        .homes
-        .pins
-        .iter()
-        .filter(|(_, web)| entered.contains(&web.index()))
-    {
-        let register = layout.homes.original(*web);
-        let dst = Place::Pin(*pin as u8);
-        if held_by_key(layout, key, register, true) {
-            rows.push(proven_pin_row(dst, layout.homes.offset(*web))?);
-        } else {
-            rows.push(number_guard(Kind::Guard, dst, layout.homes.offset(*web), register)?);
-        }
-    }
-    for (pin, web) in layout
-        .homes
-        .floats
-        .iter()
-        .filter(|(_, web)| entered.contains(&web.index()))
-    {
-        let register = layout.homes.original(*web);
-        let dst = Place::PinF(*pin as u8);
-        if held_by_key(layout, key, register, false) {
-            rows.push(proven_pin_row(dst, layout.homes.offset(*web))?);
-        } else {
-            rows.push(number_guard(Kind::Guard, dst, layout.homes.offset(*web), register)?);
-        }
-    }
-    Ok(rows)
+    let ints = layout.homes.pins.iter().map(|(pin, web)| (Place::Pin(*pin as u8), web, true));
+    let floats = layout.homes.floats.iter().map(|(pin, web)| (Place::PinF(*pin as u8), web, false));
+    ints.chain(floats)
+        .filter(|(_, web, _)| entered.contains(&web.index()))
+        .map(|(dst, web, int)| {
+            let register = layout.homes.original(*web);
+            if held_by_key(layout, key, register, int) {
+                proven_pin_row(dst, layout.homes.offset(*web))
+            } else {
+                number_guard(Kind::Guard, dst, layout.homes.offset(*web), register)
+            }
+        })
+        .collect()
 }
 
 /// The guards, or tag initialisers for the unentered ones, of the body's integer slot homes.

@@ -21,6 +21,15 @@ pub(super) fn register_call(site: Invocation) -> Option<Register> {
     }
 }
 
+/// The call site `row` makes under `before`: the row's gathered call, with the arguments `before` proves it passes,
+/// specialized to the effect `before` names.
+fn specialized_site(row: Row, before: &Snapshot) -> Option<Invocation> {
+    let Row::Call(CallOperation::Site(site)) = row.project_with(before.arguments, before.effect) else {
+        return None;
+    };
+    Some(site)
+}
+
 pub(super) struct Execution<'a> {
     pub facts: &'a Abstract,
     pub program: &'a ResidualProgram,
@@ -77,9 +86,7 @@ impl Execution<'_> {
         };
         store.visited.insert_growing(target as usize);
         let row = Row::decode_projected(ins, self.context, (|| (), ()), true)?;
-        let Row::Call(CallOperation::Site(site)) = row.project_with(before.arguments, before.effect) else {
-            return None;
-        };
+        let site = specialized_site(row, before)?;
         register_call(site)?;
         let result = self.invoke::<R>(run, target, site, depth, budget, words)?;
         if site.returns || ins.returns_from_frame() {

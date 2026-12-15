@@ -7,9 +7,7 @@
 
 use cranelift_codegen::settings::{self, Configurable, OptLevel};
 use quench_runtime::vm::native_code::NativeTarget;
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::{Mutex, OnceLock};
 
 pub mod builder;
 pub mod code_sites;
@@ -118,23 +116,12 @@ pub fn target_isa_level(_level: CompileLevel) -> Option<Arc<TargetIsa>> {
 }
 
 fn target_isa_with(publication: CodePublication, level: CompileLevel) -> Option<Arc<TargetIsa>> {
-    type IsaCache = HashMap<(CodePublication, CompileLevel), Arc<TargetIsa>>;
-    static CACHE: OnceLock<Mutex<IsaCache>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let key = (publication, level);
-    let mut entries = cache.lock().ok()?;
-    if let Some(isa) = entries.get(&key) {
-        return Some(Arc::clone(isa));
-    }
-
     let target = match publication {
         CodePublication::RelocatableObject => NativeTarget::default(),
         #[cfg(feature = "jit")]
         _ => NativeTarget::host(),
     };
-    let isa = build_isa(publication, level, &target).ok()?;
-    entries.insert(key, Arc::clone(&isa));
-    Some(isa)
+    build_isa(publication, level, &target).ok()
 }
 
 /// The relocatable ISA of AOT code on `target`: its CPU baseline and triple, never the host's CPU.

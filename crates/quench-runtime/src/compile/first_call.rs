@@ -346,9 +346,7 @@ impl Compiler<'_> {
         function: &oxc_ast::ast::Function<'_>,
         context: replay::PlainFunctionContext,
     ) -> u32 {
-        self.first_call
-            .room
-            .add_stub(function.span.end - function.span.start);
+        self.first_call.room.add_stub(function.span.end - function.span.start);
         let strict = forwarding_stub_strict(function, context.inherited_strict);
         let name = function.id.as_ref().map(|id| id.name.as_str());
         let source_span = self.source_span(function.span);

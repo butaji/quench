@@ -38,6 +38,9 @@ pub(super) fn certify_exit_kinds(layout: &Layout, planned: &[Planned], labels: &
     crate::compiled::checks_certificate::b_jit_exit_kinds(layout.id, &kinds);
 }
 
+/// A row label splits into its kind and the words after it.
+const LABEL_PARTS: usize = 2;
+
 /// What an exit is, as the census counts it: a guard that leaves the code (`Pc`, `At`), the status a
 /// helper left with (an effect, `Status`), a fast arm's miss into its helper (`Ahead`). `Entry` and
 /// `Return` are leave rows' kinds, which no body row exits to.
@@ -58,7 +61,7 @@ pub(super) fn some_variant(word: &str) -> Option<&str> {
 /// The kind a row label (`kind heap step`, as Debug) names: its heap row's or step's variant where it
 /// has one (a numeric `kind` is only a placeholder then), else its numeric kind.
 pub(super) fn row_kind(label: &str) -> &str {
-    let mut words = label.splitn(2, ' ');
+    let mut words = label.splitn(LABEL_PARTS, ' ');
     let kind = words.next().unwrap_or("?");
     let rest = words.next().unwrap_or("");
     rest.split(' ')

@@ -2,6 +2,7 @@ use super::*;
 
 use crate::option_read::{get_option, read_option, read_string_option};
 use quench_intl::LocaleMatcher;
+use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 
 #[quench_macros::ext(IntlDurationFormatOptionsVm)]
 impl Vm {
@@ -16,25 +17,13 @@ impl Vm {
         get_option::<LocaleMatcher>(self, p, options, "localeMatcher")?;
         let requested_numbering = read_string_option(self, p, options, "numberingSystem")?;
         let style = get_option(self, p, options, "style")?.unwrap_or(DurationStyle::Short);
-        let mut explicit_units = [None; 10];
-        let mut explicit_displays = [None; 10];
+        let mut explicit_units = [None; TEMPORAL_DURATION_FIELDS];
+        let mut explicit_displays = [None; TEMPORAL_DURATION_FIELDS];
         for (index, unit) in DURATION_FIELDS.iter().enumerate() {
             explicit_units[index] = get_option(self, p, options, unit)?;
             explicit_displays[index] = get_option(self, p, options, display_option_name(unit))?;
         }
-        let value = read_option(self, p, options, "fractionalDigits")?;
-        let fractional_digits = if value.is_undefined() {
-            None
-        } else {
-            let number = self.to_number(p, value)?;
-            if !number.is_finite()
-                || number.fract() != 0.0
-                || !(0.0..=FRACTIONAL_DIGITS_MAX).contains(&number)
-            {
-                return Err(self.range_error(p, "invalid fractionalDigits".into()));
-            }
-            Some(number as usize)
-        };
+        let fractional_digits = self.read_fractional_digits(p, options)?;
         self.resolve_duration_format_options(
             p,
             DurationRequest {
@@ -46,6 +35,26 @@ impl Vm {
             },
             requested_locale,
         )
+    }
+
+    /// Reads `fractionalDigits`, an integer from zero through the maximum; `None` where it is absent.
+    fn read_fractional_digits(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+    ) -> Result<Option<usize>, JsError> {
+        let value = read_option(self, p, options, "fractionalDigits")?;
+        if value.is_undefined() {
+            return Ok(None);
+        }
+        let number = self.to_number(p, value)?;
+        if !number.is_finite()
+            || number.fract() != 0.0
+            || !(0.0..=FRACTIONAL_DIGITS_MAX).contains(&number)
+        {
+            return Err(self.range_error(p, "invalid fractionalDigits".into()));
+        }
+        Ok(Some(number as usize))
     }
 
     fn resolve_duration_format_options(
@@ -87,8 +96,8 @@ impl Vm {
         explicit_units: &[Option<DurationUnitStyle>],
         explicit_displays: &[Option<DurationDisplay>],
     ) -> Result<(Vec<DurationUnitStyle>, Vec<DurationDisplay>), JsError> {
-        let mut units = Vec::with_capacity(10);
-        let mut displays = Vec::with_capacity(10);
+        let mut units = Vec::with_capacity(TEMPORAL_DURATION_FIELDS);
+        let mut displays = Vec::with_capacity(TEMPORAL_DURATION_FIELDS);
         let mut previous_numeric = false;
         for (index, unit) in DURATION_FIELDS.iter().enumerate() {
             let explicit = explicit_units[index];

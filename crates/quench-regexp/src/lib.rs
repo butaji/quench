@@ -88,6 +88,16 @@ pub enum RegExpError {
     StackExhausted,
 }
 
+impl From<oxc::diagnostics::OxcDiagnostic> for RegExpError {
+    fn from(error: oxc::diagnostics::OxcDiagnostic) -> Self {
+        if oxc::regular_expression::is_stack_exhaustion(&error) {
+            Self::StackExhausted
+        } else {
+            Self::Syntax(error.to_string())
+        }
+    }
+}
+
 impl From<String> for RegExpError {
     fn from(message: String) -> Self {
         Self::Syntax(message)

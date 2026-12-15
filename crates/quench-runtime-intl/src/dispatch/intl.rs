@@ -172,13 +172,24 @@ impl Vm {
             IntlTextNative::IntlRelativeTimeFormatResolvedOptions => {
                 self.intl_relative_time_format_resolved_options(p, this)
             }
-            IntlTextNative::IntlRelativeTimeFormatSupportedLocalesOf => {
-                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
-            }
+            IntlTextNative::IntlRelativeTimeFormatSupportedLocalesOf => self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale),
             IntlTextNative::IntlSegmenterSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_segmenter::segmenter_locale_supported)
             }
             IntlTextNative::IntlSegmenterSegment => self.intl_segmenter_segment(p, this, args),
+            _ => self.intl_text_segmenter_route(p, call, this, args),
+        }
+    }
+
+    /// The Segmenter natives past `Segment`, and the Collator ones after them.
+    fn intl_text_segmenter_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: IntlTextNative,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             IntlTextNative::IntlSegmenterResolvedOptions => {
                 self.intl_segmenter_resolved_options(p, this)
             }
@@ -189,13 +200,25 @@ impl Vm {
                 self.intl_segments_containing(p, this, args)
             }
             IntlTextNative::IntlSegmenterIteratorNext => self.intl_segment_iterator_next(p, this),
+            _ => self.intl_collator_route(p, call, this, args),
+        }
+    }
+
+    /// The Collator natives.
+    fn intl_collator_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: IntlTextNative,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             IntlTextNative::IntlCollator => self.intl_collator_call(p, args),
-            IntlTextNative::IntlCollatorSupportedLocalesOf => {
-                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
-            }
+            IntlTextNative::IntlCollatorSupportedLocalesOf => self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale),
             IntlTextNative::IntlCollatorCompareGetter => self.collator_compare_getter(p, this),
             IntlTextNative::IntlCollatorCompare => self.collator_compare(p, this, args),
             IntlTextNative::IntlCollatorResolvedOptions => self.collator_resolved_options(p, this),
+            _ => unreachable!("the Intl text families before this one route their natives"),
         }
     }
 
@@ -220,6 +243,19 @@ impl Vm {
             IntlTextMoreNative::IntlDurationFormatFormat => {
                 self.intl_duration_format_format(p, this, args)
             }
+            _ => self.intl_text_list_route(p, call, this, args),
+        }
+    }
+
+    /// The DurationFormat natives past `format`, and the ListFormat ones.
+    fn intl_text_list_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: IntlTextMoreNative,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             IntlTextMoreNative::IntlDurationFormatFormatToParts => {
                 self.intl_duration_format_format_to_parts(p, this, args)
             }
@@ -238,6 +274,7 @@ impl Vm {
             IntlTextMoreNative::IntlListFormatSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
+            _ => unreachable!("the Intl text families before this one route their natives"),
         }
     }
 
@@ -289,6 +326,20 @@ impl Vm {
             LocaleNamespaceNative::IntlLocaleGetHourCycles => {
                 self.intl_locale_keyword_list(p, this, "hc", "h12")
             }
+            _ => self.intl_locale_info_route(p, call, this, args),
+        }
+    }
+
+    /// The locale's numbering systems, time zones, text and week information, numeric flag and
+    /// its `DateTimeFormat` entry.
+    fn intl_locale_info_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: LocaleNamespaceNative,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             LocaleNamespaceNative::IntlLocaleGetNumberingSystems => {
                 self.intl_locale_keyword_list(p, this, "nu", "latn")
             }
@@ -297,6 +348,22 @@ impl Vm {
             }
             LocaleNamespaceNative::IntlLocaleGetTextInfo => self.intl_locale_get_text_info(p, this),
             LocaleNamespaceNative::IntlLocaleGetWeekInfo => self.intl_locale_get_week_info(p, this),
+            LocaleNamespaceNative::IntlLocaleNumericGetter => self.intl_locale_numeric(p, this),
+            LocaleNamespaceNative::IntlDateTimeFormat => {
+                self.intl_date_time_format_call(p, this, args)
+            }
+            _ => self.intl_locale_getter_route(p, call, this),
+        }
+    }
+
+    /// The locale's base name, language, script, region and variants, from the text getters.
+    fn intl_locale_getter_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: LocaleNamespaceNative,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        match call {
             LocaleNamespaceNative::IntlLocaleBaseNameGetter => {
                 self.intl_locale_text_getter(p, this, |locale, _| Some(locale_base_name(locale)))
             }
@@ -318,6 +385,18 @@ impl Vm {
                     (!fields.variants.is_empty()).then(|| fields.variants.join("-"))
                 })
             }
+            _ => self.intl_locale_keyword_getter_route(p, call, this),
+        }
+    }
+
+    /// The locale's calendar, collation, hour-cycle and case-first getters.
+    fn intl_locale_keyword_getter_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: LocaleNamespaceNative,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        match call {
             LocaleNamespaceNative::IntlLocaleCalendarGetter => {
                 self.intl_locale_text_getter(p, this, |locale, _| {
                     unicode_locale_keyword(locale, "ca")
@@ -344,6 +423,18 @@ impl Vm {
                     })
                 })
             }
+            _ => self.intl_locale_week_getter_route(p, call, this),
+        }
+    }
+
+    /// The locale's first-day-of-week and numbering-system getters.
+    fn intl_locale_week_getter_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: LocaleNamespaceNative,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        match call {
             LocaleNamespaceNative::IntlLocaleFirstDayOfWeekGetter => {
                 self.intl_locale_text_getter(p, this, |locale, _| {
                     unicode_locale_keyword(locale, "fw")
@@ -354,10 +445,7 @@ impl Vm {
                     unicode_locale_keyword(locale, "nu")
                 })
             }
-            LocaleNamespaceNative::IntlLocaleNumericGetter => self.intl_locale_numeric(p, this),
-            LocaleNamespaceNative::IntlDateTimeFormat => {
-                self.intl_date_time_format_call(p, this, args)
-            }
+            _ => unreachable!("the locale families before this one route their natives"),
         }
     }
 

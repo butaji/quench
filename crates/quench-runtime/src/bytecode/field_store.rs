@@ -15,19 +15,24 @@ pub struct FieldStore {
     pub strict: bool,
 }
 
+/// Strictness pairs per receiver: a register receiver's pair, then `this`'s pair.
+const STORES_PER_RECEIVER: usize = 2;
+/// Every receiver and strictness pair, each with its own encoding.
+const FIELD_STORE_COUNT: usize = 2 * STORES_PER_RECEIVER;
+
 impl FieldStore {
     const fn index(self) -> usize {
         let receiver = match self.receiver {
             StoreReceiver::Register => 0,
-            StoreReceiver::This => 2,
+            StoreReceiver::This => 1,
         };
-        receiver + self.strict as usize
+        receiver * STORES_PER_RECEIVER + self.strict as usize
     }
 }
 
 // The catalog must give exactly one encoding to every receiver and strictness pair.
-const FIELD_STORES: [Op; 4] = {
-    let mut stores = [None; 4];
+const FIELD_STORES: [Op; FIELD_STORE_COUNT] = {
+    let mut stores = [None; FIELD_STORE_COUNT];
     let mut index = 0;
     while let Some(op) = Op::from_index(index) {
         if let Some(store) = op.field_store() {

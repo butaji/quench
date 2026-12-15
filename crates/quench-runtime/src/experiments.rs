@@ -68,18 +68,49 @@ impl Experiments {
             return None;
         }
         let applied = match (name, value) {
-            ("--compile", Some("inline")) => { self.compile = CompileSchedule::Inline; Ok(()) },
-            ("--compile", Some("background")) => { self.compile = CompileSchedule::Background; Ok(()) },
-            ("--virtual-clock", None) => { self.clock = Clock::Virtual; Ok(()) },
-            ("--ir-mark", None) => { self.ir_mark = true; Ok(()) },
-            ("--wasm-selective", None) => { self.wasm.selective = true; Ok(()) },
-            ("--wasm-root-only", None) => { self.wasm.root_only = true; Ok(()) },
-            ("--wasm-root-first", None) => { self.wasm.root_first = true; Ok(()) },
+            ("--compile", Some("inline")) => {
+                self.compile = CompileSchedule::Inline;
+                Ok(())
+            }
+            ("--compile", Some("background")) => {
+                self.compile = CompileSchedule::Background;
+                Ok(())
+            }
+            ("--virtual-clock", None) => {
+                self.clock = Clock::Virtual;
+                Ok(())
+            }
+            ("--ir-mark", None) => {
+                self.ir_mark = true;
+                Ok(())
+            }
+            _ => self
+                .apply_wasm_flag(name, value)
+                .unwrap_or_else(|| Err(format!("{flag} is not a valid use of {name}"))),
+        };
+        Some(applied)
+    }
+
+    /// Applies a WebAssembly experiment flag: `None` when `name` is not one of them.
+    fn apply_wasm_flag(&mut self, name: &str, value: Option<&str>) -> Option<Result<(), String>> {
+        let applied = match (name, value) {
+            ("--wasm-selective", None) => {
+                self.wasm.selective = true;
+                Ok(())
+            }
+            ("--wasm-root-only", None) => {
+                self.wasm.root_only = true;
+                Ok(())
+            }
+            ("--wasm-root-first", None) => {
+                self.wasm.root_first = true;
+                Ok(())
+            }
             ("--wasm-root", Some(index)) => index
                 .parse()
                 .map(|index| self.wasm.root = Some(index))
                 .map_err(|_| format!("--wasm-root needs a function index, not `{index}`")),
-            _ => Err(format!("{flag} is not a valid use of {name}")),
+            _ => return None,
         };
         Some(applied)
     }

@@ -90,14 +90,21 @@ impl Snap for LayoutId {
     }
 }
 
+/// The wire tag of each `HeapValueRecipe` variant: `snap` writes it, `unsnap` matches it.
+const RECIPE_INTRINSIC: u8 = 0;
+const RECIPE_GLOBAL: u8 = 1;
+const RECIPE_STRING: u8 = 2;
+const RECIPE_PROTOTYPE_OF: u8 = 3;
+const RECIPE_CLOSURE_OF: u8 = 4;
+
 impl Snap for HeapValueRecipe {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
         let (tag, key) = match *self {
-            Self::Intrinsic(key) => (0, key),
-            Self::Global(key) => (1, key),
-            Self::String(key) => (2, key),
-            Self::PrototypeOf(key) => (3, key),
-            Self::ClosureOf(key) => (4, key),
+            Self::Intrinsic(key) => (RECIPE_INTRINSIC, key),
+            Self::Global(key) => (RECIPE_GLOBAL, key),
+            Self::String(key) => (RECIPE_STRING, key),
+            Self::PrototypeOf(key) => (RECIPE_PROTOTYPE_OF, key),
+            Self::ClosureOf(key) => (RECIPE_CLOSURE_OF, key),
         };
         writer.u8(tag);
         writer.u32(key);
@@ -107,11 +114,11 @@ impl Snap for HeapValueRecipe {
         let tag = reader.u8()?;
         let key = reader.u32()?;
         Ok(match tag {
-            0 => Self::Intrinsic(key),
-            1 => Self::Global(key),
-            2 => Self::String(key),
-            3 => Self::PrototypeOf(key),
-            4 => Self::ClosureOf(key),
+            RECIPE_INTRINSIC => Self::Intrinsic(key),
+            RECIPE_GLOBAL => Self::Global(key),
+            RECIPE_STRING => Self::String(key),
+            RECIPE_PROTOTYPE_OF => Self::PrototypeOf(key),
+            RECIPE_CLOSURE_OF => Self::ClosureOf(key),
             _ => return Err(SnapshotError("invalid snapshot heap value recipe".into())),
         })
     }

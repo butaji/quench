@@ -178,17 +178,23 @@ fn product(rows: &mut BTreeSet<Code>, kinds: &[u8], dsts: &[u8], srcs: &[u8], sp
 /// compare kinds are the runtime's `number_row_kinds!` families; an int32 row never divides (`Divide`
 /// has a double result), so the int arithmetic is the family but `DIV`.
 fn products(places: &Places, rows: &mut BTreeSet<Code>) {
+    let copy: Vec<u8> = (MOVE..=COPY).collect();
+    int_products(places, rows, &copy);
+    double_products(places, rows, &copy);
+}
+
+/// The int32 rows of [`products`]: arithmetic, bitwise, compare, copy, `REM` and `IMUL`.
+fn int_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
     let int_arith: Vec<u8> = NumberArithmetic::KINDS
         .iter()
         .copied()
         .filter(|&kind| kind != DIV)
         .collect();
-    let copy: Vec<u8> = (MOVE..=COPY).collect();
     let int_kinds: [&[u8]; 6] = [
         &int_arith,
         NumberBitwise::KINDS,
         NumberRelation::KINDS,
-        &copy,
+        copy,
         &[REM],
         &[IMUL],
     ];
@@ -201,10 +207,14 @@ fn products(places: &Places, rows: &mut BTreeSet<Code>) {
             &[true, false],
         );
     }
+}
+
+/// The double rows of [`products`]: arithmetic, compare, copy, `MIN` and `MAX`.
+fn double_products(places: &Places, rows: &mut BTreeSet<Code>, copy: &[u8]) {
     let double_kinds: [&[u8]; 4] = [
         NumberArithmetic::KINDS,
         NumberRelation::KINDS,
-        &copy,
+        copy,
         &[MIN, MAX],
     ];
     for kinds in double_kinds {
@@ -250,9 +260,8 @@ fn control(places: &Places, rows: &mut BTreeSet<Code>) {
     }
 }
 
-/// The truthiness jumps over every operand a truthiness is read from, the logical negation into
-/// a frame slot, and the Number negation over every destination.
-fn truthiness(places: &Places, rows: &mut BTreeSet<Code>) {
+/// The jumps and logical negations over every operand a truthiness is read from.
+fn truthiness_jumps(rows: &mut BTreeSet<Code>) {
     let tested: Vec<u8> = [MEM, MEMINT]
         .into_iter()
         .chain(int_pins())
@@ -263,6 +272,12 @@ fn truthiness(places: &Places, rows: &mut BTreeSet<Code>) {
             rows.insert(canonical((kind, MEM, a, MEM, true)));
         }
     }
+}
+
+/// The truthiness jumps over every operand a truthiness is read from, the logical negation into
+/// a frame slot, and the Number negation over every destination.
+fn truthiness(places: &Places, rows: &mut BTreeSet<Code>) {
+    truthiness_jumps(rows);
     let dsts: Vec<u8> = places
         .ints_dst
         .iter()

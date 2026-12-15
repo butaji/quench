@@ -278,6 +278,9 @@ const fn bytes_eq(text: &[u8], start: usize, end: usize, name: &[u8]) -> bool {
     true
 }
 
+/// The radix of a table's decimal values.
+const DECIMAL_RADIX: u64 = 10;
+
 /// The decimal value of `text[start..end]`, which must be one or more digits.
 const fn parse_number(text: &[u8], start: usize, end: usize) -> u64 {
     assert!(start < end, "each kind has a value");
@@ -286,7 +289,7 @@ const fn parse_number(text: &[u8], start: usize, end: usize) -> u64 {
     while at < end {
         let digit = text[at];
         assert!(digit.is_ascii_digit(), "a value is decimal digits");
-        value = value * 10 + (digit - b'0') as u64;
+        value = value * DECIMAL_RADIX + (digit - b'0') as u64;
         at += 1;
     }
     value

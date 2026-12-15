@@ -28,21 +28,12 @@ impl AbstractFrame {
                 crate::staged::abstract_host::numbers::unary(op, callee, args, site, program, stage, self)
             }
             HostRow::Extremum(order) => extremum(order, program, site, args),
-            HostRow::SetDescriptor { index } => {
-                self.set_descriptor(stage, program, site, args, (callee, index))
-            }
-            HostRow::Raise => {
-                stage.release(args.iter().copied());
-                Some((Effect::Abrupt, Slot::UNSET))
-            }
-            HostRow::ReturnMulti | HostRow::ReturnTrailing => {
-                return_window(stage, program, site, args, (callee, row))
-            }
+            HostRow::SetDescriptor { index } => self.set_descriptor(stage, program, site, args, (callee, index)),
+            HostRow::Raise => raise(stage, args),
+            HostRow::ReturnMulti | HostRow::ReturnTrailing => return_window(stage, program, site, args, (callee, row)),
             HostRow::LiteralChunk => self.chunk(stage, set, source, args),
             HostRow::ReturnMultiIfFirstHolds => returned_argument(program, site, args),
-            HostRow::ParseNumber(parser) => {
-                stage.parsed_number((callee, parser), site, args, program)
-            }
+            HostRow::ParseNumber(parser) => stage.parsed_number((callee, parser), site, args, program),
             HostRow::AppendTrailing |
             HostRow::PackTrailingReturns { .. } |
             HostRow::TakeFirstExtraReturn { .. } |
@@ -51,6 +42,12 @@ impl AbstractFrame {
             HostRow::PlainText { .. } => None,
         }
     }
+}
+
+/// A host call that raises: its arguments are released to the host, and the call completes abruptly.
+fn raise(stage: &mut Abstract, args: &[Slot]) -> Option<(Effect, Slot)> {
+    stage.release(args.iter().copied());
+    Some((Effect::Abrupt, Slot::UNSET))
 }
 
 /// Only exact integer comparisons can disappear here. Other comparisons

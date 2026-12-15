@@ -46,7 +46,8 @@ pub fn solve_modules(stage: &mut Abstract, set: &ProgramSet<'_>, order: &[u32]) 
 
 /// Enters each root with the cells every earlier root's normal exits share (`Calls::normal`). An earlier root that
 /// has not returned normally yet adds nothing, so its cells are not assumed. The entry joins each seed it is given:
-/// a seed that shrinks re-solves the root, so the last seed is the one that holds.
+/// a seed that shrinks re-solves the root, so the last seed is the one that holds. Solve-time only.
+#[cold]
 fn seed_roots(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, roots: &[u32]) {
     let mut shared: Option<Vec<Stored>> = None;
     for (index, &root) in roots.iter().enumerate() {
@@ -61,7 +62,8 @@ fn seed_roots(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls, roo
     }
 }
 
-/// The one-instance cells `earlier` (`None`: no earlier root has returned) and `cells` both hold.
+/// The one-instance cells `earlier` (`None`: no earlier root has returned) and `cells` both hold. Solve-time only.
+#[cold]
 fn meet(earlier: Option<Vec<Stored>>, cells: &[Stored]) -> Vec<Stored> {
     let mut facts = earlier.unwrap_or_else(|| cells.to_vec());
     facts.retain(|cell| matches!(cell, Stored::Binding(_)) && cells.contains(cell));

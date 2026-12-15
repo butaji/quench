@@ -71,13 +71,7 @@ pub(super) fn append_property(
         data.set_properties(vector, properties, extras, elements);
     }
     if !vector.has_inline_property_storage() {
-        let before = vector.into_parts();
-        properties.push(&mut vector, value, want);
-        // An append within its range leaves the storage as it was; `set_shape` below
-        // records the grown shape.
-        if vector.into_parts() != before {
-            data.set_properties(vector, properties, extras, elements);
-        }
+        append_out_of_line(data, properties, extras, elements, vector, value, want);
     } else if slot < INLINE_PROPERTY_COUNT {
         if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits())) {
             widen_inline_storage(data, properties, extras, elements, shape, slot + 1, slot, value);
@@ -86,6 +80,27 @@ pub(super) fn append_property(
         outgrow_inline_storage(data, properties, extras, elements, slot, shape, value);
     }
     data.set_shape(shape, properties, extras);
+}
+
+/// The append to storage that lives out of line: the run takes `value`, and the owner's storage
+/// is rewritten only if the run moved or grew. `set_shape` in `append_property` records the shape.
+#[cold]
+#[inline(never)]
+fn append_out_of_line(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
+    mut vector: ValueVec,
+    value: Value,
+    want: usize,
+) {
+    let before = vector.into_parts();
+    properties.push(&mut vector, value, want);
+    // An append within its range leaves the storage as it was.
+    if vector.into_parts() != before {
+        data.set_properties(vector, properties, extras, elements);
+    }
 }
 
 /// The add that outgrows the inline values (`append_property` at `INLINE_PROPERTY_COUNT`): one

@@ -56,7 +56,19 @@ pub(super) unsafe fn decided_step(cx: *mut LaneContext, call_pc: u64) -> Option<
     // SAFETY: a native callee can own a different window than the lane context.
     let r = unsafe { operand_registers(cx, instruction) }?;
     let [left, right] = operand_values(cx, r, step, instruction)?;
-    let vm = unsafe { vm(cx) };
+    decided_outcome(unsafe { vm(cx) }, step, instruction, r, left, right)
+}
+
+/// The outcome of a decided value step over `left` and `right`: a binary result is written to its
+/// register once the operator answered, a comparison's branch is taken where it holds.
+fn decided_outcome(
+    vm: &mut Vm,
+    step: ValueStep,
+    instruction: WideInstruction,
+    r: Registers,
+    left: Value,
+    right: Value,
+) -> Option<u64> {
     match step {
         ValueStep::Binary => {
             let destination = instruction.defined_register()?;
@@ -458,10 +470,18 @@ unsafe fn activation_element_step(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let (r, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
-    match element_access(Operation::<(), ()>::decode(
-        instruction,
-        DecodeContext::of(code),
-    )?)? {
+    let access = element_access(Operation::<(), ()>::decode(instruction, DecodeContext::of(code))?)?;
+    unsafe { element_access_in_lane(cx, ip, r, access) }
+}
+
+/// The element access `access` made over the activation's registers `r` at `ip`.
+unsafe fn element_access_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    r: Registers,
+    access: ElementAccess,
+) -> Option<u64> {
+    match access {
         ElementAccess::Read {
             base,
             key,

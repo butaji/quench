@@ -16,9 +16,15 @@ use temporal::{
     CalendarProjectionArithmeticNative, CalendarProjectionMoreNative, CalendarProjectionNative,
     DurationNative, InstantNative, NowNative, PlainDateConversionNative, PlainDateMoreNative,
     PlainDateNative, PlainDateTimeFieldNative, PlainDateTimeMoreNative, PlainDateTimeNative,
-    PlainTimeNative, ProjectionStringNative, TemporalNativeVm, ZonedDateTimeFieldNative,
-    ZonedDateTimeMoreNative, ZonedDateTimeNative,
+    PlainTimeNative, ProjectionStringNative, ZonedDateTimeFieldNative, ZonedDateTimeMoreNative,
+    ZonedDateTimeNative,
 };
+use temporal::calendar::TemporalCalendarRoutes;
+use temporal::date::TemporalDateRoutes;
+use temporal::date_time::TemporalDateTimeRoutes;
+use temporal::instant::TemporalInstantRoutes;
+use temporal::time::TemporalTimeRoutes;
+use temporal::zoned::TemporalZonedRoutes;
 
 native_family! {
     /// The Temporal installer, and the `toLocaleString` method the Temporal prototypes share.
@@ -121,6 +127,19 @@ impl Vm {
             IntlCall::PluralRules(c) => self.intl_plural_rules_route(p, c, this, args),
             IntlCall::LocaleNamespace(c) => self.intl_locale_namespace_route(p, c, this, args),
             IntlCall::DateTimeFormat(c) => self.intl_date_time_format_route(p, c, this, args),
+            _ => self.temporal_native_route(p, call, this, args),
+        }
+    }
+
+    /// The Temporal natives of the families past the Intl ones, by their plain and calendar halves.
+    fn temporal_native_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: IntlCall,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             IntlCall::Duration(c) => self.temporal_duration_route(p, c, this, args),
             IntlCall::PlainDate(c) => self.temporal_plain_date_route(p, c, this, args),
             IntlCall::PlainDateConversion(c) => {
@@ -133,6 +152,19 @@ impl Vm {
                 self.temporal_plain_date_time_more_route(p, c, this, args)
             }
             IntlCall::PlainTime(c) => self.temporal_plain_time_route(p, c, this, args),
+            _ => self.temporal_zoned_native_route(p, call, this, args),
+        }
+    }
+
+    /// The calendar-projection, zoned, instant, now and projection natives.
+    fn temporal_zoned_native_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: IntlCall,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match call {
             IntlCall::CalendarProjection(c) => {
                 self.temporal_calendar_projection_route(p, c, this, args)
             }
@@ -152,6 +184,7 @@ impl Vm {
             IntlCall::Instant(c) => self.temporal_instant_route(p, c, this, args),
             IntlCall::Now(c) => self.temporal_now_route(p, c, args),
             IntlCall::ProjectionString(c) => self.temporal_projection_route(p, c, this, args),
+            _ => unreachable!("the families before this one route their natives"),
         }
     }
 

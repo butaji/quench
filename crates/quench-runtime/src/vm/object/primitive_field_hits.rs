@@ -229,7 +229,10 @@ impl Vm {
         cache: FieldCache,
         receiver: &Object,
     ) -> Option<FieldCacheHit> {
-        if cache.holder == NO_FIELD_HOLDER || cache.receiver != receiver.exact_shape().raw() {
+        if cache.holder == NO_FIELD_HOLDER
+            || cache.receiver != receiver.exact_shape().raw()
+            || self.stale_field_chain(|| Some(receiver))
+        {
             return None;
         }
         // Most prototypes are object records, read from the stored link without decoding it
@@ -258,6 +261,9 @@ impl Vm {
         receiver: &Object,
         atom: Atom,
     ) -> Option<FieldCacheHit> {
+        if self.stale_field_chain(|| Some(receiver)) {
+            return None;
+        }
         // A record prototype (an object's, or an array's as `Array.prototype`) is the holder as
         // it stands: entries record only holder shapes whose lookup answered the atom
         // (`shape_property_lookup`), and a shape fixes its dictionary state and keys, so a

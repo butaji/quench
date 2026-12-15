@@ -279,16 +279,26 @@ fn nested_construct_store(
     if !window_holds(window.count, window.base, &loaded) {
         return None;
     }
-    let store = construct_pc + 1;
-    let set = instructions
-        .get(store)
-        .filter(|set| set.stores_to_this() && set.register_a() == construct.result_register())?;
-    let construct = NestedConstruct {
+    let nested = NestedConstruct {
         arguments,
         count: loaded.len() as u8,
         constructs: true,
         ..base
     };
+    construct_result_store(instructions, construct_pc + 1, *construct, nested)
+}
+
+/// The store of `constructed`'s result into `this`, at pc `store`, with the nested construct it
+/// makes; returns the store and the pc after it.
+fn construct_result_store(
+    instructions: &[WideInstruction],
+    store: usize,
+    constructed: WideInstruction,
+    construct: NestedConstruct,
+) -> Option<(InitializerStore, usize)> {
+    let set = instructions
+        .get(store)
+        .filter(|set| set.stores_to_this() && set.register_a() == constructed.result_register())?;
     Some((
         InitializerStore {
             atom: Atom::from_raw(set.imm()),

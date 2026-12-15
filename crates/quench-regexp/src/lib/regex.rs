@@ -8,36 +8,17 @@ impl Regex {
 
     pub fn with_flags(source: &str, flags: RegExpFlags) -> Result<Self, RegExpError> {
         let allocator = oxc::allocator::Allocator::default();
-        let flags_text = flags.to_source_string();
         let control_source = normalize_control_letter_escapes(source);
         let backslash_quantifier_source = normalize_escaped_backslash_quantifiers(&control_source);
         let normalized_source = normalize_new_unicode_scripts(&backslash_quantifier_source);
-        let parsed = LiteralParser::new(
-            &allocator,
-            &normalized_source,
-            Some(&flags_text),
-            Options::default(),
-        )
-        .parse()
-        .map_err(|error| error.to_string())?;
-        stack::validate(&parsed)?;
-        if contains_invalid_string_property(&parsed.body, flags) {
-            return Err(RegExpError::Syntax("invalid regular expression property of strings".into()));
-        }
-        let mut names = Vec::new();
-        collect_names(&parsed.body, &mut names);
+        let parsed = source::validated_pattern(&allocator, &normalized_source, flags)?;
+        let names = capture_names(&parsed.body);
         let has_named_groups = names.iter().any(|name| !name.is_empty());
         // The `regex` crate's automata were a second backend here; since the compiled
         // backtracking matcher (`backtrack::Program`) they cost more than they saved (V8-v7
         // RegExp, static x86_64, 2026-10-18: max RSS 9544 -> 8660 KiB and Score 869 -> 971
         // without them; up to 5 MiB more on the npm top 300), so they were removed.
-        let complete = OnceCell::new();
-        let _ = complete.set(CompleteMatcher::lower(
-            &parsed,
-            &normalized_source,
-            &names,
-            flags,
-        ));
+        let complete = lowered_cell(&parsed, &normalized_source, &names, flags);
         Ok(Self {
             complete,
             source: normalized_source.as_ref().into(),
@@ -306,4 +287,23 @@ fn capture_offsets(input: &[Unit], range: Range<usize>, match_end: usize) -> Ran
         },
     };
     start..end
+}
+
+/// The names of the capture groups of `body`, in order: an empty name for each unnamed group.
+fn capture_names(body: &ast::Disjunction<'_>) -> Vec<String> {
+    let mut names = Vec::new();
+    collect_names(body, &mut names);
+    names
+}
+
+/// The compiled matcher of `parsed`, held in a cell that is set once, here.
+fn lowered_cell(
+    parsed: &ast::Pattern<'_>,
+    source: &std::borrow::Cow<'_, str>,
+    names: &Vec<String>,
+    flags: RegExpFlags,
+) -> OnceCell<CompleteMatcher> {
+    let complete = OnceCell::new();
+    let _ = complete.set(CompleteMatcher::lower(parsed, source, names, flags));
+    complete
 }

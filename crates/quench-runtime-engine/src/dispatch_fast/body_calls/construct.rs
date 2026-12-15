@@ -1,6 +1,7 @@
 //! A lane body's construction: `new` by the callee's plan, a forwarding constructor's fields, the
 //! receiver its target allocates, or the constructor's activation (`construct_activated`).
 use super::activation::{activation_form, body_activate_in_lane};
+use quench_runtime::staged::call_body::CallActivation;
 use super::*;
 
 /// A lane body's `new`, as the lane's own construction does (`script_construct_miss`): the
@@ -143,12 +144,8 @@ fn construct_activated(cx: *mut LaneContext, call: &BodyCall, callee: Value) -> 
         None => return miss(vm, Miss::EntryNotActivation),
         Some(how) => how,
     };
-    // A derived constructor's `this` is bound by its `super(...)` in its window, which an environment window does not hold.
-    if how.environment && target.derives() {
-        return miss(vm, Miss::EntryNotActivation);
-    }
-    if how.plain && !activation_room_in_lane(vm, &target) {
-        return miss(vm, Miss::NoActivationRoom);
+    if let Some(missed) = unactivatable_construction(vm, &target, how) {
+        return missed;
     }
     // Before the receiver is allocated: a declined constructor's construction is the interpreter's, with no effect here.
     if let Some(missed) = declined_callee_miss(cx, &target) {
@@ -164,6 +161,22 @@ fn construct_activated(cx: *mut LaneContext, call: &BodyCall, callee: Value) -> 
         return LANE_CALL_COMPLETED;
     }
     body_activate_in_lane(cx, call, &target, this, true, how)
+}
+
+/// Why `target` cannot be constructed in the activation form `how`, or `None` where it can.
+fn unactivatable_construction(
+    vm: &mut Vm,
+    target: &ScriptCallTarget,
+    how: CallActivation<bool>,
+) -> Option<u64> {
+    // A derived constructor's `this` is bound by its `super(...)` in its window, which an environment window does not hold.
+    if how.environment && target.derives() {
+        return Some(miss(vm, Miss::EntryNotActivation));
+    }
+    if how.plain && !activation_room_in_lane(vm, target) {
+        return Some(miss(vm, Miss::NoActivationRoom));
+    }
+    None
 }
 
 /// The receiver of a construction by `target`, with whether its initializer's cached adds finished

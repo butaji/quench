@@ -261,6 +261,15 @@ fn enters_in_lane(vm: &Vm, target: ScriptCallTarget, argc: u16) -> bool {
         && argc <= target.params
 }
 
+/// Whether `target` is a call of the function `function` itself, whose own body the lane owns, or of another's.
+fn ownership_of(target: &ScriptCallTarget, function: u32) -> crate::compiled::lane_interface::Ownership {
+    if target.function == function {
+        crate::compiled::lane_interface::Ownership::Own
+    } else {
+        crate::compiled::lane_interface::Ownership::Other
+    }
+}
+
 /// The `compiled::DirectCallee` of `target` at `pc` of `view`, once the lane activates it: its pinned method and body,
 /// its captures' storage and its bound closure words, with the receiver binding `(sloppy, lexical)`.
 fn admitted_callee(
@@ -272,12 +281,10 @@ fn admitted_callee(
 ) -> crate::compiled::DirectCallee {
     // SAFETY: a resolved target's view outlives its program.
     let view_of = unsafe { &*target.view };
-    let ownership = if target.function == function {
-        crate::compiled::lane_interface::Ownership::Own
-    } else {
-        crate::compiled::lane_interface::Ownership::Other
-    };
-    let (method, body) = crate::compiled::lane_interface::lane_view_pinned_callee(view_of, ownership);
+    let (method, body) = crate::compiled::lane_interface::lane_view_pinned_callee(
+        view_of,
+        ownership_of(&target, function),
+    );
     // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
     let (capture_values, capture_len) =
         unsafe { EnvironmentRuns::native_storage_view(capture_reads(target.capture)) }

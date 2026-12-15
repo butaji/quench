@@ -328,6 +328,19 @@ pub(super) fn narrow<R: Reduction>(
     if constants.is_empty() {
         return initial;
     }
+    fresh_solve(stage, program, context, entry, constants)
+}
+
+/// The program solved again in a fresh stage with the proven `constants` of its calls fixed, which replaces
+/// `stage`. The calls `constants` name are then replaced by their results.
+#[cold]
+fn fresh_solve(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    context: DecodeContext<'_>,
+    entry: (u32, AbstractFrame),
+    constants: Vec<(usize, Slot)>,
+) -> super::Solution {
     let mut fresh = Abstract::default();
     fresh.bare = stage.bare.clone();
     fresh.host_names = stage.host_names.clone();

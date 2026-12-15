@@ -118,13 +118,16 @@ impl Vm {
     }
 }
 
+/// The zoned fields are the year, month and day, then the hour to nanosecond.
+const DATE_FIELD_COUNT: usize = 3;
+const TIME_FIELD_COUNT: usize = 6;
+
 /// The year, month and day of zoned fields, as number values.
-fn date_args(fields: [i32; 9]) -> [Value; 3] {
-    [fields[0], fields[1], fields[2]].map(|v| Value::number(f64::from(v)))
+fn date_args(fields: [i32; 9]) -> [Value; DATE_FIELD_COUNT] {
+    std::array::from_fn(|index| Value::number(f64::from(fields[index])))
 }
 
 /// The hour to nanosecond of zoned fields, as number values.
-fn time_args(fields: [i32; 9]) -> [Value; 6] {
-    [fields[3], fields[4], fields[5], fields[6], fields[7], fields[8]]
-        .map(|v| Value::number(f64::from(v)))
+fn time_args(fields: [i32; 9]) -> [Value; TIME_FIELD_COUNT] {
+    std::array::from_fn(|index| Value::number(f64::from(fields[DATE_FIELD_COUNT + index])))
 }

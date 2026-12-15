@@ -58,14 +58,7 @@ pub(super) fn realize(
     stage.leak(passed.values().chain(call.this));
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct
-        .then(|| {
-            stage.call(CallKind::Host);
-            let (program, _) = set.function(source);
-            frame
-                .host_call(stage, set, source, call.callee, &site, &passed.listed)
-                .or_else(|| stage.math_result(frame, call.callee, &site, &passed.listed, program))
-                .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
-        })
+        .then(|| direct_result(stage, set, (frame, source), &call, &site, &passed))
         .flatten();
     let (effect, result) = parsed.unwrap_or_else(|| {
         let positional = direct || (array.is_some() && !passed.listed.is_empty());
@@ -77,6 +70,25 @@ pub(super) fn realize(
     });
     frame.write(stage, site.result, result.value, result.ty);
     site::constructed_effect(stage, &site, array, effect, result)
+}
+
+/// The answer of a direct call, where the host answers it: a host function's, a `Math` function's or
+/// an input read's.
+#[cold]
+fn direct_result(
+    stage: &mut Abstract,
+    set: &ProgramSet<'_>,
+    (frame, source): (&mut AbstractFrame, u32),
+    call: &Call,
+    site: &Invocation,
+    passed: &Passed,
+) -> Option<(Effect, Slot)> {
+    stage.call(CallKind::Host);
+    let (program, _) = set.function(source);
+    frame
+        .host_call(stage, set, source, call.callee, site, &passed.listed)
+        .or_else(|| stage.math_result(frame, call.callee, site, &passed.listed, program))
+        .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
 }
 
 /// The call `call` on `passed`: a realm native's by its row's effect, else the closures its
@@ -250,15 +262,36 @@ fn native_call(
         return invoke((stage, calls), set, call, passed);
     }
     if let Some(callback) = callbacks::of(natives) {
-        let (callee, this, arguments) = callbacks::arguments(stage, callback, receiver, &passed);
-        let at = call.at;
-        let call = call.callback(callee, this);
-        let returned = script_call((stage, calls), set, call, arguments);
-        return callbacks::answer(stage, callback, (receiver, at), returned);
+        return callback_call((stage, calls), set, call, (receiver, callback), &passed);
     }
     heritage::prototype_effect(stage, natives, &passed)
         .or_else(|| native_effect(stage, natives, receiver, &passed))
         .unwrap_or_else(|| released(stage, &call, &passed))
+}
+
+/// A native that calls a callback argument: the callback is called as a call site of the
+/// native's receiver, with the arguments the native passes it, and the native answers from what it returned.
+#[cold]
+fn callback_call(
+    (stage, calls): (&mut Abstract, &mut Calls),
+    set: &ProgramSet<'_>,
+    call: Call,
+    (receiver, callback): (Slot, callbacks::Callback),
+    passed: &Passed,
+) -> Slot {
+    let (callee, this, arguments) = callbacks::arguments(stage, callback, receiver, passed);
+    let at = call.at;
+    let call = call.callback(callee, this);
+    let returned = script_call((stage, calls), set, call, arguments);
+    callbacks::answer(stage, callback, (receiver, at), returned)
+}
+
+/// The number a native answers: any Number.
+fn numeric_slot() -> Slot {
+    Slot {
+        ty: Type::NUMBER,
+        ..Slot::ANY
+    }
 }
 
 /// What natives answer by the effect their rows state; `None` where no row states one.
@@ -270,37 +303,51 @@ fn native_effect(
     passed: &Passed,
 ) -> Option<Slot> {
     let all = |rule: fn(Native) -> bool| natives.iter().all(|native| rule(*native));
-    let number = Slot {
-        ty: Type::NUMBER,
-        ..Slot::ANY
-    };
     if all(Native::is_math_function) {
-        stage.release(
-            passed
-                .values()
-                .filter(|slot| !slot.ty.is_subtype(Type::NUMBER)),
-        );
-        return Some(number);
+        return Some(math_answer(stage, passed));
     }
     if all(Native::adds_elements) {
-        for argument in passed.listed.iter().copied() {
-            stage.named_store(receiver, ELEMENTS, argument);
-        }
-        return Some(number);
+        return Some(adds_elements(stage, receiver, passed));
     }
     if all(Native::joins_elements) {
-        let elements = stage.element_of(receiver);
-        stage.converted([elements, passed.at(0)]);
-        return Some(Slot::of_type(Type::language(crate::ValueType::String)));
+        return Some(joins_elements(stage, receiver, passed));
     }
     if all(Native::answers_time_value) && stage.time_value(receiver) {
-        return Some(number);
+        return Some(numeric_slot());
     }
     // A native that takes an element out (`pop`, `shift`) shrinks its receiver.
-    all(Native::takes_element).then(|| {
-        stage.holed(receiver);
-        stage.element_of(receiver)
-    })
+    all(Native::takes_element).then(|| takes_element(stage, receiver))
+}
+
+/// A `Math` function of Numbers answers a Number; any other argument is released to code the solve does not see.
+fn math_answer(stage: &mut Abstract, passed: &Passed) -> Slot {
+    stage.release(
+        passed
+            .values()
+            .filter(|slot| !slot.ty.is_subtype(Type::NUMBER)),
+    );
+    numeric_slot()
+}
+
+/// `push` and `unshift` add their arguments to the receiver's elements and answer the length.
+fn adds_elements(stage: &mut Abstract, receiver: Slot, passed: &Passed) -> Slot {
+    for argument in passed.listed.iter().copied() {
+        stage.named_store(receiver, ELEMENTS, argument);
+    }
+    numeric_slot()
+}
+
+/// `join` answers a String of the receiver's elements and its separator.
+fn joins_elements(stage: &mut Abstract, receiver: Slot, passed: &Passed) -> Slot {
+    let elements = stage.element_of(receiver);
+    stage.converted([elements, passed.at(0)]);
+    Slot::of_type(Type::language(crate::ValueType::String))
+}
+
+/// `pop` and `shift` answer one of the receiver's elements, which they remove.
+fn takes_element(stage: &mut Abstract, receiver: Slot) -> Slot {
+    stage.holed(receiver);
+    stage.element_of(receiver)
 }
 
 /// A call the solve cannot resolve: its callee, receiver and arguments are handed to code it does
@@ -393,12 +440,13 @@ fn forwarded(
     rest
 }
 
-/// The register parameter `parameter` is held in, `None` where it is a local slot instead.
+/// The register parameter `parameter` is held in, `None` where it is a local slot instead. The
+/// homes are listed in parameter order.
 fn parameter_home(homes: &[(u16, Register)], parameter: u16) -> Option<Register> {
     homes
-        .iter()
-        .find(|(at, _)| *at == parameter)
-        .map(|&(_, home)| home)
+        .binary_search_by_key(&parameter, |&(at, _)| at)
+        .ok()
+        .map(|index| homes[index].1)
 }
 
 /// The frame `callee` is entered with: each parameter the value `passed` at its position, in its

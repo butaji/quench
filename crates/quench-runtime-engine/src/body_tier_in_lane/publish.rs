@@ -41,12 +41,7 @@ impl LaneView {
         method: Rc<PublishedLaneMethod>,
         ops: u64,
     ) -> bool {
-        let tier_prologue = self.take_prologue(entry, &method);
-        self.entry.reset_evidence();
-        self.tier().history.set(LaneBodyHistory {
-            declined: false,
-            ..self.tier().history.get()
-        });
+        let tier_prologue = self.begin_published_install(entry, &method);
         let certificate = method.lease().expect("a body just published is live").certificate;
         let residual = LaneResidual {
             unit: Unit::body(ops, method.lease().map_or(DependencyClass::Feedback, |body| body.dependency_class())),
@@ -66,6 +61,18 @@ impl LaneView {
         }
         self.pin_native_entry(&method);
         true
+    }
+
+    /// Takes the prologue a just-published body installs with, and clears the evidence and the
+    /// declined mark the body it replaces left behind.
+    fn begin_published_install(&self, entry: LaneRow, method: &Rc<PublishedLaneMethod>) -> *const () {
+        let tier_prologue = self.take_prologue(entry, method);
+        self.entry.reset_evidence();
+        self.tier().history.set(LaneBodyHistory {
+            declined: false,
+            ..self.tier().history.get()
+        });
+        tier_prologue
     }
 
     /// The prologue a published body takes over: where its entry pays for itself, the lane's entry

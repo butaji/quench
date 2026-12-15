@@ -77,6 +77,11 @@ fn partition_bodies(
         }
     }
     bodies.sort_by_key(|body| body.temperature() == Temperature::Once);
+    Ok(layout_slots(bodies))
+}
+
+/// The layout slots of `bodies` in their order, and the IR definitions among them, in that same order.
+fn layout_slots(bodies: Vec<Body>) -> (Vec<Slot>, Vec<parallel::Definition>) {
     let mut slots = Vec::with_capacity(bodies.len());
     let mut definitions = Vec::new();
     for body in bodies {
@@ -88,5 +93,5 @@ fn partition_bodies(
             }
         }
     }
-    Ok((slots, definitions))
+    (slots, definitions)
 }

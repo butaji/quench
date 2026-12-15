@@ -70,11 +70,14 @@ pub(crate) enum Encoding {
     Double,
 }
 
+/// Narrow values packed into one word.
+const NARROW_VALUES_PER_WORD: usize = 2;
+
 impl Encoding {
     /// The words the elements of `capacity` values take.
     fn words(self, capacity: usize) -> usize {
         match self {
-            Encoding::Narrow => capacity.div_ceil(2),
+            Encoding::Narrow => capacity.div_ceil(NARROW_VALUES_PER_WORD),
             Encoding::Wide | Encoding::Double => capacity,
         }
     }

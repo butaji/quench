@@ -54,12 +54,13 @@ fn window_reads(instruction: WideInstruction) -> Vec<Register> {
 /// window's registers, a pair's, and the fixed operands. `None` for an operation that is not an
 /// allocating step.
 pub fn allocating_reads(instruction: WideInstruction) -> Option<Vec<Register>> {
+    let step = GcStep::of(instruction.op())?;
     let (a, b, c) = (
         Register::from_raw(instruction.a()),
         Register::from_raw(instruction.b()),
         Register::from_raw(instruction.c()),
     );
-    Some(match GcStep::of(instruction.op())? {
+    Some(match step {
         GcStep::ArrayNew {
             construction: ArrayConstruction::Repeated,
         } => vec![b, c],
@@ -83,6 +84,17 @@ pub fn allocating_reads(instruction: WideInstruction) -> Option<Vec<Register>> {
         GcStep::ArraySegment { init: false, .. } => (b.raw()..b.raw() + ArraySegmentInput::COUNT)
             .map(Register::from_raw)
             .collect(),
+        _ => return copy_reads(step, instruction, (a, b, c)),
+    })
+}
+
+/// The registers a fill, a copy or an initializing segment reads: its operands and the register pair it names.
+fn copy_reads(
+    step: GcStep,
+    instruction: WideInstruction,
+    (a, b, c): (Register, Register, Register),
+) -> Option<Vec<Register>> {
+    Some(match step {
         GcStep::ArrayFill => {
             let (output, _) = instruction.register_pair();
             vec![a, b, c, output]
@@ -156,6 +168,24 @@ pub fn operand_value(vm: &mut Vm, kind: u64, bits: u64) -> Value {
 /// The allocating step `packed` (with immediate `imm`) over the operand block the emitted code
 /// spilled: `count` registers, their kinds and their Wasm bits, then the result word `out`. The
 /// step's result, if any, is its Wasm bits: a reference's Value bits, a descriptor test's flag.
+/// The operands `count` of them the emitted code spilled at `operands`: the register words, then the kind
+/// words, then the bit words, each section `count` long.
+///
+/// # Safety
+/// `operands` points at the `BITS_SECTION * count + count` words of the spilled operands.
+unsafe fn spilled_values(vm: &mut Vm, operands: *const u64, count: usize) -> Vec<(Register, Value)> {
+    (0..count)
+        .map(|index| unsafe {
+            let (register, kind, bits) = (
+                *operands.add(index),
+                *operands.add(count + index),
+                *operands.add(BITS_SECTION * count + index),
+            );
+            (Register::from_raw(register as u16), operand_value(vm, kind, bits))
+        })
+        .collect()
+}
+
 pub(super) unsafe extern "C" fn gc_allocate(
     context: *mut CallContext,
     packed: u64,
@@ -170,16 +200,8 @@ pub(super) unsafe extern "C" fn gc_allocate(
     let count = count as usize;
     // SAFETY: the emitted code spilled `count` registers, kinds and words, then `out`.
     let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
-    let values: Vec<(Register, Value)> = (0..count)
-        .map(|index| unsafe {
-            let (register, kind, bits) = (
-                *operands.add(index),
-                *operands.add(count + index),
-                *operands.add(BITS_SECTION * count + index),
-            );
-            (Register::from_raw(register as u16), operand_value(vm, kind, bits))
-        })
-        .collect();
+    // SAFETY: as above; `operands` holds the `count` operands the emitted code spilled.
+    let values = unsafe { spilled_values(vm, operands, count) };
     let allocated = allocating_bits(vm, program, env, instruction, &values);
     // SAFETY: as above; the allocation may have reserved the record range.
     refresh_wasm_gc_records(unsafe { &mut *context }, vm);

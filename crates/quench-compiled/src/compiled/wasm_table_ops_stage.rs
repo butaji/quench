@@ -157,16 +157,7 @@ impl Emitter<'_, '_> {
             None => self.constant(Width::I64, 0),
         };
         let context = self.body.core.context;
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                WORD,
-                WORD.trailing_zeros() as u8,
-            ));
-        let out = wasm_table_rules::slot_address(self.machine(), slot, 0);
+        let out = self.result_slot();
         let request = self.constant(Width::I64, request as i64);
         let target = crate::compiled::slow_paths::EngineSlowPath::TableOp;
         // The callout runs the table's operation, which may run JS (a grow's or fill's
@@ -177,6 +168,20 @@ impl Emitter<'_, '_> {
         self.propagate(status);
         let result = wasm_table_rules::load_word(self.machine(), Width::I64, MemFlagsData::trusted(), out, 0);
         self.write_callout_result(instruction, op, result);
+    }
+
+    /// The stack word a callout writes its result to, and its address.
+    fn result_slot(&mut self) -> ir::Value {
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                WORD,
+                WORD.trailing_zeros() as u8,
+            ));
+        wasm_table_rules::slot_address(self.machine(), slot, 0)
     }
 
     /// The request word of table operation `op` at `pc`: its tag, and the environment slots of

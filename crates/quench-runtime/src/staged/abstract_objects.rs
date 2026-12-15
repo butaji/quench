@@ -5,17 +5,14 @@
 //! A read joins the own cell with what the link reads, to the end of the chain: `undefined` there,
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
-use crate::staged::abstract_half::AbstractHalf;
-use crate::staged::ArenaStage;
-use super::abstract_word::AbstractCond;
 use crate::bytecode::Atom;
 use quench_edge::Lattice;
 use super::abstract_program::Location;
 use super::abstract_errors::ErrorRecord;
-use super::abstract_frame::{AbstractFrame, Slot, constant_word};
-use super::abstract_stage::{Abstract, AbstractValue, Site};
-use super::{Allocation, Constant, Frame, NamedStore};
-use crate::bytecode::{FieldBase, FieldLookup, Register};
+use super::abstract_frame::{Slot, constant_word};
+use super::abstract_stage::{Abstract, Site};
+use super::Allocation;
+use super::Constant;
 use crate::heap::Native;
 use crate::typed_ir::Type;
 use crate::vm::native_rows::Holder;
@@ -24,6 +21,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod delegation;
 mod escape;
+mod frame;
 mod host_calls;
 mod rest;
 mod store;
@@ -261,11 +259,13 @@ impl Abstract {
         if !self.within_elements(base, key) {
             return self.element_of(base);
         }
-        let sites = self.sites(base.value).to_vec();
-        sites.into_iter().fold(Slot::UNSET, |read, site| {
+        let mut read = Slot::UNSET;
+        for index in 0..self.sites(base.value).len() {
+            let site = self.sites(base.value)[index];
             let own = self.own(site, ELEMENTS);
-            read.join(self, own)
-        })
+            read = read.join(self, own);
+        }
+        read
     }
 
     /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
@@ -289,7 +289,8 @@ impl Abstract {
 
     /// Records that the records of `site` hold at least `length` elements from their making on, none a hole.
     pub(super) fn made_dense(&mut self, record: Slot, length: u32) {
-        for site in self.sites(record.value).to_vec() {
+        for index in 0..self.sites(record.value).len() {
+            let site = self.sites(record.value)[index];
             let least = self.objects.lengths.get(&site).map_or(length, |&known| known.min(length));
             self.objects.lengths.insert(site, least);
         }
@@ -297,7 +298,8 @@ impl Abstract {
 
     /// Records that code may have left holes in, or shrunk, the records `base` may be.
     pub(super) fn holed(&mut self, base: Slot) {
-        for site in self.sites(base.value).to_vec() {
+        for index in 0..self.sites(base.value).len() {
+            let site = self.sites(base.value)[index];
             if self.objects.lengths.contains_key(&site) && !self.objects.holey.contains(&site) {
                 self.objects.holey.push(site);
                 self.mark_grown();
@@ -335,153 +337,5 @@ impl Abstract {
             self.define(record, atom, value);
         }
         empty
-    }
-}
-
-impl AbstractFrame {
-    /// The base a named read's lookup reads from: a register, `this`, or a local slot.
-    fn base(&mut self, stage: &mut Abstract, base: FieldBase) -> Slot {
-        match (base.register_index(), base.local_index()) {
-            (Some(register), _) => self.slot(register),
-            _ if base == FieldBase::THIS => self.this,
-            (None, Some(slot)) => self.local_read(stage, slot),
-            (None, None) => Slot::ANY,
-        }
-    }
-
-    /// The objects an allocation writes at once: a literal's registers as its atoms' cells.
-    #[cold]
-    fn fill(&self, stage: &mut Abstract, record: Slot, allocation: Allocation) -> bool {
-        match allocation {
-            Allocation::ObjectPair {
-                site,
-                first,
-                second,
-            } => {
-                return stage.literal(record, site, [first, second].into_iter().map(|r| self.slot(r)));
-            }
-            Allocation::ObjectLiteral { site, window } => {
-                let values = (0..window.count).map(|at| self.slot(window.base.offset(at)));
-                return stage.literal(record, site, values);
-            }
-            Allocation::ArrayOf { elements, .. } => {
-                for register in elements.registers() {
-                    stage.named_store(record, ELEMENTS, self.slot(*register));
-                }
-            }
-            Allocation::ConstArray { .. } | Allocation::Template { .. } => {
-                stage.store_property(record, ELEMENTS, Slot::ANY, true);
-            }
-            Allocation::Empty |
-            Allocation::Array { .. } |
-            Allocation::RegExp { .. } |
-            Allocation::Closure { .. } |
-            Allocation::Concat { .. } => {}
-        }
-        allocation.empty_kind().is_some()
-    }
-}
-
-/// A row its plan leaves takes the abstract VM's read and store in place; an element access is
-/// the access of an array site's elements cell, a read past them `undefined`.
-impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + ArenaStage> super::NumericFrame<T> for AbstractFrame {
-    fn field_load(
-        &mut self,
-        stage: &mut T,
-        lookup: FieldLookup,
-        destination: Register,
-    ) -> Option<(AbstractValue, Type)> {
-        let stage = stage.abstract_half();
-        let read = match lookup {
-            FieldLookup::Atom { atom, base, .. } => {
-                let base = self.base(stage, base);
-                let read = stage.reading(self.at.1, |s| s.read_field(base, atom, &self.stored));
-                self.named_result(stage, base, atom, destination, read)
-            }
-            FieldLookup::Site(_) => Slot::ANY,
-        };
-        Some((read.value, read.ty))
-    }
-
-    fn field_store(&mut self, stage: &mut T, store: NamedStore) -> Option<AbstractValue> {
-        let stage = stage.abstract_half();
-        let base = store.object.map_or(self.this, |object| self.slot(object));
-        self.effect = Some(super::abstract_frame::Effect::Field {
-            base,
-            atom: store.atom,
-            access: super::abstract_frame::Access::Store(store.value),
-        });
-        stage.writing(self.at.1, |s| s.named_store(base, store.atom, self.slot(store.value)));
-        self.remember_field(stage, store.object, store.atom);
-        Some(AbstractValue::TOP)
-    }
-}
-
-/// An allocation is a record of its site (`Abstract::allocate`); a closure is a function, a
-/// concatenation a string, any other literal an object.
-impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> super::AllocationFrame<T> for AbstractFrame {
-    fn allocate_value(
-        &mut self,
-        stage: &mut T,
-        destination: Register,
-        allocation: super::Allocation,
-        _proof: <T as crate::staged::Stage>::Proof,
-    ) -> Option<AbstractValue> {
-        let stage = stage.abstract_half();
-        let value = stage.allocate(self.at, allocation);
-        let ty = match allocation {
-            Allocation::Closure { function } => {
-                stage.closure_created(function, &self.stored);
-                if let &[site] = stage.sites(value) {
-                    stage.capture_slots(site, self.at.0, &self.stored);
-                }
-                Type::language(ValueType::Function)
-            }
-            Allocation::Concat { .. } => Type::language(ValueType::String),
-            Allocation::Empty |
-            Allocation::Array { .. } |
-            Allocation::ArrayOf { .. } |
-            Allocation::RegExp { .. } |
-            Allocation::ConstArray { .. } |
-            Allocation::ObjectPair { .. } |
-            Allocation::ObjectLiteral { .. } |
-            Allocation::Template { .. } => Type::language(ValueType::Object),
-        };
-        let empty = self.fill(stage, Slot { value, ty }, allocation);
-        if let &[site] = stage.sites(value) {
-            if empty || stage.static_descriptor(site) {
-                self.effect = Some(super::abstract_frame::Effect::EmptyRecord(site));
-            } else if matches!(allocation, Allocation::Array { .. } | Allocation::ArrayOf { .. }) {
-                self.effect = Some(super::abstract_frame::Effect::Allocated(site));
-            }
-        }
-        self.write(stage, destination, value, ty);
-        Some(value)
-    }
-
-    /// An element definition stores the value whose register the row read last (`Frame::tagged`).
-    fn define_element(
-        &mut self,
-        stage: &mut T,
-        array: AbstractValue,
-        _index: u32,
-        value: AbstractValue,
-    ) -> Option<()> {
-        let stage = stage.abstract_half();
-        let value = self
-            .tagged
-            .filter(|slot| slot.value == value)
-            .unwrap_or(Slot { value, ..Slot::ANY });
-        let array = Slot {
-            value: array,
-            ty: Type::language(ValueType::Object),
-        };
-        self.effect = Some(super::abstract_frame::Effect::Element {
-            base: array,
-            bounded: true,
-            write: Some(value),
-        });
-        stage.store_property(array, ELEMENTS, value, true);
-        Some(())
     }
 }

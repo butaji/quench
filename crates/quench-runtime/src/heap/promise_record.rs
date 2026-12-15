@@ -12,6 +12,9 @@ use std::num::{NonZeroU32, NonZeroU64};
 /// heap owns it (`Heap::promise_rare`), and a promise's slot is freed when the promise dies.
 pub(crate) type PromiseRareTable = Slab<PromiseRare>;
 
+/// Bytes of zeroed padding between a promise's object and its record.
+const PAD_BYTES: usize = 4;
+
 /// What a `Cell::Promise` owns, in one allocation: the promise's ordinary object and its
 /// state. Two boxes cost a promise an allocation header and a rounding more (200k live
 /// promises: 177 -> 186 MiB).
@@ -21,7 +24,7 @@ pub struct PromiseCell {
     pub(crate) object: Object,
     /// Zeroed padding from the object's 4-byte alignment to the record's 8, so an image never
     /// carries uninitialised bytes.
-    pad: [u8; 4],
+    pad: [u8; PAD_BYTES],
     pub(crate) record: PromiseRecord,
 }
 
@@ -30,7 +33,7 @@ impl PromiseCell {
     pub(crate) fn new(object: Object, record: PromiseRecord) -> Self {
         Self {
             object,
-            pad: [0; 4],
+            pad: [0; PAD_BYTES],
             record,
         }
     }
