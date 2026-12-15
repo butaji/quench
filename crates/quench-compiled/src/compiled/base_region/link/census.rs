@@ -1,6 +1,7 @@
 //! The body's exit census for the b-jit checks certificate.
 
 use super::*;
+use quench_rows::residual::{ExitClass, ResidualExit};
 
 /// The body's exit targets and routines (`exit_targets`), certified for the b-jit exits census (`checks_certificate::b_jit_exits`).
 pub(super) fn certified_exits(
@@ -11,7 +12,7 @@ pub(super) fn certified_exits(
     leaves: &mut Leaves,
 ) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), Refusal> {
     let (body_exits, routines) = exit_targets(layout, body, (g, g + n), leaves)?;
-    certify_exits(layout, &body_exits, n);
+    certify_exits(layout, body, &body_exits, n);
     certify_exit_kinds(layout, planned, labels, body);
     Ok((body_exits, routines))
 }
@@ -30,20 +31,20 @@ pub(super) fn certify_exit_kinds(layout: &Layout, planned: &[Planned], labels: &
     for (owner, part) in owners.zip(body) {
         let counts = kinds.entry(row_kind(labels.get(owner).map_or("?", String::as_str))).or_default();
         for exit in &part.exits {
-            counts[exit_class(exit)] += 1;
+            counts[exit_class(exit).index()] += 1;
         }
     }
     crate::compiled::checks_certificate::b_jit_exit_kinds(layout.id, &kinds);
 }
 
-/// What an exit is, as the census counts it: 0 a guard that leaves the code (`Pc`, `At`), 1 the
-/// status a helper left with (an effect, `Status`), 2 a fast arm's miss into its helper (`Ahead`).
-/// `Entry` and `Return` are leave rows' kinds, which no body row exits to.
-pub(super) fn exit_class(exit: &Exit) -> usize {
+/// What an exit is, as the census counts it: a guard that leaves the code (`Pc`, `At`), the status a
+/// helper left with (an effect, `Status`), a fast arm's miss into its helper (`Ahead`). `Entry` and
+/// `Return` are leave rows' kinds, which no body row exits to.
+pub(super) fn exit_class(exit: &Exit) -> ExitClass {
     match exit {
-        Exit::Pc(_) | Exit::At(_) | Exit::Entry | Exit::Return { .. } => 0,
-        Exit::Status => 1,
-        Exit::Ahead(_) => 2,
+        Exit::Pc(_) | Exit::At(_) | Exit::Entry | Exit::Return { .. } => ExitClass::Guard,
+        Exit::Status => ExitClass::Status,
+        Exit::Ahead(_) => ExitClass::Miss,
     }
 }
 
@@ -67,13 +68,18 @@ pub(super) fn row_kind(label: &str) -> &str {
 
 /// Certifies the body's exit count over its `rows` compiled rows for the b-jit exits census
 /// (`checks_certificate::b_jit_exits`), keyed by its function, kind and first PC.
-pub(super) fn certify_exits<T>(layout: &Layout, body_exits: &[Vec<T>], rows: usize) {
+pub(super) fn certify_exits<T>(layout: &Layout, body: &[&Planned], body_exits: &[Vec<T>], rows: usize) {
+    let planned = body
+        .iter()
+        .flat_map(|row| row.exits.iter().map(|exit| ResidualExit::new(exit_class(exit))))
+        .collect();
     crate::compiled::checks_certificate::b_jit_exits(
         crate::compiled::checks_certificate::CompiledCode {
             function: layout.id,
             region: matches!(layout.ending, Ending::Region),
             head: layout.entries.first().map_or(0, |&(pc, _)| pc),
         },
+        planned,
         body_exits.iter().map(Vec::len).sum(),
         rows,
     );

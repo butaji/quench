@@ -4,10 +4,10 @@
 
 #[cfg(not(stencil_build))]
 macro_rules! direct_accesses {
-    ($kind:ty; others [$($other:ident)*]; $($name:ident => $op:ident;)+) => {
+    ($kind:ty; others [$($other:ident)*]; non_direct [$($plain:ident)*]; $($name:ident => $op:ident;)+) => {
         impl $kind {
             pub(crate) const fn direct_op(self) -> Option<crate::bytecode::Op> {
-                match self { $(Self::$name => Some(crate::bytecode::Op::$op),)+ #[allow(unreachable_patterns)] _ => None }
+                match self { $(Self::$name => Some(crate::bytecode::Op::$op),)+ $(Self::$plain => None,)* }
             }
             #[inline(always)]
             pub const fn from_direct_op(op: crate::bytecode::Op) -> Option<Self> {
@@ -20,7 +20,7 @@ macro_rules! direct_accesses {
     }
 }
 #[cfg(not(stencil_build))]
-direct_accesses! { crate::wasm::memory::MemoryLoad; others [WasmI32Store WasmI64Store WasmF32Store WasmF64Store WasmI32Store8 WasmI32Store16 WasmI64Store8 WasmI64Store16 WasmI64Store32 WasmMemoryCopy WasmMemoryFill WasmMemorySize WasmMemoryGrow None];
+direct_accesses! { crate::wasm::memory::MemoryLoad; others [WasmI32Store WasmI64Store WasmF32Store WasmF64Store WasmI32Store8 WasmI32Store16 WasmI64Store8 WasmI64Store16 WasmI64Store32 WasmMemoryCopy WasmMemoryFill WasmMemorySize WasmMemoryGrow None]; non_direct [V128Load V128Load8x8S V128Load8x8U V128Load16x4S V128Load16x4U V128Load32x2S V128Load32x2U V128Load8Splat V128Load16Splat V128Load32Splat V128Load64Splat V128Load32Zero V128Load64Zero];
     I32Load => WasmI32Load;
     I64Load => WasmI64Load;
     F32Load => WasmF32Load;
@@ -37,7 +37,7 @@ direct_accesses! { crate::wasm::memory::MemoryLoad; others [WasmI32Store WasmI64
     I64Load32U => WasmI64Load32U;
 }
 #[cfg(not(stencil_build))]
-direct_accesses! { crate::wasm::memory::MemoryStore; others [WasmI32Load WasmI64Load WasmF32Load WasmF64Load WasmI32Load8S WasmI32Load8U WasmI32Load16S WasmI32Load16U WasmI64Load8S WasmI64Load8U WasmI64Load16S WasmI64Load16U WasmI64Load32S WasmI64Load32U WasmMemoryCopy WasmMemoryFill WasmMemorySize WasmMemoryGrow None];
+direct_accesses! { crate::wasm::memory::MemoryStore; others [WasmI32Load WasmI64Load WasmF32Load WasmF64Load WasmI32Load8S WasmI32Load8U WasmI32Load16S WasmI32Load16U WasmI64Load8S WasmI64Load8U WasmI64Load16S WasmI64Load16U WasmI64Load32S WasmI64Load32U WasmMemoryCopy WasmMemoryFill WasmMemorySize WasmMemoryGrow None]; non_direct [V128Store];
     I32Store => WasmI32Store;
     I64Store => WasmI64Store;
     F32Store => WasmF32Store;

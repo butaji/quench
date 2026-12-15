@@ -54,6 +54,7 @@ pub mod projection;
 pub mod region;
 pub mod registry;
 pub mod reorder;
+pub mod residual;
 pub mod row;
 pub mod rewrite;
 pub mod session;

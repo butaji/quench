@@ -157,6 +157,23 @@ pub(crate) enum WasmJumpRoute {
     None,
 }
 
+/// The i32 comparison each `WasmJumpRoute::CompareRegister` and `CompareImmediate` row jumps on, named
+/// by the `I32BinaryOperator` it is (`staged::wasm_emit`'s `from_compare_route`). `None` is every other row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WasmCompareRoute {
+    Equal,
+    NotEqual,
+    LessSigned,
+    LessUnsigned,
+    GreaterSigned,
+    GreaterUnsigned,
+    LessEqualSigned,
+    LessEqualUnsigned,
+    GreaterEqualSigned,
+    GreaterEqualUnsigned,
+    None,
+}
+
 /// The float rows of `staged::wasm_float`: the select, and the scalar float and conversion operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WasmFloatRoute {
@@ -209,7 +226,7 @@ pub(crate) enum WasmOperandRoute {
 
 /// The route accessors of `Op`, one `match` over every row per column (the rows of `opcodes!`).
 macro_rules! route_tables {
-    ($($name:ident $pc:ident $pl:ident $po:ident $pv:ident $pw:ident $wa:ident $we:ident $wj:ident $wf:ident $wm:ident $wo:ident;)+) => {
+    ($($name:ident $pc:ident $pl:ident $po:ident $pv:ident $pw:ident $wa:ident $we:ident $wj:ident $wc:ident $wf:ident $wm:ident $wo:ident;)+) => {
     #[inline(always)]
     pub(crate) const fn protocol_class_route(self) -> crate::bytecode::ProtocolClassRoute {
         match self { $(Self::$name => crate::bytecode::ProtocolClassRoute::$pc,)+ }
@@ -241,6 +258,10 @@ macro_rules! route_tables {
     #[inline(always)]
     pub(crate) const fn wasm_jump_route(self) -> crate::bytecode::WasmJumpRoute {
         match self { $(Self::$name => crate::bytecode::WasmJumpRoute::$wj,)+ }
+    }
+    #[inline(always)]
+    pub(crate) const fn wasm_compare_route(self) -> crate::bytecode::WasmCompareRoute {
+        match self { $(Self::$name => crate::bytecode::WasmCompareRoute::$wc,)+ }
     }
     #[inline(always)]
     pub(crate) const fn wasm_float_route(self) -> crate::bytecode::WasmFloatRoute {

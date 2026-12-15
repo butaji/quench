@@ -18,6 +18,8 @@ pub(crate) use data::*;
 pub(crate) use numeric::*;
 
 use crate::bytecode::{Op, Register, WideInstruction};
+#[cfg(not(stencil_build))]
+use crate::bytecode::{WasmCompareRoute, WasmJumpRoute};
 use crate::wasm::integer::{I32BinaryOperator, I64BinaryOperator};
 
 /// One instruction a lowering emits: its opcode, its three register operands and its immediate.
@@ -110,19 +112,44 @@ macro_rules! i32_comparison_jumps {
             pub(crate) const fn negated_comparison(self) -> Option<Self> {
                 match self { $(Self::$name => Some(Self::$negation),)+ _ => None }
             }
+            /// The comparison a `WasmCompareRoute` names, which the rows of both jump forms carry.
             #[cfg(not(stencil_build))]
             #[inline(always)]
-            pub const fn from_jump_op(op: Op) -> Option<Self> {
-                match op { $(Op::$jump => Some(Self::$name),)+ _ => None }
-            }
-            #[cfg(not(stencil_build))]
-            #[inline(always)]
-            pub const fn from_immediate_jump_op(op: Op) -> Option<Self> {
-                match op { $(Op::$immediate => Some(Self::$name),)+ _ => None }
+            pub const fn from_compare_route(route: WasmCompareRoute) -> Option<Self> {
+                match route { $(WasmCompareRoute::$name => Some(Self::$name),)+ WasmCompareRoute::None => None }
             }
         }
     };
 }
+#[cfg(not(stencil_build))]
+impl I32BinaryOperator {
+    /// The comparison a register-form conditional jump computes, by its route.
+    #[inline(always)]
+    pub const fn from_jump_op(op: Op) -> Option<Self> {
+        match op.wasm_jump_route() {
+            WasmJumpRoute::CompareRegister => Self::from_compare_route(op.wasm_compare_route()),
+            WasmJumpRoute::CompareImmediate
+            | WasmJumpRoute::TestZero
+            | WasmJumpRoute::TestNonZero
+            | WasmJumpRoute::AddNonZero
+            | WasmJumpRoute::None => None,
+        }
+    }
+
+    /// The comparison a constant-operand conditional jump computes, by its route.
+    #[inline(always)]
+    pub const fn from_immediate_jump_op(op: Op) -> Option<Self> {
+        match op.wasm_jump_route() {
+            WasmJumpRoute::CompareImmediate => Self::from_compare_route(op.wasm_compare_route()),
+            WasmJumpRoute::CompareRegister
+            | WasmJumpRoute::TestZero
+            | WasmJumpRoute::TestNonZero
+            | WasmJumpRoute::AddNonZero
+            | WasmJumpRoute::None => None,
+        }
+    }
+}
+
 i32_comparison_jumps! {
     Equal => WasmJumpI32Equal, WasmJumpI32EqualImmediate, NotEqual;
     NotEqual => WasmJumpI32NotEqual, WasmJumpI32NotEqualImmediate, Equal;

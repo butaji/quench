@@ -1,9 +1,11 @@
 //! Jones residual inspection: a compiled residual keeps no run-time check, every fact proven at its edge and
 //! trusted inside. Each program runs the way `tools/ir-gate.sh` `jones()` runs it, under `--u-jit` and in the
 //! default mode, with `QUENCH_TRACE=jones`: every compiled body or region reports its exit edges
-//! (`QUENCH_BJIT_EXITS function= kind= head= exits= rows=`, `checks_certificate::b_jit_exits`). The last report
-//! of each code stands (a recompile reports the same key). A program must compile something, and every installed
-//! code must keep `exits=0`. No tolerance: the target is zero.
+//! (`QUENCH_BJIT_EXITS function= kind= head= exits= rows= class= typed=`, `checks_certificate::b_jit_exits`). The
+//! `class` is the residual's type (`residual::Exact` or `Exiting`) and `typed` its exit census, derived from that type;
+//! `exits` counts the edges the code keeps. The last report of each code stands (a recompile reports the same key). A
+//! program must compile something, every installed code must be typed `exact`, and each typed census must equal the
+//! edges it keeps. No tolerance: the target is zero.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -121,9 +123,14 @@ fn count(line: &str, key: &str) -> Option<u64> {
         .find_map(|token| token.strip_prefix(key)?.parse::<u64>().ok())
 }
 
-/// A code is pure when it keeps no exit edge; a count that is missing or unreadable is not pure.
+/// A code is pure when its type is `exact`: the census says it keeps no exit edge. A missing class is not pure.
 fn is_pure(line: &str) -> bool {
-    count(line, "exits=") == Some(0)
+    line.split_whitespace().any(|token| token == "class=exact")
+}
+
+/// Whether the typed census of a code equals the exit edges it keeps; a missing count disagrees.
+fn census_agrees(line: &str) -> bool {
+    matches!((count(line, "typed="), count(line, "exits=")), (Some(typed), Some(exits)) if typed == exits)
 }
 
 fn assert_residual_is_pure(name: &str, program: Program) {
@@ -135,9 +142,16 @@ fn assert_residual_is_pure(name: &str, program: Program) {
         let offending: Vec<&String> = lines.values().filter(|line| !is_pure(line)).collect();
         assert!(
             offending.is_empty(),
-            "{name} under {mode}: {} compiled code(s) keep run-time checks (exit edges):\n{}",
+            "{name} under {mode}: {} compiled code(s) typed as exiting (exit edges):\n{}",
             offending.len(),
             offending.iter().map(|line| line.as_str()).collect::<Vec<_>>().join("\n")
+        );
+        let disagreeing: Vec<&String> = lines.values().filter(|line| !census_agrees(line)).collect();
+        assert!(
+            disagreeing.is_empty(),
+            "{name} under {mode}: {} typed census(es) disagree with the exit edges kept:\n{}",
+            disagreeing.len(),
+            disagreeing.iter().map(|line| line.as_str()).collect::<Vec<_>>().join("\n")
         );
     }
 }

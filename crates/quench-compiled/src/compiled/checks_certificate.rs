@@ -4,6 +4,8 @@
 //! core; `tools/ir-gate.sh` sums the reports over the fixtures and the V8 v7 benches as "checks
 //! total", which only shrinks.
 
+use quench_rows::residual::{Either, Residual, ResidualExit};
+
 /// A stitched body or loop region: its function, its kind and the PC of its first row. A recompile
 /// of the same code reports the same key, so the census keeps the code that stays installed.
 pub struct CompiledCode {
@@ -14,16 +16,22 @@ pub struct CompiledCode {
 
 /// The b-jit's row exits (`QUENCH_BJIT_EXITS`), a census of its own beside the checks: each exit edge of a
 /// stitched body's or loop region's `rows` compiled rows, the branches a failed guard takes out of the
-/// code (`base_region::link`). `tools/ir-gate.sh` keeps the last report of each code's key, sums them as
+/// code (`base_region::link`). `planned` are the exits the code was planned with: they classify the residual
+/// by type (`residual::Residual`), so the line's `class` and `typed` come from the type, and `exits` counts the
+/// edges actually stitched. `tools/ir-gate.sh` keeps the last report of each code's key, sums the edges as
 /// "bjit-exits total" and divides by the rows as "bjit-exits per-kilo-row"; both only shrink.
-pub fn b_jit_exits(code: CompiledCode, exits: usize, rows: usize) {
+pub fn b_jit_exits(code: CompiledCode, planned: Vec<ResidualExit>, exits: usize, rows: usize) {
     if !quench_runtime::trace::Channel::Jones.on() {
         return;
     }
     let kind = if code.region { "region" } else { "body" };
+    let (function, head) = (code.function, code.head);
+    let (class, typed) = match Residual::classify(code, planned) {
+        Either::Left(residual) => ("exact", residual.certificate().exits),
+        Either::Right(residual) => ("exiting", residual.certificate().exits),
+    };
     eprintln!(
-        "QUENCH_BJIT_EXITS function={} kind={kind} head={} exits={exits} rows={rows}",
-        code.function, code.head
+        "QUENCH_BJIT_EXITS function={function} kind={kind} head={head} exits={exits} rows={rows} class={class} typed={typed}"
     );
 }
 
