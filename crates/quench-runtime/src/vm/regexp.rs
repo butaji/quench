@@ -20,7 +20,7 @@ pub(super) use subject_cache::SubjectCache;
 mod literal;
 mod literal_matches;
 mod replacement;
-use replacement::{ReplaceResult, has_substitution, result_length};
+use replacement::{ReplaceResult, has_substitution};
 mod legacy;
 pub(super) use legacy::LegacyRegExpSnapshot;
 use legacy::{LegacyRegExpMatch, LegacyStatics};

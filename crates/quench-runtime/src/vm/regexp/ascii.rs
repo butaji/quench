@@ -1,5 +1,5 @@
 //! Regexp searches of flat ASCII subjects made in place, from their bytes.
-use super::replacement::{ReplaceResult, result_length};
+use super::replacement::ReplaceResult;
 use super::*;
 use crate::staged::string_replace;
 
@@ -54,7 +54,8 @@ impl AsciiReplace {
         ranges: &mut smallvec::SmallVec<[Range<usize>; 8]>,
     ) -> Option<Self> {
         ascii_match_ranges(matcher, bytes, flags.contains(RegExpFlags::GLOBAL), ranges)?;
-        let length = result_length(bytes.len(), ranges.as_slice(), literal.len());
+        let length =
+            string_replace::replaced_length(bytes.len(), ranges.iter().cloned(), literal.len());
         let output = length
             .filter(|_| build == ReplaceResult::Value && !ranges.is_empty())
             .map(|length| {
