@@ -1,7 +1,8 @@
 //! Record queries: a request wrap whose completion is delivered by callback or promise, and
 //! the `Resolver` query and resolve entry points that start it.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::delivery::Delivery;
 use super::errors::dns_exception;
 use super::intrinsics::intrinsics;
@@ -66,15 +67,7 @@ pub(super) fn request(
     let result = match delivery {
         Delivery::Promise => {
             let promise = c.pending_promise_rooted()?;
-            install_members(
-                c,
-                request,
-                &[
-                    Member::Data(Key::Name("promise"), DataValue::Capture(0)),
-                ],
-                Attrs::HIDDEN,
-                &[promise],
-            )?;
+            define_data(c, request, &[(Key::Name("promise"), promise)], Attrs::HIDDEN)?;
             promise
         }
         Delivery::Callback => {
