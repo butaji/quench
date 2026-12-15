@@ -1,9 +1,8 @@
 //! Process identity and configuration: `process` itself, its identity fields, clocks, config, facts and versions.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attr, Attrs, DataValue, Key, Member,
-};
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::node_state;
 
 /// The installed `process`.
@@ -235,13 +234,7 @@ fn install_frozen(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::of(&[Attr::Enumerable]),
-        &[value],
-    )
+    define_data(context, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))
     .map_err(|_| {
         RootedError::host(format!(
             "cannot install frozen process.config member {name}"
@@ -292,21 +285,19 @@ pub(super) fn install_versions(
         };
         let value = context.string_rooted(&version);
         let key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             versions,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            &[(Key::Rooted(key), value)],
             Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-            &[value],
         )?;
     }
     let key = context.string_rooted("versions");
-    install_members(
+    define_data(
         context,
         process,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        &[(Key::Rooted(key), versions)],
         Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[versions],
     )?;
     Ok(())
 }
