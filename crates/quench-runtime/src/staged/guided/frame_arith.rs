@@ -7,7 +7,6 @@ use super::GuidedFrame;
 use super::words::{inner, int_pair, number_pair, top, top_cond};
 use crate::bytecode::{Operand, Register};
 use crate::staged::abstract_stage::AbstractValue;
-use crate::staged::compare::PointerWords;
 use crate::staged::{
     ArithFrame, Frame, GeneralBinary, IntOf, NamedStore, NumberOf, NumberOperation, NumberProof,
     NumericFrame, NumericStage, NumericUpdate, Stage,

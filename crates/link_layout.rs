@@ -73,9 +73,8 @@ pub fn link_binaries(order_dir: Option<&str>) -> LinkLayout {
     } else {
         layout.flags.push("-no-pie".into());
     }
-    if let Some(directory) = order_dir
-        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
-    {
+    let x86_64 = env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64");
+    if let Some(directory) = order_dir.filter(|_| x86_64) {
         let order = if static_runtime {
             X86_64_LINUX_STATIC_ORDER
         } else {

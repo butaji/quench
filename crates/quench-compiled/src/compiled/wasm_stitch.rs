@@ -22,7 +22,6 @@ use quench_bjit::{HOLES, Row, Stencil, padded_holes};
 use quench_runtime::bytecode::{Function, Register, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::wasm::Width;
-use quench_runtime::staged::wasm_operation::WasmOperation;
 use quench_runtime::staged::wasm_float::Float;
 use quench_runtime::staged::wasm_flow::Flow;
 use quench_runtime::staged::wasm_instance::Instance;
