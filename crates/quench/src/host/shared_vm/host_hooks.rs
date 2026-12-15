@@ -200,9 +200,10 @@ impl quench_runtime::Host for NodeHost {
     fn stack_source_name(&mut self, source_name: &str, is_module: bool) -> String {
         if is_module {
             self.import_meta_url(source_name)
-        } else if self.eval_builtin_globals && source_name == self.inline_source.compilation_name()
+        } else if self.input.is_eval()
+            && source_name == self.input.inline_source().compilation_name()
         {
-            self.inline_source.label().to_owned()
+            self.input.inline_source().label().to_owned()
         } else {
             source_name.to_owned()
         }

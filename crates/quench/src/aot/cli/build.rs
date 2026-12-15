@@ -40,7 +40,7 @@ pub(super) fn support_build_command(
             "build",
             "--locked",
             "--profile",
-            &options.profile,
+            options.profile.as_str(),
             "-p",
             "quench",
         ]);
