@@ -1,7 +1,5 @@
 #![no_main]
 
-use quench::NodeHost;
-
 #[cfg(quench_native_dynamic_source)]
 const SUPPORT: quench_runtime::NativeImageSupport =
     quench_runtime::NativeImageSupport::DynamicSource;
@@ -28,37 +26,6 @@ fn process_arguments(entry_path: &str) -> Result<Vec<String>, String> {
     Ok(argv)
 }
 
-/// The optional layers the image links, each only where its program can reach it: the source
-/// frontend, wherever the support allows dynamic source, so the program may compile what it
-/// loads; the Intl and Temporal layer (`REACHES_INTL`); the WebAssembly frontend (`RUNS_WASM`).
-fn enable_optional_layers() {
-    if SUPPORT.allows_dynamic_source() {
-        quench::host::enable_dynamic_source();
-    }
-    if REACHES_INTL {
-        quench_runtime::install_intl();
-    }
-    if RUNS_WASM {
-        quench::host::enable_wasm();
-    }
-}
-
-/// The host the image's entry runs on: its arguments, its embedded modules, and the native
-/// programs its namespace resolves.
-fn native_host(
-    argv: Vec<String>,
-    assets: &'static quench::aot::EmbeddedModules,
-    namespace: quench_runtime::NativeProgramNamespace,
-) -> Result<NodeHost, String> {
-    Ok(NodeHost::with_capabilities(argv, CAPABILITIES)
-        .with_exec_argv(Vec::new())?
-        .with_embedded_modules(assets)
-        .with_native_programs(move |name, parts| {
-            // SAFETY: this resolver belongs to the same compiler-owned image.
-            unsafe { resolve(&namespace, name, parts) }
-        }))
-}
-
 /// The startup snapshot the image links, aligned to a page in the executable: a snapshot's arena
 /// sections are mapped from its file at page-aligned offsets (`heap::image_pages`), so the
 /// snapshot's first byte must lie on a page boundary of the file.
@@ -70,27 +37,16 @@ struct PageAligned<T: ?Sized>(T);
 static NATIVE_BOOTSTRAP: &PageAligned<[u8]> =
     &PageAligned(*include_bytes!(env!("QUENCH_NATIVE_BOOTSTRAP")));
 
-/// Runs the entry as this image links it, from the startup snapshot where there is one.
+/// The startup snapshot this image starts from, where it links one.
 #[cfg(quench_native_bootstrap)]
-fn execute_entry(
-    host: NodeHost,
-    entry: quench_runtime::NativeJsProgram,
-) -> Result<quench::shared_run::SharedCompletion, String> {
-    quench::aot::execute_native_process_entry_with_bootstrap(
-        host,
-        &entry,
-        SUPPORT,
-        &NATIVE_BOOTSTRAP.0,
-    )
+fn bootstrap() -> Option<&'static [u8]> {
+    Some(&NATIVE_BOOTSTRAP.0)
 }
 
-/// Runs the entry as this image links it, which starts from no snapshot.
+/// An image that links no startup snapshot starts from none.
 #[cfg(not(quench_native_bootstrap))]
-fn execute_entry(
-    host: NodeHost,
-    entry: quench_runtime::NativeJsProgram,
-) -> Result<quench::shared_run::SharedCompletion, String> {
-    quench::aot::execute_native_process_entry_with_support(host, &entry, SUPPORT)
+fn bootstrap() -> Option<&'static [u8]> {
+    None
 }
 
 fn run() -> Result<u8, String> {
@@ -100,13 +56,23 @@ fn run() -> Result<u8, String> {
     let entry_path = assets
         .entry
         .ok_or("native image has no application entry")?;
-    let argv = process_arguments(entry_path)?;
-    // SAFETY: the compiler emits this catalog, metadata and objects together.
-    let entry = unsafe { bind_entry() }?;
-    let namespace = quench_runtime::NativeProgramNamespace::from_entry(entry.residual())?;
-    let host = native_host(argv, assets, namespace)?;
-    enable_optional_layers();
-    execute_entry(host, entry).map(|completion| completion.exit_status())
+    let image = quench::aot::NodeImage::new(
+        process_arguments(entry_path)?,
+        assets,
+        CAPABILITIES,
+        SUPPORT,
+        REACHES_INTL,
+        RUNS_WASM,
+        bootstrap(),
+    );
+    quench_runtime::native_link::run_image(
+        image,
+        // SAFETY: the compiler emits this catalog, metadata and objects together.
+        || unsafe { bind_entry() },
+        // SAFETY: this resolver belongs to the same compiler-owned image.
+        |namespace, name, parts| unsafe { resolve(namespace, name, parts) },
+    )
+    .map(|exit| exit.exit_status())
 }
 
 quench::install_process_start!();
