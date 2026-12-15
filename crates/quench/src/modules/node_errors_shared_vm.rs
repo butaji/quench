@@ -203,6 +203,11 @@ pub(crate) fn decorate_type_error(
     decorate_coded_error(context, error, code, ErrorClass::TypeError, &[])
 }
 
+/// The `Code` whose text is `text`, for a code that arrives as a string.
+pub(crate) fn code_named(text: &str) -> Option<Code> {
+    Code::ALL.iter().copied().find(|code| code.as_str() == text)
+}
+
 /// A thrown Node error of `class` carrying `code`.
 pub(crate) fn throw_coded(
     context: &mut NativeContext<'_>,

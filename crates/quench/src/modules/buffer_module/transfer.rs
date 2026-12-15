@@ -322,7 +322,7 @@ pub(crate) fn encoding_slice(
         return Err(throw_with_code(
             c,
             error,
-            crate::modules::codes::OUT_OF_RANGE,
+            crate::modules::codes::OUT_OF_RANGE.as_str(),
         ));
     }
     binding::decode_bytes(c, &bytes[start..end.max(start)], encoding)

@@ -161,7 +161,7 @@ fn directory_import(directory: &Path, referrer: &str) -> ModuleLoadError {
     }
     ModuleLoadError::new(
         ModuleLoadErrorKind::Error,
-        crate::modules::codes::UNSUPPORTED_DIR_IMPORT,
+        crate::modules::codes::UNSUPPORTED_DIR_IMPORT.as_str(),
         message,
     )
 }

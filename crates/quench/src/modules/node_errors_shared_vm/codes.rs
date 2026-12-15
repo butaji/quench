@@ -7,7 +7,7 @@ macro_rules! codes {
         /// A Node error code. Its text is `as_str`, written into the JavaScript error.
         // Brotli's decoder names keep their leading underscore, as Node's codes do.
         #[allow(non_camel_case_types)]
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
         pub(crate) enum Code {
             $($(#[$attribute])* $name,)*
         }

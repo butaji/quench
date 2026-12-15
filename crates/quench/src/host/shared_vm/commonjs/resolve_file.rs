@@ -18,7 +18,7 @@ pub(super) fn specifier(
         Some(_) => {
             let error = context
                 .type_error_rooted("The argument 'id' must be a non-empty string. Received ''")?;
-            let code = context.string_rooted(crate::modules::codes::INVALID_ARG_VALUE);
+            let code = context.string_rooted(crate::modules::codes::INVALID_ARG_VALUE.as_str());
             set(context, error, "code", code)?;
             Err(context.throw(error))
         }
@@ -52,7 +52,7 @@ fn non_string_request_error(
     let error = context.type_error_rooted(&format!(
         "The \"{name}\" argument must be of type string. Received {received}"
     ))?;
-    let code = context.string_rooted(crate::modules::codes::INVALID_ARG_TYPE);
+    let code = context.string_rooted(crate::modules::codes::INVALID_ARG_TYPE.as_str());
     set(context, error, "code", code)?;
     Ok(context.throw(error))
 }

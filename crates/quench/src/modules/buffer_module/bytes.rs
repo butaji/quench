@@ -366,7 +366,7 @@ pub(crate) fn swap(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
         return Err(throw_with_code(
             c,
             error,
-            crate::modules::codes::INVALID_BUFFER_SIZE,
+            crate::modules::codes::INVALID_BUFFER_SIZE.as_str(),
         ));
     }
     c.with_buffer_bytes_mut_rooted(this, |bytes| {

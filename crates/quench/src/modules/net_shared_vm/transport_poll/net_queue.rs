@@ -2,7 +2,6 @@
 use crate::host::node_host::NetServerPhase;
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
