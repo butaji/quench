@@ -454,3 +454,29 @@ fn a_later_store_is_invisible_only_to_a_single_earlier_read() {
         assert_eq!(missing, absent, "{source}");
     }
 }
+
+#[test]
+fn distinct_dispatch_keys_preserve_their_own_initializer_edges() {
+    use super::{Effect, effects};
+    for (guard, definite) in [("true", true), ("arg[1]", false)] {
+        let source = format!(
+            "local modules={{}}
+             local function load(name) return modules[name]() end
+             modules.other=function() return {{}} end
+             modules.main=function()
+               local T={{tag='type'}}
+               if {guard} then function T.new() return 7 end end
+               local S={{}}
+               local other=load('other')
+               function S:run() return T.new() end
+               return S
+             end
+             local s=load('main')
+             print(s:run())"
+        );
+        let bodies = project(&source);
+        let root = bodies[0].as_ref().unwrap();
+        let folded = effects(root).any(|e| matches!(e, Effect::Constant(n) if n.as_int() == Some(7)));
+        assert_eq!(folded, definite, "{guard}");
+    }
+}

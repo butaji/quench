@@ -182,6 +182,11 @@ impl Abstract {
     /// Joins `value` into the cell `key`: the program's store, so a growth re-runs its readers.
     fn grow(&mut self, key: (Site, Atom), value: Slot) {
         let old = self.objects.cells.get(&key).copied().unwrap_or(Slot::UNSET);
+        // Replaying an exact store is idempotent. Normalizing the same
+        // numeric value must not spend a widening round.
+        if old == value {
+            return;
+        }
         let mut new = old.join(self, value);
         if new == old {
             return;

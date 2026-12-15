@@ -12,8 +12,7 @@ impl Regex {
         let backslash_quantifier_source = normalize_escaped_backslash_quantifiers(&control_source);
         let normalized_source = normalize_new_unicode_scripts(&backslash_quantifier_source);
         let parsed = source::validated_pattern(&allocator, &normalized_source, flags)?;
-        let mut names = Vec::new();
-        collect_names(&parsed.body, &mut names);
+        let names = capture_names(&parsed.body);
         let has_named_groups = names.iter().any(|name| !name.is_empty());
         // The `regex` crate's automata were a second backend here; since the compiled
         // backtracking matcher (`backtrack::Program`) they cost more than they saved (V8-v7

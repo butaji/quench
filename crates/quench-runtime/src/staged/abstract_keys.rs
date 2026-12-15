@@ -216,6 +216,26 @@ fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     }
 }
 
+impl AbstractFrame {
+    /// Bracket and dot syntax share the same reaching definition when
+    /// the key denotes one atom. Only the original row supplies its pc.
+    pub(super) fn named_result(
+        &mut self,
+        stage: &mut Abstract,
+        base: Slot,
+        atom: Atom,
+        destination: Register,
+        read: Slot,
+    ) -> Slot {
+        if stage.before_write(base, atom, self.at.1) {
+            self.effect = Some(Effect::Constant(crate::Value::UNDEFINED));
+            return undefined();
+        }
+        self.effect = Some(stage.field_read(base, atom, destination, read));
+        read
+    }
+}
+
 impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
@@ -233,13 +253,15 @@ impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFra
         let base = self.operand_in(stage, base).unwrap_or(Slot::ANY);
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
         let (read, named) = stage.read_key(base, key, &self.stored);
-        self.effect = match named {
-            Some(atom) => Some(stage.field_read(base, atom, destination, read)),
-            None => stage.argument_read(base, key, index).or_else(|| Some(Effect::Element {
+        let read = if let Some(atom) = named {
+            self.named_result(stage, base, atom, destination, read)
+        } else {
+            self.effect = stage.argument_read(base, key, index).or_else(|| Some(Effect::Element {
                 base,
                 bounded: stage.within_elements(base, key),
                 write: None,
-            })),
+            }));
+            read
         };
         Some((read.value, read.ty))
     }
@@ -253,7 +275,7 @@ impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFra
         let value = self.slot(store.value);
         // Before `write_key` may hole the records: the fact is the records' as the store found them.
         let bounded = stage.within_elements(base, key);
-        if let Some(atom) = stage.write_key(base, key, value) {
+        if let Some(atom) = stage.writing(self.at.1, |s| s.write_key(base, key, value)) {
             self.effect = Some(Effect::Field {
                 base,
                 atom,

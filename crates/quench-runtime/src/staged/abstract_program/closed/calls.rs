@@ -24,15 +24,7 @@ pub(super) fn register_call(site: Invocation) -> Option<Register> {
 /// The call site `row` makes under `before`: the row's gathered call, with the arguments `before` proves it passes,
 /// specialized to the effect `before` names.
 fn specialized_site(row: Row, before: &Snapshot) -> Option<Invocation> {
-    let row = match (before.arguments, row.gathered_call()) {
-        (Some(arguments), Some((call, destination))) => {
-            let (mut site, _) = call.applied(destination)?;
-            site.arguments = arguments;
-            Row::Call(CallOperation::Site(site))
-        }
-        _ => row,
-    };
-    let Row::Call(CallOperation::Site(site)) = row.specialized(before.effect) else {
+    let Row::Call(CallOperation::Site(site)) = row.project_with(before.arguments, before.effect) else {
         return None;
     };
     Some(site)

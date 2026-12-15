@@ -240,12 +240,14 @@ macro_rules! layout_operand_accessors {
             #[quench_macros::test_visible]
             #[allow(dead_code)]
             #[inline]
-            pub(crate) fn property_definition_mode(self) -> Option<crate::bytecode::PropertyDefinitionMode> {
+            pub(crate) fn property_definition_mode(
+                self,
+            ) -> Option<$crate::bytecode::PropertyDefinitionMode> {
                 debug_assert_eq!(
                     self.op().immediate_role(),
                     ImmediateRole::PropertyDefinitionMode
                 );
-                crate::bytecode::PropertyDefinitionMode::from_word(self.imm())
+                $crate::bytecode::PropertyDefinitionMode::from_word(self.imm())
             }
 
             #[allow(dead_code)]

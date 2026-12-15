@@ -25,6 +25,9 @@ pub(super) fn solve_worklist(
         stage.readers.current = Some(index);
         let source = calls.source(index as u32);
         let body = bodies[source as usize].get_or_insert_with(|| prepared_body(stage, set, source));
+        if source as usize != index {
+            stage.allocation_prefix(index as u32, &body.blocks);
+        }
         let mut function = body.solve(
             stage,
             set.context(source),

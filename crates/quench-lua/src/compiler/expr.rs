@@ -1,6 +1,7 @@
 //! Lua 5.4 expression, binary/unary operator, short-circuit, and constant compilation.
 
 use super::Compiler;
+use std::ops::ControlFlow::{self, Break, Continue};
 use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _, Test};
@@ -40,26 +41,13 @@ impl Compiler {
             Expr::Name(name, _) => self.compile_load_var(name, dst),
             Expr::Unary { op, expr, .. } => self.compile_unary(*op, expr, dst),
             Expr::Binary {
-                op: BinOp::And,
-                left,
-                right,
-                ..
-            } => {
-                self.compile_short_circuit(false, left, right, dst);
-            }
-            Expr::Binary {
-                op: BinOp::Or,
-                left,
-                right,
-                ..
-            } => {
-                self.compile_short_circuit(true, left, right, dst);
-            }
-            Expr::Binary {
                 op, left, right, ..
-            } => {
-                self.compile_binary(*op, left, right, dst);
-            }
+            } => match binary_form(*op) {
+                Break(on_true) => self.compile_short_circuit(on_true, left, right, dst),
+                Continue(eager) => {
+                    self.compile_binary(eager, left, right, dst);
+                }
+            },
             other => self.compile_expr_compound(other, dst),
         }
     }
@@ -326,10 +314,10 @@ impl Compiler {
         if let Expr::Binary {
             op, left, right, ..
         } = expr
-            && !matches!(op, BinOp::And | BinOp::Or)
+            && let Continue(eager) = binary_form(*op)
         {
             let dst = self.fn_mut().alloc_reg();
-            let range = self.compile_binary(*op, left, right, dst);
+            let range = self.compile_binary(eager, left, right, dst);
             return (Operand::register(dst), range);
         }
         let operand = self.compile_operand(expr);
@@ -351,7 +339,7 @@ impl Compiler {
 
     fn compile_binary(
         &mut self,
-        op: BinOp,
+        op: Eager,
         left: &Expr,
         right: &Expr,
         dst: Register,
@@ -359,7 +347,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let (l_op, a) = self.bounded_operand(left);
         let (r_op, b) = self.bounded_operand(right);
-        let (code, result) = bounded_operator(binary_op_code(op), a, b);
+        let (code, result) = bounded_operator(op.code(), a, b);
         self.fn_mut().code.emit_binary(dst, l_op, r_op, code);
         self.fn_mut().next_reg = saved;
         result
@@ -383,21 +371,45 @@ impl Compiler {
     }
 }
 
-
-fn binary_op_code(op: BinOp) -> u32 {
-    conditions::BINARY_OP_LAYOUTS
-        .iter()
-        .find(|&&(k, _)| k == op)
-        .expect("short-circuit handled before binary_op_code")
-        .1
+/// Only eager operators can consume two precomputed operands.
+enum Eager {
+    Value(u32),
+    Comparison(u32),
 }
 
-fn comparison_op_code(op: BinOp) -> Option<u32> {
-    matches!(
-        op,
-        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
-    )
-    .then(|| binary_op_code(op))
+impl Eager {
+    fn code(self) -> u32 {
+        match self {
+            Self::Value(code) | Self::Comparison(code) => code,
+        }
+    }
+}
+
+/// A short circuit branches on the left operand before compiling the right.
+fn binary_form(op: BinOp) -> ControlFlow<bool, Eager> {
+    Continue(match op {
+        BinOp::And => return Break(false),
+        BinOp::Or => return Break(true),
+        BinOp::Add => Eager::Value(BINARY_OP_EXACT_ADD),
+        BinOp::Sub => Eager::Value(BINARY_OP_EXACT_SUB),
+        BinOp::Mul => Eager::Value(BINARY_OP_EXACT_MUL),
+        BinOp::Div => Eager::Value(BINARY_OP_FLOAT_DIV),
+        BinOp::IDiv => Eager::Value(BINARY_OP_FLOOR_DIVIDE),
+        BinOp::Mod => Eager::Value(BINARY_OP_FLOOR_REMAINDER),
+        BinOp::Pow => Eager::Value(BINARY_OP_FLOAT_POW),
+        BinOp::Concat => Eager::Value(BINARY_OP_CONCAT),
+        BinOp::Band => Eager::Value(BINARY_OP_INT64_AND),
+        BinOp::Bor => Eager::Value(BINARY_OP_INT64_OR),
+        BinOp::Bxor => Eager::Value(BINARY_OP_INT64_XOR),
+        BinOp::Shl => Eager::Value(BINARY_OP_INT64_SHL),
+        BinOp::Shr => Eager::Value(BINARY_OP_INT64_SHR),
+        BinOp::Eq => Eager::Comparison(BINARY_OP_VALUE_EQUAL),
+        BinOp::Ne => Eager::Comparison(BINARY_OP_VALUE_NOT_EQUAL),
+        BinOp::Lt => Eager::Comparison(binary_operator::LessThan),
+        BinOp::Le => Eager::Comparison(binary_operator::LessEqualThan),
+        BinOp::Gt => Eager::Comparison(binary_operator::GreaterThan),
+        BinOp::Ge => Eager::Comparison(binary_operator::GreaterEqualThan),
+    })
 }
 
 /// Canonical and exact arithmetic agree on int32 inputs with an int32

@@ -1,7 +1,7 @@
 //! The abstract frame's rows on objects: a named read and store of a base, an allocation's record and
 //! an element definition. The reads and cells they run are `abstract_objects`' `Abstract` methods.
 
-use super::{ELEMENTS, undefined};
+use super::ELEMENTS;
 use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::staged::abstract_frame::{AbstractFrame, Access, Effect, Slot};
 use crate::staged::abstract_half::AbstractHalf;
@@ -9,7 +9,7 @@ use crate::staged::abstract_stage::{Abstract, AbstractValue};
 use crate::staged::abstract_word::AbstractCond;
 use crate::staged::{Allocation, AllocationFrame, ArenaStage, Frame, NamedStore, NumericFrame};
 use crate::typed_ir::Type;
-use crate::{Value, ValueType};
+use crate::ValueType;
 
 impl AbstractFrame {
     /// The base a named read's lookup reads from: a register, `this`, or a local slot.
@@ -101,13 +101,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + Are
             FieldLookup::Atom { atom, base, .. } => {
                 let base = self.base(stage, base);
                 let read = stage.reading(self.at.1, |s| s.read_field(base, atom, &self.stored));
-                if stage.before_write(base, atom, self.at) {
-                    self.effect = Some(Effect::Constant(Value::UNDEFINED));
-                    let absent = undefined();
-                    return Some((absent.value, absent.ty));
-                }
-                self.effect = Some(stage.field_read(base, atom, destination, read));
-                read
+                self.named_result(stage, base, atom, destination, read)
             }
             FieldLookup::Site(_) => Slot::ANY,
         };

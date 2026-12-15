@@ -22,6 +22,11 @@ fn loops_observe_captured_slot_writes() {
 }
 
 #[test]
+fn inherited_reads_agree_before_and_after_layout_adoption() {
+    node_both_modes::matches_node("inherited_layout.cjs", &[]);
+}
+
+#[test]
 fn polymorphic_reads_distinguish_absence_from_a_prototype_slot() {
     node_both_modes::matches_node("inherited_reads.cjs", &[]);
 }

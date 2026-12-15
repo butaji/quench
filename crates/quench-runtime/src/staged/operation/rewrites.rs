@@ -31,7 +31,18 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     pub fn projected(self, before: Option<&crate::staged::proofs::RowFacts>) -> Self {
         let Some(before) = before else { return self };
-        let operation = match (before.arguments(), self.gathered_call()) {
+        self.project_with(before.arguments(), before.effect())
+    }
+
+    /// Replay and sealed row projection substitute the same argument window
+    /// before applying the effect, retaining the original receiver and result.
+    #[cfg(not(stencil_build))]
+    pub(in crate::staged) fn project_with(
+        self,
+        arguments: Option<crate::staged::Arguments>,
+        effect: Option<crate::staged::abstract_frame::Effect>,
+    ) -> Self {
+        let operation = match (arguments, self.gathered_call()) {
             (Some(arguments), Some((call, destination))) => {
                 let Some((mut site, _)) = call.applied(destination) else { return self };
                 site.arguments = arguments;
@@ -39,7 +50,7 @@ impl<W, P> Operation<W, P> {
             }
             _ => self,
         };
-        operation.specialized(before.effect())
+        operation.specialized(effect)
     }
 
     /// Reuse the ordinary constant and control rows for effects that the

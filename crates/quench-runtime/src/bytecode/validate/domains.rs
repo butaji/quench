@@ -3,7 +3,8 @@ use super::*;
 mod immediates;
 use immediates::*;
 mod wasm;
-use wasm::*;
+#[cfg(feature = "wasm")]
+use wasm::wasm_immediate_in_bounds;
 
 #[derive(Clone, Copy)]
 pub(super) struct ValidationBounds {

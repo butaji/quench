@@ -98,7 +98,7 @@ impl Abstract {
         &mut self,
         base: super::Slot,
         atom: Atom,
-        at: (u32, u32),
+        pc: u32,
     ) -> bool {
         let Some(site) = super::views::single(self, base) else {
             return false;
@@ -106,15 +106,12 @@ impl Abstract {
         let Some(&Some((summary, write))) = self.readers.writers.get(&(site, atom)) else {
             return false;
         };
-        if self.readers.current != Some(summary)
-            || at.1 >= write
-            || !self.allocated_per_activation(at.0, at.1)
-        {
+        if self.readers.current != Some(summary) || pc >= write {
             return false;
         }
         self.watch_field(site, atom);
         !self.escaped()
-            && self.allocated_once(at.0, at.1)
+            && self.allocated_once(summary as u32, pc)
             && !self.objects.released.contains(site as usize)
             && !self.objects.links.contains_key(&site)
             && !self

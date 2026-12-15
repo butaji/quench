@@ -3,9 +3,11 @@
 //! the arithmetic below is the only place that combines them. Cost adds along composition, so the cheapest plan is an
 //! argmin over sums.
 
+mod body;
 mod quantities;
 mod table;
 
+pub use body::{BodyEdge, BodyEntries};
 pub use quantities::{Bytes, Ir, IrPerByte, Runs};
 pub use table::{CALIBRATED, CostKind, CostTable};
 

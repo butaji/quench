@@ -155,7 +155,7 @@ macro_rules! layout_result_accessors {
 
             #[inline(always)]
             pub fn writes_numeric_local(self) -> bool {
-                self.result_flags() & crate::bytecode::NUMERIC_LOCAL_TARGET != 0
+                self.result_flags() & $crate::bytecode::NUMERIC_LOCAL_TARGET != 0
                     && self.op().result_layout().allows_numeric_local()
             }
 
@@ -172,7 +172,7 @@ macro_rules! layout_result_accessors {
                 debug_assert!(local.raw() <= REGISTER_MASK);
                 *self = Self::new(
                     self.op(),
-                    self.result_flags() | crate::bytecode::NUMERIC_LOCAL_TARGET | local.raw(),
+                    self.result_flags() | $crate::bytecode::NUMERIC_LOCAL_TARGET | local.raw(),
                     self.b(),
                     self.c(),
                     self.imm(),
@@ -264,9 +264,9 @@ macro_rules! layout_result_accessors {
                     FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister
                 ));
                 match self.b() {
-                    encoded if encoded == crate::bytecode::NO_OPTIONAL_REGISTER.raw() => None,
+                    encoded if encoded == $crate::bytecode::NO_OPTIONAL_REGISTER.raw() => None,
                     encoded => encoded
-                        .checked_sub(crate::bytecode::OPTIONAL_REGISTER_BIAS.raw())
+                        .checked_sub($crate::bytecode::OPTIONAL_REGISTER_BIAS.raw())
                         .map(Register::from_raw),
                 }
             }
@@ -278,14 +278,14 @@ macro_rules! layout_result_accessors {
                     self.op().field_layout(InstructionField::B),
                     FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister
                 ));
-                self.set_b(crate::bytecode::encode_optional_register(register).raw());
+                self.set_b($crate::bytecode::encode_optional_register(register).raw());
             }
 
             #[allow(dead_code)]
             #[inline]
             pub(crate) fn numeric_local_store_target(
                 self,
-            ) -> Option<crate::bytecode::NumericLocalStoreTarget> {
+            ) -> Option<$crate::bytecode::NumericLocalStoreTarget> {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::B),
                     FieldLayout::NumericLocalTarget
@@ -294,10 +294,10 @@ macro_rules! layout_result_accessors {
                     self.op().field_layout(InstructionField::C),
                     FieldLayout::NumericLocalStoreMarker
                 );
-                (self.c() == crate::bytecode::NUMERIC_LOCAL_INC_STORE).then_some(
-                    crate::bytecode::NumericLocalStoreTarget {
+                (self.c() == $crate::bytecode::NUMERIC_LOCAL_INC_STORE).then_some(
+                    $crate::bytecode::NumericLocalStoreTarget {
                         register: Register::from_raw(self.b() & REGISTER_MASK),
-                        decrement: self.b() & crate::bytecode::NUMERIC_LOCAL_DECREMENT_FLAG != 0,
+                        decrement: self.b() & $crate::bytecode::NUMERIC_LOCAL_DECREMENT_FLAG != 0,
                     },
                 )
             }
@@ -314,11 +314,11 @@ macro_rules! layout_result_accessors {
                     FieldLayout::NumericLocalStoreMarker
                 );
                 match self.c() {
-                    crate::bytecode::NO_NUMERIC_LOCAL_STORE_MARKER => {
-                        self.b() == crate::bytecode::NO_OPTIONAL_REGISTER.raw()
+                    $crate::bytecode::NO_NUMERIC_LOCAL_STORE_MARKER => {
+                        self.b() == $crate::bytecode::NO_OPTIONAL_REGISTER.raw()
                     }
-                    crate::bytecode::NUMERIC_LOCAL_INC_STORE => {
-                        self.b() & !(REGISTER_MASK | crate::bytecode::NUMERIC_LOCAL_DECREMENT_FLAG) == 0
+                    $crate::bytecode::NUMERIC_LOCAL_INC_STORE => {
+                        self.b() & !(REGISTER_MASK | $crate::bytecode::NUMERIC_LOCAL_DECREMENT_FLAG) == 0
                     }
                     _ => false,
                 }
@@ -328,7 +328,7 @@ macro_rules! layout_result_accessors {
             #[inline]
             pub(crate) fn set_numeric_local_store_target(
                 &mut self,
-                target: Option<crate::bytecode::NumericLocalStoreTarget>,
+                target: Option<$crate::bytecode::NumericLocalStoreTarget>,
             ) {
                 debug_assert_eq!(
                     self.op().field_layout(InstructionField::B),
@@ -342,15 +342,15 @@ macro_rules! layout_result_accessors {
                     Some(target) => (
                         target.register.raw()
                             | if target.decrement {
-                                crate::bytecode::NUMERIC_LOCAL_DECREMENT_FLAG
+                                $crate::bytecode::NUMERIC_LOCAL_DECREMENT_FLAG
                             } else {
-                                crate::bytecode::NO_OPTIONAL_REGISTER.raw()
+                                $crate::bytecode::NO_OPTIONAL_REGISTER.raw()
                             },
-                        crate::bytecode::NUMERIC_LOCAL_INC_STORE,
+                        $crate::bytecode::NUMERIC_LOCAL_INC_STORE,
                     ),
                     None => (
-                        crate::bytecode::NO_OPTIONAL_REGISTER.raw(),
-                        crate::bytecode::NO_NUMERIC_LOCAL_STORE_MARKER,
+                        $crate::bytecode::NO_OPTIONAL_REGISTER.raw(),
+                        $crate::bytecode::NO_NUMERIC_LOCAL_STORE_MARKER,
                     ),
                 };
                 self.set_b(encoded_target);
