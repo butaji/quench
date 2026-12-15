@@ -1,8 +1,8 @@
 //! Calls from the VM core into its engine layer (`quench-runtime-engine`: the lane handlers and
 //! compiled tiers). Each is a link-time symbol the engine defines (`#[unsafe(no_mangle)]`), checked
-//! against `signatures` there, so a signature change fails the engine's build. Generated from the
-//! engine's definitions; the core sees the methods through `EngineVm`, which the engine itself does
-//! not import, so its own calls stay direct.
+//! against `signatures` there, so a signature change fails the engine's build. The core sees `Vm`
+//! methods through `EngineVm`, which the engine itself does not import, so its own calls stay
+//! direct.
 #![allow(clippy::too_many_arguments)]
 use super::activation::{FrameRecord, JobResume, JobRoot};
 use super::dispatch_frame::PendingGeneralCall;
@@ -10,343 +10,162 @@ use super::engine_types::CallContext;
 use super::engine_types::*;
 use super::*;
 
-crate::vm::layer_hooks::engine_hooks! {
-    safe fn quench_engine_vm_nested_lane_run(
-        this: &mut Vm,
-        innermost: [Value; 2],
-        run: &mut dyn FnMut(&mut Vm),
-    );
-    safe fn quench_engine_vm_restore_native_snapshot(
-        this: &mut Vm,
-        bytes: crate::KeptBytes,
-        native: &NativeJsProgram,
-        read_host: Box<
-            dyn FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>
-                + '_,
-        >,
-    ) -> Result<(), JsError>;
-    safe fn quench_engine_fn_define_lane_helper_symbols();
-    #[cfg(feature = "native-execution")]
-    unsafe fn quench_engine_fn_js_semantic_callout_single(
-        operation: Option<StaticJsOperation>,
-        context: *mut CallContext,
-        function: u64,
-        arguments: *const u64,
-        result: *mut u64,
-    ) -> i64;
-    safe fn quench_engine_vm_install_wasm_instance(
-        this: &mut Vm,
-        env: Value,
-        program: ProgramId,
-    ) -> Option<()>;
-    safe fn quench_engine_vm_bind_wasm_instance(
-        this: &mut Vm,
-        env: Value,
-        program: ProgramId,
-    ) -> Option<()>;
-    safe fn quench_engine_vm_run_compiled(
-        this: &mut Vm,
-        program: ProgramId,
-        env: Value,
-        id: u32,
-        args: &[Value],
-    ) -> Option<Result<Value, JsError>>;
-    safe fn quench_engine_vm_materialize_deferred_lane(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_wasm_instance_address(
-        this: &Vm,
-        env: Value,
-        program: ProgramId,
-    ) -> Option<usize>;
-    safe fn quench_engine_vm_running_owner(this: &mut Vm) -> VarOwner;
-    safe fn quench_engine_vm_offer_compiled(
-        this: &mut Vm,
-        caller: usize,
-        id: u32,
-    ) -> Option<std::rc::Rc<CompiledProgram>>;
-    safe fn quench_engine_vm_run_offered(
-        this: &mut Vm,
-        compiled: std::rc::Rc<CompiledProgram>,
-        caller: usize,
-        id: u32,
-        window: crate::bytecode::RegisterWindow,
-    ) -> Option<Result<Value, JsError>>;
-    safe fn quench_engine_vm_js_jit_compiled_call(
-        this: &mut Vm,
-        program: &ResidualProgram,
-        arg1: (ProgramId, u32),
-        returns: bool,
-        arguments: &[Value],
-    ) -> Option<Value>;
-    safe fn quench_engine_vm_admits_in_lane(
-        this: &Vm,
-        program: ProgramId,
-        code: &ResidualProgram,
-    ) -> bool;
-    safe fn quench_engine_vm_may_run_in_lane(
-        this: &Vm,
-        program: ProgramId,
-        code: &ResidualProgram,
-    ) -> bool;
-    safe fn quench_engine_vm_entry_lane_view(
-        this: &Vm,
-        program: ProgramId,
-        function: u32,
-    ) -> *const LaneView;
-    safe fn quench_engine_vm_hot_loop_lane_view(
-        this: &Vm,
-        program: ProgramId,
-        function: u32,
-    ) -> *const LaneView;
-    unsafe fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool;
-    safe fn quench_engine_vm_tier_may_run(this: &Vm, tiers: &[crate::jit_mode::Tier]) -> bool;
-    safe fn quench_engine_vm_view_any_in_lane(
-        this: &Vm,
-        program: ProgramId,
-        function: u32,
-    ) -> Option<*const LaneView>;
-    unsafe fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool;
-    unsafe fn quench_engine_vm_run_fast_lane(
-        this: &mut Vm,
-        code: &ResidualProgram,
-        program: ProgramId,
-        view: *const LaneView,
-        frame: &mut usize,
-        pc: usize,
-        pending: &mut Vec<PendingGeneralCall>,
-        executing: &mut crate::vm::dispatch_frame::ExecutingProgram,
-        inline_calls: bool,
-    ) -> usize;
-    safe fn quench_engine_vm_js_tier_frame_entry(
-        this: &mut Vm,
-        program: &ResidualProgram,
-        frame: usize,
-    ) -> Option<usize>;
-    safe fn quench_engine_vm_trap_result_error(
-        this: &mut Vm,
-        p: &ResidualProgram,
-        pending: &PendingGeneralCall,
-        frame: usize,
-        value: Value,
-    ) -> Option<(u32, JsError)>;
-    safe fn quench_engine_vm_completed_call_value(
-        this: &Vm,
-        completion: &CallCompletion,
-        caller: usize,
-        destination: crate::bytecode::Register,
-        value: Value,
-    ) -> Value;
-    safe fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_runs_windows_in_lane(this: &Vm) -> bool;
-    safe fn quench_engine_vm_wasm_table_step(
-        this: &mut Vm,
-        f: usize,
-        i: WideInstruction,
-    ) -> Result<(), super::JsError>;
-    safe fn quench_engine_vm_lane_stack_sites(this: &mut Vm) -> Option<LaneSites>;
-    safe fn quench_engine_vm_resolve_native_program(
-        this: &mut Vm,
-        name: &str,
-        parts: &[&str],
-    ) -> Result<Option<NativeJsProgram>, crate::NativeSourceError>;
-    safe fn quench_engine_vm_prepare_native_script(
-        this: &mut Vm,
-        native: NativeJsProgram,
-    ) -> Result<crate::PreparedScript, JsError>;
-    safe fn quench_engine_vm_attach_native_js(
-        this: &mut Vm,
-        id: ProgramId,
-        code: &NativeJsCode,
-    ) -> Result<(), String>;
-    safe fn quench_engine_vm_innermost_lane_state(this: &Vm) -> [Value; INNERMOST_STATE_LEN];
-    safe fn quench_engine_vm_run_lane_job(
-        this: &mut Vm,
-        code: &ResidualProgram,
-        job: JobRoot,
-        frame: *const FrameRecord,
-        resume: JobResume,
-    ) -> Result<JobEnd, JobResume>;
-    safe fn quench_engine_vm_specialized_operations_enabled(
-        this: &Vm,
-        program: &ResidualProgram,
-    ) -> bool;
-    safe fn quench_engine_vm_call_stored_setter(
-        this: &mut Vm,
-        p: &ResidualProgram,
-        site: u16,
-        setter: Value,
-        object: Value,
-        value: Value,
-    ) -> Result<Value, JsError>;
-    safe fn quench_engine_vm_enter_with_scope(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_store_native_module_program(
-        this: &mut Vm,
-        native: NativeJsProgram,
-    ) -> Result<ProgramId, JsError>;
-    safe fn quench_engine_vm_kept_native_module_program(
-        this: &mut Vm,
-        module: &crate::ModuleSource,
-    ) -> Result<Option<ProgramId>, JsError>;
-    safe fn quench_engine_vm_run_chained_lane_job(
-        this: &mut Vm,
-        code: &ResidualProgram,
-        arg1: (JobRoot, *const FrameRecord),
-        resume: JobResume,
-        pending: &mut Vec<PendingGeneralCall>,
-    ) -> Result<JobEnd, JobResume>;
-    safe fn quench_engine_vm_report_lane_plan(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_finish_lane_callback(
-        this: &mut Vm,
-        prepared: PreparedLaneCallback,
-    ) -> ();
-    safe fn quench_engine_vm_call_prepared_lane(
-        this: &mut Vm,
-        prepared: &mut PreparedLaneCallback,
-        args: &[Value],
-    ) -> Option<Result<Value, JsError>>;
-    safe fn quench_engine_vm_prepare_lane_callback(
-        this: &mut Vm,
-        callee: Value,
-        receiver: Value,
-    ) -> Option<PreparedLaneCallback>;
-    safe fn quench_engine_vm_native_callback_in_lane(
-        this: &mut Vm,
-        callee: Value,
-        receiver: Value,
-        args: &[Value],
-    ) -> Option<Result<Value, JsError>>;
-    safe fn quench_engine_vm_callee_runs_beside_activations(this: &Vm, callee: Value) -> bool;
-    safe fn quench_engine_vm_deferred_callback_in_lane(
-        this: &mut Vm,
-        callee: Value,
-        receiver: Value,
-        args: &[Value],
-    ) -> Option<Result<Value, JsError>>;
-    safe fn quench_engine_vm_execution_mode(this: &Vm) -> ExecutionMode;
-    safe fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> Result<(), String>;
-    safe fn quench_engine_vm_set_execution_mode(this: &mut Vm, mode: ExecutionMode) -> ();
-    safe fn quench_engine_vm_enable_lane_methods(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_compile_wasm_eagerly(this: &mut Vm) -> ();
-    safe fn quench_engine_vm_native_execution_rejections(this: &Vm) -> u64;
-    safe fn quench_engine_vm_set_native_program_resolver_boxed(
-        this: &mut Vm,
-        resolver: Box<NativeProgramResolver>,
-    ) -> ();
-    safe fn quench_engine_vm_execute_native_program(
-        this: &mut Vm,
-        native: &NativeJsProgram,
-        drain_jobs: bool,
-    ) -> Result<Value, JsError>;
-    safe fn quench_engine_vm_execute_native_after_scripts(
-        this: &mut Vm,
-        scripts: &[NativeJsProgram],
-        native: &NativeJsProgram,
-    ) -> Result<Value, JsError>;
-    safe fn quench_engine_vm_execute_native_module_graph(
-        this: &mut Vm,
-        scripts: &[NativeJsProgram],
-        modules: &[NativeJsProgram],
-        native: &NativeJsProgram,
-    ) -> Result<Value, JsError>;
-    safe fn quench_engine_fn_flush_retired_writers() -> ();
-    safe fn quench_engine_fn_direct_memory(vm: &Vm, binding: Value) -> Option<(*mut u8, usize)>;
-    safe fn quench_engine_fn_in_place_in_loop(native: Native) -> bool;
-    safe fn quench_engine_fn_note_int_speculation_retired() -> bool;
-    safe fn quench_engine_fn_retire_running_lane_context() -> ();
-    safe fn quench_engine_fn_names_dead_callee(
-        inlined: &[InlinedCall],
-        direct: &[DirectCallee],
-        live: &dyn Fn(Value) -> bool,
-    ) -> bool;
-    safe fn quench_engine_fn_candidate_rejection_reason(
-        program: &ResidualProgram,
-        function_id: u32,
-    ) -> &'static str;
-    safe fn quench_engine_fn_settle_name_record(
-        view: &LaneView,
-        pc: usize,
-        op: Op,
-        lands: bool,
-    ) -> ();
-    safe fn quench_engine_fn_native_js_lane_helpers() -> *const ();
-    safe fn quench_engine_fn_native_js_operation_entry_for(
-        opcode: usize,
-    ) -> Option<NativeJsOperationEntry>;
-    safe fn quench_engine_fn_release_compile_context() -> ();
-}
+#[path = "engine_calls/contract.rs"]
+#[macro_use]
+mod contract;
+pub(super) use contract::define_engine_contract;
 
-#[path = "engine_calls/engine_vm.rs"]
-mod engine_vm;
-pub use engine_vm::EngineVm;
-
-#[path = "engine_calls/vm_impl.rs"]
-mod vm_impl;
-
-#[inline(always)]
-pub fn flush_retired_writers() {
-    quench_engine_fn_flush_retired_writers()
-}
-
-#[inline(always)]
-pub fn direct_memory(vm: &Vm, binding: Value) -> Option<(*mut u8, usize)> {
-    quench_engine_fn_direct_memory(vm, binding)
-}
-
-#[inline(always)]
-pub fn in_place_in_loop(native: Native) -> bool {
-    quench_engine_fn_in_place_in_loop(native)
-}
-
-#[inline(always)]
-pub fn note_int_speculation_retired() -> bool {
-    quench_engine_fn_note_int_speculation_retired()
-}
-
-#[inline(always)]
-pub fn retire_running_lane_context() {
-    quench_engine_fn_retire_running_lane_context()
-}
-
-#[inline(always)]
-pub fn names_dead_callee(
-    inlined: &[InlinedCall],
-    direct: &[DirectCallee],
-    live: &dyn Fn(Value) -> bool,
-) -> bool {
-    quench_engine_fn_names_dead_callee(inlined, direct, live)
-}
-
-#[inline(always)]
-pub fn candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -> &'static str {
-    quench_engine_fn_candidate_rejection_reason(program, function_id)
-}
-
-#[inline(always)]
-pub fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) {
-    quench_engine_fn_settle_name_record(view, pc, op, lands)
-}
-
-#[inline(always)]
-pub fn native_js_lane_helpers() -> *const () {
-    quench_engine_fn_native_js_lane_helpers()
-}
-
-#[inline(always)]
-pub fn native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationEntry> {
-    quench_engine_fn_native_js_operation_entry_for(opcode)
-}
-
-/// Drops the code generator's held compile context on its thread (`native_code::worker`), which the
-/// engine's build of the code generator releases.
-#[inline(always)]
-pub fn release_compile_context() {
-    quench_engine_fn_release_compile_context()
-}
-
-/// Defines the lane helpers' named entries (`quench_lane_helper_<Name>`) an ahead image's object
-/// links against (`export_native_js_operations!`).
-#[inline(always)]
-pub fn define_lane_helper_symbols() {
-    quench_engine_fn_define_lane_helper_symbols()
+define_engine_contract! {
+    extern_only {
+        safe fn quench_engine_vm_nested_lane_run(
+            this: &mut Vm,
+            innermost: [Value; 2],
+            run: &mut dyn FnMut(&mut Vm),
+        );
+        safe fn quench_engine_vm_restore_native_snapshot(
+            this: &mut Vm,
+            bytes: crate::KeptBytes,
+            native: &NativeJsProgram,
+            read_host: Box<
+                dyn FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>
+                    + '_,
+            >,
+        ) -> Result<(), JsError> => for<'a> fn(
+            &mut Vm,
+            crate::KeptBytes,
+            &NativeJsProgram,
+            Box<dyn FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String> + 'a>,
+        ) -> Result<(), JsError>;
+        #[cfg(feature = "native-execution")]
+        unsafe fn quench_engine_fn_js_semantic_callout_single(
+            operation: Option<StaticJsOperation>,
+            context: *mut CallContext,
+            function: u64,
+            arguments: *const u64,
+            result: *mut u64,
+        ) -> i64;
+    }
+    traits {
+        /// The engine's methods of `Vm` that the core calls.
+        trait EngineVm for Vm {
+            extra_trait {
+                /// `run` over a lane stack of its own (`nested_lane_run` in the engine).
+                fn nested_lane_run<T>(&mut self, innermost: [Value; 2], run: impl FnOnce(&mut Vm) -> T) -> T;
+                fn restore_native_snapshot(
+                    &mut self,
+                    bytes: crate::KeptBytes,
+                    native: &NativeJsProgram,
+                    read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+                ) -> Result<(), JsError>;
+                fn set_native_program_resolver(
+                    &mut self,
+                    resolver: impl Fn(&str, &[&str]) -> Result<Option<NativeJsProgram>, crate::NativeSourceError>
+                    + 'static,
+                );
+            }
+            extra_impl {
+                fn nested_lane_run<T>(&mut self, innermost: [Value; 2], run: impl FnOnce(&mut Vm) -> T) -> T {
+                    let (mut run, mut out) = (Some(run), None);
+                    quench_engine_vm_nested_lane_run(self, innermost, &mut |vm| {
+                        out = Some((run.take().expect("a nested run runs once"))(vm))
+                    });
+                    out.expect("the nested run ran")
+                }
+                fn restore_native_snapshot(
+                    &mut self,
+                    bytes: crate::KeptBytes,
+                    native: &NativeJsProgram,
+                    read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+                ) -> Result<(), JsError> {
+                    quench_engine_vm_restore_native_snapshot(self, bytes, native, Box::new(read_host))
+                }
+                fn set_native_program_resolver(
+                    &mut self,
+                    resolver: impl Fn(&str, &[&str]) -> Result<Option<NativeJsProgram>, crate::NativeSourceError>
+                    + 'static,
+                ) {
+                    self.set_native_program_resolver_boxed(Box::new(resolver));
+                }
+            }
+            mut_methods {
+                safe fn install_wasm_instance => quench_engine_vm_install_wasm_instance(env: Value, program: ProgramId) -> Option<()>;
+                safe fn bind_wasm_instance => quench_engine_vm_bind_wasm_instance(env: Value, program: ProgramId) -> Option<()>;
+                safe fn run_compiled => quench_engine_vm_run_compiled(program: ProgramId, env: Value, id: u32, args: &[Value]) -> Option<Result<Value, JsError>>;
+                safe fn materialize_deferred_lane => quench_engine_vm_materialize_deferred_lane() -> ();
+                safe fn running_owner => quench_engine_vm_running_owner() -> VarOwner;
+                safe fn offer_compiled => quench_engine_vm_offer_compiled(caller: usize, id: u32) -> Option<std::rc::Rc<CompiledProgram>>;
+                safe fn run_offered => quench_engine_vm_run_offered(compiled: std::rc::Rc<CompiledProgram>, caller: usize, id: u32, window: crate::bytecode::RegisterWindow) -> Option<Result<Value, JsError>>;
+                safe fn js_jit_compiled_call => quench_engine_vm_js_jit_compiled_call(program: &ResidualProgram, arg1: (ProgramId, u32), returns: bool, arguments: &[Value]) -> Option<Value>;
+                unsafe fn run_fast_lane => quench_engine_vm_run_fast_lane(code: &ResidualProgram, program: ProgramId, view: *const LaneView, frame: &mut usize, pc: usize, pending: &mut Vec<PendingGeneralCall>, executing: &mut crate::vm::dispatch_frame::ExecutingProgram, inline_calls: bool) -> usize;
+                safe fn js_tier_frame_entry => quench_engine_vm_js_tier_frame_entry(program: &ResidualProgram, frame: usize) -> Option<usize>;
+                safe fn trap_result_error => quench_engine_vm_trap_result_error(p: &ResidualProgram, pending: &PendingGeneralCall, frame: usize, value: Value) -> Option<(u32, JsError)>;
+                safe fn record_native_execution_rejection => quench_engine_vm_record_native_execution_rejection() -> ();
+                safe fn wasm_table_step => quench_engine_vm_wasm_table_step(f: usize, i: WideInstruction) -> Result<(), super::JsError>;
+                safe fn stack_sites_in_lane => quench_engine_vm_lane_stack_sites() -> Option<LaneSites>;
+                safe fn resolve_native_program => quench_engine_vm_resolve_native_program(name: &str, parts: &[&str]) -> Result<Option<NativeJsProgram>, crate::NativeSourceError>;
+                safe fn prepare_native_script => quench_engine_vm_prepare_native_script(native: NativeJsProgram) -> Result<crate::PreparedScript, JsError>;
+                safe fn attach_native_js => quench_engine_vm_attach_native_js(id: ProgramId, code: &NativeJsCode) -> Result<(), String>;
+                safe fn run_lane_job => quench_engine_vm_run_lane_job(code: &ResidualProgram, job: JobRoot, frame: *const FrameRecord, resume: JobResume) -> Result<JobEnd, JobResume>;
+                safe fn call_stored_setter => quench_engine_vm_call_stored_setter(p: &ResidualProgram, site: u16, setter: Value, object: Value, value: Value) -> Result<Value, JsError>;
+                safe fn enter_with_scope => quench_engine_vm_enter_with_scope() -> ();
+                safe fn store_native_module_program => quench_engine_vm_store_native_module_program(native: NativeJsProgram) -> Result<ProgramId, JsError>;
+                safe fn kept_native_module_program => quench_engine_vm_kept_native_module_program(module: &crate::ModuleSource) -> Result<Option<ProgramId>, JsError>;
+                safe fn run_chained_lane_job => quench_engine_vm_run_chained_lane_job(code: &ResidualProgram, arg1: (JobRoot, *const FrameRecord), resume: JobResume, pending: &mut Vec<PendingGeneralCall>) -> Result<JobEnd, JobResume>;
+                safe fn report_lane_plan => quench_engine_vm_report_lane_plan() -> ();
+                safe fn finish_lane_callback => quench_engine_vm_finish_lane_callback(prepared: PreparedLaneCallback) -> ();
+                safe fn call_prepared_lane => quench_engine_vm_call_prepared_lane(prepared: &mut PreparedLaneCallback, args: &[Value]) -> Option<Result<Value, JsError>>;
+                safe fn prepare_lane_callback => quench_engine_vm_prepare_lane_callback(callee: Value, receiver: Value) -> Option<PreparedLaneCallback>;
+                safe fn native_callback_in_lane => quench_engine_vm_native_callback_in_lane(callee: Value, receiver: Value, args: &[Value]) -> Option<Result<Value, JsError>>;
+                safe fn deferred_callback_in_lane => quench_engine_vm_deferred_callback_in_lane(callee: Value, receiver: Value, args: &[Value]) -> Option<Result<Value, JsError>>;
+                safe fn load_ahead_images => quench_engine_vm_load_ahead_images(images: AheadImages) -> Result<(), String>;
+                safe fn set_execution_mode => quench_engine_vm_set_execution_mode(mode: ExecutionMode) -> ();
+                safe fn enable_lane_methods => quench_engine_vm_enable_lane_methods() -> ();
+                safe fn compile_wasm_eagerly => quench_engine_vm_compile_wasm_eagerly() -> ();
+                safe fn set_native_program_resolver_boxed => quench_engine_vm_set_native_program_resolver_boxed(resolver: Box<NativeProgramResolver>) -> ();
+                safe fn execute_native_program => quench_engine_vm_execute_native_program(native: &NativeJsProgram, drain_jobs: bool) -> Result<Value, JsError>;
+                safe fn execute_native_after_scripts => quench_engine_vm_execute_native_after_scripts(scripts: &[NativeJsProgram], native: &NativeJsProgram) -> Result<Value, JsError>;
+                safe fn execute_native_module_graph => quench_engine_vm_execute_native_module_graph(scripts: &[NativeJsProgram], modules: &[NativeJsProgram], native: &NativeJsProgram) -> Result<Value, JsError>;
+            }
+            ref_methods {
+                safe fn wasm_instance_address => quench_engine_vm_wasm_instance_address(env: Value, program: ProgramId) -> Option<usize>;
+                safe fn admits_in_lane => quench_engine_vm_admits_in_lane(program: ProgramId, code: &ResidualProgram) -> bool;
+                safe fn may_run_in_lane => quench_engine_vm_may_run_in_lane(program: ProgramId, code: &ResidualProgram) -> bool;
+                safe fn entry_lane_view => quench_engine_vm_entry_lane_view(program: ProgramId, function: u32) -> *const LaneView;
+                safe fn hot_loop_lane_view => quench_engine_vm_hot_loop_lane_view(program: ProgramId, function: u32) -> *const LaneView;
+                safe fn tier_may_run => quench_engine_vm_tier_may_run(tiers: &[crate::jit_mode::Tier]) -> bool;
+                safe fn view_any_in_lane => quench_engine_vm_view_any_in_lane(program: ProgramId, function: u32) -> Option<*const LaneView>;
+                safe fn completed_call_value => quench_engine_vm_completed_call_value(completion: &CallCompletion, caller: usize, destination: crate::bytecode::Register, value: Value) -> Value;
+                safe fn runs_windows_in_lane => quench_engine_vm_runs_windows_in_lane() -> bool;
+                safe fn innermost_lane_state => quench_engine_vm_innermost_lane_state() -> [Value; INNERMOST_STATE_LEN];
+                safe fn specialized_operations_enabled => quench_engine_vm_specialized_operations_enabled(program: &ResidualProgram) -> bool;
+                safe fn callee_runs_beside_activations => quench_engine_vm_callee_runs_beside_activations(callee: Value) -> bool;
+                safe fn execution_mode => quench_engine_vm_execution_mode() -> ExecutionMode;
+                safe fn native_execution_rejections => quench_engine_vm_native_execution_rejections() -> u64;
+            }
+            assoc_methods {
+                unsafe fn runs_call_in_lane => quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool;
+                unsafe fn runs_in_lane => quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool;
+            }
+        }
+    }
+    free {
+        /// Defines the lane helpers' named entries (`quench_lane_helper_<Name>`) an ahead image's object
+        /// links against (`export_native_js_operations!`).
+        safe fn define_lane_helper_symbols => quench_engine_fn_define_lane_helper_symbols();
+        safe fn flush_retired_writers => quench_engine_fn_flush_retired_writers() -> ();
+        safe fn direct_memory => quench_engine_fn_direct_memory(vm: &Vm, binding: Value) -> Option<(*mut u8, usize)>;
+        safe fn in_place_in_loop => quench_engine_fn_in_place_in_loop(native: Native) -> bool;
+        safe fn note_int_speculation_retired => quench_engine_fn_note_int_speculation_retired() -> bool;
+        safe fn retire_running_lane_context => quench_engine_fn_retire_running_lane_context() -> ();
+        safe fn names_dead_callee => quench_engine_fn_names_dead_callee(inlined: &[InlinedCall], direct: &[DirectCallee], live: &dyn Fn(Value) -> bool) -> bool;
+        safe fn candidate_rejection_reason => quench_engine_fn_candidate_rejection_reason(program: &ResidualProgram, function_id: u32) -> &'static str;
+        safe fn settle_name_record => quench_engine_fn_settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool) -> ();
+        safe fn native_js_lane_helpers => quench_engine_fn_native_js_lane_helpers() -> *const ();
+        safe fn native_js_operation_entry_for => quench_engine_fn_native_js_operation_entry_for(opcode: usize) -> Option<NativeJsOperationEntry>;
+        /// Drops the code generator's held compile context on its thread (`native_code::worker`), which the
+        /// engine's build of the code generator releases.
+        safe fn release_compile_context => quench_engine_fn_release_compile_context() -> ();
+    }
 }
 
 /// Execute one compile-time-selected semantic operation and return its exact
@@ -392,6 +211,3 @@ const fn static_operation<const OPCODE: usize>() -> Option<StaticJsOperation> {
         None => None,
     }
 }
-
-#[path = "engine_calls/signatures.rs"]
-pub mod signatures;
