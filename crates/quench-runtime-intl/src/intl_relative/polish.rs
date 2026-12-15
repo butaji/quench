@@ -1,5 +1,8 @@
 use std::ops::RangeInclusive;
 
+use super::RelativeStyle;
+use quench_temporal::OptionEnum;
+
 const POLISH_FORM_ONE: usize = 0;
 const POLISH_FORM_FEW: usize = 1;
 const POLISH_FORM_MANY: usize = 2;
@@ -30,15 +33,16 @@ const POLISH_SHORT_WORDS: &[(&str, &str, [&str; 3])] = &[
     ("quarter", "", ["kw.", "kw.", "kw."]),
     ("year", "", POLISH_YEAR_FORMS),
 ];
-const POLISH_FRACTIONAL_YEAR: [&str; 4] = ["roku", "roku", "roku", "roku"];
-const POLISH_FRACTIONAL_WORDS: &[(&str, [&str; 4])] = &[
-    ("second", ["s", "sek.", "sekundy", "sekundy"]),
-    ("minute", ["min", "min", "min", "minuty"]),
-    ("hour", ["g.", "godz.", "godziny", "godziny"]),
-    ("day", ["dnia", "dnia", "dnia", "dnia"]),
-    ("week", ["tyg.", "tyg.", "tyg.", "tygodnia"]),
-    ("month", ["mies.", "mies.", "mies.", "miesiąca"]),
-    ("quarter", ["kw.", "kw.", "kw.", "kwartału"]),
+const POLISH_FRACTIONAL_YEAR: [&str; 3] = ["roku", "roku", "roku"];
+/// The fractional forms of each unit, by `PolishStyle` index: narrow, short, long.
+const POLISH_FRACTIONAL_WORDS: &[(&str, [&str; 3])] = &[
+    ("second", ["s", "sek.", "sekundy"]),
+    ("minute", ["min", "min", "minuty"]),
+    ("hour", ["g.", "godz.", "godziny"]),
+    ("day", ["dnia", "dnia", "dnia"]),
+    ("week", ["tyg.", "tyg.", "tygodnia"]),
+    ("month", ["mies.", "mies.", "miesiąca"]),
+    ("quarter", ["kw.", "kw.", "kwartału"]),
     ("year", POLISH_FRACTIONAL_YEAR),
 ];
 
@@ -46,16 +50,14 @@ const POLISH_FRACTIONAL_WORDS: &[(&str, [&str; 4])] = &[
 enum PolishStyle {
     Narrow,
     Short,
-    Other,
     Long,
 }
 
-fn polish_style(style: &str) -> PolishStyle {
+fn polish_style(style: RelativeStyle) -> PolishStyle {
     match style {
-        "narrow" => PolishStyle::Narrow,
-        "short" => PolishStyle::Short,
-        "long" => PolishStyle::Long,
-        _ => PolishStyle::Other,
+        RelativeStyle::Narrow => PolishStyle::Narrow,
+        RelativeStyle::Short => PolishStyle::Short,
+        RelativeStyle::Long => PolishStyle::Long,
     }
 }
 
@@ -74,8 +76,8 @@ pub(super) fn polish_relative_plural(value: f64) -> usize {
     }
 }
 
-pub(super) fn polish_relative_word(unit: &str, style: &str, plural: usize) -> &'static str {
-    if style == "long" {
+pub(super) fn polish_relative_word(unit: &str, style: RelativeStyle, plural: usize) -> &'static str {
+    if style == RelativeStyle::Long {
         polish_long_word(unit, plural)
     } else {
         polish_short_word(unit, style, plural)
@@ -90,14 +92,16 @@ fn polish_long_word(unit: &str, plural: usize) -> &'static str {
     forms[plural]
 }
 
-fn polish_short_word(unit: &str, style: &str, plural: usize) -> &'static str {
+fn polish_short_word(unit: &str, style: RelativeStyle, plural: usize) -> &'static str {
     POLISH_SHORT_WORDS
         .iter()
-        .find(|(name, row_style, _)| *name == unit && (*row_style == style || row_style.is_empty()))
+        .find(|(name, row_style, _)| {
+            *name == unit && (*row_style == style.name() || row_style.is_empty())
+        })
         .map_or("", |(_, _, forms)| forms[plural])
 }
 
-pub(super) fn polish_relative_fractional_word(unit: &str, style: &str) -> &'static str {
+pub(super) fn polish_relative_fractional_word(unit: &str, style: RelativeStyle) -> &'static str {
     let forms = POLISH_FRACTIONAL_WORDS
         .iter()
         .find(|(name, _)| *name == unit)

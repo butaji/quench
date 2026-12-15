@@ -1,5 +1,6 @@
 use super::*;
-use crate::temporal_difference_options::{DEFAULT_ROUND_MODE, get_option};
+use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
+use crate::option_read::get_option;
 
 #[quench_macros::ext(TemporalZonedDateTimeRoundVm)]
 impl Vm {

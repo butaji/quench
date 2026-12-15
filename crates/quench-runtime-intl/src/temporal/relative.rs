@@ -246,7 +246,7 @@ impl Vm {
         }) = self.heap_reads().get(value)
         {
             return Ok(TemporalRelativeDate {
-                iso_date: quench_temporal::IsoDate {
+                iso_date: crate::temporal_date::IsoDate {
                     year: *year,
                     month: *month,
                     day: *day,
@@ -280,7 +280,7 @@ impl Vm {
         }
         .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
         Ok(TemporalRelativeDate {
-            iso_date: quench_temporal::IsoDate {
+            iso_date: crate::temporal_date::IsoDate {
                 year: date.year,
                 month: date.month,
                 day: date.day,
@@ -310,7 +310,7 @@ impl Vm {
             _ => None,
         };
         Ok(TemporalRelativeDate {
-            iso_date: quench_temporal::IsoDate { year, month, day },
+            iso_date: crate::temporal_date::IsoDate { year, month, day },
             zoned,
             minimum_date_time_boundary: false,
         })
@@ -348,7 +348,7 @@ impl Vm {
             None => None,
         };
         Ok(TemporalRelativeDate {
-            iso_date: quench_temporal::IsoDate { year, month, day },
+            iso_date: crate::temporal_date::IsoDate { year, month, day },
             zoned,
             minimum_date_time_boundary,
         })
@@ -431,7 +431,7 @@ impl Vm {
 
 #[derive(Clone)]
 pub(super) struct TemporalRelativeDate {
-    pub(super) iso_date: quench_temporal::IsoDate,
+    pub(super) iso_date: crate::temporal_date::IsoDate,
     pub(super) zoned: Option<crate::temporal_zoned_date_time::ZonedDateTimeRecord>,
     pub(super) minimum_date_time_boundary: bool,
 }

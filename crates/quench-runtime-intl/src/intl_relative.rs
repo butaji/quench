@@ -1,4 +1,24 @@
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
+use quench_temporal::{OptionEnum, option_enum};
+
+option_enum! {
+    /// How much of a unit name a relative time format writes.
+    pub(super) enum RelativeStyle {
+        Long = ["long"],
+        Short = ["short"],
+        Narrow = ["narrow"],
+    }
+}
+
+option_enum! {
+    /// Whether a relative time format writes "1 day ago" or the words "yesterday" and "today".
+    pub(super) enum RelativeNumeric {
+        Always = ["always"],
+        Auto = ["auto"],
+    }
+}
 
 mod number;
 mod polish;
@@ -111,8 +131,8 @@ impl Vm {
         let parts = relative_time_parts(
             value,
             unit,
-            &slots.style,
-            &slots.numeric,
+            slots.style,
+            slots.numeric,
             &slots.locale,
             &slots.numbering_system,
         );
@@ -139,12 +159,8 @@ impl Vm {
         let locale = self
             .hidden_string(this, RELATIVE_LOCALE_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible RelativeTimeFormat receiver".into()))?;
-        let style = self
-            .hidden_string(this, RELATIVE_STYLE_SLOT)
-            .unwrap_or_else(|| "long".into());
-        let numeric = self
-            .hidden_string(this, RELATIVE_NUMERIC_SLOT)
-            .unwrap_or_else(|| "always".into());
+        let style = self.relative_slot(this, RELATIVE_STYLE_SLOT, RelativeStyle::Long);
+        let numeric = self.relative_slot(this, RELATIVE_NUMERIC_SLOT, RelativeNumeric::Always);
         let numbering_system = self
             .hidden_string(this, RELATIVE_NUMBERING_SYSTEM_SLOT)
             .unwrap_or_else(|| "latn".into());
@@ -154,6 +170,13 @@ impl Vm {
             numeric,
             numbering_system,
         })
+    }
+
+    /// The variant a relative time format slot stores, `default` when the slot is missing.
+    fn relative_slot<T: OptionEnum>(&self, this: Value, slot: &str, default: T) -> T {
+        self.hidden_string(this, slot)
+            .and_then(|text| T::from_spelling(&text))
+            .unwrap_or(default)
     }
 
     fn relative_parts_array(
@@ -220,17 +243,12 @@ impl Vm {
         mut locale: String,
     ) -> Result<Value, JsError> {
         self.with_call_roots([options], |vm| {
-            vm.string_option(
-                p,
-                options,
-                "localeMatcher",
-                "best fit",
-                &["lookup", "best fit"],
-            )?;
+            get_option::<LocaleMatcher>(vm, p, options, "localeMatcher")?;
             let numbering_system = vm.relative_numbering_system(p, options, &mut locale)?;
-            let style =
-                vm.string_option(p, options, "style", "long", &["long", "short", "narrow"])?;
-            let numeric = vm.string_option(p, options, "numeric", "always", &["always", "auto"])?;
+            let style = get_option::<RelativeStyle>(vm, p, options, "style")?
+                .unwrap_or(RelativeStyle::Long);
+            let numeric = get_option::<RelativeNumeric>(vm, p, options, "numeric")?
+                .unwrap_or(RelativeNumeric::Always);
 
             let instance = vm.allocate_object(Self::empty_object(prototype));
             let slots = RelativeFormatSlots {
@@ -250,8 +268,8 @@ impl Vm {
         slots: &RelativeFormatSlots,
     ) -> Result<(), JsError> {
         self.set_hidden_string(instance, RELATIVE_LOCALE_SLOT, &slots.locale)?;
-        self.set_hidden_string(instance, RELATIVE_STYLE_SLOT, &slots.style)?;
-        self.set_hidden_string(instance, RELATIVE_NUMERIC_SLOT, &slots.numeric)?;
+        self.set_hidden_string(instance, RELATIVE_STYLE_SLOT, slots.style.name())?;
+        self.set_hidden_string(instance, RELATIVE_NUMERIC_SLOT, slots.numeric.name())?;
         self.set_hidden_string(
             instance,
             RELATIVE_NUMBERING_SYSTEM_SLOT,
@@ -320,33 +338,12 @@ impl Vm {
         }
         Ok(result)
     }
-
-    pub(super) fn string_option(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        name: &str,
-        default: &str,
-        allowed: &[&str],
-    ) -> Result<String, JsError> {
-        let atom = self.intern_atom(name);
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
-            return Ok(default.into());
-        }
-        let value = self.to_string(p, value)?;
-        if allowed.contains(&value.as_str()) {
-            Ok(value)
-        } else {
-            Err(self.range_error(p, format!("invalid {name}")))
-        }
-    }
 }
 
 struct RelativeFormatSlots {
     locale: String,
-    style: String,
-    numeric: String,
+    style: RelativeStyle,
+    numeric: RelativeNumeric,
     numbering_system: String,
 }
 
@@ -375,12 +372,12 @@ fn locale_unicode_numbering_system(locale: &str) -> Option<String> {
 fn relative_time_parts(
     value: f64,
     unit: &str,
-    style: &str,
-    numeric: &str,
+    style: RelativeStyle,
+    numeric: RelativeNumeric,
     locale: &str,
     numbering_system: &str,
 ) -> Vec<RelativeTimePart> {
-    if numeric == "auto"
+    if numeric == RelativeNumeric::Auto
         && let Some(text) = relative_time_auto_phrase(value, unit)
     {
         return vec![literal_part(text.into())];
@@ -400,7 +397,7 @@ fn relative_time_parts(
 fn relative_affixes(
     value: f64,
     unit: &str,
-    style: &str,
+    style: RelativeStyle,
     locale: &str,
 ) -> (&'static str, &'static str, &'static str) {
     let negative = value.is_sign_negative();

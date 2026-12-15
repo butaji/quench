@@ -1,6 +1,6 @@
 use super::*;
 use crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
-use crate::temporal_difference_options::get_option;
+use crate::option_read::get_option;
 use quench_temporal::{OptionEnum, RoundingMode, StringUnit};
 
 /// The options `toString` reads, validated.

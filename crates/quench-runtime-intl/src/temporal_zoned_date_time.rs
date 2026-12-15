@@ -49,9 +49,8 @@ const ZONED_DATE_TIME_ROUND_UNITS: [(&str, i128, i128); 7] = [
     ("nanosecond", NANOSECOND, MAX_SUBSECOND_ROUNDING_INCREMENT),
 ];
 pub(super) const NANOSECONDS_PER_DAY: i128 = HOURS_PER_DAY * NANOSECONDS_PER_HOUR;
-use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_MODE, DifferenceOptions, get_option, read_option, read_string_option,
-};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptions};
+use crate::option_read::{get_option, read_option, read_string_option};
 use quench_temporal::{OptionEnum, Overflow, RoundingMode, StringUnit};
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_instant_format::CALENDAR_NAME_OPTIONS;

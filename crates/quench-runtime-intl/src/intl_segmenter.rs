@@ -1,6 +1,18 @@
 use crate::intl_display_names::ALPHA2_LENGTH;
 use crate::intl_prelude::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
+use quench_temporal::{OptionEnum, option_enum};
 use unicode_segmentation::UnicodeSegmentation;
+
+option_enum! {
+    /// The text unit a segmenter splits its input into.
+    pub(crate) enum SegmenterGranularity {
+        Grapheme = ["grapheme"],
+        Word = ["word"],
+        Sentence = ["sentence"],
+    }
+}
 
 const SEGMENTER_LOCALE_SLOT: &str = "\0quench:intl-segmenter-locale";
 const SEGMENTER_GRANULARITY_SLOT: &str = "\0quench:intl-segmenter-granularity";
@@ -92,7 +104,7 @@ impl Vm {
 
                 let segmenter = vm.allocate_object(Self::empty_object(prototype));
                 vm.set_hidden_string(segmenter, SEGMENTER_LOCALE_SLOT, &locale)?;
-                vm.set_hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT, &granularity)?;
+                vm.set_hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT, granularity.name())?;
                 Ok(segmenter)
             })
         })
@@ -101,13 +113,13 @@ impl Vm {
     fn segmenter_resolved_options(
         &mut self,
         locale: &str,
-        granularity: &str,
+        granularity: SegmenterGranularity,
     ) -> Result<Value, JsError> {
         let result = self.allocate_object(Self::empty_object(
             self.realm_object_prototype(self.realm.globals),
         ));
         self.set_intl_string_property(result, "locale", locale)?;
-        self.set_intl_string_property(result, "granularity", granularity)?;
+        self.set_intl_string_property(result, "granularity", granularity.name())?;
         Ok(result)
     }
 
@@ -115,22 +127,11 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Option<Value>,
-    ) -> Result<String, JsError> {
+    ) -> Result<SegmenterGranularity, JsError> {
         let options = self.get_options_object(p, options)?;
-        self.string_option(
-            p,
-            options,
-            "localeMatcher",
-            "best fit",
-            &["lookup", "best fit"],
-        )?;
-        self.string_option(
-            p,
-            options,
-            "granularity",
-            "grapheme",
-            &["grapheme", "word", "sentence"],
-        )
+        get_option::<LocaleMatcher>(self, p, options, "localeMatcher")?;
+        Ok(get_option::<SegmenterGranularity>(self, p, options, "granularity")?
+            .unwrap_or(SegmenterGranularity::Grapheme))
     }
 
     pub(super) fn intl_segmenter_native(
@@ -157,12 +158,13 @@ impl Vm {
             .ok_or_else(|| self.type_error(p, "incompatible Segmenter receiver".into()))?;
         let granularity = self
             .hidden_string(this, SEGMENTER_GRANULARITY_SLOT)
-            .unwrap_or_else(|| "grapheme".into());
+            .and_then(|text| SegmenterGranularity::from_spelling(&text))
+            .unwrap_or(SegmenterGranularity::Grapheme);
         if native == Native::IntlSegmenterResolvedOptions {
-            return self.segmenter_resolved_options(&locale, &granularity);
+            return self.segmenter_resolved_options(&locale, granularity);
         }
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        self.create_segments(p, this, value, &granularity)
+        self.create_segments(p, this, value, granularity)
     }
 
     fn create_segments(
@@ -170,7 +172,7 @@ impl Vm {
         p: &ResidualProgram,
         segmenter: Value,
         value: Value,
-        granularity: &str,
+        granularity: SegmenterGranularity,
     ) -> Result<Value, JsError> {
         self.with_call_roots([segmenter, value], |vm| {
             let input = vm.coerce_js_string(p, value)?;
@@ -331,11 +333,11 @@ fn segmenter_locale_supported(locale: &str) -> bool {
     language.len() == ALPHA2_LENGTH && !language.eq_ignore_ascii_case("zz")
 }
 
-fn segmenter_boundaries(input: &str, granularity: &str) -> Vec<usize> {
+fn segmenter_boundaries(input: &str, granularity: SegmenterGranularity) -> Vec<usize> {
     let boundaries = match granularity {
-        "sentence" => sentence_boundaries(input),
-        "word" => word_boundaries(input),
-        _ => input
+        SegmenterGranularity::Sentence => sentence_boundaries(input),
+        SegmenterGranularity::Word => word_boundaries(input),
+        SegmenterGranularity::Grapheme => input
             .grapheme_indices(true)
             .map(|(index, _)| index)
             .chain(std::iter::once(input.len()))

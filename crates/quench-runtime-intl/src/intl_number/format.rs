@@ -26,7 +26,7 @@ struct DigitPlan {
 struct FormatSettings {
     minimum_fraction_digits: usize,
     maximum_fraction_digits: Option<usize>,
-    rounding_mode: String,
+    rounding_mode: RoundingMode,
     maximum_significant_digits: Option<usize>,
     minimum_significant_digits: Option<usize>,
     rounding_increment: usize,
@@ -229,7 +229,7 @@ fn rounded_text(
             scaled.abs(),
             plan.significant_maximum
                 .unwrap_or(NUMBER_FORMAT_MAX_SIGNIFICANT_DIGITS as usize),
-            &settings.rounding_mode,
+            settings.rounding_mode,
             negative,
         )
     } else {
@@ -237,7 +237,7 @@ fn rounded_text(
             scaled,
             plan.precision,
             plan.increment,
-            &settings.rounding_mode,
+            settings.rounding_mode,
             negative,
         );
         format!("{rounded:.maximum$}")
@@ -326,7 +326,7 @@ impl Vm {
             maximum_fraction_digits: self
                 .slot_number(this, NUMBER_FORMAT_MAX_FRACTION_SLOT)
                 .map(|digits| digits as usize),
-            rounding_mode: self.slot_text(this, NUMBER_FORMAT_ROUNDING_MODE_SLOT, "halfExpand"),
+            rounding_mode: self.rounding_mode_slot(this),
             maximum_significant_digits: self
                 .slot_number(this, NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT)
                 .map(|digits| digits as usize),
@@ -359,6 +359,13 @@ impl Vm {
     fn slot_text(&self, this: Value, slot: &str, fallback: &str) -> String {
         self.hidden_string(this, slot)
             .unwrap_or_else(|| fallback.into())
+    }
+
+    /// The rounding mode the formatter stored, `HalfExpand` when the slot is missing.
+    fn rounding_mode_slot(&self, this: Value) -> RoundingMode {
+        self.hidden_string(this, NUMBER_FORMAT_ROUNDING_MODE_SLOT)
+            .and_then(|text| RoundingMode::from_spelling(&text))
+            .unwrap_or(RoundingMode::HalfExpand)
     }
 
     /// The number a hidden slot holds, if it holds one.
@@ -421,7 +428,7 @@ impl Vm {
             settings
                 .maximum_fraction_digits
                 .unwrap_or(DECIMAL_DEFAULT_FRACTION_DIGITS),
-            &settings.rounding_mode,
+            settings.rounding_mode,
         )
     }
 

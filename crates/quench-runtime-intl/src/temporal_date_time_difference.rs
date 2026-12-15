@@ -1,9 +1,7 @@
 use crate::intl_prelude::*;
 use crate::temporal_date::{self, IsoDate};
-use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions,
-    get_option, read_option, strip_unit_plural,
-};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions, strip_unit_plural};
+use crate::option_read::{get_option, read_number_option, read_string_option};
 use quench_temporal::RoundingMode;
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
@@ -200,11 +198,8 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<f64, JsError> {
-        let increment_value = read_option(self, p, value, "roundingIncrement")?;
-        if increment_value.is_undefined() {
-            return Ok(DEFAULT_ROUNDING_INCREMENT);
-        }
-        Ok(self.to_number(p, increment_value)?.trunc())
+        Ok(read_number_option(self, p, value, "roundingIncrement")?
+            .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc))
     }
 
     fn difference_rounding_mode_option(
@@ -222,11 +217,9 @@ impl Vm {
         name: &str,
         allow_auto: bool,
     ) -> Result<Option<&'static str>, JsError> {
-        let value = read_option(self, p, options, name)?;
-        if value.is_undefined() {
+        let Some(value) = read_string_option(self, p, options, name)? else {
             return Ok(None);
-        }
-        let value = self.to_string(p, value)?;
+        };
         let value = strip_unit_plural(&value);
         if allow_auto && value == "auto" {
             return Ok(Some("auto"));

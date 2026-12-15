@@ -3,7 +3,8 @@
 //! difference is computed with.
 
 use crate::intl_prelude::*;
-use quench_temporal::{OptionEnum, RoundingMode};
+use quench_temporal::RoundingMode;
+use crate::option_read::{get_option, read_number_option, read_string_option};
 
 pub(crate) const DEFAULT_ROUNDING_MODE: RoundingMode = RoundingMode::Trunc;
 /// The rounding mode of the Temporal `round` and `toString` operations when none is given.
@@ -51,64 +52,6 @@ pub(crate) fn read_difference_option_values(
         rounding_mode,
         smallest_unit,
     })
-}
-
-/// GetOption of a String: `options[name]` converted by ToString, `None` where undefined.
-pub(crate) fn read_string_option(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-    name: &str,
-) -> Result<Option<String>, JsError> {
-    let value = read_option(vm, p, options, name)?;
-    if value.is_undefined() {
-        Ok(None)
-    } else {
-        vm.to_string(p, value).map(Some)
-    }
-}
-
-/// GetOption of a closed option: the string at `options[name]` must be one of `T`'s spellings.
-/// `None` where undefined; any other value is a RangeError naming the option.
-pub(crate) fn get_option<T: OptionEnum>(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-    name: &str,
-) -> Result<Option<T>, JsError> {
-    match read_string_option(vm, p, options, name)? {
-        None => Ok(None),
-        Some(text) => T::from_spelling(&text)
-            .map(Some)
-            .ok_or_else(|| vm.range_error(p, format!("Invalid {name}"))),
-    }
-}
-
-/// GetOption of a Number, not yet truncated: `options[name]` converted by ToNumber, `None`
-/// where undefined.
-pub(crate) fn read_number_option(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-    name: &str,
-) -> Result<Option<f64>, JsError> {
-    let value = read_option(vm, p, options, name)?;
-    if value.is_undefined() {
-        Ok(None)
-    } else {
-        vm.to_number(p, value).map(Some)
-    }
-}
-
-/// `options[name]`.
-pub(crate) fn read_option(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-    name: &str,
-) -> Result<Value, JsError> {
-    let key = vm.intern_atom(name);
-    vm.get_property(p, options, key)
 }
 
 /// The units a Temporal difference may report, largest first.

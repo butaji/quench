@@ -1,8 +1,5 @@
 use crate::intl_prelude::*;
-use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues,
-    read_difference_option_values, strip_unit_plural,
-};
+use crate::temporal_difference_options::{DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, read_difference_option_values, strip_unit_plural};
 use quench_temporal::RoundingMode;
 
 pub(crate) const NANOSECONDS_PER_HOUR: i128 = 3_600_000_000_000;

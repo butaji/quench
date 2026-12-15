@@ -1,7 +1,7 @@
 use crate::intl_prelude::*;
 use crate::temporal_date_projection::TemporalDateProjectionVm;
 use quench_temporal::Overflow;
-use crate::temporal_difference_options::get_option;
+use crate::option_read::get_option;
 
 pub(crate) mod fields;
 pub(crate) mod from;
@@ -64,12 +64,7 @@ pub(super) fn parse_iso_month_code_syntax(code: &str) -> Option<i32> {
 
 const ISO_LEAP_MONTH_CODE_OFFSET: i32 = 1_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct IsoDate {
-    pub(super) year: i32,
-    pub(super) month: u32,
-    pub(super) day: u32,
-}
+pub(super) use quench_temporal::IsoDate;
 
 #[quench_macros::ext(TemporalDateVm)]
 impl Vm {
@@ -408,31 +403,11 @@ fn iso_date_in_range(date: IsoDate) -> bool {
 }
 
 pub(super) fn days_from_iso_date(date: IsoDate) -> i64 {
-    quench_temporal::days_from_civil(date.into())
+    quench_temporal::days_from_civil(date)
 }
 
 fn iso_date_from_days(days: i64) -> Option<IsoDate> {
-    quench_temporal::civil_from_days(days).map(Into::into)
-}
-
-impl From<IsoDate> for quench_temporal::IsoDate {
-    fn from(date: IsoDate) -> Self {
-        Self {
-            year: date.year,
-            month: date.month,
-            day: date.day,
-        }
-    }
-}
-
-impl From<quench_temporal::IsoDate> for IsoDate {
-    fn from(date: quench_temporal::IsoDate) -> Self {
-        Self {
-            year: date.year,
-            month: date.month,
-            day: date.day,
-        }
-    }
+    quench_temporal::civil_from_days(days)
 }
 
 pub(super) fn format_iso_date(year: i32, month: u32, day: u32) -> String {

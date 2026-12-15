@@ -29,6 +29,7 @@ pub trait OptionEnum: Copy + Eq + 'static {
 }
 
 /// Declares an option enum and its `OptionEnum` spelling table from one list.
+#[macro_export]
 macro_rules! option_enum {
     ($(#[$meta:meta])* $vis:vis enum $name:ident {
         $($variant:ident = [$($spelling:literal),+ $(,)?]),+ $(,)?
@@ -39,7 +40,7 @@ macro_rules! option_enum {
             $($variant),+
         }
 
-        impl OptionEnum for $name {
+        impl $crate::OptionEnum for $name {
             const SPELLINGS: &'static [(&'static str, Self)] = &[
                 $($(($spelling, Self::$variant),)+)+
             ];

@@ -1,5 +1,5 @@
 use super::*;
-use crate::temporal_difference_options::get_option;
+use crate::option_read::{get_option, string_value};
 
 #[quench_macros::ext(TemporalZonedDateTimeStringVm)]
 impl Vm {
@@ -54,7 +54,7 @@ impl Vm {
         let calendar_name = read_string_option(self, p, value, "calendarName")?;
         let fractional_value = read_option(self, p, value, "fractionalSecondDigits")?;
         let fractional_is_number = fractional_value.as_number().is_some();
-        let fractional_text = self.option_text(p, fractional_value)?;
+        let fractional_text = string_value(self, p, fractional_value)?;
         let offset = read_string_option(self, p, value, "offset")?;
         let rounding_mode = get_option(self, p, value, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
         let smallest_unit: Option<StringUnit> = get_option(self, p, value, "smallestUnit")?;
@@ -76,19 +76,6 @@ impl Vm {
             return Err(self.range_error(p, "Invalid ZonedDateTime string option".into()));
         }
         Ok(options)
-    }
-
-    /// The text of an option value, or `None` when the value is undefined.
-    fn option_text(
-        &mut self,
-        p: &ResidualProgram,
-        value: Value,
-    ) -> Result<Option<String>, JsError> {
-        if value.is_undefined() {
-            Ok(None)
-        } else {
-            Ok(Some(self.to_string(p, value)?))
-        }
     }
 
     fn parse_fractional_second_digits(

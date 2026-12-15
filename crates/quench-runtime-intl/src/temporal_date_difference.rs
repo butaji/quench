@@ -5,14 +5,13 @@ use crate::temporal_date_arithmetic::{
     DURATION_DAYS_FIELD, DURATION_MONTHS_FIELD, DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD,
     DURATION_YEARS_FIELD,
 };
+use crate::option_read::{get_option, read_number_option, read_string_option};
 use options::{
     DateDifferenceOptions, ParsedOption, parse_date_unit, validate_date_difference_options,
     year_month_difference_settings,
 };
-use rounding::{
-    DateRoundingMode, is_trunc, parse_date_rounding_mode, round_date_difference, round_date_scalar,
-    without_negative_zero,
-};
+use quench_temporal::RoundingMode;
+use rounding::{round_date_difference, round_date_scalar, without_negative_zero};
 
 mod options;
 pub(crate) mod rounding;
@@ -51,7 +50,7 @@ fn plain_date_difference_uses_calendar(calendar: &str, settings: &DateDifference
         && settings.largest.counts_months()
         && matches!(settings.smallest, DateUnit::Auto | DateUnit::Day)
         && settings.increment == 1.0
-        && is_trunc(settings.rounding_mode)
+        && settings.rounding_mode == RoundingMode::Trunc
 }
 
 fn calendar_difference_direction(is_since: bool) -> quench_intl::CalendarDifferenceDirection {
@@ -78,7 +77,7 @@ impl Vm {
             && settings.largest.counts_months()
             && settings.smallest == DateUnit::Month
             && settings.increment == 1.0
-            && is_trunc(settings.rounding_mode)
+            && settings.rounding_mode == RoundingMode::Trunc
         {
             return self.calendar_year_month_difference(
                 p,
@@ -278,13 +277,10 @@ impl Vm {
         options: Value,
         name: &str,
     ) -> Result<ParsedOption<DateUnit>, JsError> {
-        let atom = self.intern_atom(name);
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
+        let Some(text) = read_string_option(self, p, options, name)? else {
             return Ok(ParsedOption::Missing);
-        }
-        let name = self.to_string(p, value)?;
-        Ok(match parse_date_unit(&name) {
+        };
+        Ok(match parse_date_unit(&text) {
             Some(unit) => ParsedOption::Valid(unit),
             None => ParsedOption::Invalid,
         })
@@ -295,29 +291,16 @@ impl Vm {
         p: &ResidualProgram,
         options: Value,
     ) -> Result<f64, JsError> {
-        let atom = self.intern_atom("roundingIncrement");
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
-            return Ok(1.0);
-        }
-        Ok(self.to_number(p, value)?.trunc())
+        Ok(read_number_option(self, p, options, "roundingIncrement")?.map_or(1.0, f64::trunc))
     }
 
     fn date_rounding_mode_option(
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<ParsedOption<DateRoundingMode>, JsError> {
-        let atom = self.intern_atom("roundingMode");
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
-            return Ok(ParsedOption::Missing);
-        }
-        let mode = self.to_string(p, value)?;
-        Ok(match parse_date_rounding_mode(&mode) {
-            Some(mode) => ParsedOption::Valid(mode),
-            None => ParsedOption::Invalid,
-        })
+    ) -> Result<RoundingMode, JsError> {
+        Ok(get_option::<RoundingMode>(self, p, options, "roundingMode")?
+            .unwrap_or(RoundingMode::Trunc))
     }
 }
 

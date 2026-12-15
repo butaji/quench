@@ -1,5 +1,5 @@
 use super::*;
-use crate::temporal_difference_options::get_option;
+use crate::option_read::{get_option, read_string_option};
 
 #[quench_macros::ext(TemporalZonedDateTimeDifferenceOptionsVm)]
 impl Vm {
@@ -80,12 +80,10 @@ impl Vm {
         options: Value,
         name: &str,
     ) -> Result<Option<String>, JsError> {
-        let value = self.difference_option_value(p, options, name)?;
-        if value.is_undefined() {
-            Ok(None)
-        } else {
-            Ok(Some(self.to_string(p, value)?))
+        if options.is_undefined() {
+            return Ok(None);
         }
+        read_string_option(self, p, options, name)
     }
 
     /// The roundingIncrement difference option, truncated and bounded to the calendar limit.

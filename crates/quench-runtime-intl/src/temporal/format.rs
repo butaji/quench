@@ -1,5 +1,5 @@
 use super::*;
-use crate::temporal_difference_options::get_option;
+use crate::option_read::get_option;
 
 #[quench_macros::ext(TemporalDurationFormatVm)]
 impl Vm {

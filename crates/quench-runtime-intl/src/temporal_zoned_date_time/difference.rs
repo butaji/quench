@@ -211,7 +211,7 @@ impl Vm {
         p: &ResidualProgram,
         start: &ZonedDateTimeRecord,
         start_date: crate::temporal_date::IsoDate,
-        intermediate: quench_temporal::IsoDate,
+        intermediate: crate::temporal_date::IsoDate,
         options: &DifferenceOptions,
     ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
         let days = quench_temporal::days_from_civil(intermediate)
@@ -236,7 +236,7 @@ impl Vm {
         p: &ResidualProgram,
         start: &ZonedDateTimeRecord,
         start_date: crate::temporal_date::IsoDate,
-        intermediate: quench_temporal::IsoDate,
+        intermediate: crate::temporal_date::IsoDate,
         days: i64,
         options: &DifferenceOptions,
     ) -> Result<(i64, i64, i64, i64), JsError> {

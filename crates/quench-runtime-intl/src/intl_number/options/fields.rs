@@ -21,7 +21,7 @@ impl NumberFormatOptions {
             currency_sign: "standard".into(),
             notation: "standard".into(),
             compact_display: "short".into(),
-            rounding_mode: "halfExpand".into(),
+            rounding_mode: RoundingMode::HalfExpand,
             rounding_increment: 1,
             rounding_priority: "auto".into(),
             trailing_zero_display: "auto".into(),
@@ -51,7 +51,6 @@ pub(super) fn display_option_field<'a>(
     match key {
         "unitDisplay" => Some(&mut options.unit_display),
         "signDisplay" => Some(&mut options.sign_display),
-        "roundingMode" => Some(&mut options.rounding_mode),
         "roundingPriority" => Some(&mut options.rounding_priority),
         "trailingZeroDisplay" => Some(&mut options.trailing_zero_display),
         _ => None,
