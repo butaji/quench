@@ -6,8 +6,7 @@ pub fn validate_property_escapes(source: &str, flags: RegExpFlags) -> Result<(),
     let source = normalize_new_unicode_scripts(source);
     let flags_text = flags.to_source_string();
     let parsed = LiteralParser::new(&allocator, &source, Some(&flags_text), Options::default())
-        .parse()
-        .map_err(|error| error.to_string())?;
+        .parse()?;
     stack::validate(&parsed)?;
     if contains_invalid_string_property(&parsed.body, flags) {
         return Err(RegExpError::Syntax("invalid regular expression property of strings".into()));

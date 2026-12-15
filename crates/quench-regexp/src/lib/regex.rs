@@ -18,8 +18,7 @@ impl Regex {
             Some(&flags_text),
             Options::default(),
         )
-        .parse()
-        .map_err(|error| error.to_string())?;
+        .parse()?;
         stack::validate(&parsed)?;
         if contains_invalid_string_property(&parsed.body, flags) {
             return Err(RegExpError::Syntax("invalid regular expression property of strings".into()));
