@@ -350,7 +350,7 @@ fn settling_frame(
         )
     };
     let frame =
-        detached.unwrap_or_else(|| pushed_settling_frame(vm, code, activation, r, (count, argc)));
+        detached.unwrap_or_else(|| pushed_settling_frame(vm, code, activation, script, r, (count, argc)));
     resume_settling_frame(vm, frame, pc)
 }
 
@@ -376,12 +376,10 @@ fn pushed_settling_frame(
     vm: &mut Vm,
     code: &ResidualProgram,
     activation: &Activation,
+    script: ScriptActivation,
     r: Registers,
     (count, argc): (usize, usize),
 ) -> Box<quench_runtime::vm::Frame> {
-    let ActivationKind::Script(script) = activation.kind else {
-        unreachable!("a settling activation is a script one")
-    };
     // SAFETY: the activation's window holds its registers, which nothing writes until the frame takes them.
     let window = unsafe { activation.window(count) };
     // SAFETY: an environment activation's window holds its kept values after its locals.
