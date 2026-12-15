@@ -225,8 +225,6 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
     ))
 }
 
-use crate::modules::util_shared_vm::require_new;
-
 /// `${name} ${inspect(value, { ...options, depth: options.depth - 1 })}`, or the object itself
 /// below the inspection depth.
 fn inspect_as(

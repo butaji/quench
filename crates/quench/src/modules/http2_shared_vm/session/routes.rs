@@ -8,9 +8,9 @@ use crate::modules::handle_state::RefState;
 pub(super) fn route(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: Member) -> Outcome {
     match member.route() {
         SessionRoute::Construction(member) => construction(c, this, args, member),
-        SessionRoute::Readers(member) => readers(c, this, args, member),
-        SessionRoute::StateReaders(member) => state_readers(c, this, args, member),
-        SessionRoute::ProxyMembers(member) => proxy_members(c, this, args, member),
+        SessionRoute::Readers(member) => readers(c, this, member),
+        SessionRoute::StateReaders(member) => state_readers(c, this, member),
+        SessionRoute::ProxyMembers(member) => proxy_members(c, args, member),
         SessionRoute::Commands(member) => commands(c, this, args, member),
         SessionRoute::ProtocolCommands(member) => protocol_commands(c, this, args, member),
         SessionRoute::SocketCallbacks(member) => socket_callbacks(c, this, args, member),
@@ -36,7 +36,7 @@ pub(super) fn construction(
 }
 
 /// The session's flags and read-only properties.
-fn readers(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: ReaderMember) -> Outcome {
+fn readers(c: &mut Context<'_>, this: RootId, member: ReaderMember) -> Outcome {
     match member {
         ReaderMember::Encrypted => get_slot(c, this, Slot::Encrypted),
         ReaderMember::AlpnProtocol => get_slot(c, this, Slot::AlpnProtocol),
@@ -56,7 +56,6 @@ fn readers(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: Reade
 fn state_readers(
     c: &mut Context<'_>,
     this: RootId,
-    args: Arguments<'_>,
     member: StateReaderMember,
 ) -> Outcome {
     match member {
@@ -78,7 +77,6 @@ fn state_readers(
 /// The `Proxy` traps of `session.socket`.
 fn proxy_members(
     c: &mut Context<'_>,
-    this: RootId,
     args: Arguments<'_>,
     member: ProxyMember,
 ) -> Outcome {

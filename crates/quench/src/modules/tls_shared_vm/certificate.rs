@@ -531,5 +531,3 @@ fn serial_and_der_properties(
         &[value],
     )
 }
-
-use crate::modules::js;
