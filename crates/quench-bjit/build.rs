@@ -226,15 +226,17 @@ fn main() {
         return;
     };
     write_operation_kinds(&out);
-    let (listed, _) = supernodes::load(manifest);
-    let instances = all_instances(&listed, arch);
-    let parts = shard_parts(&instances);
-    write_shard_files(&out, &parts);
+    let (linked, plans) = {
+        let (listed, _) = supernodes::load(manifest);
+        let instances = all_instances(&listed, arch);
+        let parts = shard_parts(&instances);
+        write_shard_files(&out, &parts);
+        let mut files = cache::Sources::new();
+        let linked = deps::build(&out, base_args(), &mut files);
+        let plans = shard_inputs(&out, &parts, &linked, &mut files);
+        (linked, plans)
+    };
     let variants = variants_for(arch, &out);
-    let mut files = cache::Sources::new();
-    let linked = deps::build(&out, base_args(), &mut files);
-    let plans = shard_inputs(&out, &parts, &linked, &mut files);
-    drop(files);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
@@ -291,22 +293,21 @@ fn shard_parts(instances: &[Instance]) -> Vec<Part<'_>> {
 /// Writes each shard's instances (or, for a call shard, its call rows) to its file. Each codegen unit is a module of its
 /// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
 fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
+    use std::fmt::Write;
+    let mut rows = String::new();
     for (shard, part) in parts.iter().enumerate() {
-        let rows = part
-            .body
-            .iter()
-            .enumerate()
-            .map(|(unit, rows)| {
-                format!(
-                    "mod unit_{unit} {{\nuse super::*;\n{}}}\n",
-                    rows.iter().map(|row| row.body.as_str()).collect::<String>()
-                )
-            })
-            .collect::<String>();
+        rows.clear();
+        for (unit, members) in part.body.iter().enumerate() {
+            writeln!(rows, "mod unit_{unit} {{\nuse super::*;").unwrap();
+            for member in *members {
+                rows.push_str(&member.body);
+            }
+            rows.push_str("}\n");
+        }
         let (calls, generated) = if part.needs.family == Family::Call {
-            (rows, String::new())
+            (rows.as_str(), "")
         } else {
-            (String::new(), rows)
+            ("", rows.as_str())
         };
         let [EnvFile(_, instances), EnvFile(_, call_rows)] = generated_files(out, shard);
         fs::write(instances, generated).unwrap();

@@ -19,7 +19,14 @@ impl Needs {
         units: 0,
     };
 
-    fn ordinary(family: Family) -> Self {
+    pub(super) const DIRECT_CALL: Self = Self {
+        family: Family::Call,
+        weight: shards::DIRECT_CALL_WEIGHT,
+        units: shards::UNIT_DIRECT_CALL,
+    };
+    pub(super) const RELOAD: Self = Self::ordinary(Family::Call);
+
+    const fn ordinary(family: Family) -> Self {
         Self {
             family,
             weight: shards::NUMBER_WEIGHT,
@@ -67,7 +74,7 @@ pub(super) fn instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<Insta
 }
 
 /// The compile weight of a numeric row of kind `kind`.
-pub(super) fn number_weight(kind: u8) -> usize {
+fn number_weight(kind: u8) -> usize {
     match kind {
         _ if library::is_bitwise(kind) => shards::BITWISE_WEIGHT,
         _ if library::is_compare(kind) || kind == library::BIT_TEST => shards::COMPARE_WEIGHT,
@@ -75,29 +82,20 @@ pub(super) fn number_weight(kind: u8) -> usize {
     }
 }
 
-/// The compile weight of a heap row of kind `kind`.
-pub(super) fn heap_weight(kind: u8) -> usize {
-    match kind {
-        library::FIELD_ROW
-        | library::HELD_ROW
-        | library::IC_GET_ROW
-        | library::IC_GET_HOLDER_ROW => shards::FIELD_READ_WEIGHT,
-        library::IC_SET_ROW | library::IC_SET_INT_ROW => shards::IC_SET_WEIGHT,
-        library::SITE_STORE_ROW | library::THIS_STORE_ROW => shards::SITE_STORE_WEIGHT,
-        library::INDEX_ROW | library::STORE_ROW => shards::INDEX_WEIGHT,
-        library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
-        | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => shards::ELEMENT_WEIGHT,
-        _ => shards::HEAP_WEIGHT,
-    }
-}
-
-/// The unit weight of a heap row of kind `kind`.
-pub(super) fn heap_unit(kind: u8) -> usize {
-    match kind {
-        library::INDEX_ROW | library::STORE_ROW => shards::UNIT_INDEX,
-        library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
-        | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => shards::UNIT_ELEMENT,
-        _ => shards::UNIT_HEAP,
+impl Needs {
+    fn heap(kind: u8) -> Self {
+        use shards::*;
+        let (weight, units) = match kind {
+            library::FIELD_ROW | library::HELD_ROW | library::IC_GET_ROW | library::IC_GET_HOLDER_ROW =>
+                (FIELD_READ_WEIGHT, UNIT_HEAP),
+            library::IC_SET_ROW | library::IC_SET_INT_ROW => (IC_SET_WEIGHT, UNIT_HEAP),
+            library::SITE_STORE_ROW | library::THIS_STORE_ROW => (SITE_STORE_WEIGHT, UNIT_HEAP),
+            library::INDEX_ROW | library::STORE_ROW => (INDEX_WEIGHT, UNIT_INDEX),
+            library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
+            | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => (ELEMENT_WEIGHT, UNIT_ELEMENT),
+            _ => (HEAP_WEIGHT, UNIT_HEAP),
+        };
+        Self { family: Family::heap(), weight, units }
     }
 }
 
@@ -125,11 +123,7 @@ impl Node {
                     "heap_rows::run::<{kind}, {entry}, {dst}, {a}, {b}>(s)"
                 )
                 .unwrap();
-                Needs {
-                    family: Family::heap(),
-                    weight: heap_weight(kind),
-                    units: heap_unit(kind),
-                }
+                Needs::heap(kind)
             }
         }
     }
@@ -187,14 +181,7 @@ pub(super) fn regexp_rows(arch: Arch) -> Vec<Instance> {
 /// Every row's instance: the generated families and the call rows (`call_rows`).
 pub(super) fn all_instances(listed: &[supernodes::Variant], arch: Arch) -> Vec<Instance> {
     let mut instances = instances(listed, arch);
-    instances.extend(call_rows::invocations().lines().map(|row| Instance {
-        body: format!("{row}\n"),
-        needs: Needs {
-            family: Family::Call,
-            weight: shards::call_weight(row),
-            units: shards::call_unit_weight(row),
-        },
-    }));
+    call_rows::append_to(&mut instances);
     instances
 }
 
