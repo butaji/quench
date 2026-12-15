@@ -21,7 +21,19 @@ pub(crate) trait Holds: Fact {
 
 /// The one check every prover runs: the proof exists only where the fact holds.
 pub(crate) fn check<F: Holds>(fact: F, subject: F::Subject) -> Option<Proven<F>> {
-    fact.holds(&subject).then(|| Proven { fact, subject })
+    let holds = fact.holds(&subject);
+    check_with(fact, subject, holds)
+}
+
+/// The proof of a fact that holds of its subject by construction: the caller's answer is the fact, never refused.
+pub(crate) fn proven<F: Fact>(fact: F, subject: F::Subject) -> Proven<F> {
+    Proven { fact, subject }
+}
+
+/// The proof of a fact whose check the prover made itself (it reads a table, or the runtime's reads): the proof
+/// exists only where `holds` is true. Crate-private, so the caller's `holds` is always one of this crate's provers'.
+pub(crate) fn check_with<F: Fact>(fact: F, subject: F::Subject, holds: bool) -> Option<Proven<F>> {
+    holds.then(|| Proven { fact, subject })
 }
 
 /// A fact an edge proved of a subject. No public constructor: holding one is the proof.
@@ -39,6 +51,10 @@ impl<F: Fact> Proven<F> {
     /// The subject the proof holds of (for a value fact, the raw word).
     pub fn subject(&self) -> &F::Subject {
         &self.subject
+    }
+    /// Drops the proof. The only way to discard one: a proof is never dropped silently.
+    pub fn forget(self) -> F::Subject {
+        self.subject
     }
 }
 

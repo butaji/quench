@@ -73,7 +73,7 @@ macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip
                     if const { $flag == FLAG_UNREAD || $flag == crate::dispatch_fast::NARROW_SITE } && !unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
                         let narrow = quench_runtime::tier_surface::layouts::auxiliary(hint.receiver) & quench_runtime::value_vec::STORAGE_FORM == quench_runtime::value_vec::NARROW_FORM;
                         if const { $flag == FLAG_UNREAD } {
-                            if let Some(proof) = crate::dispatch_fast::proof::sites::prove_narrow_layout(hint.receiver) { requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::NARROW_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof)); }
+                            if let Some(proof) = crate::dispatch_fast::proof::sites::prove_narrow_layout(unsafe { vm($cx) }, hint.receiver) { requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::NARROW_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof)); }
                         } else if !narrow {
                             requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD, TYPED), crate::dispatch_fast::rewrite::Why::WIDEN);
                         }

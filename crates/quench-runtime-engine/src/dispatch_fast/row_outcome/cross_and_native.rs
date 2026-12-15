@@ -77,8 +77,8 @@ fn cross_plain_activation(
     argc: u16,
 ) -> RowOutcome {
     // SAFETY: `ip` is this call record of the running region.
-    let proof = unsafe { proof::calls::plain_link(cx, ip, i) };
-    requicken(cx, ip, cross_plain_handler(argc), Why::quicken(proof));
+    unsafe { proof::calls::plain_link(cx, ip, i) };
+    requicken(cx, ip, cross_plain_handler(argc), Why::INSTALL);
     let arguments = ImmediateLayout::call_window_base(i.imm());
     // SAFETY: the record's window of `r` holds its values.
     let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };

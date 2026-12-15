@@ -5,7 +5,9 @@
 //! The value encoding is mounted from its one source file, the same mount the stencil crate and the AOT replay make,
 //! so the bits this crate tests are the bits the runtime writes.
 
+mod engine_facts;
 mod family;
+mod found;
 mod fact;
 mod immediate;
 mod kind;
@@ -13,6 +15,7 @@ mod predicate;
 mod proof;
 mod prove;
 mod read;
+mod reads;
 mod site;
 mod world;
 
@@ -24,7 +27,9 @@ mod float_layout;
 mod encoding;
 
 pub use family::{Family, direct_index, is_object_family};
+pub use engine_facts::*;
 pub use fact::{Function, Int32, Number, Object, Str};
+pub use found::*;
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
 pub use proof::{Fact, Proven};
@@ -32,5 +37,6 @@ pub use prove::{
     prove_closed_world, prove_function, prove_int32, prove_number, prove_object, prove_site, prove_string,
 };
 pub use read::{as_bool, is_double};
+pub use reads::*;
 pub use site::{Observed, SiteFact};
 pub use world::ClosedWorld;
