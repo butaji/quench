@@ -256,7 +256,7 @@ fn quicken_ordinary_store<const TYPED: bool>(
     // SAFETY: `ip` is a record of the running view.
     let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
     let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-        view.ordinary_elements_hint(pc, element_protocol_row(false, TYPED));
+        view.retiring_hint(pc, element_protocol_row(false, TYPED));
     if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
         return;
     }

@@ -184,7 +184,7 @@ fn builtin_call_resumed<const ROW: u8>(cx: *mut LaneContext, r: Registers, ip: I
 /// Quickens the `Call` record at `ip`, which called the native of builtin row `ROW` on `receiver`, to its proved
 /// row once `receiver` proves ordinary elements (`prove_ordinary_elements`). The record rests on that fact: it
 /// subscribes to INTEGRITY (`subscribe_integrity`), and each edge that breaks the fact returns it to its builtin
-/// call row (`ordinary_elements_hint`).
+/// call row (`retiring_hint`).
 #[cold]
 #[inline(never)]
 fn quicken_ordinary_native<const ROW: u8>(cx: *mut LaneContext, ip: Ip, receiver: Value) {
@@ -203,7 +203,7 @@ fn quicken_ordinary_native<const ROW: u8>(cx: *mut LaneContext, ip: Ip, receiver
     // SAFETY: `ip` is a record of the running view.
     let pc = unsafe { crate::dispatch_fast::this_trust::record_pc(cx, ip) } as u32;
     let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-        view.ordinary_elements_hint(pc, builtin_handler(ROW));
+        view.retiring_hint(pc, builtin_handler(ROW));
     if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
         return;
     }
