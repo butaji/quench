@@ -220,7 +220,7 @@ pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassPr
     let written = written(function);
     resolved
         .iter()
-        .filter(|proto| !written.contains(usize::from(proto.register)))
+        .filter(|proto| !written.contains(proto.register.index()))
         .filter(|proto| {
             key.guarantees_shape(
                 proto.param,

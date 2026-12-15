@@ -12,8 +12,8 @@ pub(super) fn flat_layouts(row: &Decoded, layouts: LayoutSet) -> bool {
     layouts.iter().all(|layout| match row.formed {
         Some(formed) => layout.raw() == formed,
         None => {
-            form_of_layout(layout) == Form::Arena
-                && row.ic.is_some_and(|hole| layout_shape(layout) == quench_edge::ShapeId::from_raw(hole as u32))
+            form_of_layout(layout.raw()) == Form::Arena
+                && row.ic.is_some_and(|hole| layout_shape(layout.raw()) == quench_edge::ShapeId::from_raw(hole as u32))
         }
     })
 }

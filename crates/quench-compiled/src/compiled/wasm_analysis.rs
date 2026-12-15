@@ -277,7 +277,7 @@ impl Analysis<'_> {
         let params = signature.params.clone();
         let result = signature.results.first().copied();
         self.checked_kinds(index, &params, result)?;
-        let Some(parameter_base) = function.parameter_registers.map(usize::from) else {
+        let Some(parameter_base) = function.parameter_registers.map(|base| base.index()) else {
             self.reject(index, || "missing-parameter-register-base".into());
             return None;
         };

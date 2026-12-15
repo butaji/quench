@@ -74,7 +74,7 @@ pub(super) fn entry_frame(
 ) -> Option<(Stencil, [u64; HOLES])> {
     // The parameters follow the instance bindings (`Function::parameter_registers`).
     let first_parameter = function.parameter_registers?;
-    let past_parameters = u64::from(first_parameter) + params as u64;
+    let past_parameters = u64::from(first_parameter.raw()) + params as u64;
     let rest = u64::from(function.registers).checked_sub(past_parameters)?;
     let vectors = wasm_stitch_simd::uses_vectors(instructions, world);
     // A v128 local starts as zero like any other: the vector area follows the registers, so the

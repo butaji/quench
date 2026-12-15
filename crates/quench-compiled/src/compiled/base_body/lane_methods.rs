@@ -401,7 +401,7 @@ impl Vm {
             called_by_bodies: caller.called_by_bodies(),
             indexes_typed: indexes_typed_parameter(code, |register| {
                 parameters
-                    .get(usize::from(register))
+                    .get(register.index())
                     .is_some_and(|value| self.is_typed_array(*value))
             }),
             ..Default::default()

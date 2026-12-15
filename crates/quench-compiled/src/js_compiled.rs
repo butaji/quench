@@ -62,7 +62,7 @@ pub fn eligible(function: &Function, program: &quench_runtime::bytecode::Residua
         .take(params)
         .enumerate()
         .all(|(index, binding)| {
-            usize::from(binding.local) == index && usize::from(binding.register) == index
+            usize::from(binding.local) == index && binding.register.index() == index
         })
 }
 

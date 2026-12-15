@@ -3,7 +3,7 @@
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
 use quench_edge::id::{LayoutId, ShapeId};
-pub(crate) use super::slot_store::StoreTarget;
+pub(crate) use super::slot_store::StoreGuard;
 
 use super::{ArenaStage, Stage};
 use super::narrow::{narrow_form, packed_form, storable_form};
@@ -49,13 +49,13 @@ pub(crate) fn own_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
-    guard: StoreTarget,
+    guard: StoreGuard,
     slot: u16,
     (value, fact): (S::Word, Type),
     miss: S::Miss,
 ) -> Option<()> {
     let payload = admitted_payload(stage, record, record_id, guard, value, miss)?;
-    if let StoreTarget::Hint(layout) = guard {
+    if let StoreGuard::Layout(layout) = guard {
         // The hint is a layout id the record's matched: its form, packed, a flat run or values
         // behind extras, is a fact of the id (`ic::layout_form`), so the store takes its arm
         // with no flag test.
@@ -81,7 +81,7 @@ pub(crate) fn cell_own_store<S: ArenaStage>(
     miss: S::Miss,
     gate: impl FnOnce(&mut S, S::Miss) -> Option<()>,
 ) -> Option<()> {
-    admitted_word(stage, record, StoreTarget::Hint(layout), miss)?;
+    admitted_word(stage, record, StoreGuard::Layout(layout), miss)?;
     gate(stage, miss)?;
     let form = super::ic::layout_form(layout.raw());
     if form & OBJECT.extras_form != 0 {
@@ -252,16 +252,16 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
 pub(crate) unsafe fn concrete_own_store(
     heap: &mut crate::heap::Heap,
     record_id: u32,
-    guard: StoreTarget,
+    guard: StoreGuard,
     slot: u16,
     value: crate::Value,
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) };
     let shape = match guard {
-        StoreTarget::Shape(shape) => shape,
+        StoreGuard::Shape(shape) => shape,
         // SAFETY: a live record, read before any write.
-        StoreTarget::Hint(layout) => {
+        StoreGuard::Layout(layout) => {
             return unsafe { hinted_own_store(heap, record, record_id, layout, slot, value) };
         }
     };
@@ -297,7 +297,7 @@ fn staged_own_store(
         &mut stage,
         record,
         u64::from(record_id),
-        StoreTarget::Shape(shape),
+        StoreGuard::Shape(shape),
         slot,
         (value.to_bits(), fact),
         (),
@@ -333,7 +333,7 @@ unsafe fn hinted_own_store(
         // Values behind extras: the staged hinted store addresses the run the extras hold.
         let fact = recorded_fact(heap, super::ic::layout_shape(layout.raw()), slot, &class_of(value.to_bits()));
         let mut stage = super::Concrete::storing(heap);
-        return own_store(&mut stage, record as u64, u64::from(record_id), StoreTarget::Hint(layout), slot, (value.to_bits(), fact), ())
+        return own_store(&mut stage, record as u64, u64::from(record_id), StoreGuard::Layout(layout), slot, (value.to_bits(), fact), ())
             .is_some();
     }
     if form != 0 {

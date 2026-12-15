@@ -193,7 +193,9 @@ impl Abstract {
             Position::Native { .. } |
             Position::Arguments { .. } |
             Position::Installed { .. } |
-            Position::Rest { .. } => None,
+            Position::Rest { .. } |
+            Position::View { .. } |
+            Position::Backing { .. } => None,
         }
     }
 

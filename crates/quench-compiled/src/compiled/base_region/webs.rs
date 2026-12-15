@@ -422,7 +422,7 @@ impl Webs {
                 .iter()
                 .zip(webs)
                 .filter(|(register, web)| **web != NO_WEB && span.is_live(pc, **register));
-            reaching.map(|(_, web)| usize::from(*web)).collect()
+            reaching.map(|(_, web)| web.index()).collect()
         })
     }
 
@@ -435,7 +435,7 @@ impl Webs {
         let mut bits = vec![0u64; webs * words];
         for (k, row) in decoded.iter().enumerate() {
             let mut held = self.live_at(span, span.header + k as Pc);
-            held.extend([row.dst, row.also].into_iter().flatten().map(usize::from));
+            held.extend([row.dst, row.also].into_iter().flatten().map(Register::index));
             let mut set = vec![0u64; words];
             for &web in &held {
                 set[web / WORD] |= 1 << (web % WORD);

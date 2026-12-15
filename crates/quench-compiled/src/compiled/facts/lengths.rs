@@ -191,16 +191,16 @@ impl Relations {
         else {
             return;
         };
-        if let Some(slot) = self.under.get_mut(usize::from(index)) {
+        if let Some(slot) = self.under.get_mut(index.index()) {
             *slot = Some(bound);
             self.name(bound);
         }
         let length = [&self.length_of, &self.atmost]
             .into_iter()
-            .find_map(|table| table.get(usize::from(bound)).copied().flatten());
+            .find_map(|table| table.get(bound.index()).copied().flatten());
         if let Some(array) = length
             && array != index
-            && let Some(slot) = self.below.get_mut(usize::from(index))
+            && let Some(slot) = self.below.get_mut(index.index())
         {
             *slot = Some(array);
             self.name(array);
@@ -222,13 +222,13 @@ impl Relations {
             && let Some(FieldLookup::Atom { base, .. }) = instruction.field_lookup()
             && let Some(array) = base.register_index().filter(|array| *array != instruction.result_register())
             // A result outside the unit's registers has no relation to keep.
-            && let Some(slot) = self.length_of.get_mut(usize::from(instruction.result_register()))
+            && let Some(slot) = self.length_of.get_mut(instruction.result_register().index())
         {
             *slot = Some(array);
             self.name(array);
             if let Some(slot) = self
                 .atmost
-                .get_mut(usize::from(instruction.result_register()))
+                .get_mut(instruction.result_register().index())
             {
                 *slot = Some(array);
             }
@@ -270,7 +270,7 @@ impl Relations {
         lookup: &dyn Fn(Operand) -> Option<IntRange>,
     ) {
         for (small, big) in [(first, second), (second, first)] {
-            let below = self.under.get(usize::from(small)).copied().flatten() == Some(big);
+            let below = self.under.get(small.index()).copied().flatten() == Some(big);
             let non_negative = lookup(Operand::register(small)).is_some_and(|range| range.min >= 0);
             if below
                 && non_negative
@@ -322,7 +322,7 @@ impl Relations {
             *slot = Some(bound);
         }
         self.name(bound);
-        let array = self.atmost.get(usize::from(bound)).copied().flatten();
+        let array = self.atmost.get(bound.index()).copied().flatten();
         if let Some(array) = array
             && array != result
             && let Some(slot) = self.atmost.get_mut(result.index())

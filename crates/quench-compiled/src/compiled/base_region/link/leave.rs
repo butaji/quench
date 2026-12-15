@@ -41,7 +41,7 @@ pub(super) fn spill_pieces(spills: &[(Place, Register)]) -> Result<Vec<Piece>, R
                 speculate: false,
             };
             let stencil = numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
-            Ok(Piece::new(stencil, padded_holes([u64::from(*register) * SLOT]), None))
+            Ok(Piece::new(stencil, padded_holes([u64::from(register.raw()) * SLOT]), None))
         })
         .collect()
 }
@@ -59,7 +59,7 @@ pub(super) fn copy_pieces(copies: &[(Register, Register)]) -> Result<Vec<Piece>,
                 speculate: false,
             };
             let stencil = numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
-            Ok(Piece::new(stencil, padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]), None))
+            Ok(Piece::new(stencil, padded_holes([u64::from(dst.raw()) * SLOT, u64::from(src.raw()) * SLOT]), None))
         })
         .collect()
 }

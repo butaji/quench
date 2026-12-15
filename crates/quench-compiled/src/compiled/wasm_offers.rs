@@ -68,7 +68,7 @@ impl Vm {
         };
         let args = CompiledArgs::RegisterWindow {
             caller,
-            base: usize::from(window.base),
+            base: window.base.index(),
             count: usize::from(window.count),
         };
         self.run_offered_in(compiled, program, env, id, args)

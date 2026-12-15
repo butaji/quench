@@ -132,7 +132,7 @@ pub fn signless_range(lookup: Lookup<'_>, instruction: WideInstruction) -> Optio
 pub fn step(types: &mut [Type], instruction: WideInstruction) {
     let operand = instruction.register_b();
     let range = types
-        .get(usize::from(operand))
+        .get(operand.index())
         .and_then(|ty| ty.int_range())
         .and_then(|range| range.intersect(IntRange::FULL))
         .unwrap_or(IntRange::FULL);

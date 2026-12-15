@@ -38,7 +38,7 @@ pub(super) fn execute_instruction(
 fn direct_call_target(site: &CalloutActivation<'_>, instruction: WideInstruction) -> Option<(u32, u32)> {
     site.vm.frames[site.dispatch.frame]
         .registers
-        .get(usize::from(instruction.register_b()))
+        .get(instruction.register_b().index())
         .copied()
         .and_then(|callee| site.vm.function_record(callee))
         .and_then(|record| match record.kind() {
@@ -117,7 +117,7 @@ fn write_capture(
 ) -> Result<(), JsError> {
     let destination = site.vm.frames[site.dispatch.frame]
         .registers
-        .get_mut(usize::from(instruction.result_register()))
+        .get_mut(instruction.result_register().index())
         .ok_or_else(|| {
             JsError::validation("native JS capture result register is invalid".into())
         })?;

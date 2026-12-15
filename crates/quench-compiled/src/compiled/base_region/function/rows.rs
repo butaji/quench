@@ -190,7 +190,7 @@ pub fn scratch(rows: &[Decoded], registers: u16) -> usize {
         .iter()
         .flat_map(Decoded::registers)
         .chain(method)
-        .map(|register| usize::from(register) + 1)
+        .map(|register| register.index() + 1)
         .max()
         .unwrap_or(0);
     reach.saturating_sub(usize::from(registers))

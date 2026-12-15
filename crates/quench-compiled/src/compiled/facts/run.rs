@@ -177,7 +177,7 @@ impl Model<'_> {
         {
             let copied = point
                 .types
-                .get(usize::from(from))
+                .get(from.index())
                 .copied()
                 .unwrap_or(Type::ANY);
             set(&mut point.types, to, copied);

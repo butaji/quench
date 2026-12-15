@@ -33,6 +33,7 @@ use host_steps::read_host;
 #[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
+pub use write_steps::write_typed;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.

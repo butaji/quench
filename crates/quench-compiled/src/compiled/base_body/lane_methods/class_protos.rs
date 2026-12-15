@@ -33,7 +33,7 @@ impl Vm {
                     body,
                     usize::from(entry.parameter),
                 )?;
-                let value = *parameters.get(usize::from(register))?;
+                let value = *parameters.get(register.index())?;
                 let param = usize::from(entry.parameter);
                 self.class_prototype_of(program, code, (param, register, value), entry.class)
             })

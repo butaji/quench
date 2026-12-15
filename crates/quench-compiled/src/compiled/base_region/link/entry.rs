@@ -374,7 +374,7 @@ fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, R
         let (heap, compared) = shape_check(proto.shape, proto.layout);
         rows.push(shape_row(
             heap,
-            [u64::from(proto.register) * SLOT, compared, 0],
+            [u64::from(proto.register.raw()) * SLOT, compared, 0],
             entry.check::<Shape>(),
         )?);
     }
@@ -385,8 +385,8 @@ fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, R
 /// which names the shape and the flat form too (`guard::shape`); any other by its shape id.
 fn shape_check(shape: ShapeId, layout: Option<LayoutId>) -> (Heap, u64) {
     match layout {
-        Some(layout) => (Heap::ShapeFlat, u64::from(layout)),
-        None => (Heap::Shape, u64::from(shape)),
+        Some(layout) => (Heap::ShapeFlat, u64::from(layout.raw())),
+        None => (Heap::Shape, u64::from(shape.raw())),
     }
 }
 
@@ -401,7 +401,7 @@ fn guaranteed(key: &ArgFacts, param: Option<usize>, wanted: ExactShape) -> bool 
 fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for proto in &layout.prototypes {
-        let offset = u64::from(proto.register) * SLOT;
+        let offset = u64::from(proto.register.raw()) * SLOT;
         let param = Some(proto.param);
         let linked = ExactShape {
             shape: proto.shape,
@@ -410,7 +410,7 @@ fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refu
         };
         if !guaranteed(key, param, linked) {
             let receiver =
-                u64::from(proto.shape) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
+                u64::from(proto.shape.raw()) | (u64::from(proto.link) << numeric::site_bits::HELD_LINK_AT);
             rows.push(shape_row(
                 Heap::Prototype,
                 [offset, receiver, 0],
@@ -426,7 +426,7 @@ fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refu
             if !guaranteed(key, param, flat) {
                 rows.push(shape_row(
                     Heap::ShapeFlat,
-                    [offset, u64::from(form), 0],
+                    [offset, u64::from(form.raw()), 0],
                     Assumes::NONE.check::<Shape>(),
                 )?);
             }
@@ -445,7 +445,7 @@ fn loop_shape_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
         let (heap, compared) = shape_check(proto.shape, proto.layout);
         rows.push(shape_row(
             heap,
-            [u64::from(proto.register) * SLOT, compared, 0],
+            [u64::from(proto.register.raw()) * SLOT, compared, 0],
             entry.check::<Shape>(),
         )?);
     }

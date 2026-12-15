@@ -342,7 +342,7 @@ fn settle_row(
     };
     let numbers = span
         .number_registers()
-        .contains(&webs.orig[usize::from(dst)])
+        .contains(&webs.orig[dst.index()])
         || row.global.is_some_and(Access::numeric);
     let result = if concat_site(row, site) {
         Some(Rep::Tagged)
@@ -359,9 +359,9 @@ fn settle_row(
             numbers,
         )
     };
-    let raised = widest(reprs[usize::from(dst)], result);
-    let dst_moved = raised != reprs[usize::from(dst)];
-    reprs[usize::from(dst)] = raised;
+    let raised = widest(reprs[dst.index()], result);
+    let dst_moved = raised != reprs[dst.index()];
+    reprs[dst.index()] = raised;
     also_moved || dst_moved
 }
 
@@ -369,11 +369,11 @@ fn settle_row(
 fn settle_also(row: &Decoded, reprs: &mut Reprs) -> bool {
     let Some(also) = row
         .also
-        .filter(|also| !at_least(reprs[usize::from(*also)], Rep::Tagged))
+        .filter(|also| !at_least(reprs[also.index()], Rep::Tagged))
     else {
         return false;
     };
-    reprs[usize::from(also)] = Some(Rep::Tagged);
+    reprs[also.index()] = Some(Rep::Tagged);
     true
 }
 
@@ -387,10 +387,10 @@ fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut Reprs) 
     else {
         return false;
     };
-    if !declines(site) || at_least(reprs[usize::from(value)], Rep::Tagged) {
+    if !declines(site) || at_least(reprs[value.index()], Rep::Tagged) {
         return false;
     }
-    reprs[usize::from(value)] = Some(Rep::Tagged);
+    reprs[value.index()] = Some(Rep::Tagged);
     true
 }
 
@@ -408,7 +408,7 @@ fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
 /// relation is no int32.
 pub fn is_general(row: &Decoded, reprs: &[Option<Rep>]) -> bool {
     match row.dst {
-        Some(dst) => reprs[usize::from(dst)] != Some(Rep::Int32),
+        Some(dst) => reprs[dst.index()] != Some(Rep::Int32),
         None => {
             at_least(widest(operand_repr(reprs, row.a), operand_repr(reprs, row.b)), Rep::Float64)
         }
@@ -424,7 +424,7 @@ pub fn ranked(
     let mut uses = vec![0usize; reprs.len()];
     for row in decoded {
         for web in row.registers() {
-            uses[usize::from(web)] += 1;
+            uses[web.index()] += 1;
         }
     }
     let mut ranked: Vec<(Register, usize)> = (0..reprs.len())

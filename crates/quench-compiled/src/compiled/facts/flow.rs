@@ -51,8 +51,8 @@ pub(super) fn transfer(
 }
 
 /// The type a register holds in `types`, `Type::ANY` past the tracked registers.
-fn register_type(types: &[Type], register: impl Into<usize>) -> Type {
-    types.get(register.into()).copied().unwrap_or(Type::ANY)
+fn register_type(types: &[Type], register: Register) -> Type {
+    types.get(register.index()).copied().unwrap_or(Type::ANY)
 }
 
 /// The flow of an instruction that copies a register or steps an integer, or `None` for any
@@ -64,7 +64,7 @@ pub(super) fn value_flow(
 ) -> Option<Flow> {
     if quench_runtime::staged::meaning_facts::is_move_operation(operation) {
         let source = types
-            .get(usize::from(instruction.register_b()))
+            .get(instruction.register_b().index())
             .copied()
             .unwrap_or(Type::ANY);
         set(types, instruction.result_register(), source);
@@ -212,7 +212,7 @@ pub(super) fn unary_transfer(
 /// an int32.
 pub(super) fn to_numeric_transfer(types: &mut [Type], instruction: WideInstruction) -> Flow {
     let source = types
-        .get(usize::from(instruction.register_b()))
+        .get(instruction.register_b().index())
         .copied()
         .unwrap_or(Type::ANY);
     let ty = if source.is_subtype(Type::NUMBER) {
@@ -229,7 +229,7 @@ pub(super) fn to_numeric_transfer(types: &mut [Type], instruction: WideInstructi
 pub(super) fn numeric_unary_transfer(types: &mut [Type], instruction: WideInstruction) -> Flow {
     let source = instruction.register_b();
     if !types
-        .get(usize::from(source))
+        .get(source.index())
         .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
     {
         set(types, source, Type::NUMBER);
