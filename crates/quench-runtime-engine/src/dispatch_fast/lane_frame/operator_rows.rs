@@ -24,13 +24,12 @@ const fn operator_miss(operator: u8, leaf: u8) -> LaneRow {
 /// The number a returning `Binary` of `operator` makes of `left` and `right`: a relation to an int32 constant
 /// compares int32s (`int32`), and any other left operand leaves at the miss.
 #[inline]
-fn binary_number_of(
-    int32: bool,
-    operator: u8,
-    destination: quench_runtime::bytecode::Register,
-    left: Operand,
-    right: Operand,
-) -> Option<NumberOperation> {
+fn returning_number(int32: bool, operator: u8, i: &LaneInstruction) -> Option<NumberOperation> {
+    let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
+    // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
+    // stated as such, so the step decodes neither operand's kind.
+    let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
+    let right = Operand::constant(0).expect("constant index 0 fits an operand");
     if int32 {
         match quench_runtime::staged::numeric::int32_binary_operation(operator as u32, destination, left, right) {
             Some(NumberOperation::RelationValue(relation)) => Some(NumberOperation::RelationValue(RelationValueOperation {
@@ -68,13 +67,7 @@ script_handler! {
         if i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER {
             sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         }
-        let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
-        // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
-        // stated as such, so the step decodes neither operand's kind.
-        let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
-        let right = Operand::constant(0).expect("constant index 0 fits an operand");
-        let number = binary_number_of(INT32, OPERATOR, destination, left, right);
-        let Some(number) = number else {
+        let Some(number) = returning_number(INT32, OPERATOR, i) else {
             sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         };
         let mut stage = read_stage(cx);
@@ -103,20 +96,17 @@ fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) 
 }
 
 /// The miss of a returning constant-right `Binary`: its completion, or the exit where the pure operator leaves.
-fn returning_operator_miss_step<const OPERATOR: u32, const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
-    let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
-    let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
-    let right = Operand::constant(0).expect("constant index 0 fits an operand");
-    let Some(number) = quench_runtime::staged::numeric::binary_operation(OPERATOR, destination, left, right) else {
+fn returning_operator_miss_step<const OPERATOR: u8, const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    let Some(number) = returning_number(false, OPERATOR, i) else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     let mut stage = read_stage(cx);
     let mut frame = operator_frame::<{ quench_runtime::bytecode::index::BINARY }, ACC_NONE>(cx, r, ip, view, false);
     frame.reads = Reads::of_jump(cx, Some(i.constant()));
-    match quench_runtime::staged::numeric::step_of::<quench_runtime::staged::numeric::kind::Any_, _, _>(&mut stage, &mut frame, number) {
+    match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
         Step::Value(value) => {
             let value = Value::from_bits(value);
-            let value = if OPERATOR >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD {
+            let value = if OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD {
                 value
             } else {
                 value.as_number().map_or(value, Value::number)
@@ -134,7 +124,7 @@ miss_projection! {
     /// so an int32 overflow widens, other Numbers, a concatenation and BigInts complete the activation
     /// in the lane. A pair the pure operator leaves (a conversion that runs guest code) exits.
     #[inline(never)]
-    pub(crate) fn returning_operator_miss<OPERATOR: u32, LEAF: u8>(cx, r, ip, i, view)
+    pub(crate) fn returning_operator_miss<OPERATOR: u8, LEAF: u8>(cx, r, ip, i, view)
         chain [ resume returning_operator_miss_step::<OPERATOR, LEAF>(cx, r, ip, i, view) ]
 }
 
