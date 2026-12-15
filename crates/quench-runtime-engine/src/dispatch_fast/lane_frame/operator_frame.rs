@@ -203,7 +203,9 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for O
     #[inline(always)]
     fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // SAFETY: the running lane's context and heap, live for the row.
-        Some(super::bind_arenas(stage, unsafe { vm(self.cx) }))
+        let machine = unsafe { vm(self.cx) };
+        super::bind_arenas(stage, machine);
+        Some(())
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).

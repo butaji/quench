@@ -79,12 +79,3 @@ pub(super) fn coalesces_at_a_distance(op: Op) -> bool {
     fuses(op, MOVE, |recipe| matches!(recipe, Recipe::ProducerMove))
         || op.traits().has(Traits::DISTANT_PRODUCER)
 }
-
-pub(super) struct SuperRule {
-    pub(super) pattern: &'static [Op],
-    pub(super) fuse: fn(&[Instr], &mut SiteTable<'_, Superinstruction>) -> Option<Instr>,
-}
-
-/// No superinstruction rules: a fused record would carry a second meaning for its parts, so
-/// `MakeConstArray`, `Binary` and `MakeObject2` run as their own generated rows.
-pub(super) const SUPER_RULES: &[SuperRule] = &[];

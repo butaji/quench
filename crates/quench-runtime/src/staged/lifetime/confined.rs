@@ -44,7 +44,8 @@ struct ParamBits {
 }
 
 impl ParamBits {
-    /// Every parameter of every function, confined: the greatest fixpoint's start.
+    /// Every parameter of every function, confined: the greatest fixpoint's start. Built once per closed program.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     fn all(set: &ProgramSet<'_>) -> Self {
         let mut starts = Vec::with_capacity(set.function_count());
         let mut lengths = Vec::with_capacity(set.function_count());
@@ -112,6 +113,7 @@ impl Confined {
 
     /// The evidence that every function of `functions` confines parameter `index`: the meet over a call's callees.
     /// Empty `functions` is no evidence.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     pub fn evidence(&self, functions: &[u32], index: usize) -> Option<Evidence> {
         let confined = !functions.is_empty() && functions.iter().all(|&function| self.of(function, index));
         confined.then_some(Evidence { _sealed: () })
@@ -130,6 +132,7 @@ fn demote(bits: &mut ParamBits, demoted: &[(u32, usize)]) -> bool {
 
 /// Every reached body's walk under `bits`: the parameters an escape reaches, by function and index, and the sites
 /// every escape names.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
 fn walk_all(
     set: &ProgramSet<'_>,
     stage: &Abstract,
@@ -148,6 +151,7 @@ fn walk_all(
 
 /// One body's walk: the indexes of its function's parameters an escape reaches, and the sites its escapes name. A body
 /// whose rows the walk cannot name (`Found::unknown`, or code that does not match its solve) escapes everything.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
 fn walk_body<'s>(
     set: &ProgramSet<'_>,
     stage: &'s Abstract,
@@ -173,11 +177,13 @@ fn walk_body<'s>(
 }
 
 /// The walk of a body the solve cannot name: every parameter is reached, and every site the body names escapes.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
 fn unknown_body(record: &Function, stage: &Abstract, body: &Solved) -> (Vec<usize>, Vec<Site>) {
     ((0..=usize::from(record.params)).collect(), named_sites(stage, body))
 }
 
 /// Every site any slot or `this` of any row names, and each exit payload.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
 fn named_sites(stage: &Abstract, body: &Solved) -> Vec<Site> {
     let rows = body.before.iter().flatten();
     let values = rows.flat_map(|snapshot| snapshot.slots.iter().map(|slot| slot.value).chain([snapshot.this.value]));
@@ -194,6 +200,7 @@ fn exit_sites<'a>(stage: &'a Abstract, body: &Solved) -> impl Iterator<Item = Si
 }
 
 /// The sites each parameter of `body`'s function holds on entry: index 0 is `this`, index `k + 1` the position `k`.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
 fn entry_sites(stage: &Abstract, record: &Function, body: &Solved) -> Vec<Vec<Site>> {
     let arity = usize::from(record.params);
     let Some(entry) = body.before.first().and_then(Option::as_ref) else {
@@ -281,6 +288,7 @@ impl Escapes<'_, '_> {
     }
 
     /// Whether `homes` is a non-empty set of region candidates that `function` allocates.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     fn region_home(&self, function: u32, homes: &[Site]) -> bool {
         !homes.is_empty()
             && homes.iter().all(|&home| owner(self.stage, home) == Some(function) && candidate(self.stage, home))
@@ -289,7 +297,7 @@ impl Escapes<'_, '_> {
     /// The escapes of a call row: each argument and the receiver pass to the parameter they bind.
     fn call(&self, function: u32, snapshot: &Snapshot, call: &Invocation, found: &mut Found) {
         let (program, _) = self.set.function(function);
-        let arguments: Vec<Register> = call.arguments.registers(&program.method_arguments).collect();
+        let arguments = call.arguments.registers(&program.method_arguments);
         let receiver = match call.receiver {
             Receiver::Register(register) => Some(register),
             _ => None,
@@ -297,8 +305,8 @@ impl Escapes<'_, '_> {
         match snapshot.effect {
             Some(Effect::Line | Effect::Clock) => {}
             effect => match callees_of(self.stage, self.solved, effect) {
-                Some(callees) => self.pass(snapshot, &callees, receiver, &arguments, found),
-                None => self.escape_registers(snapshot, receiver, &arguments, found),
+                Some(callees) => self.pass(snapshot, &callees, receiver, arguments, found),
+                None => self.escape_registers(snapshot, receiver, arguments, found),
             },
         }
     }
@@ -310,14 +318,14 @@ impl Escapes<'_, '_> {
         snapshot: &Snapshot,
         callees: &[u32],
         receiver: Option<Register>,
-        arguments: &[Register],
+        arguments: impl Iterator<Item = Register> + Clone,
         found: &mut Found,
     ) {
         for &callee in callees {
             if let Some(register) = receiver {
                 self.pass_to(snapshot, register, (callee, 0), found);
             }
-            for (position, &register) in arguments.iter().enumerate() {
+            for (position, register) in arguments.clone().enumerate() {
                 self.pass_to(snapshot, register, (callee, position + 1), found);
             }
         }
@@ -335,10 +343,10 @@ impl Escapes<'_, '_> {
         &self,
         snapshot: &Snapshot,
         receiver: Option<Register>,
-        arguments: &[Register],
+        arguments: impl Iterator<Item = Register>,
         found: &mut Found,
     ) {
-        for register in receiver.into_iter().chain(arguments.iter().copied()) {
+        for register in receiver.into_iter().chain(arguments) {
             found.sites.extend_from_slice(sites_of(self.stage, snapshot, register));
         }
     }

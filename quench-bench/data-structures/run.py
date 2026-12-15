@@ -56,8 +56,7 @@ def run_cell(engine, ds, case, n, reps, warmup, quench):
     if engine.startswith("q-"):
         cache = HERE / "results" / ".xdg"
         cache.mkdir(parents=True, exist_ok=True)
-        env.update(XDG_CACHE_HOME=str(cache), QUENCH_STARTUP_SNAPSHOT="off",
-                   QUENCH_COMPILE_CACHE="")
+        env.update(XDG_CACHE_HOME=str(cache), QUENCH_STARTUP_SNAPSHOT="off")
     done = proc.run(argv, cwd=cwd, env=env, peak=True)
     out, err = done.out, done.err
     rows = []

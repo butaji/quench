@@ -12,26 +12,26 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeNative::TemporalZonedDateTime => {
+            ZonedDateTimeNative::Time => {
                 Err(self.type_error(p, "Temporal.ZonedDateTime requires new".into()))
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeFrom => self.zoned_date_time_from(p, args),
-            ZonedDateTimeNative::TemporalZonedDateTimeCompare => {
+            ZonedDateTimeNative::TimeFrom => self.zoned_date_time_from(p, args),
+            ZonedDateTimeNative::TimeCompare => {
                 self.zoned_date_time_compare(p, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeEquals => {
+            ZonedDateTimeNative::TimeEquals => {
                 self.zoned_date_time_equals(p, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeWith => {
+            ZonedDateTimeNative::TimeWith => {
                 self.temporal_zoned_date_time_with(p, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeWithTimeZone => {
+            ZonedDateTimeNative::TimeWithTimeZone => {
                 self.zoned_date_time_with_time_zone(p, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeWithCalendar => {
+            ZonedDateTimeNative::TimeWithCalendar => {
                 self.temporal_zoned_date_time_with_calendar(p, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeWithPlainTime => {
+            ZonedDateTimeNative::TimeWithPlainTime => {
                 self.temporal_zoned_date_time_with_plain_time(p, this, args)
             }
             _ => self.temporal_zoned_date_time_route_methods_2(p, call, this, args),
@@ -46,28 +46,28 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeNative::TemporalZonedDateTimeToInstant => {
+            ZonedDateTimeNative::TimeToInstant => {
                 self.temporal_zoned_date_time_to_instant(p, this)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeToPlainDate => {
+            ZonedDateTimeNative::TimeToPlainDate => {
                 self.temporal_zoned_date_time_to_plain_date(p, this)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeToPlainDateTime => {
+            ZonedDateTimeNative::TimeToPlainDateTime => {
                 self.temporal_zoned_date_time_to_plain_date_time(p, this)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeToPlainTime => {
+            ZonedDateTimeNative::TimeToPlainTime => {
                 self.temporal_zoned_date_time_to_plain_time(p, this)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeValueOf => {
+            ZonedDateTimeNative::TimeValueOf => {
                 self.temporal_zoned_date_time_value_of(p, this)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeAdd => {
+            ZonedDateTimeNative::TimeAdd => {
                 self.temporal_zoned_date_time_arithmetic(p, Arithmetic::Add, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeSubtract => {
+            ZonedDateTimeNative::TimeSubtract => {
                 self.temporal_zoned_date_time_arithmetic(p, Arithmetic::Subtract, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeGetTimeZoneTransition => {
+            ZonedDateTimeNative::TimeGetTimeZoneTransition => {
                 self.temporal_zoned_date_time_transition(p, this, args)
             }
             _ => self.temporal_zoned_date_time_route_methods_3(p, call, this, args),
@@ -82,25 +82,25 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeNative::TemporalZonedDateTimeStartOfDay => {
+            ZonedDateTimeNative::TimeStartOfDay => {
                 self.temporal_zoned_date_time_start_of_day(p, this)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeRound => {
+            ZonedDateTimeNative::TimeRound => {
                 self.temporal_zoned_date_time_round(p, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeUntil => {
+            ZonedDateTimeNative::TimeUntil => {
                 self.temporal_zoned_date_time_difference(p, DifferenceDirection::Until, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeSince => {
+            ZonedDateTimeNative::TimeSince => {
                 self.temporal_zoned_date_time_difference(p, DifferenceDirection::Since, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeToString => {
+            ZonedDateTimeNative::TimeToString => {
                 self.temporal_zoned_date_time_to_string_method(p, this, args)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeToJSON => {
+            ZonedDateTimeNative::TimeToJSON => {
                 self.temporal_zoned_date_time_to_json(p, this)
             }
-            ZonedDateTimeNative::TemporalZonedDateTimeToLocaleString => {
+            ZonedDateTimeNative::TimeToLocaleString => {
                 self.temporal_to_locale_string(p, this, args)
             }
             _ => unreachable!("the route families before this one route their natives"),
@@ -114,26 +114,26 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeEpochNanosecondsGetter => {
+            ZonedDateTimeFieldNative::EpochNanoseconds => {
                 self.temporal_zoned_date_time_epoch_nanoseconds_getter(p, this)
             }
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeTimeZoneIdGetter => {
+            ZonedDateTimeFieldNative::TimeZoneId => {
                 self.temporal_zoned_date_time_time_zone_id_getter(p, this)
             }
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeCalendarIdGetter => self
+            ZonedDateTimeFieldNative::CalendarId => self
                 .calendar_getter(
                     p,
                     this,
                     CalendarGetter::CalendarId,
                     Self::temporal_zoned_date_time_view,
                 ),
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeYearGetter => self.calendar_getter(
+            ZonedDateTimeFieldNative::Year => self.calendar_getter(
                 p,
                 this,
                 CalendarGetter::Year,
                 Self::temporal_zoned_date_time_view,
             ),
-            ZonedDateTimeFieldNative::TemporalZonedDateTimeMonthGetter => self.calendar_getter(
+            ZonedDateTimeFieldNative::Month => self.calendar_getter(
                 p,
                 this,
                 CalendarGetter::Month,
@@ -149,20 +149,20 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeEpochMillisecondsGetter => {
+            ZonedDateTimeMoreNative::EpochMilliseconds => {
                 self.temporal_zoned_date_time_epoch_milliseconds_getter(p, this)
             }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeHoursInDayGetter => {
+            ZonedDateTimeMoreNative::HoursInDay => {
                 self.temporal_zoned_date_time_hours_in_day_getter(p, this)
             }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetGetter => {
+            ZonedDateTimeMoreNative::Offset => {
                 self.temporal_zoned_date_time_offset_getter(p, this)
             }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetNanosecondsGetter => {
+            ZonedDateTimeMoreNative::OffsetNanoseconds => {
                 self.temporal_zoned_date_time_offset_nanoseconds_getter(p, this)
             }
-            _ => match zoned_clock_index(call) {
-                Some(index) => self.zoned_clock_field(p, this, index),
+            _ => match zoned_clock_field_for(call) {
+                Some(field) => self.zoned_clock_field(p, this, field),
                 None => self.temporal_zoned_date_time_calendar_route(p, call, this),
             },
         }
@@ -183,23 +183,15 @@ impl Vm {
     }
 }
 
-/// The clock field positions of `clock_fields`, in its order.
-const CLOCK_HOUR: usize = 0;
-const CLOCK_MINUTE: usize = 1;
-const CLOCK_SECOND: usize = 2;
-const CLOCK_MILLISECOND: usize = 3;
-const CLOCK_MICROSECOND: usize = 4;
-const CLOCK_NANOSECOND: usize = 5;
-
-/// The clock field position a `ZonedDateTime` clock getter reads, if it is one.
-fn zoned_clock_index(call: ZonedDateTimeMoreNative) -> Option<usize> {
+/// The wall-clock field a `ZonedDateTime` clock getter reads, if it is one.
+fn zoned_clock_field_for(call: ZonedDateTimeMoreNative) -> Option<ClockField> {
     Some(match call {
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeHourGetter => CLOCK_HOUR,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeMinuteGetter => CLOCK_MINUTE,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeSecondGetter => CLOCK_SECOND,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeMillisecondGetter => CLOCK_MILLISECOND,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeMicrosecondGetter => CLOCK_MICROSECOND,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeNanosecondGetter => CLOCK_NANOSECOND,
+        ZonedDateTimeMoreNative::Hour => ClockField::Hour,
+        ZonedDateTimeMoreNative::Minute => ClockField::Minute,
+        ZonedDateTimeMoreNative::Second => ClockField::Second,
+        ZonedDateTimeMoreNative::Millisecond => ClockField::Millisecond,
+        ZonedDateTimeMoreNative::Microsecond => ClockField::Microsecond,
+        ZonedDateTimeMoreNative::Nanosecond => ClockField::Nanosecond,
         _ => return None,
     })
 }
@@ -207,10 +199,10 @@ fn zoned_clock_index(call: ZonedDateTimeMoreNative) -> Option<usize> {
 /// The calendar getter of a date-part `ZonedDateTime` getter.
 fn calendar_date_getter(call: ZonedDateTimeMoreNative) -> Option<CalendarGetter> {
     Some(match call {
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthCodeGetter => CalendarGetter::MonthCode,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeDayGetter => CalendarGetter::Day,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeEraGetter => CalendarGetter::Era,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeEraYearGetter => CalendarGetter::EraYear,
+        ZonedDateTimeMoreNative::MonthCode => CalendarGetter::MonthCode,
+        ZonedDateTimeMoreNative::Day => CalendarGetter::Day,
+        ZonedDateTimeMoreNative::Era => CalendarGetter::Era,
+        ZonedDateTimeMoreNative::EraYear => CalendarGetter::EraYear,
         _ => return None,
     })
 }
@@ -218,27 +210,27 @@ fn calendar_date_getter(call: ZonedDateTimeMoreNative) -> Option<CalendarGetter>
 /// The calendar getter of a period-part `ZonedDateTime` getter.
 fn calendar_period_getter(call: ZonedDateTimeMoreNative) -> Option<CalendarGetter> {
     Some(match call {
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeWeekOfYearGetter => {
+        ZonedDateTimeMoreNative::DayOfWeek => CalendarGetter::DayOfWeek,
+        ZonedDateTimeMoreNative::DayOfYear => CalendarGetter::DayOfYear,
+        ZonedDateTimeMoreNative::WeekOfYear => {
             CalendarGetter::WeekOfYear
         }
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeYearOfWeekGetter => {
+        ZonedDateTimeMoreNative::YearOfWeek => {
             CalendarGetter::YearOfWeek
         }
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInWeekGetter => {
+        ZonedDateTimeMoreNative::DaysInWeek => {
             CalendarGetter::DaysInWeek
         }
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInMonthGetter => {
+        ZonedDateTimeMoreNative::DaysInMonth => {
             CalendarGetter::DaysInMonth
         }
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInYearGetter => {
+        ZonedDateTimeMoreNative::DaysInYear => {
             CalendarGetter::DaysInYear
         }
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthsInYearGetter => {
+        ZonedDateTimeMoreNative::MonthsInYear => {
             CalendarGetter::MonthsInYear
         }
-        ZonedDateTimeMoreNative::TemporalZonedDateTimeInLeapYearGetter => {
+        ZonedDateTimeMoreNative::InLeapYear => {
             CalendarGetter::InLeapYear
         }
         _ => return None,

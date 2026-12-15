@@ -215,6 +215,10 @@ impl<T: Ord> FlatSet<T> {
         self.0.pop_last().map(|(key, ())| key)
     }
 
+    pub fn is_subset(&self, other: &Self) -> bool {
+        self.len() <= other.len() && self.iter().all(|value| other.contains(value))
+    }
+
     pub fn iter(&self) -> std::iter::Map<std::slice::Iter<'_, (T, ())>, fn(&(T, ())) -> &T> {
         self.0.keys()
     }

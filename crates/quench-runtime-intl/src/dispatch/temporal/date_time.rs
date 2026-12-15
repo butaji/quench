@@ -12,29 +12,29 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeNative::TemporalPlainDateTime => {
+            PlainDateTimeNative::Time => {
                 Err(self.type_error(p, "Temporal.PlainDateTime requires new".into()))
             }
-            PlainDateTimeNative::TemporalPlainDateTimeFrom => {
+            PlainDateTimeNative::TimeFrom => {
                 let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
                 self.temporal_plain_date_time_from(p, constructor, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeCompare => {
+            PlainDateTimeNative::TimeCompare => {
                 self.temporal_plain_date_time_compare(p, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeAdd => {
+            PlainDateTimeNative::TimeAdd => {
                 self.temporal_plain_date_time_arithmetic(p, Arithmetic::Add, this, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeSubtract => {
+            PlainDateTimeNative::TimeSubtract => {
                 self.temporal_plain_date_time_arithmetic(p, Arithmetic::Subtract, this, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeRound => {
+            PlainDateTimeNative::TimeRound => {
                 self.temporal_plain_date_time_round(p, this, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeUntil => {
+            PlainDateTimeNative::TimeUntil => {
                 self.temporal_plain_date_time_difference(p, DifferenceDirection::Until, this, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeSince => {
+            PlainDateTimeNative::TimeSince => {
                 self.temporal_plain_date_time_difference(p, DifferenceDirection::Since, this, args)
             }
             _ => self.temporal_plain_date_time_route_methods_2(p, call, this, args),
@@ -49,28 +49,28 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeNative::TemporalPlainDateTimeToString => {
+            PlainDateTimeNative::TimeToString => {
                 self.temporal_plain_date_time_to_text(p, this, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
-            PlainDateTimeNative::TemporalPlainDateTimeToJSON => {
+            PlainDateTimeNative::TimeToJSON => {
                 self.temporal_plain_date_time_to_text(p, this, Value::UNDEFINED)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeToPlainDate => {
+            PlainDateTimeNative::TimeToPlainDate => {
                 self.temporal_plain_date_time_to_plain_date(p, this)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeToPlainTime => {
+            PlainDateTimeNative::TimeToPlainTime => {
                 self.temporal_plain_date_time_to_plain_time(p, this)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeValueOf => {
+            PlainDateTimeNative::TimeValueOf => {
                 Err(self.type_error(p, "Cannot convert PlainDateTime to a number".into()))
             }
-            PlainDateTimeNative::TemporalPlainDateTimeToZonedDateTime => {
+            PlainDateTimeNative::TimeToZonedDateTime => {
                 self.temporal_plain_date_time_to_zoned_date_time(p, this, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeWith => {
+            PlainDateTimeNative::TimeWith => {
                 self.temporal_plain_date_time_with(p, this, args)
             }
-            PlainDateTimeNative::TemporalPlainDateTimeWithCalendar => {
+            PlainDateTimeNative::TimeWithCalendar => {
                 self.temporal_plain_date_time_with_calendar(p, this, args)
             }
             _ => self.temporal_plain_date_time_route_methods_3(p, call, this, args),
@@ -85,7 +85,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeNative::TemporalPlainDateTimeWithPlainTime => {
+            PlainDateTimeNative::TimeWithPlainTime => {
                 self.temporal_plain_date_time_with_plain_time(p, this, args)
             }
             _ => unreachable!("the route families before this one route their natives"),
@@ -99,13 +99,13 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let getter = match call {
-            PlainDateTimeFieldNative::TemporalPlainDateTimeCalendarIdGetter => CalendarGetter::CalendarId,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeYearGetter => CalendarGetter::Year,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthGetter => CalendarGetter::Month,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthCodeGetter => CalendarGetter::MonthCode,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeDayGetter => CalendarGetter::Day,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeEraGetter => CalendarGetter::Era,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeEraYearGetter => CalendarGetter::EraYear,
+            PlainDateTimeFieldNative::CalendarId => CalendarGetter::CalendarId,
+            PlainDateTimeFieldNative::Year => CalendarGetter::Year,
+            PlainDateTimeFieldNative::Month => CalendarGetter::Month,
+            PlainDateTimeFieldNative::MonthCode => CalendarGetter::MonthCode,
+            PlainDateTimeFieldNative::Day => CalendarGetter::Day,
+            PlainDateTimeFieldNative::Era => CalendarGetter::Era,
+            PlainDateTimeFieldNative::EraYear => CalendarGetter::EraYear,
             _ => temporal_plain_date_time_week_getter(call),
         };
         self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
@@ -119,7 +119,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            PlainDateTimeMoreNative::TemporalPlainDateTimeEquals => {
+            PlainDateTimeMoreNative::Equals => {
                 self.temporal_plain_date_time_equals(p, this, args)
             }
             _ => self.temporal_plain_date_time_more_route_getters(p, call, this),
@@ -132,15 +132,15 @@ impl Vm {
         call: PlainDateTimeMoreNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        if let Some(index) = temporal_plain_date_time_clock_index(call) {
-            return self.temporal_plain_date_time_clock_getter(p, this, index);
+        if let Some(field) = temporal_plain_date_time_clock_field(call) {
+            return self.temporal_plain_date_time_clock_getter(p, this, field);
         }
         let getter = match call {
-            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInWeekGetter => CalendarGetter::DaysInWeek,
-            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInMonthGetter => CalendarGetter::DaysInMonth,
-            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInYearGetter => CalendarGetter::DaysInYear,
-            PlainDateTimeMoreNative::TemporalPlainDateTimeMonthsInYearGetter => CalendarGetter::MonthsInYear,
-            PlainDateTimeMoreNative::TemporalPlainDateTimeInLeapYearGetter => CalendarGetter::InLeapYear,
+            PlainDateTimeMoreNative::DaysInWeekGetter => CalendarGetter::DaysInWeek,
+            PlainDateTimeMoreNative::DaysInMonthGetter => CalendarGetter::DaysInMonth,
+            PlainDateTimeMoreNative::DaysInYearGetter => CalendarGetter::DaysInYear,
+            PlainDateTimeMoreNative::MonthsInYearGetter => CalendarGetter::MonthsInYear,
+            PlainDateTimeMoreNative::InLeapYearGetter => CalendarGetter::InLeapYear,
             _ => unreachable!("the route families before this one route their natives"),
         };
         self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
@@ -150,31 +150,23 @@ impl Vm {
 /// The calendar getter of a week-based field, routed from the field family.
 fn temporal_plain_date_time_week_getter(call: PlainDateTimeFieldNative) -> CalendarGetter {
     match call {
-        PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
-        PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
-        PlainDateTimeFieldNative::TemporalPlainDateTimeWeekOfYearGetter => CalendarGetter::WeekOfYear,
-        PlainDateTimeFieldNative::TemporalPlainDateTimeYearOfWeekGetter => CalendarGetter::YearOfWeek,
+        PlainDateTimeFieldNative::DayOfWeek => CalendarGetter::DayOfWeek,
+        PlainDateTimeFieldNative::DayOfYear => CalendarGetter::DayOfYear,
+        PlainDateTimeFieldNative::WeekOfYear => CalendarGetter::WeekOfYear,
+        PlainDateTimeFieldNative::YearOfWeek => CalendarGetter::YearOfWeek,
         _ => unreachable!("the field getters before this one route their natives"),
     }
 }
 
-/// Positions of the clock fields within a PlainDateTime's time slots.
-const CLOCK_HOUR: usize = 0;
-const CLOCK_MINUTE: usize = 1;
-const CLOCK_SECOND: usize = 2;
-const CLOCK_MILLISECOND: usize = 3;
-const CLOCK_MICROSECOND: usize = 4;
-const CLOCK_NANOSECOND: usize = 5;
-
-/// The time-slot index of a clock getter, or `None` for a calendar getter.
-fn temporal_plain_date_time_clock_index(call: PlainDateTimeMoreNative) -> Option<usize> {
+/// The wall-clock field of a PlainDateTime clock getter, or `None` for a calendar getter.
+fn temporal_plain_date_time_clock_field(call: PlainDateTimeMoreNative) -> Option<ClockField> {
     Some(match call {
-        PlainDateTimeMoreNative::TemporalPlainDateTimeHourGetter => CLOCK_HOUR,
-        PlainDateTimeMoreNative::TemporalPlainDateTimeMinuteGetter => CLOCK_MINUTE,
-        PlainDateTimeMoreNative::TemporalPlainDateTimeSecondGetter => CLOCK_SECOND,
-        PlainDateTimeMoreNative::TemporalPlainDateTimeMillisecondGetter => CLOCK_MILLISECOND,
-        PlainDateTimeMoreNative::TemporalPlainDateTimeMicrosecondGetter => CLOCK_MICROSECOND,
-        PlainDateTimeMoreNative::TemporalPlainDateTimeNanosecondGetter => CLOCK_NANOSECOND,
+        PlainDateTimeMoreNative::HourGetter => ClockField::Hour,
+        PlainDateTimeMoreNative::MinuteGetter => ClockField::Minute,
+        PlainDateTimeMoreNative::SecondGetter => ClockField::Second,
+        PlainDateTimeMoreNative::MillisecondGetter => ClockField::Millisecond,
+        PlainDateTimeMoreNative::MicrosecondGetter => ClockField::Microsecond,
+        PlainDateTimeMoreNative::NanosecondGetter => ClockField::Nanosecond,
         _ => return None,
     })
 }

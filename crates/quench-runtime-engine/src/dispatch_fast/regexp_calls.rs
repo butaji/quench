@@ -6,20 +6,18 @@ use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_native::{InPlaceBody, InPlaceCall, step_in_place_call_of};
 
 /// The replacement's length in place of the call, or `None` where `native_call_miss` takes the call.
-fn replace_length_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+fn replace_length_step(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<Resumed> {
     let (vm, callee) = (unsafe { vm(cx) }, r.get(Register::from_raw(i.b)));
     if !matches!(vm.function_record(callee), Some(record) if matches!(record.kind(), FunctionKind::Native(Native::StringReplace))) {
         return None;
     }
-    // SAFETY: the site's next record is the `GetField` that reads this result.
-    let read = unsafe { &*following(ip) };
-    let site = InPlaceCall { result: Register::from_raw(read.a), ..in_place_site(i) };
-    let mut body = ReplaceLength { cx, i, raised: None };
-    let registers = r.0.expose_provenance() as u64;
-    let length = step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), site, ());
-    if length.is_none() && body.raised.is_none() {
-        return None;
-    }
+    let body = replace_length_run(cx, r, ip, i, callee)?;
     // The call's allocations may make a collection due, which the lane's safepoints take.
     note_allocation(vm);
     if let Some(error) = body.raised {
@@ -27,6 +25,24 @@ fn replace_length_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
         return Some(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
     }
     Some(Resumed::At(r, following(following(ip)), Carried::script_in(cx, view)))
+}
+
+/// Runs the in-place length of `callee`'s replacement under the call site's read, or `None` where the call
+/// neither produced a length nor raised.
+fn replace_length_run<'a>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &'a LaneInstruction,
+    callee: Value,
+) -> Option<ReplaceLength<'a>> {
+    // SAFETY: the site's next record is the `GetField` that reads this result.
+    let read = unsafe { &*following(ip) };
+    let site = InPlaceCall { result: Register::from_raw(read.a), ..in_place_site(i) };
+    let mut body = ReplaceLength { cx, i, raised: None };
+    let registers = r.0.expose_provenance() as u64;
+    let length = step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), site, ());
+    (length.is_some() || body.raised.is_some()).then_some(body)
 }
 
 miss_projection! {

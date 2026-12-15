@@ -38,7 +38,7 @@ impl CodeLiveness {
             Some(CodeFacts::Live(analysis)) => return Some(analysis),
             Some(CodeFacts::Transfers(transfers)) => {
                 debug_assert!(
-                    liveness::transfers(cx.function, cx.methods, cx.field_sites.as_slice(), cx.superinstructions.as_slice())
+                    liveness::transfers(cx.function, cx.methods, cx.field_sites.as_slice(), cx.superinstructions)
                         .is_some_and(|derived| derived == transfers),
                     "handed-on transfer masks match the code"
                 );
@@ -103,7 +103,7 @@ pub(super) fn update_transfers(
             instruction,
             cx.methods,
             cx.field_sites.as_slice(),
-            cx.superinstructions.as_slice(),
+            cx.superinstructions,
         );
     }
 }

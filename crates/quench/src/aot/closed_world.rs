@@ -103,6 +103,17 @@ struct Walk<'a> {
     order: Vec<FileSpec>,
 }
 
+/// The cycle `file` closes when it is entered again while in progress, from its first entry on.
+fn cycle_gap(walk: &Walk<'_>, file: &Path) -> Option<Gap> {
+    let start = walk.in_progress.iter().position(|&entered| entered == file)?;
+    Some(Gap::Cycle {
+        files: walk.in_progress[start..]
+            .iter()
+            .map(|path| path.to_path_buf())
+            .collect(),
+    })
+}
+
 /// Appends `file` to the walk's order after the files its evaluation requests initialize.
 fn initialize<'a>(
     file: &'a Path,
@@ -114,10 +125,8 @@ fn initialize<'a>(
     if let Some(&id) = walk.completed.get(file) {
         return Ok(id);
     }
-    if let Some(start) = walk.in_progress.iter().position(|&entered| entered == file) {
-        return Err(Gap::Cycle {
-            files: walk.in_progress[start..].iter().map(|path| path.to_path_buf()).collect(),
-        });
+    if let Some(gap) = cycle_gap(walk, file) {
+        return Err(gap);
     }
     if loads_files(file, graph) {
         return Err(Gap::RequireOrder { from: file.to_path_buf() });

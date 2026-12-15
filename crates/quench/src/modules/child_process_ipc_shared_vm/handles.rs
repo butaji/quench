@@ -85,7 +85,7 @@ fn close_native_handle(
         .borrow()
         .net
         .sockets
-        .get(&id)
+        .get(id)
         .map(|socket| socket.root);
     if let Some(socket) = socket {
         destroy_transferred_public_socket(context, socket, id)?;

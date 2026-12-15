@@ -285,7 +285,7 @@ impl Flow<'_> {
                 Effect::Direct { .. }
                 | Effect::Callee { .. }
                 | Effect::ReturnWindow { .. }
-                | Effect::Virtual { .. }
+                | Effect::Virtual
                 | Effect::Alias { .. }
                 | Effect::Constant { .. }
                 | Effect::Choice { .. }

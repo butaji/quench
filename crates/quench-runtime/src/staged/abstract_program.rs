@@ -13,6 +13,8 @@ use prepared::Solution;
 mod closed;
 mod limits;
 mod scalarize;
+mod forward;
+mod payload;
 mod sequences;
 mod views;
 pub use closed::{Kernel, Reduction};
@@ -142,9 +144,11 @@ impl Calls {
         if let Some(&(_, body)) = versions.iter().find(|(known, _)| *known == key) {
             return body;
         }
-        // Keep the first no-argument caller on the general body. Only
-        // a second distinct edge needs an additional allocation context.
-        if matches!(key, Argument::Origin { .. }) && versions.is_empty() {
+        // A second distinct table context needs its own allocation
+        // sites. Keep the first on the general body.
+        if versions.is_empty() && stage.typed_keys()
+            && matches!(key, Argument::Origin { .. } | Argument::Record { .. })
+        {
             versions.push((key, source));
             return source;
         }
@@ -368,6 +372,7 @@ pub fn project_with<R: Reduction>(
         initial
     };
     scalarize::unobserved(stage, program, context, &mut solution);
+    payload::replace(stage, &set, &mut solution);
     let Solution {
         mut solved, bodies, ..
     } = solution;

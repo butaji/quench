@@ -110,12 +110,10 @@ pub(crate) fn two_argument_field(
         && first.a == window
         && second.a == window + 1;
     let applies = shaped && reads_callee_field(base, call, field_ip, window);
-    let row = applies.then(|| {
-        if constant_second {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE, false)
-        } else {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE, false)
-        }
+    let row = applies.then_some(if constant_second {
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE, false)
+    } else {
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE, false)
     });
     prove_found(u32::from(window), row)
 }

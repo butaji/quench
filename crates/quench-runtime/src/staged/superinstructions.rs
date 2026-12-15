@@ -6,16 +6,17 @@
 
 use super::*;
 
-/// One `Binary` part of a pair: the register it defines, its two operands and its operator.
-#[derive(Clone, Copy)]
-pub(crate) struct BinaryPart {
-    destination: Register,
-    left: Operand,
-    right: Operand,
-    operator: u32,
+use super::op_kind::kind_types::{AllocateFields, BinaryFields};
+
+// The two binary rows are stored by value in the decoded operation.
+impl Copy for BinaryFields {}
+impl Clone for BinaryFields {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
-impl BinaryPart {
+impl BinaryFields {
     /// The `Binary` part `instruction` is, over register or constant operands; `None` for any other record.
     fn decode(instruction: WideInstruction) -> Option<Self> {
         if !binary(instruction.op()) {
@@ -43,8 +44,8 @@ pub(crate) struct ConstArrayPair<P> {
     array: Register,
     array_allocation: Allocation,
     array_proof: P,
-    first: BinaryPart,
-    second: BinaryPart,
+    first: BinaryFields,
+    second: BinaryFields,
     object: Allocation,
     object_proof: P,
     destination: Register,
@@ -62,13 +63,18 @@ impl<P> ConstArrayPair<P> {
         mut proofs: F,
     ) -> Option<Self> {
         let [array, first, second, object] = code;
-        if !makes_const_array(array) || !makes_object_pair(object) {
+        let (array_register, array_allocation @ Allocation::ConstArray { .. }) =
+            Allocation::decode(array, &[])?
+        else {
             return None;
-        }
-        let (array_register, array_allocation) = Allocation::decode(array, &[])?;
-        let (_, object_allocation) = Allocation::decode(object, &[])?;
-        let first = BinaryPart::decode(first)?;
-        let second = BinaryPart::decode(second)?;
+        };
+        let (_, object_allocation @ Allocation::ObjectPair { .. }) =
+            Allocation::decode(object, &[])?
+        else {
+            return None;
+        };
+        let first = BinaryFields::decode(first)?;
+        let second = BinaryFields::decode(second)?;
         Some(Self {
             array: array_register,
             array_allocation,
@@ -86,26 +92,25 @@ impl<P> ConstArrayPair<P> {
 /// part the frame does not answer (`Step::Unresolved`), which the record's miss then runs from its start.
 /// Nothing after that part has run, and the constant array is a fresh allocation the miss repeats.
 #[inline(always)]
-pub(super) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+pub(super) fn step<S: NumericStage, F: ArithFrame<S> + AllocationFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     pair: ConstArrayPair<S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let allocate = |destination, allocation, proof| Operation::Allocate {
-        destination,
-        allocation,
-        proof,
+    let array = AllocateFields {
+        destination: pair.array,
+        allocation: pair.array_allocation,
+        proof: pair.array_proof,
     };
-    let binary = |part: BinaryPart| Operation::Binary {
-        destination: part.destination,
-        left: part.left,
-        right: part.right,
-        operator: part.operator,
+    let object = AllocateFields {
+        destination: pair.destination,
+        allocation: pair.object,
+        proof: pair.object_proof,
     };
     crate::specialize_rows!(Step::Value(_) =>
-        super::heap::heap_step(stage, frame, allocate(pair.array, pair.array_allocation, pair.array_proof)),
-        super::generic::step(stage, frame, binary(pair.first)),
-        super::generic::step(stage, frame, binary(pair.second)),
-        super::heap::heap_step(stage, frame, allocate(pair.destination, pair.object, pair.object_proof)),
+        super::heap::allocation_row(stage, frame, array),
+        super::generic::binary_row(stage, frame, pair.first),
+        super::generic::binary_row(stage, frame, pair.second),
+        super::heap::allocation_row(stage, frame, object),
     )
 }

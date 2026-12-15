@@ -32,7 +32,7 @@ impl JsStepDispatch {
     /// The storage a lane run reads: the thread's lane frame binds a VM's constants when it
     /// first meets the VM, and each run binds only what the VM may have changed since.
     #[inline(always)]
-    pub fn bind_lane_storage(&mut self, vm: *mut Vm) {
+    pub unsafe fn bind_lane_storage(&mut self, vm: *mut Vm) {
         if self.vm == vm.addr() {
             // SAFETY: the VM outlives the run that binds it.
             self.bind_run_storage(unsafe { &*vm });

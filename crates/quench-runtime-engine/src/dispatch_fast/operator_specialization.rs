@@ -222,8 +222,8 @@ const OPERATOR_ACCS: [u8; 3] = [ACC_NONE, ACC_B, ACC_C];
 /// operand form `FORM` (`OPERANDS_*`).
 const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
     lane_row!(
-        operator_row::<{ quench_runtime::bytecode::index::BINARY as u16 }, ACC, OPERATOR, FORM>;
-        quench_runtime::bytecode::index::BINARY as u16,
+        operator_row::<{ quench_runtime::bytecode::index::BINARY }, ACC, OPERATOR, FORM>;
+        quench_runtime::bytecode::index::BINARY,
         ACC,
         OPERATOR,
         FORM
@@ -279,7 +279,7 @@ pub(super) fn project_operator(
     let class = quench_runtime::vm::engine_types::operand_class(form);
     let specialization =
         edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
-    let op = quench_runtime::bytecode::index::BINARY as u16;
+    let op = quench_runtime::bytecode::index::BINARY;
     let candidate = operator_candidate(site.operator, acc, form)?;
     let acc = OPERATOR_ACCS[acc];
     edge.quicken(candidate, (op, acc, u8::try_from(site.operator).ok()?), &specialization)

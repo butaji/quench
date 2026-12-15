@@ -247,19 +247,25 @@ fn keeping_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &Lan
         Some(this) => Ok(KeepingConstruction::Finished(this)),
         None => construct_keeping_binding_in_lane(cx, (r, ip), i, (&mut own, &mut forwarded)),
     };
-    let this = match finished {
+    match finished {
         Ok(KeepingConstruction::Activate(mut call)) => {
             let activated = step_activation_of(&mut read_stage(cx), &mut call, ());
-            return Some(Resumed::of_activation(activated, Carried::script_in(cx, view)));
+            Some(Resumed::of_activation(activated, Carried::script_in(cx, view)))
         }
-        Ok(KeepingConstruction::Finished(this)) => this,
-        Err(Some(next)) => return Some(Resumed::Exit(next)),
+        Ok(KeepingConstruction::Finished(this)) => {
+            Some(finished_construction_resumed(cx, r, ip, i, view, this))
+        }
+        Err(Some(next)) => Some(Resumed::Exit(next)),
         Err(None) => {
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), Why::WIDEN);
-            return None;
+            requicken_keeping_construct(cx, ip);
+            None
         }
-    };
-    Some(finished_construction_resumed(cx, r, ip, i, view, this))
+    }
+}
+
+/// Requickens a keeping construction that keeps nothing to the script construct's full form.
+fn requicken_keeping_construct(cx: *mut LaneContext, ip: Ip) {
+    requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), Why::WIDEN);
 }
 
 /// The receiver a keeping construction finished with: the record's register, or the frame's return

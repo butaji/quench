@@ -85,20 +85,15 @@ impl ArrayElements {
     pub(crate) fn from_fn(
         arena: &mut ElementArena,
         len: usize,
-        mut value: impl FnMut(usize) -> Value,
+        value: impl FnMut(usize) -> Value,
     ) -> Self {
         if len == 0 {
             return Self::new();
         }
         let mut elements = Self::allocate(arena, len, len);
         let target = elements.wide_ptr_mut(arena);
-        let mut counted = 0;
-        for slot in 0..len {
-            let written = value(slot);
-            counted += other(written);
-            // SAFETY: the new run holds `len` slots from its first value.
-            unsafe { target.add(slot).write(written) };
-        }
+        // SAFETY: the new run holds `len` slots and the generator cannot alias it.
+        let counted = unsafe { write_generated(target, len, value) };
         elements.set_others(arena, counted);
         elements
     }
@@ -109,7 +104,7 @@ impl ArrayElements {
     pub(crate) fn young(
         arena: &mut ElementArena,
         len: usize,
-        mut value: impl FnMut(usize) -> Value,
+        value: impl FnMut(usize) -> Value,
     ) -> Self {
         debug_assert!(len > 0);
         let kind = ElementKind {
@@ -119,13 +114,8 @@ impl ArrayElements {
         let run = arena.alloc_young(kind, len as u32);
         let elements = Self { run };
         let target = elements.wide_ptr_mut(arena);
-        let mut counted = 0;
-        for slot in 0..len {
-            let written = value(slot);
-            counted += other(written);
-            // SAFETY: the run holds `len` values from its first value.
-            unsafe { target.add(slot).write(written) };
-        }
+        // SAFETY: the new run holds `len` slots and the generator cannot alias it.
+        let counted = unsafe { write_generated(target, len, value) };
         let header = arena.header_mut(run);
         header.len = len as u32;
         header.others = counted;
@@ -150,4 +140,26 @@ impl ArrayElements {
         header.others = counted;
         elements
     }
+}
+
+/// Initialize a wide run from a projection of its indices. The returned count
+/// is dead for a source that already carries it, such as a narrow run.
+///
+/// # Safety
+/// `target` owns `len` writable slots disjoint from all reads by `value`.
+#[inline(always)]
+pub(super) unsafe fn write_generated(
+    target: *mut Value,
+    len: usize,
+    mut value: impl FnMut(usize) -> Value,
+) -> u32 {
+    // SAFETY: the caller provides unaliased slots, possibly uninitialized.
+    let slots = unsafe {
+        std::slice::from_raw_parts_mut(target.cast::<std::mem::MaybeUninit<Value>>(), len)
+    };
+    let mut counted = 0;
+    for (index, slot) in slots.iter_mut().enumerate() {
+        counted += other(*slot.write(value(index)));
+    }
+    counted
 }

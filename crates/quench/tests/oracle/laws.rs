@@ -1,3 +1,4 @@
+
 //! The laws of the reactive typed partial evaluator, as data. Each `LAWS` row names a law and the check that decides it
 //! on one program; a check answers `Holds`, `NotApplicable` (the law's premise is absent), `Unverified` (the premise is
 //! present but the trace lacks the record that would decide it), or a `Violation`. One test runs every row over every
@@ -15,10 +16,20 @@
 //! edges it keeps; the reported total equals the type census's total.
 //! Lens, `LensLaws`: a program that retires mid-loop (a `QUENCH_RETIRE`, so a frame is leaves and resumes through its
 //! `FrameMap` lens) prints the oracle's output at every cap: GetPut at the program level.
-use super::{ARGUMENT, Interpreter, Program, disagreement_report, finished, outcome, source_path, tiers};
+use super::{
+    ARGUMENT, Interpreter, Program, disagreement_report, finished, outcome, source_path, tiers,
+};
 use quench_rows::oracle::{Observation, Outcome, Run, RunDyn, Source, differ};
 use std::collections::BTreeMap;
 use std::process::Command;
+
+#[path = "laws/jones.rs"]
+mod jones;
+#[path = "laws/functor.rs"]
+mod functor;
+
+use functor::{functor_composition, functor_identity};
+use jones::jones_exact;
 
 /// One law of the partial evaluator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,22 +131,32 @@ fn traced_run(flag: &str, source: Source<'_>) -> Traced {
             output: String::from_utf8_lossy(&output.stdout).into_owned(),
             outcome: outcome(output.status, &stderr),
         },
-        trace: stderr.lines().filter(|line| line.starts_with("QUENCH_")).map(str::to_owned).collect(),
+        trace: stderr
+            .lines()
+            .filter(|line| line.starts_with("QUENCH_"))
+            .map(str::to_owned)
+            .collect(),
     }
 }
 
 /// The oracle and every tier, the oracle first: every depth cap a run may use.
 fn caps() -> Vec<&'static dyn RunDyn> {
-    std::iter::once(&Interpreter as &'static dyn RunDyn).chain(tiers()).collect()
+    std::iter::once(&Interpreter as &'static dyn RunDyn)
+        .chain(tiers())
+        .collect()
 }
 
 fn installs(trace: &[String]) -> usize {
-    trace.iter().filter(|line| line.starts_with(INSTALL)).count()
+    trace
+        .iter()
+        .filter(|line| line.starts_with(INSTALL))
+        .count()
 }
 
 /// The value after `key` in a trace line's whitespace-separated tokens.
 fn token<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    line.split_whitespace().find_map(|token| token.strip_prefix(key))
+    line.split_whitespace()
+        .find_map(|token| token.strip_prefix(key))
 }
 
 /// The number after `key` in a trace line.
@@ -162,11 +183,17 @@ fn identity(program: &Program) -> Result<Verdict, Violation> {
     let source = program.source();
     let default = traced_run("", source);
     if installs(&default.trace) > 0 {
-        return Ok(Verdict::NotApplicable("installs code by default: the program has hot code"));
+        return Ok(Verdict::NotApplicable(
+            "installs code by default: the program has hot code",
+        ));
     }
     let oracle = Interpreter.run(source);
     let mut breaches: Vec<String> = identity_breach("", &oracle, &default).into_iter().collect();
-    breaches.extend(CAP_FLAGS.iter().filter_map(|flag| identity_breach(flag, &oracle, &traced_run(flag, source))));
+    breaches.extend(
+        CAP_FLAGS
+            .iter()
+            .filter_map(|flag| identity_breach(flag, &oracle, &traced_run(flag, source))),
+    );
     judge(Law::Identity, program, breaches)
 }
 
@@ -175,9 +202,13 @@ fn identity(program: &Program) -> Result<Verdict, Violation> {
 fn identity_breach(flag: &str, oracle: &Observation, run: &Traced) -> Option<String> {
     let installed = installs(&run.trace);
     if run.observation != *oracle {
-        Some(format!("{flag:?}: observed {:?}, the oracle observed {oracle:?}", run.observation))
+        Some(format!(
+            "{flag:?}: observed {:?}, the oracle observed {oracle:?}",
+            run.observation
+        ))
     } else {
-        (installed > 0).then(|| format!("{flag:?}: {installed} installs for a program without hot code"))
+        (installed > 0)
+            .then(|| format!("{flag:?}: {installed} installs for a program without hot code"))
     }
 }
 
@@ -188,11 +219,16 @@ fn composition(program: &Program) -> Result<Verdict, Violation> {
     }
     let alone = Interpreter.run(source);
     if !matches!(alone.outcome, Outcome::Returned(_)) {
-        return Ok(Verdict::NotApplicable("the program does not return when run alone"));
+        return Ok(Verdict::NotApplicable(
+            "the program does not return when run alone",
+        ));
     }
     let scoped = scoped(source.text);
     let twice = format!("{scoped}\n{scoped}");
-    let composed = Source { text: &twice, extension: source.extension };
+    let composed = Source {
+        text: &twice,
+        extension: source.extension,
+    };
     let expected = format!("{}{}", alone.output, alone.output);
     let breaches = caps()
         .into_iter()
@@ -200,7 +236,12 @@ fn composition(program: &Program) -> Result<Verdict, Violation> {
             let observed = run.run_dyn(composed);
             let agrees = observed.output == expected && observed.outcome == alone.outcome;
             let declined = matches!(observed.outcome, Outcome::Refused(_));
-            (!agrees && !declined).then(|| format!("{:?}: composed {observed:?}, expected output {expected:?}", run.tier()))
+            (!agrees && !declined).then(|| {
+                format!(
+                    "{:?}: composed {observed:?}, expected output {expected:?}",
+                    run.tier()
+                )
+            })
         })
         .collect();
     judge(Law::Composition, program, breaches)
@@ -217,7 +258,11 @@ fn composable_skip(program: &Program) -> Option<&'static str> {
         Some("a V8 bench")
     } else if !matches!(source.extension, "js" | "cjs") {
         Some("not a script")
-    } else if source.text.lines().any(|line| line.starts_with("import ") || line.starts_with("export ")) {
+    } else if source
+        .text
+        .lines()
+        .any(|line| line.starts_with("import ") || line.starts_with("export "))
+    {
         Some("module syntax does not nest in a scope")
     } else {
         None
@@ -227,9 +272,15 @@ fn composable_skip(program: &Program) -> Option<&'static str> {
 fn only_changed(program: &Program) -> Result<Verdict, Violation> {
     let traced = traced_run("", program.source());
     if installs(&traced.trace) == 0 {
-        return Ok(Verdict::NotApplicable("nothing is installed, so nothing can retire"));
+        return Ok(Verdict::NotApplicable(
+            "nothing is installed, so nothing can retire",
+        ));
     }
-    let retires: Vec<&String> = traced.trace.iter().filter(|line| line.starts_with(RETIRE_RECORD)).collect();
+    let retires: Vec<&String> = traced
+        .trace
+        .iter()
+        .filter(|line| line.starts_with(RETIRE_RECORD))
+        .collect();
     if retires.is_empty() {
         return Ok(Verdict::NotApplicable("nothing is retired"));
     }
@@ -254,7 +305,9 @@ fn unchanged_retires(retires: &[&String]) -> Vec<String> {
         };
         let previous = last.insert(dep, generation).unwrap_or(0);
         if generation <= previous {
-            breaches.push(format!("dep {dep:?} retired at generation {generation} after {previous}: no change"));
+            breaches.push(format!(
+                "dep {dep:?} retired at generation {generation} after {previous}: no change"
+            ));
         }
     }
     breaches
@@ -262,15 +315,24 @@ fn unchanged_retires(retires: &[&String]) -> Vec<String> {
 
 fn pays(program: &Program) -> Result<Verdict, Violation> {
     let traced = traced_run("", program.source());
-    let records: Vec<&String> = traced.trace.iter().filter(|line| line.starts_with(INSTALL_RECORD)).collect();
+    let records: Vec<&String> = traced
+        .trace
+        .iter()
+        .filter(|line| line.starts_with(INSTALL_RECORD))
+        .collect();
     if records.is_empty() {
         return Ok(if installs(&traced.trace) == 0 {
             Verdict::NotApplicable("nothing is installed")
         } else {
-            Verdict::Unverified("installs are not traced as QUENCH_INSTALL (no admission decision printed)")
+            Verdict::Unverified(
+                "installs are not traced as QUENCH_INSTALL (no admission decision printed)",
+            )
         });
     }
-    let breaches = records.into_iter().filter_map(|line| unpaid(line)).collect();
+    let breaches = records
+        .into_iter()
+        .filter_map(|line| unpaid(line))
+        .collect();
     judge(Law::Pays, program, breaches)
 }
 
@@ -291,138 +353,33 @@ fn unpaid(line: &str) -> Option<String> {
         .then(|| format!("{runs} runs x {saving} saving = {gained} < threshold {threshold}"))
 }
 
-/// `program` with an empty statement after it: the algebra's unit, a no-op row. It must change nothing observable.
-fn functor_identity(program: &Program) -> Result<Verdict, Violation> {
-    let source = program.source();
-    if program.v8 {
-        return Ok(Verdict::NotApplicable("a V8 bench"));
-    }
-    let with_noop = format!("{}\n;", source.text);
-    let noop = Source { text: &with_noop, extension: source.extension };
-    let breaches = std::iter::once("")
-        .chain(CAP_FLAGS)
-        .filter_map(|flag| identity_residual_breach(flag, &traced_run(flag, source), &traced_run(flag, noop)))
-        .collect();
-    judge(Law::FunctorIdentity, program, breaches)
-}
-
-/// A no-op row breaks identity when it changes the answer, or adds or removes a residual install.
-fn identity_residual_breach(flag: &str, bare: &Traced, with_noop: &Traced) -> Option<String> {
-    if bare.observation != with_noop.observation {
-        Some(format!("{flag:?}: the no-op changed {:?} to {:?}", bare.observation, with_noop.observation))
-    } else {
-        let (before, after) = (installs(&bare.trace), installs(&with_noop.trace));
-        (before != after).then(|| format!("{flag:?}: {before} installs bare, {after} with the no-op"))
-    }
-}
-
-/// The runs a Jones census reads: the default mode and the two JIT caps (the interpreter cap installs no residual).
-const JONES_FLAGS: [&str; 3] = ["", "--b-jit", "--u-jit"];
-
-/// The last `QUENCH_BJIT_EXITS` report of each code: a recompile reports the same key, and the code that stays
-/// installed is the last one.
-fn latest_per_code(trace: &[String]) -> BTreeMap<String, String> {
-    trace
-        .iter()
-        .filter(|line| line.starts_with(INSTALL))
-        .map(|line| (code_key(line), line.clone()))
-        .collect()
-}
-
-/// A code's function, kind and first PC: the key a recompile of the same code reports.
-fn code_key(line: &str) -> String {
-    line.split_whitespace().skip(1).take(3).collect::<Vec<_>>().join(" ")
-}
-
-/// One census line that breaks the typed census: a malformed line, a class the census does not name, a line its type
-/// claims exact that keeps an edge, or a typed census that disagrees with the edges the line keeps.
-fn census_breach(line: &str) -> Option<String> {
-    let (Some(exits), Some(typed)) = (field(line, "exits="), field(line, "typed=")) else {
-        return Some(format!("malformed census: {line}"));
-    };
-    match token(line, "class=") {
-        Some("exact") if exits != 0 => Some(format!("claimed exact, keeps {exits} exit edge(s): {line}")),
-        Some("exact" | "exiting") if typed == exits => None,
-        Some("exact" | "exiting") => Some(format!("typed census {typed} for {exits} exit edge(s): {line}")),
-        _ => Some(format!("unknown class: {line}")),
-    }
-}
-
-/// The breaches of one run: each line's census, and the reported total of edges against the type census's total.
-fn census_breaches(flag: &str, codes: &BTreeMap<String, String>) -> Vec<String> {
-    let mut breaches: Vec<String> = codes.values().filter_map(|line| census_breach(line)).collect();
-    let observed: u64 = codes.values().filter_map(|line| field(line, "exits=")).sum();
-    let typed: u64 = codes.values().filter_map(|line| field(line, "typed=")).sum();
-    if observed != typed {
-        breaches.push(format!("{flag:?}: reported total {observed} exit edges, the type census {typed}"));
-    }
-    breaches
-}
-
-/// `JonesExact` over every installed code of each Jones run: a residual claimed exact keeps no exit edge, and the typed
-/// census agrees with the edges kept. A program that installs no code has nothing to census.
-fn jones_exact(program: &Program) -> Result<Verdict, Violation> {
-    let mut breaches = Vec::new();
-    let mut installed = false;
-    for flag in JONES_FLAGS {
-        let codes = latest_per_code(&traced_run(flag, program.source()).trace);
-        installed |= !codes.is_empty();
-        breaches.extend(census_breaches(flag, &codes));
-    }
-    if !installed {
-        return Ok(Verdict::NotApplicable("no compiled code is installed"));
-    }
-    judge(Law::JonesExact, program, breaches)
-}
-
 /// A program that retires mid-loop resumes through its leaves' `FrameMap` lens: every cap must print what the oracle
 /// prints. A program that never retires has no leave to check.
 fn lens_laws(program: &Program) -> Result<Verdict, Violation> {
     let source = program.source();
-    if !traced_run("", source).trace.iter().any(|line| line.starts_with(RETIRE_RECORD)) {
-        return Ok(Verdict::NotApplicable("no retirement mid-loop, so no leave is resumed"));
+    if !traced_run("", source)
+        .trace
+        .iter()
+        .any(|line| line.starts_with(RETIRE_RECORD))
+    {
+        return Ok(Verdict::NotApplicable(
+            "no retirement mid-loop, so no leave is resumed",
+        ));
     }
     let oracle = Interpreter.run(source);
     let breaches = std::iter::once("")
         .chain(CAP_FLAGS)
         .filter_map(|flag| {
             let run = traced_run(flag, source);
-            (run.observation != oracle).then(|| format!("{flag:?}: resumed to {:?}, the oracle observed {oracle:?}", run.observation))
+            (run.observation != oracle).then(|| {
+                format!(
+                    "{flag:?}: resumed to {:?}, the oracle observed {oracle:?}",
+                    run.observation
+                )
+            })
         })
         .collect();
     judge(Law::LensLaws, program, breaches)
-}
-
-/// `h = x => f(g(x))` where `f` and `g` are two copies of the program as one-argument functions. The composition
-/// crosses two call boundaries, which the scoped `composition` check does not.
-fn functor_composed(text: &str) -> String {
-    format!("const g = (x) => {{\n{text}\n}};\nconst f = (x) => {{\n{text}\n}};\nconst h = (x) => f(g(x));\nh(0);")
-}
-
-fn functor_composition(program: &Program) -> Result<Verdict, Violation> {
-    let source = program.source();
-    if let Some(reason) = composable_skip(program) {
-        return Ok(Verdict::NotApplicable(reason));
-    }
-    let alone = Interpreter.run(source);
-    if !matches!(alone.outcome, Outcome::Returned(_)) {
-        return Ok(Verdict::NotApplicable("the program does not return when run alone"));
-    }
-    let composed_text = functor_composed(source.text);
-    let composed = Source { text: &composed_text, extension: source.extension };
-    let expected = format!("{}{}", alone.output, alone.output);
-    let breaches = caps()
-        .into_iter()
-        .filter_map(|run| {
-            let observed = run.run_dyn(composed);
-            let agrees = observed.output == expected;
-            let declined = matches!(observed.outcome, Outcome::Refused(_));
-            let printed = observed.output;
-            let tier = run.tier();
-            (!agrees && !declined).then(|| format!("{tier:?}: composed printed {printed:?}, expected {expected:?}"))
-        })
-        .collect();
-    judge(Law::FunctorComposition, program, breaches)
 }
 
 /// Every law over every program, all violations reported together. Unverified laws are summarized once per reason.
@@ -434,7 +391,9 @@ fn every_law_holds_for_every_program() {
     for program in &programs {
         for (law, check) in LAWS {
             match check(program) {
-                Ok(Verdict::Unverified(reason)) => *unverified.entry(format!("{law:?}: {reason}")).or_default() += 1,
+                Ok(Verdict::Unverified(reason)) => {
+                    *unverified.entry(format!("{law:?}: {reason}")).or_default() += 1
+                }
                 Ok(_) => {}
                 Err(violation) => violations.push(violation.render()),
             }

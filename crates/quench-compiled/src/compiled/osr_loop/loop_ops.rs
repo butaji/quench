@@ -174,3 +174,9 @@ impl LoopEntry {
         Some(())
     }
 }
+
+impl Default for LoopEntry {
+    fn default() -> Self {
+        Self::new()
+    }
+}

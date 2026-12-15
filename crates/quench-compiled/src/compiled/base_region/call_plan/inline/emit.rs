@@ -16,10 +16,7 @@ pub(super) struct Emitter<'a> {
 
 impl Emitter<'_> {
     fn register(&self, register: Register) -> Register {
-        self.aliases
-            .iter()
-            .find(|(home, _)| *home == register)
-            .map_or(self.base.offset(register.raw()), |(_, argument)| *argument)
+        quench_runtime::bytecode::unfold::renamed_register(self.base, &self.aliases, register)
     }
 
     /// The callee's live registers before `pc`, renamed, and `value` where a row reads one the
@@ -79,11 +76,9 @@ impl Emitter<'_> {
     /// A loose test of a register against `null` or `undefined` that jumps where it fails (`x == null`, `x != null`): the
     /// nullish jump row, as a function's own does (`decode::test_row`).
     fn nullish_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        let Some((_, left, right)) = quench_runtime::staged::meaning_facts::compared_operands(
+        let (_, left, right) = quench_runtime::staged::meaning_facts::compared_operands(
             crate::compiled::decoded(renamed).as_ref(),
-        ) else {
-            return None;
-        };
+        )?;
         let nullish = |operand: quench_runtime::bytecode::Operand| {
             operand
                 .constant_index()

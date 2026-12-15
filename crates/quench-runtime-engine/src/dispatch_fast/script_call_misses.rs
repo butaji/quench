@@ -22,7 +22,7 @@ pub(super) fn entry_call_form(entry: CallEntry, argc: u16, returns: bool) -> Opt
             { protocol_family::SCRIPT_CALL | protocol_misses::script_call::SETTLES as u16 },
         >(),
         CallEntry::Keeps | CallEntry::Gathers => protocol_handler::<
-            { quench_runtime::bytecode::index::CALL as u16 },
+            { quench_runtime::bytecode::index::CALL },
             ACC_NONE,
             { protocol_family::ENTRY | protocol_misses::entry::SCRIPT_CALL_KEEPING as u16 },
         >(),

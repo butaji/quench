@@ -45,8 +45,9 @@ pub fn cached_harness<'a>(
 pub(crate) fn record(report: &mut StageReport, path: PathBuf, outcome: Verdict) {
     match outcome {
         Verdict::Pass => report.passed += 1,
-        Verdict::Fail { reason } => {
+        failed => {
             report.failed += 1;
+            let reason = failed.reason().unwrap_or_else(|| failed.label()).to_owned();
             report.failures.push((path, reason));
         }
     }
@@ -92,6 +93,7 @@ pub fn negative(outcome: Verdict, metadata: &TestMetadata) -> Verdict {
         Verdict::Fail { reason } => Verdict::Fail {
             reason: format!("expected {expected_type}, got {reason}"),
         },
+        other => other,
     }
 }
 

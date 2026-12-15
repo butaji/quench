@@ -44,6 +44,11 @@ impl<'a> Reader<'a> {
     }
 
     #[inline]
+    pub fn is_empty(&mut self) -> SnapshotResult<bool> {
+        Ok(self.len()? == 0)
+    }
+
+    #[inline]
     pub fn value(&mut self) -> SnapshotResult<crate::value::Value> {
         Ok(crate::value::Value::from_bits(self.u64()?))
     }

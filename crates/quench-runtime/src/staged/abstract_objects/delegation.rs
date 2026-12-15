@@ -63,8 +63,12 @@ impl Abstract {
     /// their own declarations even when represented by an empty record.
     pub(in crate::staged) fn typed_table(&self, site: Site) -> bool {
         let (position, allocation) = self.sites[site as usize];
+        matches!(position, Position::Allocation(..)) && self.table_literal(allocation)
+    }
+
+    /// All table forms share the allocation identity of their constructing summary.
+    pub(super) fn table_literal(&self, allocation: Allocation) -> bool {
         self.typed_keys()
-            && matches!(position, Position::Allocation(..))
             && matches!(
                 allocation,
                 Allocation::Empty
@@ -139,9 +143,9 @@ impl Abstract {
         {
             self.watch_field(site, ELEMENTS);
             if !self.objects.cells.contains_key(&(site, super::super::abstract_keys::ANY_KEY))
-                && let Some(&border) = self.objects.borders.get(&site)
+                && let Some(indices) = self.objects.indices.get(&site)
             {
-                return border;
+                return indices.border;
             }
             return Type::NUMBER;
         }
@@ -169,7 +173,7 @@ impl Abstract {
     /// The literal's sole field lives in the abstract link. Its identity can
     /// still be observed, so it keeps an address. A runtime read without a
     /// folded answer cannot obtain a sealed place for the omitted field.
-    pub(super) fn static_descriptor(&mut self, site: Site) -> bool {
+    pub(in crate::staged) fn static_descriptor(&mut self, site: Site) -> bool {
         if !matches!(self.allocation(site), Allocation::ObjectLiteral { .. }) {
             return false;
         }
@@ -287,18 +291,53 @@ fn border(key: Option<Slot>) -> Option<Type> {
     Some(Type::int(IntRange { min: 0, max }))
 }
 
+/// Numeric writes to an initially empty typed table. The border widens
+/// independently of the proof that every writer targets the same cell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Indices {
+    border: Type,
+    only: Option<i64>,
+}
+
+fn exact_index(key: Slot) -> Option<i64> {
+    let range = key.integer_range()?;
+    (range.min == range.max).then_some(range.min)
+}
+
 impl Abstract {
-    pub(super) fn extend_border(&mut self, site: Site, key: Option<Slot>) {
+    pub(super) fn extend_indices(&mut self, site: Site, key: Option<Slot>, single: bool) {
         if !self.typed_table(site)
             || !matches!(self.allocation(site), Allocation::Array { length: 0, one_based: true, .. })
         {
             return;
         }
-        let old = self.objects.borders.get(&site).copied().unwrap_or(Type::NEVER);
-        let new = old.join(border(key).unwrap_or(Type::NUMBER));
-        if old != new {
-            self.objects.borders.insert(site, new);
+        let old = self.objects.indices.get(&site).copied();
+        let only = key.and_then(exact_index).filter(|&i| {
+            single && old.is_none_or(|prior| prior.only == Some(i))
+        });
+        let bound = old.map_or(Type::NEVER, |prior| prior.border);
+        let new = Indices { border: bound.join(border(key).unwrap_or(Type::NUMBER)), only };
+        if old != Some(new) {
+            self.objects.indices.insert(site, new);
+            if old.and_then(|indices| indices.only) != only {
+                self.changed(Location::Structure(site));
+            }
             self.changed_field(site, ELEMENTS);
         }
+    }
+
+    pub(in crate::staged) fn single_element(&self, site: Site) -> Option<i64> {
+        self.objects.indices.get(&site)?.only
+    }
+
+    /// A second key, an ambiguous writer or a wildcard retires every
+    /// dependent access, even if the value type and border stay unchanged.
+    pub(in crate::staged) fn index_field(&mut self, base: Slot, key: Slot) -> Option<Atom> {
+        let index = exact_index(key)?;
+        let site = self.local_record(base)?;
+        // local_record subscribes to the key shape. Only a read
+        // observes the cell value through read_field.
+        (self.single_element(site)? == index && !self.objects.links.contains_key(&site))
+            .then_some(ELEMENTS)
     }
 }

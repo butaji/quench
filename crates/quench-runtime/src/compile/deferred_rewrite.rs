@@ -5,8 +5,6 @@ use super::*;
 /// The instructions a rewrite consumes for each site it adds: a field site fuses a read of a
 /// field with the store of its result, and no later rewrite fuses what a field site made again.
 pub(crate) const FIELD_SITE_WINDOW: usize = 2;
-/// The instructions of the window a superinstruction fuses.
-pub(crate) const SUPERINSTRUCTION_WINDOW: usize = rewrite::CONST_ARRAY_OBJECT2.len();
 
 impl<'a> Compiler<'a> {
     /// Runs the rewrites of replayable `function`, whose record is released, unless its first
@@ -190,26 +188,20 @@ fn apply_deferred_plan(
     id: u32,
     function: &mut BcFunction,
 ) {
-    let (fields, supers) = (&program.field_sites, &program.superinstructions);
-    match rewrite_plan(program, id, Rewrite::Deferred, function.code.len()) {
-        RewritePlan::Skip => {}
-        RewritePlan::Replay(start) => rewrite::apply(&mut rewrite::RewriteCx {
-            function,
-            methods: program,
-            field_sites: &mut SiteTable::replay(fields, start.field_sites as usize),
-            superinstructions: &mut SiteTable::replay(supers, start.superinstructions as usize),
-            current: None,
-            scratch: &mut CompileScratch::default(),
-        }),
-        RewritePlan::Append => rewrite::apply(&mut rewrite::RewriteCx {
-            function,
-            methods: program,
-            field_sites: &mut SiteTable::grow(fields),
-            superinstructions: &mut SiteTable::grow(supers),
-            current: None,
-            scratch: &mut CompileScratch::default(),
-        }),
-    }
+    let fields = &program.field_sites;
+    let mut field_sites = match rewrite_plan(program, id, Rewrite::Deferred, function.code.len()) {
+        RewritePlan::Skip => return,
+        RewritePlan::Replay(start) => SiteTable::replay(fields, start.field_sites as usize),
+        RewritePlan::Append => SiteTable::grow(fields),
+    };
+    rewrite::apply(&mut rewrite::RewriteCx {
+        function,
+        methods: program,
+        field_sites: &mut field_sites,
+        superinstructions: &program.superinstructions,
+        current: None,
+        scratch: &mut CompileScratch::default(),
+    });
 }
 
 /// How a replay treats the rewrites of one function.
@@ -240,8 +232,7 @@ fn rewrite_plan(
                     field_sites: fields.len() as u32,
                     superinstructions: supers.len() as u32,
                 };
-                let fits = fields.spare() >= code / FIELD_SITE_WINDOW
-                    && supers.spare() >= code / SUPERINSTRUCTION_WINDOW;
+                let fits = fields.spare() >= code / FIELD_SITE_WINDOW;
                 program.record_rewrite(id, fits.then_some(start));
                 if fits {
                     RewritePlan::Append

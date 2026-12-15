@@ -18,7 +18,10 @@ const SUMMARY_REGISTERS: usize = 1;
 struct Summaries<S>([OnceLock<S>; Op::COUNT]);
 
 impl<S: Summary> Summaries<S> {
-    const EMPTY: Self = Self([const { OnceLock::new() }; Op::COUNT]);
+    #[cfg_attr(stencil_build, inline(always))]
+    const fn empty() -> Self {
+        Self([const { OnceLock::new() }; Op::COUNT])
+    }
 
     #[inline]
     fn get(&self, op: Op, project: impl FnOnce(Op) -> S) -> S {
@@ -29,7 +32,7 @@ impl<S: Summary> Summaries<S> {
 /// Unstaged operations declare their effects independently of decoding.
 #[inline]
 pub fn effects_of_op(op: Op) -> Effects {
-    static EFFECTS: Summaries<Effects> = Summaries::EMPTY;
+    static EFFECTS: Summaries<Effects> = Summaries::empty();
     EFFECTS.get(op, |op| match op {
         Op::Wide => Effects::PURE,
         Op::WasmMemoryGrow => HEAP_READ.union(HEAP_WRITE).union(Effects::ALLOCATES),
@@ -44,7 +47,7 @@ pub fn effects_of_op(op: Op) -> Effects {
 /// The calibrated cost of one execution of this opcode's row.
 #[inline]
 pub fn cost_of_op(op: Op) -> Ir {
-    static COSTS: Summaries<Ir> = Summaries::EMPTY;
+    static COSTS: Summaries<Ir> = Summaries::empty();
     COSTS.get(op, summarize)
 }
 

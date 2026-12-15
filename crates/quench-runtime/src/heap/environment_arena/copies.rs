@@ -20,8 +20,8 @@ pub(crate) enum SlotCopy {
 }
 
 impl EnvironmentRuns {
-    /// A run whose slots own `values`, in order (`EnvironmentRuns::from_values`).
-    pub(crate) fn from_values(&mut self, values: impl ExactSizeIterator<Item = Value>) -> EnvironmentRun {
+    /// A run whose slots own `values`, in order (`EnvironmentRuns::copy_from_values`).
+    pub(crate) fn copy_from_values(&mut self, values: impl ExactSizeIterator<Item = Value>) -> EnvironmentRun {
         let run = self.alloc(values.len() as u32);
         for (slot, value) in self.body_mut(run).iter_mut().zip(values) {
             *slot = value.to_bits();
@@ -30,12 +30,12 @@ impl EnvironmentRuns {
     }
 
     /// A run of `len` slots: the `captured` ones (the bits of `captured`) own the values at `values`,
-    /// the rest are uninitialized (`DELETED`), as `EnvironmentRuns::from_captured`.
+    /// the rest are uninitialized (`DELETED`), as `EnvironmentRuns::copy_from_captured`.
     ///
     /// # Safety
     /// `values` holds a readable value at every index `captured` names, each below `len`, and none
     /// of them shares a slot (`Value::shared_environment_owner`).
-    pub(crate) unsafe fn from_captured(
+    pub(crate) unsafe fn copy_from_captured(
         &mut self,
         len: usize,
         captured: u64,

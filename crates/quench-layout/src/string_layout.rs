@@ -53,6 +53,11 @@ impl StringText {
         Self { kind: KIND_ROPE, pad: ZERO_PAD, len, run: NO_RUN, left, right }
     }
 
+    /// The placeholder text of an unwritten string of parts whose `Parts` live at slab index `slot`.
+    pub const fn parts(slot: u32) -> Self {
+        Self { kind: KIND_PARTS, pad: ZERO_PAD, len: 0, run: NO_RUN, left: slot, right: NO_RUN }
+    }
+
     pub const fn is_rope(self) -> bool {
         self.kind == KIND_ROPE
     }
@@ -99,10 +104,10 @@ impl StringRecordHead {
         Self::flat(StringText::rope(len, left, right), ascii)
     }
 
-    /// The record of the string of parts, unwritten: its parts are in the side table, and its
-    /// text is set by its first read.
-    pub const fn parts() -> Self {
-        Self::flat(StringText::flat(KIND_PARTS, 0, NO_RUN), false)
+    /// The record of the string of parts, unwritten: its parts sit in `StringParts` at slab
+    /// index `slot`, and its flat text replaces it on first read.
+    pub const fn parts(slot: u32) -> Self {
+        Self::flat(StringText::parts(slot), false)
     }
 
     /// The text the record names (a placeholder for parts).
@@ -113,6 +118,15 @@ impl StringRecordHead {
     /// Whether the record holds a string of parts, which its first read writes out.
     pub fn is_parts(&self) -> bool {
         self.text.kind == KIND_PARTS
+    }
+
+    /// The `StringParts` slab slot of an unwritten string of parts.
+    pub const fn parts_slot(&self) -> Option<u32> {
+        if self.text.kind == KIND_PARTS {
+            Some(self.text.left)
+        } else {
+            None
+        }
     }
 
     /// Whether the record holds a rope, which flattens on its first flat read.
@@ -153,5 +167,24 @@ impl StringRecordHead {
             KIND_WIDE => self.len() * size_of::<u16>(),
             _ => 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_PARTS_SLOT: u32 = 42;
+
+    #[test]
+    fn parts_record_encodes_and_reads_slab_slot() {
+        let record = StringRecordHead::parts(TEST_PARTS_SLOT);
+        assert!(record.is_parts());
+        assert_eq!(record.parts_slot(), Some(TEST_PARTS_SLOT));
+        assert!(!record.is_flat());
+        assert!(!record.is_rope());
+        assert_eq!(record.rope_halves(), None);
+        assert_eq!(record.text().run, NO_RUN);
+        assert_eq!(record.payload_bytes(), 0);
     }
 }

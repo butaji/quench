@@ -289,7 +289,7 @@ fn table_tail_uses_the_producers_result_count() {
         let root = bodies[0].as_ref().unwrap();
         let retained = effects(root).any(|effect| matches!(effect, Effect::Callee(_)));
         assert_eq!(retained, writes, "{tail}");
-        assert_eq!(root.returned.ty == super::Type::ANY, unknown, "{tail}");
+        assert_eq!(root.returned.ty == crate::Type::ANY, unknown, "{tail}");
     }
 }
 

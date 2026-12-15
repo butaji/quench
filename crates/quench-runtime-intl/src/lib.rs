@@ -65,6 +65,7 @@ pub(crate) mod intl_prelude {
     pub use crate::intl_segmenter;
     pub use crate::intl_segmenter::IntlSegmenterVm;
     pub use crate::temporal;
+    pub(crate) use crate::temporal::ClockField;
     pub use crate::temporal::TemporalVm;
     pub use crate::temporal::native::TemporalDurationNativeVm;
     pub use crate::temporal::now::TemporalNowVm;

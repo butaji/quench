@@ -187,7 +187,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
                 index
             }
         };
-        let elements = match store.through.or(store.grow.map(|grow| grow.register)) {
+        let elements = match store.through.or_else(|| store.grow.map(|grow| grow.register)) {
             Some(register) => self.homes.grown_values(stage.builder, register),
             None => array,
         };

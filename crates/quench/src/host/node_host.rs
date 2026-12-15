@@ -110,7 +110,7 @@ pub(crate) enum NetServerPhase {
 pub(crate) struct NetServer {
     pub(crate) root: quench_runtime::RootId,
     pub(crate) listener: u64,
-    pub(crate) connections: std::collections::HashSet<u64>,
+    pub(crate) connections: quench_runtime::dense_map::FlatSet<u64>,
     pub(crate) phase: NetServerPhase,
 }
 
@@ -169,7 +169,7 @@ pub(crate) struct Native {
     pub(crate) async_wrap: crate::modules::native_async_wrap::State,
     pub(crate) pipe: crate::modules::pipe_binding::State,
     pub(crate) stream: crate::modules::stream_binding::State,
-    pub(crate) tcp_listeners: std::collections::HashMap<u64, quench_runtime::RootId>,
+    pub(crate) tcp_listeners: crate::handle_table::HandleMap<quench_runtime::RootId>,
     pub(crate) zlib: crate::modules::zlib_native_shared_vm::State,
     /// `fs` reads and stats running on native workers, by poll slot.
     pub(crate) fs_offload: crate::modules::fs_shared_vm::offload::Table,
@@ -217,17 +217,17 @@ impl Config {
 pub(crate) struct Net {
     pub(crate) auto_select_family_attempt_timeout: u64,
     pub(crate) auto_select_family: bool,
-    pub(crate) sockets: std::collections::HashMap<u64, NetSocket>,
-    pub(crate) closing_sockets: std::collections::HashMap<u64, quench_runtime::RootId>,
+    pub(crate) sockets: crate::handle_table::HandleMap<NetSocket>,
+    pub(crate) closing_sockets: crate::handle_table::HandleMap<quench_runtime::RootId>,
     pub(crate) socket_close_completed: Option<quench_runtime::RootId>,
-    pub(crate) servers: std::collections::HashMap<u64, NetServer>,
+    pub(crate) servers: crate::handle_table::HandleMap<NetServer>,
     pub(crate) socket_constructor: Option<quench_runtime::RootId>,
     pub(crate) handle_owner_symbol: Option<quench_runtime::RootId>,
     pub(crate) server_on_connection: Option<quench_runtime::RootId>,
     pub(crate) handle_onclose_symbol: Option<quench_runtime::RootId>,
     pub(crate) socket_option_keys: Option<quench_runtime::RootId>,
     pub(crate) handle_identities: Vec<(quench_runtime::HostWeakRoot, u64)>,
-    pub(crate) handle_close_callbacks: std::collections::HashMap<u64, quench_runtime::RootId>,
+    pub(crate) handle_close_callbacks: crate::handle_table::HandleMap<quench_runtime::RootId>,
 }
 
 impl Default for Net {

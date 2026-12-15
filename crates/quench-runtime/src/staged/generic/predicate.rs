@@ -310,23 +310,50 @@ pub(super) fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT:
     [left, right]: [Operand; 2],
 ) -> Step<S::Word, F::Control> {
     #[cfg(not(stencil_build))]
-    if let Some(step) = crate::staged::compare::stored_equality(
-        stage, frame, destination, [left, right], Comparison::Equality { strict: STRICT, negated: NEGATED },
-    ) {
+    if let Some(step) = stored_equality_hit::<S, F, STRICT, NEGATED>(stage, frame, destination, [left, right]) {
         return step;
     }
+    match (frame.operand_word(stage, left), frame.operand_word(stage, right)) {
+        (Some(left_word), Some(right_word)) => {
+            equality_words::<S, F, STRICT, NEGATED>(stage, frame, destination, [left, right], [left_word, right_word])
+        }
+        _ => equality_fallback::<S, F, STRICT, NEGATED>(stage, frame, destination, [left, right]),
+    }
+}
+
+/// The step a stored equality answers for the operands, where one does: the hit test `equality_instance` makes first.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+fn stored_equality_hit<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    [left, right]: [Operand; 2],
+) -> Option<Step<S::Word, F::Control>> {
+    crate::staged::compare::stored_equality(
+        stage,
+        frame,
+        destination,
+        [left, right],
+        Comparison::Equality { strict: STRICT, negated: NEGATED },
+    )
+}
+
+/// `equality_instance` of operands whose words do not decide the pair: the VM's equality.
+#[cfg_attr(stencil_build, inline(always))]
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+fn equality_fallback<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    [left, right]: [Operand; 2],
+) -> Step<S::Word, F::Control> {
     let call = GeneralBinary {
         operator: equality_binary_operator(STRICT, NEGATED),
         left,
         right,
     };
-    let (Some(left_word), Some(right_word)) = (
-        frame.operand_word(stage, left),
-        frame.operand_word(stage, right),
-    ) else {
-        return equality_by_vm(stage, frame, destination, call);
-    };
-    equality_words::<S, F, STRICT, NEGATED>(stage, frame, destination, call, [left_word, right_word])
+    equality_by_vm(stage, frame, destination, call)
 }
 
 /// The canonical boolean of `words` under `equality_instance`'s flags, written to `destination`;
@@ -336,12 +363,17 @@ fn equality_words<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const N
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    call: GeneralBinary,
+    [left, right]: [Operand; 2],
     words: [S::Word; 2],
 ) -> Step<S::Word, F::Control> {
     let (decided, equal) = decide::<S, STRICT>(stage, words);
     let result = if NEGATED { stage.not(equal) } else { equal };
     let (decision, fact) = frame.boolean(stage, result);
+    let call = GeneralBinary {
+        operator: equality_binary_operator(STRICT, NEGATED),
+        left,
+        right,
+    };
     let Some(value) = decided_equality(stage, frame, (decided, decision), call) else {
         return Step::Unresolved;
     };

@@ -125,14 +125,20 @@ fn define_read_raw_bytes(c: &mut Context<'_>, deserializer: RootId) -> Result<()
     put(c, prototype, "readRawBytes", read)
 }
 
+/// The stock `Serializer` and `Deserializer` the default classes extend, marked and read-raw ready.
+fn stock_serdes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
+    let serializer = serdes_class(c, "Serializer")?;
+    mark_data_clone_error(c, serializer)?;
+    let deserializer = serdes_class(c, "Deserializer")?;
+    define_read_raw_bytes(c, deserializer)?;
+    Ok((serializer, deserializer))
+}
+
 /// The `classes` binding: the default serializer and deserializer, built on the stock ones.
 pub(super) fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0builtin:v8-classes", |c| {
         let classes = c.null_object_rooted()?;
-        let serializer = serdes_class(c, "Serializer")?;
-        mark_data_clone_error(c, serializer)?;
-        let deserializer = serdes_class(c, "Deserializer")?;
-        define_read_raw_bytes(c, deserializer)?;
+        let (serializer, deserializer) = stock_serdes(c)?;
         for (name, operation, base, method, method_operation) in [
             (
                 "DefaultSerializer",

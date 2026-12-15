@@ -235,6 +235,7 @@ impl Vm {
     /// Reads the hidden slots that choose a number's notation, grouping, numbering system and
     /// decorations, with their defaults.
     fn presentation_settings(&self, this: Value) -> PresentationSettings {
+        let (currency, currency_display, currency_sign) = self.currency_settings(this);
         PresentationSettings {
             notation: hidden_option_or(self, this, NUMBER_FORMAT_NOTATION_SLOT, Notation::Standard),
             compact_display: hidden_option_or(
@@ -252,21 +253,9 @@ impl Vm {
                 NUMBER_FORMAT_UNIT_DISPLAY_SLOT,
                 UnitDisplay::Short,
             ),
-            currency: self
-                .hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
-                .filter(|currency| !currency.is_empty()),
-            currency_display: hidden_option_or(
-                self,
-                this,
-                NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT,
-                CurrencyDisplay::Symbol,
-            ),
-            currency_sign: hidden_option_or(
-                self,
-                this,
-                NUMBER_FORMAT_CURRENCY_SIGN_SLOT,
-                CurrencySign::Standard,
-            ),
+            currency,
+            currency_display,
+            currency_sign,
             sign_display: hidden_option_or(
                 self,
                 this,
@@ -274,6 +263,26 @@ impl Vm {
                 SignDisplay::Auto,
             ),
         }
+    }
+
+    /// The currency, its display and its sign, as the hidden slots hold them; an empty currency is none.
+    fn currency_settings(&self, this: Value) -> (Option<String>, CurrencyDisplay, CurrencySign) {
+        (
+            self.hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
+                .filter(|currency| !currency.is_empty()),
+            hidden_option_or(
+                self,
+                this,
+                NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT,
+                CurrencyDisplay::Symbol,
+            ),
+            hidden_option_or(
+                self,
+                this,
+                NUMBER_FORMAT_CURRENCY_SIGN_SLOT,
+                CurrencySign::Standard,
+            ),
+        )
     }
 
     /// The string a hidden slot holds, or `fallback` when the slot is missing.

@@ -143,8 +143,8 @@ pub(super) fn aot_serial_source_bytes() -> Result<Option<u64>, String> {
 fn outcome_exit(outcome: Verdict) -> ExitCode {
     match outcome {
         Verdict::Pass => ExitCode::SUCCESS,
-        Verdict::Fail { reason } => {
-            eprintln!("{reason}");
+        failed => {
+            eprintln!("{}", failed.reason().unwrap_or_else(|| failed.label()));
             ExitCode::from(1)
         }
     }

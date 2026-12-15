@@ -2,7 +2,7 @@
 
 use super::Compiler;
 use super::expr::peel_parens;
-use super::scope::Helper;
+use super::scope::{Helper, VarStorage, find_in_fn};
 use crate::ast::{Expr, LValue, LocalAttr, Stmt, TableField};
 use quench_runtime::bytecode::{Atom, ProgramBuilder, Register};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -79,6 +79,25 @@ impl Compiler {
         self.fn_mut()
             .code
             .emit_make_array(dst, false, ONE_BASED_FLAG, length);
+    }
+
+    /// A fresh local is invisible to its initializer. For a single field
+    /// supplied by a local register, emit the store without a copy window.
+    /// Pairs and larger records keep their packed constructors.
+    pub(super) fn init_register_record(&mut self, regs: &[Register], values: &[Expr]) -> bool {
+        let ([dst], [Expr::Table { fields, .. }]) = (regs, values) else {
+            return false;
+        };
+        let [TableField::Named(name, value)] = fields.as_slice() else { return false };
+        let Expr::Name(key, _) = peel_parens(value) else { return false };
+        let Some((VarStorage::Reg(src), _)) = find_in_fn(self.fn_mut(), key, false) else {
+            return false;
+        };
+        self.emit_table_storage(*dst, 0);
+        let atom = self.prog.intern(name);
+        let site = self.prog.next_cache_site();
+        self.fn_mut().code.emit_set_field(src, *dst, site, atom);
+        true
     }
 
     pub(super) fn compile_table(&mut self, fields: &[TableField], dst: Register) {

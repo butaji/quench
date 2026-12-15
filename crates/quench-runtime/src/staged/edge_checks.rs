@@ -168,7 +168,9 @@ fn test_of(bits: u16, rep: ClosedRep, records: Option<ErrorClasses>) -> EdgeTest
     }
 }
 
-/// The constant words of the `null` and `undefined` languages `bits` declares, in a word home.
+/// The constant words of the `null` and `undefined` languages `bits` declares, in a word home. Built once per
+/// edge test at solve time (`EdgeTest`'s owned lists), not per operation.
+#[cold]
 fn nullish_words(bits: u16) -> Vec<i64> {
     [(NULL, ValueLayout::NULL_WORD), (UNDEFINED, ValueLayout::UNDEFINED_WORD)]
         .into_iter()
@@ -198,6 +200,8 @@ fn words_test(words: Vec<i64>) -> EdgeTest {
 
 /// The test of a word that is `null`, `undefined` or a record of the Error classes `classes`. An Error record is an
 /// object, so the declared object language accepts every class; a declared plain object alone is not decided here.
+/// Built once per edge at solve time, so its owned class list is setup, not a per-operation allocation.
+#[cold]
 fn error_test(bits: u16, classes: ErrorClasses) -> EdgeTest {
     if bits & OBJECT_PLAIN != 0 && bits & OBJECT == 0 {
         return EdgeTest::Untested;
@@ -279,7 +283,9 @@ impl Calls {
     }
 
     /// Whether the body being solved, whose source is `source`, tests the call at `pc` (`record_edge_check`): a failed
-    /// test raises a TypeError, so the call's handler binds an Error record.
+    /// test raises a TypeError, so the call's handler binds an Error record. An escape-analysis query of the solve,
+    /// asked once per call site while the body is solved, not per operation.
+    #[cold]
     pub(super) fn tests_edge(&self, source: u32, pc: usize) -> bool {
         self.edges.iter().any(|check| check.caller() == source && check.pc() as usize == pc)
     }

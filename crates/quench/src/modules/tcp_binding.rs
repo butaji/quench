@@ -88,6 +88,23 @@ pub(crate) fn construct(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     super::native_async_wrap::require_construct(c)?;
+    let kind = socket_kind(c, args)?;
+    let shared = node_state(c);
+    let endpoint = net::native_tcp_create(&mut shared.borrow_mut().tcp)
+        .map_err(|e| RootedError::host(e.to_string()))?;
+    super::net_reference_shared_vm::register_identity(c, receiver, endpoint)?;
+    define_handle_fields(c, receiver)?;
+    super::native_async_wrap::initialize_tcp(
+        c,
+        receiver,
+        endpoint,
+        kind == Some(f64::from(SERVER)),
+    )?;
+    Ok(receiver)
+}
+
+/// The socket type a constructor's first argument names, which must be a TCP socket or server.
+fn socket_kind(c: &mut Context<'_>, args: &[RootId]) -> Result<Option<f64>, RootedError> {
     let kind = args
         .first()
         .and_then(|r| c.rooted_value(*r))
@@ -96,23 +113,18 @@ pub(crate) fn construct(
         let e = c.type_error_rooted("Invalid TCP socket type")?;
         return Err(c.throw(e));
     }
-    let shared = node_state(c);
-    let endpoint = net::native_tcp_create(&mut shared.borrow_mut().tcp)
-        .map_err(|e| RootedError::host(e.to_string()))?;
-    super::net_reference_shared_vm::register_identity(c, receiver, endpoint)?;
+    Ok(kind)
+}
+
+/// The enumerable `reading` and `onconnection` fields of a new handle, and its owner symbol set to null.
+fn define_handle_fields(c: &mut Context<'_>, receiver: RootId) -> Result<(), RootedError> {
     let reading = c.boolean(false);
     define_data(c, receiver, &[(Key::Name("reading"), reading)], Attrs::ENUMERABLE)?;
     let null = c.null();
     define_data(c, receiver, &[(Key::Name("onconnection"), null)], Attrs::ENUMERABLE)?;
     let owner = super::net_reference_shared_vm::owner_symbol(c)?;
     c.set_property_rooted(receiver, owner, null, receiver)?;
-    super::native_async_wrap::initialize_tcp(
-        c,
-        receiver,
-        endpoint,
-        kind == Some(f64::from(SERVER)),
-    )?;
-    Ok(receiver)
+    Ok(())
 }
 fn bind(
     c: &mut Context<'_>,
@@ -159,7 +171,7 @@ pub(crate) fn listen(
     let backlog = net::convert_listen_backlog(c, backlog)?;
     let shared = node_state(c);
     let result = net::native_tcp_listen(&mut shared.borrow_mut().tcp, endpoint, backlog);
-    if result.is_ok() && !shared.borrow().native.tcp_listeners.contains_key(&endpoint) {
+    if result.is_ok() && !shared.borrow().native.tcp_listeners.contains_key(endpoint) {
         let root = c.retain(receiver)?;
         shared
             .borrow_mut()
@@ -229,7 +241,7 @@ pub(crate) fn close(
         .insert(endpoint, root);
     super::stream_binding::release_reader(c, endpoint);
     net::native_tcp_close(&mut shared.borrow_mut().tcp, endpoint);
-    let listening = shared.borrow_mut().native.tcp_listeners.remove(&endpoint);
+    let listening = shared.borrow_mut().native.tcp_listeners.remove(endpoint);
     if let Some(root) = listening {
         c.release_root(root);
     }

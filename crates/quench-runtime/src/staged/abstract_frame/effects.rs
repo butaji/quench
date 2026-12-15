@@ -52,7 +52,7 @@ pub enum Effect {
         source: Register,
         grammar: &'static crate::staged::host_rows::Grammar,
     },
-    /// The call's effects are static and its result aliases an argument.
+    /// The row's effects are discharged and its result aliases this register.
     Alias(Register),
     /// A return window with at least two positions. The remaining
     /// results can disappear only once every observer is accounted for.

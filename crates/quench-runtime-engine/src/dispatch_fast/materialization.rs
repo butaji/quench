@@ -214,8 +214,7 @@ impl Vm {
         unsafe { forget_environment_walks(&mut (*cx).walks) };
     }
 
-    /// Makes the frame of `activation`, the `depth`th of the lane's activations from the bottom, and its
-    /// pending call from the record its caller frame holds (`run.caller`, then the frame after it).
+    /// Makes the frame of `activation` at `depth` from the bottom, and pends its call (`run.caller`).
     fn materialize_activation(
         &mut self,
         run: &mut MaterializeRun,
@@ -224,14 +223,12 @@ impl Vm {
         payload: SidePayload,
         state: ActivationState,
     ) {
-        let cx = run.cx;
-        let below = run.boundary.filter(|boundary| depth < boundary.activation);
         self.note_boundary_frame(run, depth);
-        // SAFETY: the pending calls, executing program and caller's program outlive the lane run.
-        let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
-        let executing_program = below.map_or(unsafe { (*cx).executing }, |b| b.executing);
+        let (pending, executing_program) = pending_below(run, depth);
         let code = self.activation_code(state.program);
-        let caller_program = self.caller_program_of(executing_program, &activation, state.program);
+        // SAFETY: the executing program outlives the lane run, as the frame's caller holds it.
+        let caller_program =
+            unsafe { self.activation_caller_program(executing_program, &activation, state.program) };
         let mut ret = self.resume_materialized_caller(run, depth, &activation);
         let (count, window) = activation_registers(code, &activation);
         let locals = activation_locals(code, &activation, count);
@@ -248,10 +245,7 @@ impl Vm {
             locals,
         };
         let (callee, call_guard) = self.push_activation_frame(run, &frame, pending, &mut ret);
-        // Native callbacks and job roots finish in the general loop; a body's callee does not.
-        if !returns_to_native(&activation) {
-            pend_materialized_call(pending, &ret, callee, completion, call_guard, caller_program);
-        }
+        pend_body_call(&activation, pending, &ret, callee, completion, call_guard, caller_program);
         run.caller = ret.caller.wrapping_add(1);
     }
 
@@ -344,6 +338,41 @@ fn returns_to_native(activation: &Activation) -> bool {
 }
 
 /// Pend the call a materialized activation's frame returns to, at its caller record `ret`.
+/// The pending calls and the executing program the activation at `depth` runs under: the native
+/// boundary's, where one ends above it, else the lane's own.
+fn pending_below<'a>(
+    run: &MaterializeRun,
+    depth: usize,
+) -> (
+    &'a mut Vec<PendingGeneralCall>,
+    *mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
+) {
+    let cx = run.cx;
+    let below = run.boundary.filter(|boundary| depth < boundary.activation);
+    // SAFETY: the pending calls and executing program outlive the lane run.
+    let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
+    (
+        pending,
+        below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing),
+    )
+}
+
+/// Pends the call of a materialized body activation. Native callbacks and job roots finish in the
+/// general loop; a body's callee does not.
+fn pend_body_call(
+    activation: &Activation,
+    pending: &mut Vec<PendingGeneralCall>,
+    ret: &ReturnRecord,
+    callee: FrameHandle<Live>,
+    completion: CallCompletion,
+    call_guard: Option<quench_runtime::stack::GuestCallGuard>,
+    caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
+) {
+    if !returns_to_native(activation) {
+        pend_materialized_call(pending, ret, callee, completion, call_guard, caller_program);
+    }
+}
+
 fn pend_materialized_call(
     pending: &mut Vec<PendingGeneralCall>,
     ret: &ReturnRecord,

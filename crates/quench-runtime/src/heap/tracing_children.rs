@@ -55,14 +55,76 @@ impl<F: FnMut(GcTraceKind, Value, quench_edge::ShapeId, bool, &mut Vec<Value>), 
 /// every `Cell` variant, so a new variant fails to compile until its edges are named here.
 pub(crate) fn cell_children<V: ChildVisitor>(cell: &Cell, v: &mut V) {
     match cell {
-        Cell::ArrayBuffer { object, .. } | Cell::WeakMap { object, .. } | Cell::WeakSet { object, .. } | Cell::WeakRef { object, .. } | Cell::Date { object, .. } | Cell::TemporalDuration { object, .. } | Cell::TemporalPlainDate { object, .. } | Cell::TemporalPlainDateTime { object, .. } | Cell::TemporalPlainMonthDay { object, .. } | Cell::TemporalPlainYearMonth { object, .. } | Cell::TemporalZonedDateTime { object, .. } | Cell::TemporalInstant { object, .. } | Cell::WasmTag { object, .. } => v.object(object),
-        Cell::TypedArray { .. } | Cell::DataView { .. } | Cell::RegExp { .. } | Cell::ShadowRealm { .. } | Cell::FinalizationRegistry { .. } | Cell::Proxy { .. } => object_reference_children(cell, v),
-        Cell::Promise(_) | Cell::WasmObject { .. } | Cell::WasmMemory { .. } | Cell::WasmGlobal { .. } | Cell::WasmTable { .. } => object_slot_children(cell, v),
+        Cell::ArrayBuffer { object, .. }
+        | Cell::WeakMap { object, .. }
+        | Cell::WeakSet { object, .. }
+        | Cell::WeakRef { object, .. }
+        | Cell::Date { object, .. }
+        | Cell::TemporalDuration { object, .. }
+        | Cell::TemporalPlainDate { object, .. }
+        | Cell::TemporalPlainDateTime { object, .. }
+        | Cell::TemporalPlainMonthDay { object, .. }
+        | Cell::TemporalPlainYearMonth { object, .. }
+        | Cell::TemporalZonedDateTime { object, .. }
+        | Cell::TemporalInstant { object, .. }
+        | Cell::WasmTag { object, .. } => v.object(object),
+        Cell::TypedArray { .. }
+        | Cell::DataView { .. }
+        | Cell::RegExp { .. }
+        | Cell::ShadowRealm { .. }
+        | Cell::FinalizationRegistry { .. }
+        | Cell::Proxy { .. } => object_reference_children(cell, v),
+        Cell::Promise(_)
+        | Cell::WasmObject { .. }
+        | Cell::WasmMemory { .. }
+        | Cell::WasmGlobal { .. }
+        | Cell::WasmTable { .. } => object_slot_children(cell, v),
+        Cell::AwaitState(_)
+        | Cell::Coroutine(_)
+        | Cell::ArrayFromAsyncState(_)
+        | Cell::BindingReference { .. }
+        | Cell::PromiseResolvingState { .. }
+        | Cell::WasmElements(_)
+        | Cell::WasmExtern(_)
+        | Cell::AccessorPair { .. }
+        | Cell::WasmException { .. }
+        | Cell::WasmHostFunction { .. }
+        | Cell::BigInt(_)
+        | Cell::ExactInt64(_)
+        | Cell::Error(_)
+        | Cell::WasmBits64(_)
+        | Cell::WasmInstance(_)
+        | Cell::WasmV128(_) => state_and_value_children(cell, v),
+    }
+}
+
+/// The edges of a cell with no object of its own: a suspended computation's state, and the values a cell names.
+/// Each cell that owns no edge at all is named here too.
+fn state_and_value_children<V: ChildVisitor>(cell: &Cell, v: &mut V) {
+    match cell {
         Cell::AwaitState(state) => state.extend_roots(v.work()),
         Cell::Coroutine(state) => state.extend_roots(v.work()),
-        Cell::ArrayFromAsyncState(state) => { let work = v.work(); work.extend([state.output, state.result, state.this_arg]); work.extend(state.iterator); work.extend(state.mapper); work.extend(state.array_like.map(|(source, _)| source)); }
-        Cell::BindingReference { .. } | Cell::PromiseResolvingState { .. } | Cell::WasmElements(_) | Cell::WasmExtern(_) | Cell::AccessorPair { .. } | Cell::WasmException { .. } | Cell::WasmHostFunction { .. } => value_children(cell, v),
-        Cell::BigInt(_) | Cell::ExactInt64(_) | Cell::Error(_) | Cell::WasmBits64(_) | Cell::WasmInstance(_) | Cell::WasmV128(_) => {}
+        Cell::ArrayFromAsyncState(state) => {
+            let work = v.work();
+            work.extend([state.output, state.result, state.this_arg]);
+            work.extend(state.iterator);
+            work.extend(state.mapper);
+            work.extend(state.array_like.map(|(source, _)| source));
+        }
+        Cell::BindingReference { .. }
+        | Cell::PromiseResolvingState { .. }
+        | Cell::WasmElements(_)
+        | Cell::WasmExtern(_)
+        | Cell::AccessorPair { .. }
+        | Cell::WasmException { .. }
+        | Cell::WasmHostFunction { .. } => value_children(cell, v),
+        Cell::BigInt(_)
+        | Cell::ExactInt64(_)
+        | Cell::Error(_)
+        | Cell::WasmBits64(_)
+        | Cell::WasmInstance(_)
+        | Cell::WasmV128(_) => {}
+        _ => unreachable!("cell_children routes only state and value cells here"),
     }
 }
 
@@ -207,18 +269,78 @@ impl Heap {
         let object_extra_bytes = cell
             .object()
             .map_or(0, |object| object.allocated_extra_bytes(extras));
-        object_extra_bytes + match cell {
-            Cell::WasmObject { .. } | Cell::ShadowRealm { .. } | Cell::ArrayFromAsyncState(_) | Cell::AwaitState(_) | Cell::Proxy { .. } | Cell::Date { .. } | Cell::PromiseResolvingState { .. } | Cell::BindingReference { .. } | Cell::TemporalDuration { .. } | Cell::TemporalInstant { .. } | Cell::TypedArray { .. } | Cell::DataView { .. } | Cell::WeakRef { .. } | Cell::FinalizationRegistry { .. } | Cell::WasmGlobal { .. } | Cell::WasmInstance(_) | Cell::WasmBits64(_) | Cell::WasmV128(_) | Cell::WasmExtern(_) | Cell::AccessorPair { .. } | Cell::ExactInt64(_) | Cell::WasmTag { .. } => 0,
-            // CalendarId is inline. Only the zone name owns external storage.
-            Cell::TemporalPlainDate { .. } | Cell::TemporalPlainDateTime { .. }
-            | Cell::TemporalPlainMonthDay { .. } | Cell::TemporalPlainYearMonth { .. } => 0,
-            Cell::Promise(promise) => size_of::<PromiseCell>() + promise.record.reaction_heap_bytes(promises),
-            Cell::Coroutine(state) => state.payload_bytes(),
-            Cell::WasmHostFunction { target, signature } => size_of::<crate::WasmSignature>() + (signature.params.capacity() + signature.results.capacity()) * size_of::<crate::WasmType>() + if matches!(target, crate::heap::WasmHostTarget::JsEmscriptenMemcpy(_)) { size_of::<crate::heap::WasmHostMemcpyTarget>() } else { 0 },
-            Cell::ArrayBuffer { .. } | Cell::WasmMemory { .. } | Cell::RegExp { .. } | Cell::TemporalZonedDateTime { .. } | Cell::BigInt(_) | Cell::Error(_) => byte_store_bytes(cell),
-            Cell::WasmElements(_) | Cell::WasmTable { .. } | Cell::WasmException { .. } | Cell::WeakMap { .. } | Cell::WeakSet { .. } => value_store_bytes(cell),
-        }
+        object_extra_bytes + owned_payload_bytes(cell, promises)
     }
+}
+
+/// The payload bytes of a cell beyond its object's extras: a promise's reactions, a coroutine's frame, a host
+/// function's signature, and the stores of raw bytes or values.
+fn owned_payload_bytes(cell: &Cell, promises: &PromiseRareTable) -> usize {
+    match cell {
+        Cell::Promise(promise) => {
+            size_of::<PromiseCell>() + promise.record.reaction_heap_bytes(promises)
+        }
+        Cell::Coroutine(state) => state.payload_bytes(),
+        Cell::WasmHostFunction { target, signature } => host_function_bytes(target, signature),
+        Cell::ArrayBuffer { .. }
+        | Cell::WasmMemory { .. }
+        | Cell::RegExp { .. }
+        | Cell::TemporalZonedDateTime { .. }
+        | Cell::BigInt(_)
+        | Cell::Error(_) => byte_store_bytes(cell),
+        Cell::WasmElements(_)
+        | Cell::WasmTable { .. }
+        | Cell::WasmException { .. }
+        | Cell::WeakMap { .. }
+        | Cell::WeakSet { .. } => value_store_bytes(cell),
+        _ => inline_payload_bytes(cell),
+    }
+}
+
+/// The payload bytes of a cell whose record holds everything it owns: a wasm or temporal record, or a
+/// date, reference or proxy cell.
+fn inline_payload_bytes(cell: &Cell) -> usize {
+    match cell {
+        Cell::WasmObject { .. }
+        | Cell::ShadowRealm { .. }
+        | Cell::ArrayFromAsyncState(_)
+        | Cell::AwaitState(_)
+        | Cell::Proxy { .. }
+        | Cell::Date { .. }
+        | Cell::PromiseResolvingState { .. }
+        | Cell::BindingReference { .. }
+        | Cell::TemporalDuration { .. }
+        | Cell::TemporalInstant { .. }
+        | Cell::TypedArray { .. }
+        | Cell::DataView { .. }
+        | Cell::WeakRef { .. }
+        | Cell::FinalizationRegistry { .. }
+        | Cell::WasmGlobal { .. }
+        | Cell::WasmInstance(_)
+        | Cell::WasmBits64(_)
+        | Cell::WasmV128(_)
+        | Cell::WasmExtern(_)
+        | Cell::AccessorPair { .. }
+        | Cell::ExactInt64(_)
+        | Cell::WasmTag { .. } => 0,
+        // CalendarId is inline. Only the zone name owns external storage.
+        Cell::TemporalPlainDate { .. }
+        | Cell::TemporalPlainDateTime { .. }
+        | Cell::TemporalPlainMonthDay { .. }
+        | Cell::TemporalPlainYearMonth { .. } => 0,
+        _ => unreachable!("owned_payload_bytes routes only inline cells here"),
+    }
+}
+
+/// The heap bytes of a wasm host function: its signature's type lists, and the memcpy target when it has one.
+fn host_function_bytes(target: &crate::heap::WasmHostTarget, signature: &crate::WasmSignature) -> usize {
+    size_of::<crate::WasmSignature>()
+        + (signature.params.capacity() + signature.results.capacity()) * size_of::<crate::WasmType>()
+        + if matches!(target, crate::heap::WasmHostTarget::JsEmscriptenMemcpy(_)) {
+            size_of::<crate::heap::WasmHostMemcpyTarget>()
+        } else {
+            0
+        }
 }
 
 /// The heap bytes of a cell that stores raw bytes or text: its buffer, source, zone name or

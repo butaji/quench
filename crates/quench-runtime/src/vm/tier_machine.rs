@@ -170,10 +170,10 @@ pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Uni
     }
     let memo = std::mem::replace(slot, LaneMemo::start());
     let decided = memo.decide(table, prices, unit, runs, cap);
-    if let Decided::Compile(promotion) = &decided {
-        if let Some(from) = promotion.full_from() {
-            report_install(table, prices, unit, runs, from);
-        }
+    if let Decided::Compile(promotion) = &decided
+        && let Some(from) = promotion.full_from()
+    {
+        report_install(table, prices, unit, runs, from);
     }
     *slot = decided.started();
 }
@@ -209,7 +209,7 @@ pub fn install(
     function: FunctionId,
     residual: LaneResidual,
     cap: CapFor,
-) -> Result<Rc<CodeResidual>, LaneResidual> {
+) -> Result<Rc<CodeResidual>, Box<LaneResidual>> {
     let memo = std::mem::replace(slot, LaneMemo::start());
     let code = Rc::clone(&residual.method);
     let certificate = residual.certificate;
@@ -229,7 +229,7 @@ pub fn install(
         }
         Err(memo) => {
             *slot = memo;
-            Err(residual)
+            Err(Box::new(residual))
         }
     }
 }

@@ -18,16 +18,30 @@ pub enum WireError {
     Trailing,
 }
 
+impl WireError {
+    /// Snapshot and residual error wordings, one row per failure kind.
+    const fn messages(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Truncated => ("truncated snapshot", "truncated residual"),
+            Self::Overflow => ("snapshot overflow", "residual overflow"),
+            Self::InvalidBool => ("invalid snapshot flag", "invalid residual boolean"),
+            Self::InvalidText => ("invalid snapshot text", "invalid residual string"),
+            Self::Trailing => ("trailing snapshot bytes", "trailing residual data"),
+        }
+    }
+
+    pub(crate) const fn snapshot_message(self) -> &'static str {
+        self.messages().0
+    }
+
+    pub(crate) const fn residual_message(self) -> &'static str {
+        self.messages().1
+    }
+}
+
 impl From<WireError> for String {
     fn from(error: WireError) -> Self {
-        match error {
-            WireError::Truncated => "truncated residual",
-            WireError::Overflow => "residual overflow",
-            WireError::InvalidBool => "invalid residual boolean",
-            WireError::InvalidText => "invalid residual string",
-            WireError::Trailing => "trailing residual data",
-        }
-        .into()
+        error.residual_message().into()
     }
 }
 
@@ -127,6 +141,12 @@ impl WireWriter {
     }
 }
 
+impl Default for WireWriter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The input of one encoding, read in order from `at`.
 pub struct WireReader<'a> {
     bytes: &'a [u8],
@@ -220,6 +240,10 @@ impl<'a> WireReader<'a> {
 
     pub fn len(&mut self) -> Result<usize, WireError> {
         Ok(self.u32()? as usize)
+    }
+
+    pub fn is_empty(&mut self) -> Result<bool, WireError> {
+        Ok(self.len()? == 0)
     }
 
     /// The `width`-byte records of a run of `len` items, borrowed from the input.

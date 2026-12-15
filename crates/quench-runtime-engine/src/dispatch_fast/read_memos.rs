@@ -140,7 +140,8 @@ pub(super) unsafe fn read_answer_in_lane(
     unsafe { call_read_in_lane(cx, target, arguments, this) }
 }
 
-/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.
+/// Every bound own-field read (`own_formed_handler`), of `this` and of a register. The handlers of one site come in
+/// pairs, `this` first, then a register's.
 pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len()] {
     if cfg!(not(feature = "lane")) {
         return [LaneRow::NONE; OWN_FORMS.len() + OWN_FORMS.len()];
@@ -181,7 +182,7 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
     macro_rules! shapes {
         ($($shape:expr),*) => {
             match shape {
-                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::index::CALL as u16 }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
+                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
                 _ => unreachable!("a memo shape is a leaf step, forwarded or not"),
             }
         };
@@ -290,31 +291,48 @@ fn run_memo_steps<const SHAPE: u8>(
         MemoRead::Leaf(read) if SHAPE & MEMO_FORWARD == 0 => {
             read.run(leaf, vm, arguments, this, None)
         }
-        MemoRead::Forward {
-            base,
-            field,
-            method_field,
-            params,
-            method,
-            read,
-        } if SHAPE & MEMO_FORWARD != 0 => {
-            let base =
-                read_base_in_lane(quench_runtime::bytecode::FieldBase(base.raw()), arguments, this)?;
-            let receiver = vm.record_field_formed_hit(*field, base)?;
-            let record = vm
-                .heap_reads()
-                .object_record_by_id(receiver.direct_object_index()?);
-            if vm.record_field_formed_hit_in(*method_field, record)? != *method {
-                return None;
-            }
-            // A memo's method binds no lexical `this` (`memoize_read_in_lane`), so the receiver, a
-            // direct object, is its `this` (`receiver_this_in_lane`), and a step on `this` reads
-            // its record.
-            // The call passes the parameters in order, so its argument `k` is parameter `k`.
-            read.run(leaf, vm, arguments.within(*params), receiver, Some(record))
+        MemoRead::Forward { .. } if SHAPE & MEMO_FORWARD != 0 => {
+            run_forwarded_memo_steps::<SHAPE>(vm, held, arguments, this)
         }
         _ => None,
     }
+}
+
+/// The forwarded arm of `run_memo_steps`: the memo's method must still be the receiver's own
+/// method field, and its steps run on the receiver. Out of line, so the leaf hit stays inline.
+#[cold]
+#[inline(never)]
+fn run_forwarded_memo_steps<const SHAPE: u8>(
+    vm: &Vm,
+    held: &ReadMemo,
+    arguments: ReadArguments,
+    this: Value,
+) -> Option<Value> {
+    let leaf = SHAPE & !MEMO_FORWARD;
+    let MemoRead::Forward {
+        base,
+        field,
+        method_field,
+        params,
+        method,
+        read,
+    } = &held.read
+    else {
+        return None;
+    };
+    let base = read_base_in_lane(quench_runtime::bytecode::FieldBase(base.raw()), arguments, this)?;
+    let receiver = vm.record_field_formed_hit(*field, base)?;
+    let record = vm
+        .heap_reads()
+        .object_record_by_id(receiver.direct_object_index()?);
+    if vm.record_field_formed_hit_in(*method_field, record)? != *method {
+        return None;
+    }
+    // A memo's method binds no lexical `this` (`memoize_read_in_lane`), so the receiver, a
+    // direct object, is its `this` (`receiver_this_in_lane`), and a step on `this` reads
+    // its record.
+    // The call passes the parameters in order, so its argument `k` is parameter `k`.
+    read.run(leaf, vm, arguments.within(*params), receiver, Some(record))
 }
 
 /// The object a read body's field record names: `this`, or the parameter its activation
@@ -395,7 +413,7 @@ pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> 
 const fn returning_operator_miss_of_key<const LEAF: u8>(operator: u8) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
-            lane_row!(returning_operator_miss::<{ $op }, LEAF>; $op, LEAF)
+            lane_row!(returning_operator_miss::<{ $op as u8 }, LEAF>; $op, LEAF)
         };
     }
     macro_rules! relation {

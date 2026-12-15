@@ -296,7 +296,7 @@ pub(crate) fn detach(runtime: &mut Runtime<NodeHost>, id: u64) {
         if let Some(handle) = handle {
             runtime.release_root(handle.owner);
         }
-        let socket = shared.borrow_mut().net.sockets.remove(&endpoint);
+        let socket = shared.borrow_mut().net.sockets.remove(endpoint);
         if let Some(socket) = socket {
             runtime.release_root(socket.root);
         }

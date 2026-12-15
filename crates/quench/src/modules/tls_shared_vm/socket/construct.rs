@@ -228,7 +228,7 @@ fn adopt_native_transport(
     let retained = context.retain(socket)?;
     let old = {
         let mut state = shared.borrow_mut();
-        let entry = state.net.sockets.get_mut(&id);
+        let entry = state.net.sockets.get_mut(id);
         let entry = entry.ok_or_else(|| RootedError::host("wrapped socket disappeared"))?;
         std::mem::replace(&mut entry.root, retained)
     };

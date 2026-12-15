@@ -35,6 +35,9 @@ fn bound(vm: &Vm, environment: super::Value, slot: u64) -> super::Value {
 /// segment a drop names, in the first). The words `a`, `b` and `c` are the operation's
 /// `TableOp::words`, `value` its reference (`TableOp::value`), and its result word is written
 /// to `out`. A trap raised by the operation propagates through `finish_callout`.
+///
+/// # Safety
+/// `context` is the live context of the compiled call that is suspended in its VM.
 pub unsafe extern "C" fn table_op_callout(
     context: *mut CallContext,
     request: u64,

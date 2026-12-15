@@ -229,6 +229,23 @@ fn store_indexed<const TYPED: bool>(
     stored
 }
 
+/// Subscribes the `SetIndex` record at `ip` to the integrity of the elements it stores through, so an
+/// edge that breaks the ordinary-elements fact returns the record to its protocol row. `false` where the
+/// running function has no lane view to retire the record's hint in.
+fn subscribe_ordinary_store<const TYPED: bool>(cx: *mut LaneContext, ip: Ip) -> bool {
+    // SAFETY: `cx` is the running lane's context, whose views live for the run.
+    let views = unsafe { &*(*cx).views };
+    let function = crate::dispatch_fast::running_function_in_lane(cx);
+    let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
+        return false;
+    };
+    // SAFETY: `ip` is a record of the running view.
+    let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
+    let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
+        view.retiring_hint(pc, element_protocol_row(false, TYPED));
+    quench_runtime::tier_surface::subscribe_stamps(&[quench_runtime::code_dependencies::integrity_stamp()], &hint)
+}
+
 /// Quickens the `SetIndex` record at `ip` to its proved row once `object`, its receiver, proves ordinary
 /// elements (`prove_ordinary_elements`). The row rests on the fact: the record subscribes to it
 /// (`subscribe_integrity`), and each edge that breaks the fact returns the record to its protocol row.
@@ -245,19 +262,11 @@ fn quicken_ordinary_store<const TYPED: bool>(
         return;
     }
     // SAFETY: `cx` is the running lane's context, whose views live for the run.
-    let (vm, views) = unsafe { (vm(cx), &*(*cx).views) };
+    let vm = unsafe { vm(cx) };
     let Some(proof) = crate::dispatch_fast::proof::sites::prove_ordinary_elements(vm, object) else {
         return;
     };
-    let function = crate::dispatch_fast::running_function_in_lane(cx);
-    let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
-        return;
-    };
-    // SAFETY: `ip` is a record of the running view.
-    let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
-    let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-        view.retiring_hint(pc, element_protocol_row(false, TYPED));
-    if !quench_runtime::tier_surface::subscribe_stamps(&[quench_runtime::code_dependencies::integrity_stamp()], &hint) {
+    if !subscribe_ordinary_store::<TYPED>(cx, ip) {
         return;
     }
     let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, TYPED);

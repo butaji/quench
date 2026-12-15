@@ -8,17 +8,17 @@ use quench_runtime::vm::pinned::Pinned;
 /// every call. Only a closure the lane would call the same way rebinds: the same cell, receiver binding, window and
 /// capture slots, and only where the code reads the bound words (a b-jit record rebinds itself, `rebind_region_call`).
 /// True where the site calls `target` by its entry now: the call is no late callee (`record_late_call`).
-pub fn rebind_closure(
+///
+/// # Safety
+/// `cx` is the running lane's context, whose region names a live `CallCode`.
+pub unsafe fn rebind_closure(
     cx: *mut quench_runtime::vm::engine_types::LaneContext,
     ip: quench_runtime::vm::engine_types::Ip,
     target: &crate::compiled::lane_interface::ScriptCallTarget,
     argc: u16,
 ) -> bool {
     // SAFETY: the running region's code (and its `CallCode`) outlives its run, which named it.
-    let Some(calls) = (unsafe {
-        ((*cx).region_calls as *const quench_runtime::vm::engine_types::CallCode).as_ref()
-    })
-    .filter(|_| unsafe { (*cx).region_payload } != 0) else {
+    let Some(calls) = (unsafe { running_region_calls(cx) }) else {
         return false;
     };
     let (call, word) = (ip.addr(), target.callee.to_bits());
@@ -40,6 +40,20 @@ pub fn rebind_closure(
             *target,
         )
     })
+}
+
+/// The running region's `CallCode` (`LaneContext::region_calls`), where the running region carries a payload.
+///
+/// # Safety
+/// `cx` is the running lane's context; the region's code (and its `CallCode`) outlives its run.
+unsafe fn running_region_calls<'a>(
+    cx: *mut quench_runtime::vm::engine_types::LaneContext,
+) -> Option<&'a quench_runtime::vm::engine_types::CallCode> {
+    // SAFETY: the contract above.
+    unsafe {
+        ((*cx).region_calls as *const quench_runtime::vm::engine_types::CallCode).as_ref()
+    }
+    .filter(|_| unsafe { (*cx).region_payload } != 0)
 }
 
 /// Whether `direct` is a site of `call` that may rebind to another closure of its function: a bound closure the code

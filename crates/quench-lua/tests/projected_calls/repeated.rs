@@ -2,6 +2,7 @@
 //! next iteration takes the same control path.
 use super::{Effect, project};
 use quench_runtime::Value;
+use quench_runtime::dense_map::FlatSet;
 
 fn result(update: &str, dt: &str, count: &str, expected: &str) -> Option<Value> {
     let source = format!(
@@ -82,43 +83,77 @@ fn closed_motion_and_its_negated_check_have_opposite_answers() {
 
 #[test]
 fn closed_motion_provisions_every_dispatch_version_and_preserves_calls() {
-    use quench_runtime::staged::{Operation, closed_world, program_set::ProgramSet};
+    use quench_runtime::staged::{closed_world, program_set::ProgramSet};
 
     let source = include_bytes!("../../../../quench-bench/lua/awfy/nbody.lua");
     let program = super::compiler::compile_chunk(source, "motion.lua").unwrap();
     let set = ProgramSet::new(vec![&program]).unwrap();
     let stage = closed_world::Stage::bare_host(&super::LuaHost::new("motion.lua", Vec::new()), "_G");
     let world = closed_world::solve(stage, &set, &[0]).unwrap();
-    let mut versions = std::collections::HashSet::new();
+    let mut versions = FlatSet::new();
+    let mut held_fields = FlatSet::new();
     let mut transfers = 0;
-    let mut held_fields = std::collections::HashSet::new();
     for index in 0..world.summary_count() as u32 {
-        let Some(source) = world.proven(|p| p.source_of(index)) else { continue };
-        for (pc, instruction) in set.instructions(source).into_iter().enumerate() {
-            let Some(row) = world.row(index, pc) else { continue };
-            let held = world.proven(|p| p.static_result(&set, index, pc, instruction)).unwrap();
-            if held.is_some() && matches!(row.effect(), Some(Effect::Field { .. })) {
-                held_fields.insert(index);
-            }
-            if let Some(Effect::Direct(target)) = row.effect() {
-                assert!(world.reached(target));
-                assert!(held.is_none());
-                if target as usize >= set.function_count() {
-                    versions.insert(target);
-                }
-            }
-            let op = Operation::<(), ()>::decode_projected(instruction, set.context(source), (|| (), ()), false);
-            if let Some(op @ (Operation::LoadName { .. } | Operation::Allocate {
-                allocation: quench_runtime::staged::Allocation::Closure { .. }, ..
-            })) = op {
-                assert!(matches!(op.transferred(held.as_ref()), Operation::Nop));
-                transfers += 1;
-            }
-        }
+        transfers += check_motion_function(&world, &set, index, &mut versions, &mut held_fields);
     }
     assert!(transfers > 0);
     assert!(versions.len() >= 2);
-    assert!(versions.is_subset(&held_fields));
+    assert!(versions.iter().all(|version| held_fields.contains(version)));
+}
+
+/// Checks each row of the proven function `index` of the closed motion world: its direct targets are
+/// reached, its static results are held, and its closure allocations and name loads transfer.
+/// Returns the number of transfers and records the dispatch versions and the held field functions.
+fn check_motion_function(
+    world: &quench_runtime::staged::closed_world::ClosedWorld,
+    set: &quench_runtime::staged::program_set::ProgramSet<'_>,
+    index: u32,
+    versions: &mut FlatSet<u32>,
+    held_fields: &mut FlatSet<u32>,
+) -> u32 {
+    let Some(source) = world.proven(|p| p.source_of(index)) else { return 0 };
+    let mut transfers = 0;
+    for (pc, instruction) in set.instructions(source).into_iter().enumerate() {
+        let Some(row) = world.row(index, pc) else { continue };
+        let held = world.proven(|p| p.static_result(set, index, pc, instruction)).unwrap();
+        if held.is_some() && matches!(row.effect(), Some(Effect::Field { .. })) {
+            held_fields.insert(index);
+        }
+        if let Some(Effect::Direct(target)) = row.effect() {
+            assert!(world.reached(target));
+            assert!(held.is_none());
+            if target as usize >= set.function_count() {
+                versions.insert(target);
+            }
+        }
+        if transfers_at(world, set, index, source, pc, instruction) {
+            transfers += 1;
+        }
+    }
+    transfers
+}
+
+/// Whether the row at `pc` of function `index` (`source`) is a closure allocation or a name load that
+/// transfers its held value, which the transfer leaves a no-op.
+fn transfers_at(
+    world: &quench_runtime::staged::closed_world::ClosedWorld,
+    set: &quench_runtime::staged::program_set::ProgramSet<'_>,
+    index: u32,
+    source: u32,
+    pc: usize,
+    instruction: quench_runtime::bytecode::WideInstruction,
+) -> bool {
+    use quench_runtime::staged::Operation;
+
+    let held = world.proven(|p| p.static_result(set, index, pc, instruction)).unwrap();
+    let op = Operation::<(), ()>::decode_projected(instruction, set.context(source), (|| (), ()), false);
+    let Some(op @ (Operation::LoadName { .. } | Operation::Allocate {
+        allocation: quench_runtime::staged::Allocation::Closure { .. }, ..
+    })) = op else {
+        return false;
+    };
+    assert!(matches!(op.transferred(held.as_ref()), Operation::Nop));
+    true
 }
 
 fn record_initializer(source: &str) -> (Vec<Value>, bool) {
@@ -317,15 +352,22 @@ fn distinct_factory_calls_keep_their_record_sites_through_updates() {
     let bodies = project(
         "local function new() return {root=nil} end
          local function node(value) return {value=value} end
+         local function link(t,x) t.root=x end
          local function put(t,v)
              local x=t.root
-             if x then x.value=v else t.root=node(v) end
+             if x then x.value=v else link(t,node(v)) end
          end
          local marks=new()
          local points=new()
          put(marks,true)
          put(points,{x=1})",
     );
+    let linked: Vec<_> = bodies.iter().flatten()
+        .filter(|body| body.source == 3)
+        .map(|body| body.entries[0].as_ref().unwrap().slots[1].value.points)
+        .collect();
+    assert_eq!(linked.len(), 2);
+    assert_ne!(linked[0], linked[1]);
     for source in [1, 2] {
         let records: Vec<_> = bodies.iter().flatten()
             .filter(|body| body.source == source)
@@ -333,5 +375,105 @@ fn distinct_factory_calls_keep_their_record_sites_through_updates() {
             .collect();
         assert_eq!(records.len(), 2);
         assert_ne!(records[0], records[1]);
+    }
+}
+
+#[test]
+fn only_a_single_read_can_exclude_a_later_capture_store() {
+    let loader = "local value
+        local function load()
+            local prior = value
+            value = 7
+            return prior
+        end";
+    for (calls, absent) in [
+        ("return load()", true),
+        ("value = 7 return load()", false),
+        ("load() return load()", false),
+        ("local r for i=1,2 do r=load() end return r", false),
+        ("local function seed() value=7 end seed() return load()", false),
+    ] {
+        let bodies = project(&format!("{loader} {calls}"));
+        let result = bodies[0].as_ref().unwrap().returned.ty;
+        assert_eq!(result == super::NIL, absent, "{calls} returned {result:?}");
+    }
+}
+
+#[test]
+fn storage_factories_keep_the_owning_callers_apart() {
+    let bodies = project(
+        "local function alloc(n) local t={} t.n=n return t end
+         local function init(owner) owner.data=alloc(10) end
+         local a,b={},{}
+         init(a) init(b)
+         a.data[1]=true
+         b.data[1]={x=1}
+         return a.data[1]",
+    );
+    let records: Vec<_> = bodies.iter().flatten()
+        .filter(|body| body.source == 1)
+        .map(|body| body.returned.value.points)
+        .collect();
+    assert_eq!(records.len(), 2);
+    assert_ne!(records[0], records[1]);
+}
+
+#[test]
+fn local_record_reads_one_field_from_the_original_register() {
+    let bodies = project(
+        "local function make(x) local t={value=x} return t end
+         local v=make(1) return v.value",
+    );
+    let body = bodies[1].as_ref().unwrap();
+    let writes = super::effects(body).filter(|effect| matches!(effect, Effect::Field { .. })).count();
+    assert_eq!(writes, 1);
+    assert!(super::effects(body).any(|effect| matches!(effect, Effect::EmptyRecord(_))));
+}
+
+#[test]
+fn private_integer_records_require_only_payload_observers() {
+    for (observer, scalar) in [
+        ("print(a:read())", true),
+        ("local b=a print(b:read())", true),
+        ("a.x=2 print(a:read())", false),
+        ("print(a==make(4))", false),
+        ("print(a[arg[1]])", false),
+        ("local t={a} print(t[1].x)", false),
+        ("local function f() return a end print(f())", false),
+        ("print(a)", false),
+        ("print(getmetatable(a))", false),
+        ("return a", false),
+    ] {
+        let bodies = project(&format!(
+            "local T={{}}
+             local function make(x)
+               local t={{x=x}}
+               return setmetatable(t,{{__index=T}})
+             end
+             function T:read() return self.x end
+             local a=make(4) {observer}"
+        ));
+        let make = bodies[1].as_ref().unwrap();
+        assert_eq!(make.returned.ty.is_int32(), scalar, "{observer}");
+        if scalar {
+            assert!(!super::effects(make).any(|effect| matches!(effect, Effect::EmptyRecord(_))));
+        }
+    }
+}
+
+#[test]
+fn the_default_factory_summary_owns_its_table_but_not_its_lexical_environment() {
+    for order in ["init(a) init(b)", "init(b) init(a)"] {
+        let bodies = project(&format!(
+            "local function alloc(n) local t={{}} t.n=n return t end
+             local function init(holder) holder.data=alloc(10) end
+             local a,b={{}},{{}}
+             {order}
+             a.data[1]=false
+             b.data[1]={{x=1}}
+             return a.data[1]"
+        ));
+        let root = bodies[0].as_ref().unwrap();
+        assert_eq!(root.returned.ty, super::Type::language(super::ValueType::Boolean), "{order}");
     }
 }

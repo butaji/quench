@@ -57,6 +57,12 @@ impl Vm {
             ("minimumFractionDigits", OptionValue::Num(minimum_fraction as f64)),
             ("maximumFractionDigits", OptionValue::Num(maximum_fraction as f64)),
         ];
+        self.push_significant_digit_rows(this, &mut rows);
+        rows
+    }
+
+    /// Pushes the minimum and maximum significant digit rows, each absent where the options name none.
+    fn push_significant_digit_rows(&self, this: Value, rows: &mut Vec<(&'static str, OptionValue)>) {
         for (key, slot) in [
             ("minimumSignificantDigits", PLURAL_RULES_MIN_SIGNIFICANT_SLOT),
             ("maximumSignificantDigits", PLURAL_RULES_MAX_SIGNIFICANT_SLOT),
@@ -64,7 +70,6 @@ impl Vm {
             let value = self.hidden_value(this, slot).map_or(OptionValue::Absent, OptionValue::Val);
             rows.push((key, value));
         }
-        rows
     }
 
     /// The rounding rows of the resolved options: increment, mode, priority and trailing zeros.

@@ -17,7 +17,7 @@ pub struct ShapeLayouts {
     pub(super) plain_copy: shape_memo::PlainCopyShapeMemo,
     pub(super) plain_assign: shape_memo::PlainAssignShapeMemo,
     /// The final shapes of host records, by their names list (`create_embedding_record`).
-    pub(super) embedding_record: FxHashMap<usize, quench_edge::ShapeId>,
+    pub(super) embedding_record: crate::dense_map::FlatMap<usize, quench_edge::ShapeId>,
     /// The geometry accessors typed array reads resolve to (`typed_array_geometry_read`).
     pub(super) typed_array_geometry: typed_array::TypedArrayGeometryProofs,
     pub(super) function_name: provenance::FunctionNameShapes,
@@ -291,7 +291,8 @@ impl FieldSites {
 
     /// Empties the entries of `range` in every per-site table.
     pub(super) fn empty_range_all(&mut self, range: std::ops::Range<usize>) {
-        each_field_site_table!(self, |table, _| table.empty_range(range.clone()));
+        let (start, end) = (range.start, range.end);
+        each_field_site_table!(self, |table, _| table.empty_range(start..end));
     }
 }
 

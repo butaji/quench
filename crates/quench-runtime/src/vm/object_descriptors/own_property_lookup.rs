@@ -234,11 +234,7 @@ impl Vm {
                 }
             }
             None => {
-                if matches!(self.heap.get(object), Some(Cell::Proxy { .. }))
-                    || !self.object_data(object).is_some_and(|data| {
-                        !data.is_module_namespace(&self.heap.extras_arena) && self.heap.object_deferred_module(object).is_none()
-                    })
-                {
+                if self.declines_non_ordinary(object) {
                     return None;
                 }
             }
@@ -249,6 +245,15 @@ impl Vm {
             .ordinary_own_string_property(p, object, &text, atom)
             .ok()?;
         Some(found.map(|(_, attributes)| !ENUMERABLE || attributes.enumerable))
+    }
+
+    /// Whether a non-ordinary object leaves the plain query: a proxy, or any object that is not a plain
+    /// object data record (a module namespace or deferred module).
+    fn declines_non_ordinary(&mut self, object: Value) -> bool {
+        matches!(self.heap.get(object), Some(Cell::Proxy { .. }))
+            || !self.object_data(object).is_some_and(|data| {
+                !data.is_module_namespace(&self.heap.extras_arena) && self.heap.object_deferred_module(object).is_none()
+            })
     }
 
     /// `plain_own_query` of an ordinary object other than an arguments object or a primitive wrapper (a

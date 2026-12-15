@@ -160,15 +160,35 @@ impl Storage {
         let Some(fields) = self.fields_of(site) else {
             return;
         };
-        if let Some(class) = self.error_class(site) {
-            let word = closed_code::constant(builder, ir::types::I64, class.word() as i64);
-            super::field_write(builder, address, Place::word(CLASS_WORD, Held::Word), StoredValue::with(word, StoredProof::of_constant(ConstantKind::Class)));
-        }
+        self.initialize_class(builder, site, address);
         for place in fields.iter().filter_map(|(_, place)| *place) {
             if let Some(value) = initial_word(builder, place.held) {
-                super::field_write(builder, address, place, StoredValue::with(value, StoredProof::of_constant(ConstantKind::Undefined)));
+                super::field_write(
+                    builder,
+                    address,
+                    place,
+                    StoredValue::with(value, StoredProof::of_constant(ConstantKind::Undefined)),
+                );
             }
         }
+        self.initialize_elements(builder, site, address);
+    }
+
+    /// The class word of the Error record `site` names, written before its fields.
+    fn initialize_class(&self, builder: &mut super::Builder<'_>, site: Site, address: ir::Value) {
+        if let Some(class) = self.error_class(site) {
+            let word = closed_code::constant(builder, ir::types::I64, class.word() as i64);
+            super::field_write(
+                builder,
+                address,
+                Place::word(CLASS_WORD, Held::Word),
+                StoredValue::with(word, StoredProof::of_constant(ConstantKind::Class)),
+            );
+        }
+    }
+
+    /// The elements of the literal record `site` names, each `undefined` until its definition runs.
+    fn initialize_elements(&self, builder: &mut super::Builder<'_>, site: Site, address: ir::Value) {
         // An element a literal has not defined yet is `undefined` too, since a collection may run before its definition.
         let Some(record) = self.records.get(site as usize) else {
             return;
@@ -179,7 +199,12 @@ impl Storage {
             };
             for index in 0..record.length {
                 let at = Place::word(record.words + index, elements.held);
-                super::field_write(builder, address, at, StoredValue::with(value, StoredProof::of_constant(ConstantKind::Undefined)));
+                super::field_write(
+                    builder,
+                    address,
+                    at,
+                    StoredValue::with(value, StoredProof::of_constant(ConstantKind::Undefined)),
+                );
             }
         }
     }

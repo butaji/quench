@@ -29,17 +29,17 @@ use temporal::zoned::TemporalZonedRoutes;
 native_family! {
     /// The Temporal installer, and the `toLocaleString` method the Temporal prototypes share.
     pub(crate) EntryNative {
-        TemporalInitialize => TemporalInitialize,
-        TemporalToLocaleString => TemporalToLocaleString,
+        Initialize => TemporalInitialize,
+        ToLocaleString => TemporalToLocaleString,
     }
 }
 
 native_family! {
     /// The Date prototype's locale-string methods.
     pub(crate) DateLocaleNative {
-        DateToLocaleString => DateToLocaleString,
-        DateToLocaleDateString => DateToLocaleDateString,
-        DateToLocaleTimeString => DateToLocaleTimeString,
+        String => DateToLocaleString,
+        DateString => DateToLocaleDateString,
+        TimeString => DateToLocaleTimeString,
     }
 }
 
@@ -213,8 +213,8 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
-            EntryNative::TemporalInitialize => self.install_temporal(p).map(|()| Value::UNDEFINED),
-            EntryNative::TemporalToLocaleString => {
+            EntryNative::Initialize => self.install_temporal(p).map(|()| Value::UNDEFINED),
+            EntryNative::ToLocaleString => {
                 if let Some(Cell::TemporalDuration { .. }) = self.heap_reads().get(this) {
                     self.temporal_duration_to_locale_string(p, this, args)
                 } else {

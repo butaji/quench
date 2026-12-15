@@ -10,7 +10,7 @@ pub(super) fn fresh_transfers(
         cx.function,
         cx.methods,
         cx.field_sites.as_slice(),
-        cx.superinstructions.as_slice(),
+        cx.superinstructions,
         &mut transfers,
     ) {
         cx.scratch.recycle_transfers(transfers);

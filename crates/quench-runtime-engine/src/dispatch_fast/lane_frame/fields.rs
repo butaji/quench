@@ -351,6 +351,12 @@ pub(super) fn step_row<const OP: u16, const ACC: u8>(
         R::WasmMemory => staged::step_wasm_access(stage, frame, operation),
         R::WasmVector => staged::step_wasm_vector(stage, frame, operation),
         R::Entry => staged::step_entry(stage, frame, operation),
+        // Each decoder produces a single operation kind. The pair runs its own
+        // allocation and binary rows after the outer dispatch selects it.
+        R::Full if staged::selects_string_case(LaneFields::<OP>::OPCODE) =>
+            staged::step_of::<staged::op_kind::kind_types::StringCaseIndex_, _, _>(stage, frame, operation),
+        R::Full if staged::super_const_array_family(LaneFields::<OP>::OPCODE) =>
+            staged::step_of::<staged::op_kind::kind_types::SuperConstArrayObject2_, _, _>(stage, frame, operation),
         ; staged::step_out_of_line(stage, frame, operation)
     }
 }

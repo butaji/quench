@@ -64,6 +64,13 @@ pub(super) fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
     out
 }
 
+/// Whether the instruction binds the memory register: a wasm instance binding into it.
+#[cfg(feature = "lane")]
+fn binds_memory(scan: Scan<'_, '_>, instruction: WideInstruction) -> bool {
+    quench_runtime::staged::wasm_instance_binding(instruction.op())
+        && Some(quench_runtime::bytecode::Register::from_raw(instruction.a())) == scan.memory_register
+}
+
 /// One instruction's record: its handler, operand and carried accumulator (`scan_records`).
 #[cfg(feature = "lane")]
 fn scan_record<'live>(
@@ -74,8 +81,7 @@ fn scan_record<'live>(
 ) {
     let instruction = scan.decoded[pc];
     let op = instruction.op();
-    let binds_memory = quench_runtime::staged::wasm_instance_binding(op)
-        && Some(quench_runtime::bytecode::Register::from_raw(instruction.a())) == scan.memory_register;
+    let binds_memory = binds_memory(scan, instruction);
     let operand = operand_of(scan, pc, instruction, binds_memory);
     let carried = carried_accumulator(producer, scan.entries, pc);
     let acc = carried.map_or(ACC_NONE, |register| {

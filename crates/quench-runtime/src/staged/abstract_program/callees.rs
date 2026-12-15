@@ -5,7 +5,7 @@ use super::super::abstract_flow::Solved;
 use super::super::abstract_frame::{Effect, Slot};
 use super::super::abstract_objects::records;
 use super::super::abstract_stage::Abstract;
-use crate::typed_ir::Type;
+use crate::typed_ir::{Lattice, Type};
 use quench_facts::ids::TextId;
 
 /// The closures `slot` names: the function of each site it names, where every site is a closure; `None` where any
@@ -60,7 +60,7 @@ pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
         .iter()
         .map(|&site| match stage.allocation(site) {
             crate::staged::Allocation::Closure { function } => Some(function),
-            crate::staged::Allocation::Empty { .. }
+            crate::staged::Allocation::Empty
             | crate::staged::Allocation::Array { .. }
             | crate::staged::Allocation::ArrayOf { .. }
             | crate::staged::Allocation::RegExp { .. }
@@ -94,9 +94,9 @@ pub(super) enum Argument {
         position: usize,
         literal: TextId,
     },
-    View {
+    Record {
         position: usize,
-        site: super::super::abstract_stage::Site,
+        sites: super::super::abstract_stage::SiteSet,
     },
 }
 
@@ -104,37 +104,76 @@ impl Argument {
     #[cold]
     pub(super) fn of(stage: &Abstract, edge: CallEdge<'_>) -> Option<Self> {
         let CallEdge { at, arguments: args } = edge;
-        // A factory with no arguments has no value to partition on.
-        // Its lexical call edge is finite even through recursion.
-        if args.is_empty() && stage.typed_keys() {
-            return Some(Self::Origin { caller: at.0, pc: at.1 });
+        // A capacity argument has no object identity. Keep the caller's
+        // summary across such an edge, without keying on the numeric value.
+        // The per-source version limit also bounds recursive contexts.
+        if stage.typed_keys()
+            && (args.is_empty() || matches!(args, [size] if size.ty != Type::NEVER && size.ty.is_subtype(Type::NUMBER)))
+        {
+            let caller = stage.readers.summary().unwrap_or(at.0);
+            return Some(Self::Origin { caller, pc: at.1 });
         }
-        let string = Type::language(crate::ValueType::String);
-        let object = Type::language(crate::ValueType::Object);
+        let boolean_type = Type::language(crate::ValueType::Boolean);
         let mut view = None;
         let mut boolean = None;
         for (position, slot) in args.iter().enumerate() {
-            if slot.ty == string
-                && let Some(&[literal]) = stage.string_indices(&slot.value)
-            {
+            if let Some(literal) = text_literal(stage, slot) {
                 return Some(Self::Text { position, literal });
             }
             // Marker arguments and reference payloads cannot share a
             // storage class. Both truth values enter one summary.
-            if boolean.is_none() && slot.ty == Type::language(crate::ValueType::Boolean) {
+            if boolean.is_none() && slot.ty == boolean_type {
                 boolean = Some(Self::Boolean { position });
             }
             // Preserve the correlation between a view and its other arguments.
             // Key by allocation site, never by a runtime object or index.
-            if view.is_none()
-                && slot.ty == object
-                && !stage.objects.views.is_empty()
-                && let &[site] = stage.sites(slot.value)
-                && stage.objects.views.contains_key(&site)
-            {
-                view = Some(Self::View { position, site });
+            if view.is_none() && view_site(stage, slot).is_some() {
+                view = Some(Self::Record { position, sites: slot.value.points.set() });
             }
         }
-        view.or(boolean)
+        view.or_else(|| Self::record(stage, args, boolean))
+    }
+
+    /// Partition by one interned set of possible receiver layouts.
+    /// An optional receiver can only complete the lookup on its table
+    /// alternatives. A trailing marker instead partitions the payload.
+    fn record(stage: &Abstract, args: &[Slot], marker: Option<Self>) -> Option<Self> {
+        if !stage.typed_keys() || matches!(marker, Some(Self::Boolean { position: 1.. })) {
+            return marker;
+        }
+        let object = Type::language(crate::ValueType::Object).join(Type::NULLISH);
+        for (position, slot) in args.iter().enumerate() {
+            let sites = stage.sites(slot.value);
+            if slot.ty.is_subtype(object) && !sites.is_empty()
+                && sites.iter().all(|&site| stage.typed_table(site))
+            {
+                return Some(Self::Record { position, sites: slot.value.points.set() });
+            }
+        }
+        marker
+    }
+}
+
+/// The literal a string-typed argument names, when it names exactly one string constant.
+#[cfg_attr(stencil_build, inline(always))]
+fn text_literal(stage: &Abstract, slot: &Slot) -> Option<TextId> {
+    if slot.ty != Type::language(crate::ValueType::String) {
+        return None;
+    }
+    match stage.string_indices(&slot.value) {
+        Some(&[literal]) => Some(literal),
+        _ => None,
+    }
+}
+
+/// The allocation site of an object-typed argument, when that site is a tracked view.
+#[cfg_attr(stencil_build, inline(always))]
+fn view_site(stage: &Abstract, slot: &Slot) -> Option<super::super::abstract_stage::Site> {
+    if slot.ty != Type::language(crate::ValueType::Object) || stage.objects.views.is_empty() {
+        return None;
+    }
+    match stage.sites(slot.value) {
+        &[site] if stage.objects.views.contains_key(&site) => Some(site),
+        _ => None,
     }
 }

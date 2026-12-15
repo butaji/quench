@@ -147,11 +147,17 @@ impl Vm {
                 ..entry
             };
         }
-        match receiver
+        self.formed_holder_entry(receiver, entry)
+    }
+
+    /// `formed_entry` of an entry that names a holder: the receiver's prototype link must still be that
+    /// holder, whose shape the entry holds, and then both are laid out as the entry's layout ids.
+    fn formed_holder_entry(&self, receiver: &crate::heap::Object, entry: FieldCache) -> FieldCache {
+        let holder = receiver
             .proto_link()
             .object_record_id()
-            .map(|id| self.heap.object_record_by_id(id))
-        {
+            .map(|id| self.heap.object_record_by_id(id));
+        match holder {
             Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(entry.holder)) => FieldCache {
                 receiver: receiver.hint_layout().raw(),
                 holder: holder.hint_layout().raw(),

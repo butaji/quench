@@ -63,7 +63,7 @@ pub const TIME_VALUE: Atom = Atom::from_raw(u32::MAX - 2);
 /// The program's objects as the solve knows them.
 #[derive(Default)]
 pub struct Objects {
-    borders: HashMap<Site, Type>,
+    indices: HashMap<Site, delegation::Indices>,
     key_rule: crate::bytecode::KeyRule,
     pub(super) views: HashMap<Site, views::View>,
     pub(super) virtual_views: crate::bitset::BitSet,
@@ -291,6 +291,7 @@ impl Abstract {
 
     /// A key is present only if every possible receiver covers its entire range.
     /// Receivers can have different origins even when their lengths agree.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     pub(super) fn within_elements(&mut self, base: Slot, key: Slot) -> bool {
         let Some(range) = key.integer_range() else {
             return false;

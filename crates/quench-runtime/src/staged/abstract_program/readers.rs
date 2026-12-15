@@ -25,7 +25,7 @@ pub(in crate::staged) struct Readers {
     pub(super) current: Option<usize>,
     field_read: Option<usize>,
     field_write: Option<u32>,
-    writers: HashMap<(Site, Atom), Option<(usize, u32)>>,
+    writers: HashMap<Location, Option<(usize, u32)>>,
     by_location: HashMap<Location, Subscription>,
     pub(super) pending: BitSet,
 }
@@ -84,16 +84,32 @@ impl Abstract {
         if self.bare.is_none() || !self.typed_table(site) {
             return;
         }
-        let point = self.readers.current.zip(self.readers.field_write);
-        let sole = self.readers.writers.entry((site, atom)).or_insert(point);
+        self.record_writer(Location::Field(site, atom), self.readers.field_write);
+    }
+
+    /// Fields and lexical cells share one writer identity and invalidation rule.
+    pub(in crate::staged) fn record_writer(&mut self, location: Location, pc: Option<u32>) {
+        let point = self.readers.current.zip(pc);
+        let sole = self.readers.writers.entry(location).or_insert(point);
         if sole.is_some() && *sole != point {
             *sole = None;
-            self.changed_field(site, atom);
+            if let Location::Field(site, atom) = location {
+                self.changed_field(site, atom);
+            } else {
+                self.changed(location);
+            }
         }
     }
 
     /// Before the first backward target, no path from a later store
     /// reaches this read. A second invocation would break that proof.
+    pub(in crate::staged) fn precedes_write(&mut self, location: Location, pc: u32) -> bool {
+        let Some(&Some((summary, write))) = self.readers.writers.get(&location) else {
+            return false;
+        };
+        self.readers.current == Some(summary) && pc < write && self.allocated_once(summary as u32, pc)
+    }
+
     pub(in crate::staged) fn before_write(
         &mut self,
         base: super::Slot,
@@ -103,15 +119,11 @@ impl Abstract {
         let Some(site) = super::views::single(self, base) else {
             return false;
         };
-        let Some(&Some((summary, write))) = self.readers.writers.get(&(site, atom)) else {
-            return false;
-        };
-        if self.readers.current != Some(summary) || pc >= write {
+        if !self.precedes_write(Location::Field(site, atom), pc) {
             return false;
         }
         self.watch_field(site, atom);
         !self.escaped()
-            && self.allocated_once(summary as u32, pc)
             && !self.objects.released.contains(site as usize)
             && !self.objects.links.contains_key(&site)
             && !self

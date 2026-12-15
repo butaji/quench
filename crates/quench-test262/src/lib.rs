@@ -206,16 +206,14 @@ pub fn aggregate_variants(outcomes: &[VariantOutcome]) -> Verdict {
     }
     let failures: Vec<_> = outcomes
         .iter()
-        .filter_map(|record| match &record.outcome {
-            Verdict::Pass => None,
-            Verdict::Fail { reason } => Some((record.variant, reason)),
-        })
+        .filter(|record| record.outcome != Verdict::Pass)
+        .map(|record| (record.variant, record.outcome.reason().unwrap_or_else(|| record.outcome.label())))
         .collect();
     let Some((_, first)) = failures.first() else {
         return Verdict::Pass;
     };
     let reason = if failures.iter().all(|(_, reason)| reason == first) {
-        (*first).clone()
+        (*first).to_owned()
     } else {
         failures
             .iter()

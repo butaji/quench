@@ -26,7 +26,7 @@ fn push_global_import(
         initial: WasmGlobalInitializer::Import {
             ty: types
                 .callable_value_type(ty.content_type)
-                .ok_or_else(|| WasmError::Unsupported(UnsupportedReason::GlobalType))?,
+                .ok_or(WasmError::Unsupported(UnsupportedReason::GlobalType))?,
             name,
         },
         mutable: ty.mutable,
@@ -118,9 +118,7 @@ fn data_mode(
                 value_type(
                     memories
                         .get(memory.get() as usize)
-                        .ok_or_else(|| {
-                            WasmError::Unsupported(UnsupportedReason::UnknownDataMemory)
-                        })?
+                        .ok_or(WasmError::Unsupported(UnsupportedReason::UnknownDataMemory))?
                         .ty
                         .index_type(),
                 )?,
@@ -202,7 +200,7 @@ pub(super) fn reference_initializer(
     }
     let expected = types
         .callable_value_type(ValType::Ref(ty))
-        .ok_or_else(|| WasmError::Unsupported(UnsupportedReason::ReferenceInitializerType))?;
+        .ok_or(WasmError::Unsupported(UnsupportedReason::ReferenceInitializerType))?;
     Engine::lower_wasm_constant_expression(
         "wasm-reference-initializer",
         expected,
@@ -271,9 +269,7 @@ fn element_mode(
                 value_type(
                     tables
                         .get(table.get() as usize)
-                        .ok_or_else(|| {
-                            WasmError::Unsupported(UnsupportedReason::UnknownElementTable)
-                        })?
+                        .ok_or(WasmError::Unsupported(UnsupportedReason::UnknownElementTable))?
                         .ty
                         .index_type(),
                 )?,

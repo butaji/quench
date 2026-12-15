@@ -76,7 +76,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         use crate::staged::LoopPhase;
         let jump = match edge.phase {
-            LoopPhase::Prep { .. } => self.counted_loop_prepare(p, f, edge.window)?,
+            LoopPhase::Prep => self.counted_loop_prepare(p, f, edge.window)?,
             LoopPhase::Step { register } => self.counted_loop_advance(f, register, edge.window),
         };
         if jump {

@@ -1,18 +1,21 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
+mod options;
+mod queue;
+
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
-use crate::modules::host_members::{define_data, define_value};
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use crate::host::shared_vm::operation;
+use options::{saved_options, validate_saved_options};
+use queue::{clear_queue, is_closed, queue_length, result, settle, signal};
 
-const DEFAULT_MAX_QUEUE: f64 = 2048.0;
 /// The captured-value slots of a promise consumer's record: its queue, options and matcher.
 const QUEUE_SLOT: usize = 0;
 const OPTIONS_SLOT: usize = 1;
 const MATCHER_SLOT: usize = 2;
-use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     super::sub_api(context, "promise")
 }
@@ -29,46 +32,6 @@ pub(super) fn abort_prototype(context: &mut NativeContext<'_>) -> Result<RootId,
     let api = api(context)?;
     let constructor = get(context, api, "AbortError")?;
     get(context, constructor, "prototype")
-}
-/// The range rule a `maxQueue` value violates, when it does.
-fn max_queue_rule(number: f64) -> Option<String> {
-    if !number.is_finite() || number.fract() != 0.0 {
-        Some("an integer".to_owned())
-    } else if number.abs() > MAX_SAFE_INTEGER {
-        Some(format!(">= -{MAX_SAFE_INTEGER} && <= {MAX_SAFE_INTEGER}"))
-    } else {
-        None
-    }
-}
-fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), RootedError> {
-    let Some(number) = context
-        .rooted_value(value)
-        .and_then(|value| value.as_number())
-    else {
-        let error = crate::modules::util_shared_vm::argument_type_error(
-            context,
-            value,
-            "options.maxQueue",
-            "number",
-        )?;
-        return Err(crate::modules::net_options_shared_vm::validator_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?);
-    };
-    if let Some(rule) = max_queue_rule(number) {
-        let received = crate::modules::util_shared_vm::range_error_received(context, value)?;
-        let message = format!(
-            "The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}"
-        );
-        return Err(crate::modules::util_shared_vm::out_of_range_message(
-            context,
-            &message,
-            crate::modules::util_shared_vm::Decoration::Hidden,
-        ));
-    }
-    Ok(())
 }
 pub(super) fn create(
     context: &mut NativeContext<'_>,
@@ -99,74 +62,6 @@ pub(super) fn create(
     }
     let undefined = context.undefined();
     call(context, "makeIterator", undefined, &[data])
-}
-
-/// A copy of the options with every watch default filled in.
-fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<RootId, RootedError> {
-    let saved = context.object_rooted()?;
-    for name in [
-        "persistent",
-        "recursive",
-        "encoding",
-        "maxQueue",
-        "overflow",
-        "signal",
-        "ignore",
-    ] {
-        let mut value = get(context, options, name)?;
-        if context
-            .rooted_value(value)
-            .is_some_and(|value| value.is_undefined())
-        {
-            value = match name {
-                "persistent" => context.boolean(true),
-                "recursive" => context.boolean(false),
-                "encoding" => context.string_rooted("utf8"),
-                "maxQueue" => context.number(DEFAULT_MAX_QUEUE),
-                "overflow" => context.string_rooted("ignore"),
-                _ => value,
-            };
-        }
-        {
-            define_value(context, saved, name, value, Attrs::ENUMERABLE)?;
-        }
-    }
-    Ok(saved)
-}
-
-fn validate_saved_options(
-    context: &mut NativeContext<'_>,
-    saved: RootId,
-) -> Result<(), RootedError> {
-    for name in ["persistent", "recursive"] {
-        let value = get(context, saved, name)?;
-        super::boolean_option(context, value, &format!("options.{name}"), false)?;
-    }
-    let capacity = get(context, saved, "maxQueue")?;
-    max_queue(context, capacity)?;
-    let overflow = get(context, saved, "overflow")?;
-    let overflow_text = context.string_text(overflow)?;
-    if !matches!(overflow_text.as_deref(), Some("ignore" | "error")) {
-        let inspect = crate::modules::util_shared_vm::internal_inspect(context)?;
-        let undefined = context.undefined();
-        let detail = context.call_rooted(inspect, undefined, &[overflow])?;
-        let detail = context.to_string(detail)?;
-        let error = context.type_error_rooted(&format!(
-            "The property 'options.overflow' must be one of: 'ignore', 'error'. Received {detail}"
-        ))?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_VALUE,
-        )?;
-        crate::modules::node_errors_shared_vm::hide_type_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_VALUE,
-        )?;
-        return Err(context.throw(error));
-    }
-    Ok(())
 }
 
 /// An already-aborted signal rejects the watch before anything starts.
@@ -230,93 +125,6 @@ fn cancel_on_abort(
     context.call_rooted(add, signal, &[event, cancel, once])?;
     Ok(())
 }
-fn queue_length(context: &mut NativeContext<'_>, queue: RootId) -> Result<f64, RootedError> {
-    let length = get(context, queue, "length")?;
-    context
-        .rooted_value(length)
-        .and_then(|value| value.as_number())
-        .ok_or_else(|| RootedError::host("watch queue has invalid length"))
-}
-fn clear_queue(context: &mut NativeContext<'_>, queue: RootId) -> Result<(), RootedError> {
-    let key = context.string_rooted("length");
-    let zero = context.number(0.0);
-    context.set_property_rooted(queue, key, zero, queue)?;
-    Ok(())
-}
-fn result(context: &mut NativeContext<'_>, item: Option<RootId>) -> Result<RootId, RootedError> {
-    let result = context.null_object_rooted()?;
-    if let Some(item) = item {
-        define_data(context, result, &[(Key::Name("value"), item)], Attrs::ENUMERABLE)?;
-    }
-    let done = context.boolean(item.is_none());
-    define_data(context, result, &[(Key::Name("done"), done)], Attrs::ENUMERABLE)?;
-    Ok(result)
-}
-fn take(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-) -> Result<Option<(bool, RootId)>, RootedError> {
-    let queue = get(context, data, "queue")?;
-    if queue_length(context, queue)? == 0.0 {
-        return Ok(None);
-    }
-    let record = call(context, "shift", queue, &[])?;
-    let error = get(context, record, "error")?;
-    if !is_nullish(context, error) {
-        Ok(Some((true, error)))
-    } else {
-        let value = get(context, record, "value")?;
-        Ok(Some((false, result(context, Some(value))?)))
-    }
-}
-fn signal(context: &mut NativeContext<'_>, data: RootId) -> Result<RootId, RootedError> {
-    let options = get(context, data, "options")?;
-    get(context, options, "signal")
-}
-fn is_closed(context: &mut NativeContext<'_>, data: RootId) -> Result<bool, RootedError> {
-    let phase = get(context, data, "phase")?;
-    Ok(context.string_text(phase)?.as_deref() == Some("closed"))
-}
-fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedError> {
-    let pending = get(context, data, "pending")?;
-    if is_nullish(context, pending) {
-        return Ok(());
-    }
-    let outcome = if let Some(item) = take(context, data)? {
-        Some(item)
-    } else if is_closed(context, data)? {
-        Some((false, result(context, None)?))
-    } else {
-        let signal = signal(context, data)?;
-        if !is_nullish(context, signal) {
-            let aborted = get(context, signal, "aborted")?;
-            if context.truthy_rooted(aborted)? {
-                let prototype = abort_prototype(context)?;
-                Some((true, abort_error(context, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), Some(prototype))?))
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    };
-    if let Some((rejected, value)) = outcome {
-        let function = get(
-            context,
-            pending,
-            if rejected { "reject" } else { "resolve" },
-        )?;
-        let null = context.null();
-        define_data(context, data, &[(Key::Name("pending"), null)], Attrs::ENUMERABLE)?;
-        if rejected {
-            let undefined = context.undefined();
-            finish(context, undefined, &[data])?;
-        }
-        let undefined = context.undefined();
-        context.call_rooted(function, undefined, &[value])?;
-    }
-    Ok(())
-}
 pub(crate) fn next(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -374,24 +182,36 @@ pub(crate) fn event(
     let capacity = queue_capacity(context, options)?;
     let record = context.object_rooted()?;
     if queue_length(context, queue)? < capacity {
-        let value = context.null_object_rooted()?;
-        install_members(
-            context,
-            value,
-            &[
-                Member::Data(Key::Name("eventType"), DataValue::Capture(0)),
-                Member::Data(Key::Name("filename"), DataValue::Capture(1)),
-            ],
-            Attrs::ENUMERABLE,
-            &[kind, filename],
-        )?;
-        define_data(context, record, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
-        call(context, "push", queue, &[record])?;
-        settle(context, data)?;
+        enqueue_event(context, data, queue, record, kind, filename)?;
     } else {
         overflow(context, data, queue, options, record, capacity)?;
     }
     Ok(context.undefined())
+}
+
+/// Queues an event (its type and filename) as a record and settles a waiting consumer with it.
+fn enqueue_event(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    queue: RootId,
+    record: RootId,
+    kind: RootId,
+    filename: RootId,
+) -> Result<(), RootedError> {
+    let value = context.null_object_rooted()?;
+    install_members(
+        context,
+        value,
+        &[
+            Member::Data(Key::Name("eventType"), DataValue::Capture(0)),
+            Member::Data(Key::Name("filename"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[kind, filename],
+    )?;
+    define_data(context, record, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
+    call(context, "push", queue, &[record])?;
+    settle(context, data)
 }
 
 /// Whether the watch's `ignore` matcher drops `filename` (a nullish name or matcher never does).

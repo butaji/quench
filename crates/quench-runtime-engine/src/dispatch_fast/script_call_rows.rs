@@ -198,7 +198,7 @@ pub(super) fn call_argument_count<const ARGC: u16>(i: &LaneInstruction) -> u16 {
 
 /// The protocol row of a `Call` record that runs the miss body `MISS` (`protocol_misses`).
 pub(super) const fn call_row<const MISS: u16>() -> LaneRow {
-    protocol_handler::<{ quench_runtime::bytecode::index::CALL as u16 }, ACC_NONE, MISS>()
+    protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, MISS>()
 }
 
 /// The protocol row of a `Call` record whose argument count is `argc` (`ANY_ARGC` past four), `PLAIN`
@@ -237,16 +237,31 @@ pub(super) fn script_call_handler(imm: u32) -> LaneRow {
 /// the host and the function), of a returning record (`RETURN_REGISTER`), whose completion the row admits.
 pub(super) fn specialize_script_calls(
     records: &mut [RecordDraft],
+    decoded: &[WideInstruction],
     undefined: Option<quench_runtime::bytecode::Register>,
     admits_returns: bool,
 ) {
     let general = script_call_row(ANY_ARGC, false, false).kind();
-    for record in records.iter_mut().filter(|record| record.kind() == general) {
+    for (pc, record) in records.iter_mut().enumerate().filter(|(_, record)| record.kind() == general) {
+        adopt_returning_consumer_mode(record, decoded, pc);
         let plain = undefined.is_some_and(|register| register == quench_runtime::bytecode::Register::from_raw(record.c));
         let returns = admits_returns && record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
         rewrite::draft(record, script_call_row(argc, plain, returns), Why::INSTALL.rule());
+    }
+}
+
+/// A call's mode holds the operand word of its sole returning consumer.
+/// The argument-array use is static even when the callee and arity vary.
+fn adopt_returning_consumer_mode(record: &mut RecordDraft, decoded: &[WideInstruction], pc: usize) {
+    if !record.returns_from_frame()
+        && let Some(&next) = decoded.get(pc + 1)
+        && next.returns_from_frame()
+        && quench_runtime::staged::GatheredCall::applied_from(next, decoded[pc].result_register())
+            .is_some_and(|site| site.returns)
+    {
+        record.mode = next.words().0;
     }
 }
 

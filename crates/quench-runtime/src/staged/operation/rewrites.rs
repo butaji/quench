@@ -90,6 +90,11 @@ impl<W, P> Operation<W, P> {
                 destination: site.result,
                 constant: Constant::untyped(value),
             },
+            (
+                Self::Allocate { destination, .. } | Self::GetField { destination, .. }
+                | Self::ElementRead { destination, .. },
+                Some(Effect::Alias(source)),
+            ) => Self::Move { destination, source },
             (Self::Call(CallOperation::Site(site)), Some(Effect::Alias(source))) => Self::Move {
                 destination: site.result,
                 source,

@@ -95,7 +95,7 @@ intact_fuses! {
     /// `@@split` constructs is the realm's RegExp (`Vm::regexp_literal_argument_of`).
     RegExpSpecies => (FuseKey::SpeciesSymbol, Expect::Native(Native::RegExpSpecies)),
     /// `Object.prototype` keeps no `@@toPrimitive`: an ordinary object whose prototype it is has
-    /// none on its chain (`Vm::to_primitive_absent`).
+    /// none on its chain (`Vm::is_to_primitive_absent`).
     ObjectToPrimitiveAbsent => (FuseKey::ToPrimitiveSymbol, Expect::Absent),
     /// `Function.prototype[@@hasInstance]` is the realm's intrinsic.
     FunctionHasInstance => (FuseKey::HasInstanceSymbol, Expect::Native(Native::FunctionPrototypeHasInstance)),

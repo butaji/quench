@@ -190,9 +190,9 @@ impl Vm {
         }
         let constructor = self.date_time_constructor(p)?;
         let defaults = match call {
-            DateLocaleNative::DateToLocaleDateString => DateTimeDefaults::Date,
-            DateLocaleNative::DateToLocaleTimeString => DateTimeDefaults::Time,
-            DateLocaleNative::DateToLocaleString => DateTimeDefaults::DateAndTime,
+            DateLocaleNative::DateString => DateTimeDefaults::Date,
+            DateLocaleNative::TimeString => DateTimeDefaults::Time,
+            DateLocaleNative::String => DateTimeDefaults::DateAndTime,
         };
         let locale_value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let locale = self.collator_locale(p, Some(locale_value))?;

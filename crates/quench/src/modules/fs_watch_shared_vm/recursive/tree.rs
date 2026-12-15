@@ -63,6 +63,17 @@ fn arm_path(
         undefined,
         &[watcher, data, file, record],
     )?;
+    watch_child(context, data, file, record, callback)
+}
+
+/// Starts the child watch on `file` with the tree's `persistent` option, and records it on `record`.
+fn watch_child(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    file: RootId,
+    record: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let options = get(context, data, "options")?;
     let persistent = get(context, options, "persistent")?;
     let child_options = context.object_rooted()?;

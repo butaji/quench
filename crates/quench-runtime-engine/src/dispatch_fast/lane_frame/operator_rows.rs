@@ -42,6 +42,19 @@ fn binary_number_of(
     }
 }
 
+// Decode at the use site. Passing the whole record through the numeric helper
+// makes LLVM pack both register indices and then unpack them on the int32 path.
+macro_rules! returning_number {
+    ($int32:expr, $operator:expr, $i:ident) => {{
+        let destination = quench_runtime::bytecode::Register::from_raw($i.a & quench_runtime::bytecode::REGISTER_MASK);
+        // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
+        // stated as such, so the step decodes neither operand's kind.
+        let left = Operand::register(Register::from_raw($i.b & Operand::PAYLOAD_MASK));
+        let right = Operand::constant(0).expect("constant index 0 fits an operand");
+        binary_number_of($int32, $operator, destination, left, right)
+    }};
+}
+
 /// The value a returning `Binary` of `operator` completes with: an int32 row's result is an integer already, and a
 /// Float64 one is made as its canonical Value (`Value::number`), so an integral result is the integer it is.
 #[inline]
@@ -68,13 +81,7 @@ script_handler! {
         if i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER {
             sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         }
-        let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
-        // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
-        // stated as such, so the step decodes neither operand's kind.
-        let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
-        let right = Operand::constant(0).expect("constant index 0 fits an operand");
-        let number = binary_number_of(INT32, OPERATOR, destination, left, right);
-        let Some(number) = number else {
+        let Some(number) = returning_number!(INT32, OPERATOR, i) else {
             sibling!(const { operator_miss(OPERATOR, LEAF) }.dispatch(), r, ip, view)
         };
         let mut stage = read_stage(cx);
@@ -103,20 +110,17 @@ fn returned_in_lane<const LEAF: u8>(cx: *mut LaneContext, ip: Ip, value: Value) 
 }
 
 /// The miss of a returning constant-right `Binary`: its completion, or the exit where the pure operator leaves.
-fn returning_operator_miss_step<const OPERATOR: u32, const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
-    let destination = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
-    let left = Operand::register(Register::from_raw(i.b & Operand::PAYLOAD_MASK));
-    let right = Operand::constant(0).expect("constant index 0 fits an operand");
-    let Some(number) = quench_runtime::staged::numeric::binary_operation(OPERATOR, destination, left, right) else {
+fn returning_operator_miss_step<const OPERATOR: u8, const LEAF: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    let Some(number) = returning_number!(false, OPERATOR, i) else {
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     let mut stage = read_stage(cx);
-    let mut frame = operator_frame::<{ quench_runtime::bytecode::index::BINARY as u16 }, ACC_NONE>(cx, r, ip, view, false);
+    let mut frame = operator_frame::<{ quench_runtime::bytecode::index::BINARY }, ACC_NONE>(cx, r, ip, view, false);
     frame.reads = Reads::of_jump(cx, Some(i.constant()));
-    match quench_runtime::staged::numeric::step_of::<quench_runtime::staged::numeric::kind::Any_, _, _>(&mut stage, &mut frame, number) {
+    match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
         Step::Value(value) => {
             let value = Value::from_bits(value);
-            let value = if OPERATOR >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD {
+            let value = if OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD {
                 value
             } else {
                 value.as_number().map_or(value, Value::number)
@@ -134,7 +138,7 @@ miss_projection! {
     /// so an int32 overflow widens, other Numbers, a concatenation and BigInts complete the activation
     /// in the lane. A pair the pure operator leaves (a conversion that runs guest code) exits.
     #[inline(never)]
-    pub(crate) fn returning_operator_miss<OPERATOR: u32, LEAF: u8>(cx, r, ip, i, view)
+    pub(crate) fn returning_operator_miss<OPERATOR: u8, LEAF: u8>(cx, r, ip, i, view)
         chain [ resume returning_operator_miss_step::<OPERATOR, LEAF>(cx, r, ip, i, view) ]
 }
 
@@ -162,15 +166,25 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
     if const { !steady_form_admitted::<ACC, FORM>() } {
         return None;
     }
-    // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
-    // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
-    // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
-    // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
+    let (left, right) = steady_operands::<FORM>(r, i)?;
+    if const { steady_int32_operation::<FORM, OPERATOR>() } {
+        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
+    } else {
+        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
+    }
+}
+
+/// The operands a steady entry of `FORM` reads from its record, or `None` where the record's operands miss.
+fn steady_operands<const FORM: u8>(r: Registers, i: &LaneInstruction) -> Option<(Operand, Operand)> {
     let right_kind = if const { OperandForm::<FORM>::FACTS.right_constant } {
         OperandKind::Constant
     } else {
         OperandKind::Register
     };
+    // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
+    // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
+    // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
+    // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
     // SAFETY: as above; stated too, so the payloads' masks fold where LLVM keeps the assumption.
     unsafe { std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register)) };
     let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
@@ -180,12 +194,7 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
     if !steady_operands_admitted::<FORM>(r, operands, &edge) {
         return None;
     }
-    let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
-    if const { steady_int32_operation::<FORM, OPERATOR>() } {
-        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
-    } else {
-        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
-    }
+    Some((Operand::new(OperandKind::Register, left), Operand::new(right_kind, right)))
 }
 
 /// Whether the steady entry of `FORM` under the accumulator `ACC` has a proven or guarded form to run.
@@ -255,35 +264,15 @@ script_handler! {
     }
 }
 
-/// The `numeric::kind` of the operation `numeric::binary_operation` (and `int32_binary_operation`) builds for
-/// `operator`, read off the shared operator tables, so a row whose operator is static instantiates only that arm
-/// of the Number step (`numeric::step_of`) rather than every arm: `returning_operator_row` had 110 instances of
-/// about 14 KB each that a line shift in a widely inlined helper re-codegened. `ANY` for an operator no Number
-/// operation denotes.
-pub(crate) const fn binary_number_kind(operator: u32) -> u128 {
-    use quench_runtime::staged::{numeric::{ArithmeticMode, kind}, op_kind::KindGroup};
-    use quench_runtime::vm::operations::{
-        BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR,
-        NumberBitwise, NumberRelation, binary_operator as code,
-    };
-    if ArithmeticMode::from_operator(operator).is_some() {
-        <kind::Arithmetic_ as KindGroup>::MASK
-    } else if operator == code::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
-        <kind::Remainder_ as KindGroup>::MASK
-    } else if NumberBitwise::from_operator(operator).is_some()
-        || matches!(
-            operator,
-            BINARY_OP_INT64_AND | BINARY_OP_INT64_OR | BINARY_OP_INT64_XOR
-        )
-    {
-        <kind::Bitwise_ as KindGroup>::MASK
-    } else if NumberRelation::from_operator(operator).is_some() {
-        <kind::RelationValue_ as KindGroup>::MASK
-    } else {
-        <kind::Any_ as KindGroup>::MASK
-    }
+/// Decode the static operator with inert operands. Only the variant is known
+/// before execution, so both the step and its feedback match it at compile time.
+pub(crate) const fn binary_number_shape(operator: u32) -> Option<NumberOperation> {
+    let destination = Register::from_raw(0);
+    let operand = Operand::new(OperandKind::Register, destination.raw());
+    quench_runtime::staged::numeric::binary_operation(operator, destination, operand, operand)
 }
-/// The Number step of a row whose binary operator `OPERATOR` is static: only the arm `binary_number_kind` names.
+
+/// Instantiate only the Number arm selected by the operator.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(crate) fn step_binary_number<
     const OPERATOR: u8,
@@ -295,46 +284,39 @@ pub(crate) fn step_binary_number<
     number: NumberOperation,
 ) -> Step<S::Word, F::Control> {
     use quench_runtime::staged::numeric::{kind, step_of};
-    use quench_runtime::staged::op_kind::KindGroup;
-    if const { binary_number_kind(OPERATOR as u32) == <kind::Arithmetic_ as KindGroup>::MASK } {
-        step_of::<kind::Arithmetic_, S, F>(stage, frame, number)
-    } else if const { binary_number_kind(OPERATOR as u32) == <kind::Remainder_ as KindGroup>::MASK } {
-        step_of::<kind::Remainder_, S, F>(stage, frame, number)
-    } else if const { binary_number_kind(OPERATOR as u32) == <kind::Bitwise_ as KindGroup>::MASK } {
-        step_of::<kind::Bitwise_, S, F>(stage, frame, number)
-    } else if const { binary_number_kind(OPERATOR as u32) == <kind::RelationValue_ as KindGroup>::MASK } {
-        step_of::<kind::RelationValue_, S, F>(stage, frame, number)
-    } else {
-        step_of::<kind::Any_, S, F>(stage, frame, number)
+    static_cases! { binary_number_shape(OPERATOR as u32);
+        Some(NumberOperation::Arithmetic(_)) => step_of::<kind::Arithmetic_, S, F>(stage, frame, number),
+        Some(NumberOperation::Remainder(_)) => step_of::<kind::Remainder_, S, F>(stage, frame, number),
+        Some(NumberOperation::Bitwise(_)) => step_of::<kind::Bitwise_, S, F>(stage, frame, number),
+        Some(NumberOperation::RelationValue(_)) => step_of::<kind::RelationValue_, S, F>(stage, frame, number),
+        ; step_of::<kind::Any_, S, F>(stage, frame, number)
     }
 }
 
 #[cfg(test)]
-mod binary_number_kind_tests {
-    use quench_runtime::bytecode::Operand;
-    use quench_runtime::staged::op_kind::KindGroup;
-    use quench_runtime::staged::{NumberOperation, numeric};
+mod binary_number_tests {
+    use quench_runtime::bytecode::{Operand, Register};
+    use quench_runtime::staged::numeric;
     use quench_runtime::vm::operations::LAST_BINARY_OPERATOR;
+    use std::mem::discriminant;
 
-    /// `binary_number_kind` names the variant `binary_operation` builds, for every operator code.
     #[test]
-    fn names_the_variant_binary_operation_builds() {
+    fn specializing_operands_preserves_the_operator_variant() {
         for operator in 0..=LAST_BINARY_OPERATOR {
-            let built =
-                numeric::binary_operation(operator, 0, Operand::register(1), Operand::register(2));
-            let expected = match built {
-                Some(NumberOperation::Arithmetic(_)) => <numeric::kind::Arithmetic_ as KindGroup>::MASK,
-                Some(NumberOperation::Remainder(_)) => <numeric::kind::Remainder_ as KindGroup>::MASK,
-                Some(NumberOperation::Bitwise(_)) => <numeric::kind::Bitwise_ as KindGroup>::MASK,
-                Some(NumberOperation::RelationValue(_)) => <numeric::kind::RelationValue_ as KindGroup>::MASK,
-                Some(_) => panic!("operator {operator}: unexpected variant"),
-                None => <numeric::kind::Any_ as KindGroup>::MASK,
-            };
-            assert_eq!(
-                super::super::binary_number_kind(operator),
-                expected,
-                "operator {operator}"
-            );
+            let shape = super::binary_number_shape(operator);
+            for decode in [numeric::binary_operation, numeric::int32_binary_operation] {
+                let row = decode(
+                    operator,
+                    Register::from_raw(3),
+                    Operand::register(Register::from_raw(1)),
+                    Operand::constant(2).unwrap(),
+                );
+                assert_eq!(
+                    shape.as_ref().map(discriminant),
+                    row.as_ref().map(discriminant),
+                    "operator {operator}"
+                );
+            }
         }
     }
 }

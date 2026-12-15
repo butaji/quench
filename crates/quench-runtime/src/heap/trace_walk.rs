@@ -363,7 +363,7 @@ pub(super) fn trace_string<S: TraceSpace>(space: &S, id: RecordId, work: &mut Ve
     } else if space.mark_string(id) {
         let record = *space.string(id);
         let parts = space.string_parts();
-        for_each_held(&parts, id, &record, |part| mark_part(space, part, work));
+        for_each_held(&parts, &record, |part| mark_part(space, part, work));
     }
 }
 

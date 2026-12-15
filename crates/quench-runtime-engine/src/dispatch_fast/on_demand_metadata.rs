@@ -80,7 +80,8 @@ pub(crate) fn record_late_call(
 ) -> bool {
     // A loop region's direct call of another closure of the function it plans rebinds to it (`DirectCallee::bound`): the
     // site's plan stands, so the call counts as no late callee.
-    if crate::compiled::direct_callee::rebind_closure(cx, ip, target, argc) {
+    // SAFETY: `cx` is the running lane's context, as the caller's lane run passes it.
+    if unsafe { crate::compiled::direct_callee::rebind_closure(cx, ip, target, argc) } {
         return false;
     }
     if unsafe { (*cx).callee.late_settled } == ip {
@@ -132,11 +133,7 @@ fn late_callee_in_loops(
     argc: u16,
 ) -> bool {
     // A callee still warming toward its body is called by its entry once it has one: count again until then.
-    if unsafe { &*(*cx).views }
-        .get(target.function as usize)
-        .and_then(super::program_store::derived_lane_view)
-        .is_some_and(|own| own.warming())
-    {
+    if callee_is_warming(cx, target) {
         caller.recount_late_calls();
         return false;
     }
@@ -145,6 +142,20 @@ fn late_callee_in_loops(
     }
     // SAFETY: the context's code memo is read and moved on this thread, as `LaneView::respecialize` requires.
     caller.respecialize(unsafe { code_memo(cx) });
+    loops_at_call_leave(cx, caller, ip)
+}
+
+/// Whether the callee of a late call still warms toward its body.
+fn callee_is_warming(cx: *mut LaneContext, target: &ScriptCallTarget) -> bool {
+    unsafe { &*(*cx).views }
+        .get(target.function as usize)
+        .and_then(super::program_store::derived_lane_view)
+        .is_some_and(|own| own.warming())
+}
+
+/// Whether a loop region of `caller` containing the call at `ip` leaves on it, each loop's
+/// tier answering for itself.
+fn loops_at_call_leave(cx: *mut LaneContext, caller: &LaneView, ip: Ip) -> bool {
     let (pc, region) = (
         unsafe { pc_in_view(caller.records(), ip) } as u32,
         unsafe { (*cx).region_payload } != 0,

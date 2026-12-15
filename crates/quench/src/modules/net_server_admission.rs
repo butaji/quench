@@ -229,10 +229,10 @@ fn link_server(
     if let Some(server_id) = server_id {
         let shared = node_state(context);
         let mut state = shared.borrow_mut();
-        if let Some(endpoint) = state.net.sockets.get_mut(&id) {
+        if let Some(endpoint) = state.net.sockets.get_mut(id) {
             endpoint.parent_server = Some(server_id);
         }
-        if let Some(owner) = state.net.servers.get_mut(&server_id) {
+        if let Some(owner) = state.net.servers.get_mut(server_id) {
             owner.connections.insert(id);
         }
     }
