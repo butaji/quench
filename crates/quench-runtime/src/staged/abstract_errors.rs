@@ -29,13 +29,6 @@ pub(super) fn error_native(class: ErrorClass) -> Native {
     }
 }
 
-/// The Error class realm native `native` constructs, where it is an Error constructor.
-pub(super) fn native_error(native: Native) -> Option<ErrorClass> {
-    ErrorClass::ALL
-        .into_iter()
-        .find(|&class| error_native(class) == native)
-}
-
 impl Abstract {
     /// The Error record `site` names, where the site is an Error record's.
     pub(super) fn error_record(&self, site: Site) -> Option<ErrorRecord> {

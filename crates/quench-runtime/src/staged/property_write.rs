@@ -5,11 +5,10 @@
 
 use crate::staged::{AllocKind, CallKind};
 use super::{ArenaStage, Stage};
-use super::optic::{FieldLens, Lens};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
-use quench_facts::held::{StoredProof, StoredValue};
+use quench_facts::held::StoredProof;
 use super::store::{StoreTarget, own_store, slot_holds};
 use crate::bytecode::{Atom, FieldBase, Register};
 use quench_edge::LayoutId;
@@ -100,19 +99,6 @@ fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage.heap_write();
     super::sealed::write(stage, record, place, word);
     Some(word)
-}
-
-/// The one write of a sealed record's field: the only emitter a sealed store goes through, and it takes the value as
-/// a `StoredValue`, so a record's word reaches memory only with the proof `StoredValue::with` took.
-fn emit_sealed_store<S: Stage>(
-    stage: &mut S,
-    record: S::Word,
-    place: super::sealed::Place,
-    value: StoredValue<S::Word>,
-) -> S::Word {
-    let word = value.word();
-    FieldLens(place).put(stage, record, value);
-    word
 }
 
 /// Each plan's route. The host completion reads the same word that an

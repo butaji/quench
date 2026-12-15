@@ -258,8 +258,6 @@ pub(crate) mod space {
     pub(crate) const SLOT: Space = spaces::SLOT;
     /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
     pub(crate) const LAYOUT: Space = spaces::LAYOUT;
-    /// A heap subject's chain cells (`heap::Dependencies::chain_cell`), by subject.
-    pub(crate) const CHAIN_CELL: Space = spaces::CHAIN_CELL;
     /// A program's written-once root constants (`ProgramStore::record_root_constants`), by program.
     pub(crate) const ROOT_CONSTANT: Space = spaces::ROOT_CONSTANT;
     /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.

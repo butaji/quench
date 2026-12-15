@@ -200,7 +200,7 @@ pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate
 pub use compare::{Comparison, nullish_of};
 pub use concrete::{Arenas, Concrete, NoArenas};
 pub use decode::{DecodeContext, Fields};
-pub use generic::{decide as equality_decided, number_strict_equal};
+pub use generic::{decide as equality_decided, equality_row_of, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
 #[cfg(not(stencil_build))]

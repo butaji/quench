@@ -193,16 +193,6 @@ impl<'heap> ParallelMarkView<'heap> {
         mark_word_if_new(word, 1_u64 << (index % u64::BITS as usize))
     }
 
-    /// Leaves newly marked `value` for `EphemeronWork::newly_marked` when some weak map
-    /// value waits for it. Pending keys change only between rounds, when the collector scans
-    /// the weak maps marked in a round: a key marked in the same round is marked by then and
-    /// releases its value at the scan, and any other was pending when its round began.
-    fn note_marked_key(&self, value: Value, batch: &mut ParallelMarkBatch) {
-        if self.ephemerons.awaits_key(value) {
-            batch.ephemeron_owners.push(value);
-        }
-    }
-
     /// Whether the array `array` of `value` is not a plain leaf a parallel mark takes inline: one
     /// with extras, values, non-int32 elements or prototype use, which its roots add to, or which
     /// an ephemeron awaits (`mark_leaf_array_if_new`).

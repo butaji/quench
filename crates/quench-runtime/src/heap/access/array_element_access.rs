@@ -192,23 +192,6 @@ impl Heap {
         Some((array, extras_arena, element_arena))
     }
 
-    /// Stores the int32 `value` at element `index` of the array `array` through the unlogged
-    /// barrier (`unlogged_array_mut`): in place where the backing is the array's alone, else
-    /// through the elements for the change. `None` when the store is logged or `array` is no
-    /// direct array.
-    pub(crate) fn unlogged_array_store_element(
-        &mut self,
-        array: Value,
-        index: usize,
-        value: Value,
-    ) -> Option<()> {
-        let (record, extras, arena) = self.unlogged_array_mut(array, value)?;
-        if !record.replace_in_place(index, value, extras, arena) {
-            record.elements_mut(extras, arena).make_mut(arena).set(arena, index, value);
-        }
-        Some(())
-    }
-
     /// Takes the backing of the direct array `value`, leaving it the shared empty run; `None`
     /// where `value` is no direct array. The taken backing keeps its owner.
     pub(crate) fn take_array_elements(&mut self, value: Value) -> Option<super::super::ArrayElements> {

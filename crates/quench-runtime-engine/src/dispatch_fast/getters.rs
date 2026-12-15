@@ -482,7 +482,7 @@ pub(crate) fn set_getter_hint(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, site: u
     let Some(rests) = vm.accessor_rests(base, atom, site) else {
         return false;
     };
-    let Some(index) = vm.hold_getter_hint(owned, atom, base, slot, NO_CALL_LINK) else {
+    let Some(index) = vm.hold_getter_hint(owned, base, NO_CALL_LINK) else {
         return false;
     };
     let Some(dependency) = vm.getter_hint_dependency(index) else {

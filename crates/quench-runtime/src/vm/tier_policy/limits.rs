@@ -105,11 +105,6 @@ pub const JS_TIER_LANE_ENTRY_RECORDS: usize = 20;
 // Program JIT admission and clocks (program_store): artifact and mapped-byte budgets, Wasm module compiles
 pub(crate) const JS_JIT_MAX_FUNCTIONS: usize = 64;
 
-// Executable mappings were once page-rounded. A 64 KiB cap then admitted only
-// sixteen tiny JS artifacts on 4 KiB systems, starving later high-frequency
-// helpers; the function-count cap still bounds artifact proliferation.
-pub(crate) const JS_JIT_MAX_MAPPED_BYTES: usize = 512 * 1024;
-
 pub(crate) const WASM_JIT_MAX_TIER_ROOTS: usize = 32;
 
 /// How often, in work, a selective module reads the clock for `WasmModuleCompile::after`:

@@ -244,20 +244,6 @@ impl ArrayObject {
         }
     }
 
-    /// Replaces the present element at `index` in place where this array alone owns its
-    /// backing (`ArrayElements::replace_in_place`); `false` changes nothing. A replacement
-    /// changes no backing, so no array storage proof retires; a prototype's dependents do.
-    #[inline(always)]
-    pub(crate) fn replace_in_place(
-        &mut self,
-        index: usize,
-        value: Value,
-        extras: &mut ExtrasArena,
-        arena: &mut ElementArena,
-    ) -> bool {
-        self.object
-            .replace_element_in_place_where(true, index, value, extras, arena)
-    }
 }
 
 impl ArrayObject {

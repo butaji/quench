@@ -186,7 +186,7 @@ pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
 /// The equality row of `KIND` for the flags its opcode fixes, `STRICT` and `NEGATED`: the instance is named by the
 /// row, not decoded from an operation.
 #[inline(always)]
-pub(in crate::staged) fn equality_row_of<
+pub fn equality_row_of<
     KIND: KindGroup,
     const STRICT: bool,
     const NEGATED: bool,

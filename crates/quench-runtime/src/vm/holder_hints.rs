@@ -17,11 +17,9 @@ use crate::vm::cache_dependents::{HeldCache, hold_values};
 pub(super) struct HolderHint {
     /// The receiver's header words (`Object::guard_word`): its shape and storage form with
     /// its prototype link, `holder`'s.
-    #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the own-constant hint's test reader only"))]
     pub(super) guard: u64,
     pub(super) holder: Value,
     /// The own field's name the hint answers for (`own_constant_hint_hit` tests it).
-    #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the own-constant hint's test reader only"))]
     pub(super) atom: Atom,
     pub(super) value: Value,
     /// The holder's exact shape when the hint was taken: the dependency (`Dep::prototype`) the site
@@ -33,16 +31,9 @@ pub(super) struct HolderHint {
 /// read: a site that keeps meeting receivers of other shapes gains nothing from a hint.
 const GETTER_HINT_REMAKES: u8 = 2;
 
-/// A `GetField` record's read of `atom` whose getter, on the immediate prototype `holder`,
-/// returns the own field at `slot` of a receiver whose header words are `guard` (`return
-/// this.field`), held as for a `HolderHint`.
+/// A `GetField` record's read whose getter, on the immediate prototype, returns an own field of
+/// the receiver (`return this.field`), held as for a `HolderHint`.
 pub(super) struct GetterHint {
-    #[expect(dead_code, reason = "the getter hint's reader is not in this build yet")]
-    guard: u64,
-    pub(super) holder: Value,
-    #[expect(dead_code, reason = "the getter hint's reader is not in this build yet")]
-    atom: Atom,
-    slot: u16,
     /// The holder's exact shape when the hint was taken (`HolderHint::shape`).
     pub(super) shape: ShapeId,
 }
@@ -109,21 +100,18 @@ fn read_getter<R>(
 }
 
 impl Vm {
-    /// Makes the own field `slot` of the direct object `object`, which its immediate prototype's
-    /// getter returns for a read of `atom`, a record's hint: in place of `owned`, the hint the
-    /// record holds, else as a new one, its index below `limit`. `None` once the record has made
-    /// its hint again too often, or for another receiver. The prototype is marked first, so a
-    /// change to its values empties the hint.
+    /// Makes the getter of the immediate prototype of the direct object `object` a record's hint:
+    /// in place of `owned`, the hint the record holds, else as a new one, its index below `limit`.
+    /// `None` once the record has made its hint again too often, or for another receiver. The
+    /// prototype is marked first, so a change to its values empties the hint.
     pub fn hold_getter_hint(
         &mut self,
         owned: Option<u16>,
-        atom: Atom,
         object: Value,
-        slot: u16,
         limit: u16,
     ) -> Option<u16> {
         let receiver = self.heap.object_record_by_id(object.direct_object_index()?);
-        let (guard, prototype) = (receiver.guard_word(), receiver.proto());
+        let prototype = receiver.proto();
         let getters = &self.field.holder_hints.getter;
         let owned = owned.filter(|&index| usize::from(index) < getters.len());
         let remakes = owned.map_or(0, |index| getters[usize::from(index)].remakes + 1);
@@ -132,13 +120,7 @@ impl Vm {
         }
         self.heap.mark_prototype(prototype);
         let shape = self.heap.object(prototype)?.exact_shape();
-        let hint = GetterHint {
-            guard,
-            holder: prototype,
-            atom,
-            slot,
-            shape,
-        };
+        let hint = GetterHint { shape };
         let hint = HeldCache::hold(hint, |dependent| hold_values(dependent, shape))?;
         self.place_getter_hint(owned, GetterSlot { remakes, hint }, limit)
     }

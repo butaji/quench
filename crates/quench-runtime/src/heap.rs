@@ -293,7 +293,6 @@ mod triggers;
 mod word_runs;
 pub use cell_kinds::CellKind;
 pub use heap_state::Heap;
-mod field_lens;
 pub use mark_state::GcTraceKind;
 use mark_state::{CollectionState, ENVIRONMENT_TRIM_GROWTH, MarkCtx, mark_word_if_new};
 pub(crate) use mark_state::{ParallelObjectRootTrace, PushedProtos};
