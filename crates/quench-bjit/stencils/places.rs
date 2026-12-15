@@ -28,11 +28,6 @@ pub(crate) const DEST: Register = 0;
 pub(crate) const LEFT: Register = HOLE_A as Register;
 pub(crate) const RIGHT: Register = HOLE_B as Register;
 
-/// Whether one of a row's places is a pinned double, so the row computes in binary64.
-pub(crate) const fn any_double(d: u8, a: u8, b: u8) -> bool {
-    d >= PINF || a >= PINF || b >= PINF
-}
-
 /// The variant `K` of the `NumberOperation` a row runs (`numeric::kind`), so `staged` instantiates only its arm.
 pub(crate) struct Kind<const K: u8>;
 
@@ -317,14 +312,19 @@ pub(crate) use arms::{at_place, by_place, on_place};
 impl Places {
     #[inline(always)]
     pub(crate) fn new<const D: u8, const A: u8, const B: u8>(s: S) -> Self {
+        Self::at(s, D, A, B)
+    }
+
+    #[inline(always)]
+    pub(crate) fn at(s: S, d: u8, a: u8, b: u8) -> Self {
         Self {
             s,
             ints: None,
             refused: false,
             taken: false,
-            d: D,
-            a: A,
-            b: B,
+            d,
+            a,
+            b,
         }
     }
 

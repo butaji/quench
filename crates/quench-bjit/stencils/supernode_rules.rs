@@ -438,12 +438,13 @@ pub fn name(nodes: &[Node]) -> String {
 
 /// A staged row specialized to its operation, places and entry facts.
 pub fn constituent(node: &Node) -> String {
-    match node {
+    match *node {
         Node::Number((kind, dst, a, b, spec)) => {
-            format!("numeric::run::<{kind}, {dst}, {a}, {b}, {spec}>")
+            let double = kind == DIV || double_row(kind, [dst, a, b]);
+            format!("numeric::run::<{kind}, {dst}, {double}, {spec}>(s, {a}, {b})")
         }
         Node::Heap((heap, entry, dst, a, b)) => {
-            format!("heap_rows::run::<{heap}, {entry}, {dst}, {a}, {b}>")
+            format!("heap_rows::run::<{heap}, {entry}, {dst}, {a}, {b}>(s)")
         }
     }
 }

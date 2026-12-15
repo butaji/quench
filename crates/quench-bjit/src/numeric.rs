@@ -272,8 +272,23 @@ pub fn supernode_stencil(nodes: [supernodes::Node; supernodes::NODES]) -> Option
 }
 
 #[cfg(test)]
-mod supernode_tests {
-    use super::{supernode_stencil, supernodes};
+mod tests {
+    use super::{library::*, supernode_stencil, supernodes};
+
+    #[test]
+    fn double_pins_select_the_domain_after_unused_places_are_removed() {
+        let row = |kind, d, a, b| canonical((kind, d, a, b, true));
+        for places in [[PINF, MEM, MEM], [MEM, PINF, MEM], [MEM, MEM, PINF]] {
+            let [d, a, b] = places;
+            assert!(double_row(ADD, places));
+            assert!(!row(ADD, d, a, b).4);
+            assert!(!double_row(AND, places));
+            assert!(row(AND, d, a, b).4);
+        }
+        assert_eq!(row(LT, PINF, PIN, MEM), row(LT, MEM, PIN, MEM));
+        assert!(row(LT, PINF, PIN, MEM).4);
+        assert!(!row(LT, MEM, PIN, PINF).4);
+    }
 
     /// Every supernode the library names was built, and has the successors a row chains by.
     #[test]

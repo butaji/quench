@@ -106,6 +106,19 @@ mod entry;
 mod facade;
 pub mod layout;
 
+/// A match on a constant enum can still instantiate every arm in rustc's discovery IR.
+/// Check exhaustiveness once, then give monomorphization a constant boolean per arm so
+/// an edit in one family only invalidates shards that actually use it.
+macro_rules! dispatch_static {
+    ($kind:expr, $($variant:pat => $row:expr,)+) => {{
+        const { match $kind { $($variant => (),)+ } }
+        $(if const { matches!($kind, $variant) } {
+            return $row;
+        })+
+        unreachable!()
+    }};
+}
+
 /// Keep the shared frame implementations available to every JS step. Only a shard
 /// containing a heap step needs the entry points that run those steps.
 macro_rules! modules {
@@ -209,8 +222,8 @@ macro_rules! out_row {
 /// only when its intermediate writes are dead at the common exit PC and its
 /// hole roles are disjoint. A single row uses the same projection.
 macro_rules! stencil_row {
-    ($name:ident, $($row:path),+ $(,)?) => {
-        out_row!($name, s, specialize_rows!(Out::Next(s) => $($row(s)),+));
+    ($name:ident, $s:ident, $($row:expr),+ $(,)?) => {
+        out_row!($name, $s, specialize_rows!(Out::Next($s) => $($row),+));
     };
 }
 
