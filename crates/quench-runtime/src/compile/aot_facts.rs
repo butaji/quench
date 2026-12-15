@@ -27,6 +27,8 @@ pub use truncation::{may_read, truncated};
 
 use std::collections::BTreeMap;
 
+use quench_rows::spec::{Analysis, Learn, Staged, fix};
+
 use crate::dense_map::DenseMap;
 
 use crate::bytecode::ResidualProgram;
@@ -172,11 +174,10 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     let flows = analyze_typed(program, &scope, &resolved, None);
     let census = census_of(&flows, world);
     let mut facts = structural_facts(&flows, &census);
-    let (found, settled) = solve_types(program, &scope, &resolved, &flows, &facts, &census);
     // A method read off a value whose class the solve found (`value::Class`, a field holding instances of one
     // class) resolves per class (`Origin::MemberOn`, a guess): the calls the passes above found no target for
     // take it from a flow over the settled types.
-    if settled {
+    if let Some(found) = solve_types(program, &scope, &resolved, &flows, &facts, &census) {
         let typed = analyze_typed(program, &scope, &resolved, Some(&found));
         resolve_class_reads(&mut facts, &typed, &found, &census);
         facts.field_types = found
@@ -198,22 +199,47 @@ fn solve_types(
     flows: &[FunctionFlow],
     facts: &AotFacts,
     census: &Census,
-) -> (types::Types, bool) {
-    let mut found = types::Types::of(flows, facts, census).bottom();
-    let mut settled = false;
-    for _ in 0..types::TYPE_PASSES {
-        let next = types::Types::of(
-            &analyze_typed(program, scope, resolved, Some(&found)),
-            facts,
-            census,
-        );
-        settled = next == found;
-        found = next;
-        if settled {
-            break;
+) -> Option<types::Types> {
+    let start = types::Types::of(flows, facts, census).bottom();
+    let mut pass = Analysis(TypePass {
+        program,
+        scope,
+        resolved,
+        facts,
+        census,
+        passes: 0,
+    });
+    fix(&mut pass, Staged::new((), start))
+        .ok()
+        .map(|settled| settled.facts)
+}
+
+/// One pass of the type solve as an arrow: the types the whole program's flows find under `found`, the types of
+/// the pass before. Its facts are replaced rather than raised; `fix` stops at the first pass that changes nothing.
+struct TypePass<'a> {
+    program: &'a ResidualProgram,
+    scope: &'a Scope,
+    resolved: &'a BTreeMap<value::Key, u32>,
+    facts: &'a AotFacts,
+    census: &'a Census,
+    passes: usize,
+}
+
+/// A type solve that does not settle within `TYPE_PASSES`.
+struct Unsettled;
+
+impl Learn<(), types::Types> for TypePass<'_> {
+    type Facts = types::Types;
+    type Refusal = Unsettled;
+
+    fn learn(&mut self, _code: &(), found: types::Types) -> Result<types::Types, Unsettled> {
+        self.passes += 1;
+        if self.passes > types::TYPE_PASSES {
+            return Err(Unsettled);
         }
+        let flows = analyze_typed(self.program, self.scope, self.resolved, Some(&found));
+        Ok(types::Types::of(&flows, self.facts, self.census))
     }
-    (found, settled)
 }
 
 /// The census of `flows`, opened to global code where the program is `World::Locals`: global code may
