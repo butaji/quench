@@ -361,8 +361,9 @@ pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
         }
         CallEntry::Direct(plan) | CallEntry::Inline(plan) => {
             match planned_entry(stage, frame, miss, &site, plan) {
-                Ok(direct) => direct,
-                Err(control) => return Step::Control(control),
+                Some(Direct::Activated(control)) => return Step::Control(control),
+                Some(Direct::Returned(word)) => Some(word),
+                None => None,
             }
         }
         CallEntry::Helper => {
@@ -380,27 +381,23 @@ pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
         .map_or(Step::Unresolved, Step::Value)
 }
 
-/// The call of `site` through its planned `plan`: the native's entry or the direct call. `Err` holds
-/// the control of a callee whose activation the frame took over (`Direct::Activated`).
+/// Preserve the direct outcome until the caller consumes it. The site's call form
+/// and activation function are constants where the interpreter supplies the plan.
+#[inline(always)]
 fn planned_entry<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
     site: &Invocation,
     plan: DirectPlan,
-) -> Result<Option<S::Word>, F::Control> {
+) -> Option<Direct<S::Word, F::Control>> {
     match plan.kind {
-        CalleeKind::Native(native) if const { F::CALL_FORMS.general() } => Ok(
-            super::native_call::enter_native(stage, frame, miss, site, (plan, native)),
-        ),
-        CalleeKind::Native(_) => Ok(None),
-        CalleeKind::Script | CalleeKind::Class => {
-            match enter_direct(stage, frame, miss, site, plan) {
-                Some(Direct::Activated(control)) => Err(control),
-                Some(Direct::Returned(word)) => Ok(Some(word)),
-                None => Ok(None),
-            }
+        CalleeKind::Native(native) if const { F::CALL_FORMS.general() } => {
+            super::native_call::enter_native(stage, frame, miss, site, (plan, native))
+                .map(Direct::Returned)
         }
+        CalleeKind::Native(_) => None,
+        CalleeKind::Script | CalleeKind::Class => enter_direct(stage, frame, miss, site, plan),
     }
 }
 
