@@ -90,7 +90,7 @@ impl Vm {
             && attributes.accessor
         {
             if S::STRICT && attributes.setter.is_none() {
-                return Err(self.type_error(p, "array index has no setter".into()));
+                return Err(self.expected_error(p, Expected::ArrayIndexHasNoSetter));
             }
             return self
                 .set_property_with_program(p, object, atom, value)
@@ -203,7 +203,7 @@ impl Vm {
         p: &ResidualProgram,
     ) -> Result<bool, JsError> {
         if S::STRICT {
-            Err(self.type_error(p, "array index is not writable".into()))
+            Err(self.expected_error(p, Expected::ArrayIndexIsNotWritable))
         } else {
             Ok(true)
         }

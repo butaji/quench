@@ -68,6 +68,16 @@ impl Vm {
         Some(visit(view))
     }
 
+    /// Reserves one append when a number store needs no barrier log. Charge only new capacity.
+    pub fn unlogged_array_reserve_append(&mut self, array: Value) -> Option<usize> {
+        let (before, after) = self
+            .heap
+            .unlogged_array_mutation(array, Value::integer(0))?
+            .reserve_exclusive_element()?;
+        self.heap.charge_grown_elements(after - before);
+        Some(after)
+    }
+
     /// Reserves room for one more element of the dense array `array`'s own backing, a double
     /// backing keeping its kind (`ArrayElements::reserve_double`), and answers the backing's
     /// capacity before and after. `None`, which changes nothing, where the backing is shared.

@@ -293,7 +293,7 @@ mod triggers;
 mod word_runs;
 pub use cell_kinds::CellKind;
 pub use heap_state::Heap;
-mod field_lens;
+pub(crate) mod field_lens;
 #[cfg(feature = "test-support")]
 pub use field_lens::FieldLens;
 #[cfg(feature = "test-support")]

@@ -175,14 +175,6 @@ impl PolymorphicHit {
     }
 }
 
-/// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
-struct InheritedChainProof {
-    index: u32,
-    prototype: Value,
-    holder: Value,
-    depth: u8,
-}
-
 enum FieldCacheRead {
     Proxy,
     Generic,

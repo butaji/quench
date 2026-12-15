@@ -285,7 +285,7 @@ impl Vm {
         let globals = self.realm.globals;
         let written = self.set_property_with_receiver(p, globals, atom, value, globals)?;
         if !written && S::STRICT {
-            return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
+            return Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding));
         }
         Ok(())
     }

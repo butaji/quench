@@ -242,11 +242,11 @@ impl Vm {
         (kind, offset, length, tracking): (&str, usize, usize, bool),
     ) -> Result<Value, JsError> {
         let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(buffer) else {
-            return Err(self.type_error(p, "Owned view needs ArrayBuffer".into()));
+            return Err(self.expected_error(p, Expected::OwnedViewNeedsArrayBuffer));
         };
         let bytes_len = bytes.len();
         if state.detached() || (tracking && !state.resizable()) {
-            return Err(self.type_error(p, "Invalid owned view backing".into()));
+            return Err(self.expected_error(p, Expected::InvalidOwnedViewBacking));
         }
         let span = ViewSpan {
             buffer,
