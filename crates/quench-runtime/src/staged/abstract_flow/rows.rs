@@ -45,15 +45,13 @@ fn row(
         frame.effect = Some(Effect::SuperCall(site));
         return None;
     }
+    let mut run = |op| crate::staged::steps::run_op(op, stage, frame);
     let stepped = operation
-        .map(|operation| crate::staged::step(stage, frame, operation))
+        .map(&mut run)
         // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the
         // Equality row's, as a tier's equality row takes it.
         .filter(|step| !matches!(step, Step::Unresolved))
-        .or_else(|| {
-            Operation::decode_equality(instruction)
-                .map(|operation| crate::staged::step(stage, frame, operation))
-        });
+        .or_else(|| Operation::decode_equality(instruction).map(run));
     settle(stage, frame, instruction, stepped)
 }
 
