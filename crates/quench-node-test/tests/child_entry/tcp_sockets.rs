@@ -59,8 +59,7 @@ fn spawn_linger_reset_peer(listener: std::net::TcpListener) -> std::thread::Join
 #[test]
 fn tcp_peer_reset_preserves_os_errno_syscall_and_error_message() {
     use std::net::TcpListener;
-    let mut observations = Vec::new();
-    for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
+    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -68,27 +67,17 @@ fn tcp_peer_reset_preserves_os_errno_syscall_and_error_message() {
         let source = peer_reset_source(port);
         let mut command = runner_command(executable);
         command.args(["-e", &source]);
-        observations.push(
+        let observation =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
-                .unwrap(),
-        );
+                .unwrap();
         peer.join().unwrap();
-    }
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
+        observation
+    });
+    assert_node_pair_matches(&observations, |observation| {
+        assert_clean_run(observation);
         assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    });
+    assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
 #[cfg(unix)]

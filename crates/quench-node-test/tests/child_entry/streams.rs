@@ -202,10 +202,10 @@ console.log(JSON.stringify({complete:true,out}));
 })().catch(e=>{console.error(e.stack);process.exitCode=1});
 "#,
     );
-    for observation in observations {
+    assert_node_pair_matches(&observations, |observation| {
         let result: serde_json::Value = serde_json::from_slice(&observation.stdout).unwrap();
         assert_eq!(result["complete"], true);
-    }
+    });
 }
 
 #[test]

@@ -24,29 +24,34 @@ pub fn observe_node_pair(configure: impl Fn(&mut Command), timeout: Duration) ->
     })
 }
 
+/// A run is clean when it exits 0 and leaves stderr empty.
+pub fn assert_clean_run(observation: &CaseObservation) {
+    assert_eq!(
+        observation.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&observation.stderr)
+    );
+    assert!(
+        observation.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&observation.stderr)
+    );
+}
+
 /// Runs the command built by `configure` under Node and under the shared worker, then asserts
-/// that both exit cleanly and print the same stdout.
+/// that both runs are clean and print the same stdout.
 pub fn compare_node_command(configure: impl Fn(&mut Command), timeout: Duration) -> NodePair {
     let observations = observe_node_pair(configure, timeout);
-    assert_node_pair_matches(&observations);
+    assert_node_pair_matches(&observations, assert_clean_run);
+    assert_eq!(observations[0].stdout, observations[1].stdout);
     observations
 }
 
-/// Both runs must exit 0, leave stderr empty and print the same stdout.
-pub fn assert_node_pair_matches(observations: &NodePair) {
+/// Neither run may time out, and each must satisfy `check`.
+pub fn assert_node_pair_matches(observations: &NodePair, check: impl Fn(&CaseObservation)) {
     for observation in observations {
         assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(
-            observation.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
+        check(observation);
     }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
 }

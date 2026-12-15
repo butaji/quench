@@ -229,9 +229,10 @@ const child=spawn(process.execPath,['-e',source]);let output='',replied=false;
 child.stdout.on('data',chunk=>{output+=chunk;if(!replied&&output==='ready'){replied=true;assert.strictEqual(child.kill(0),true);child.stdin.end('input')}});
 child.on('error',error=>{throw error});child.on('close',(code,signal)=>{assert.strictEqual(code,0);assert.strictEqual(signal,null);assert.strictEqual(replied,true);assert.strictEqual(output,'readyack:input\n');console.log('complete')});
 "#;
-    for observation in compare_node_source_within(SOURCE, &[], Duration::from_secs(5)) {
-        assert_eq!(observation.stdout, b"complete\n");
-    }
+    assert_eq!(
+        compare_node_source_within(SOURCE, &[], Duration::from_secs(5))[0].stdout,
+        b"complete\n"
+    );
 }
 
 #[test]

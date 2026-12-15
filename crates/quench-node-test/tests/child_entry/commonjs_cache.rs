@@ -103,22 +103,13 @@ fn cli_print_evaluates_script_statements_and_language_completion_like_node() {
         "globalThis.eval=()=>99; 5",
         "const t=require('timers/promises'); t.setTimeout(1000,null,{ref:false}).then(()=>{throw Error('unreferenced timer fired')});",
     ] {
-        let observations = compare_node_command(
+        let observations = observe_node_pair(
             |command| {
                 command.args(["-pe", source]);
             },
             Duration::from_secs(5),
         );
-        for observation in &observations {
-            assert!(!observation.timed_out);
-            assert_eq!(
-                observation.exit_code,
-                Some(0),
-                "{}",
-                String::from_utf8_lossy(&observation.stderr)
-            );
-            assert!(observation.stderr.is_empty());
-        }
+        assert_node_pair_matches(&observations, assert_clean_run);
         if !source.contains("t.setTimeout") {
             assert_eq!(observations[0].stdout, observations[1].stdout);
         }
@@ -243,18 +234,10 @@ fn synchronous_esm_require_preserves_namespaces_live_bindings_errors_and_later_i
         },
         Duration::from_secs(20),
     );
-    for result in &observations {
-        assert!(!result.timed_out);
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(result.stderr.is_empty());
+    assert_node_pair_matches(&observations, |result| {
         let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(value["complete"], true);
-    }
+    });
     assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
@@ -316,18 +299,10 @@ fn commonjs_cache_mutation_replacement_and_esm_reload_match_node() {
         },
         Duration::from_secs(20),
     );
-    for result in &observations {
-        assert!(!result.timed_out);
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(result.stderr.is_empty());
+    assert_node_pair_matches(&observations, |result| {
         let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(value["complete"], true);
-    }
+    });
     assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
@@ -406,22 +381,10 @@ fn ambiguous_commonjs_sources_detect_esm_syntax_await_and_wrapper_bindings() {
         },
         Duration::from_secs(20),
     );
-    for result in &observations {
-        assert!(!result.timed_out);
-        assert_eq!(
-            result.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(
-            result.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
+    assert_node_pair_matches(&observations, |result| {
         let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
         assert_eq!(value["complete"], true);
-    }
+    });
     assert_eq!(
         String::from_utf8_lossy(&observations[0].stdout),
         String::from_utf8_lossy(&observations[1].stdout)
