@@ -62,7 +62,7 @@ impl Abstract {
 
     /// Whether `atom` of `site` is the message of an Error record its construction gave none: no own field, so a read
     /// takes the inherited `Error.prototype.message`, which is the empty string the record's own message word holds too.
-    pub(super) fn messageless(&self, site: Site, atom: u32) -> bool {
+    pub(super) fn messageless(&self, site: Site, atom: crate::bytecode::Atom) -> bool {
         atom == self.objects.message && self.error_record(site).is_some_and(|record| !record.has_message)
     }
 

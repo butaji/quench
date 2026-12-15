@@ -99,6 +99,8 @@ pub struct Objects {
     literals: Vec<Vec<Atom>>,
     /// Pool index to named property, excluding keys that may alias elements.
     pub(super) string_keys: Vec<Option<Atom>>,
+    texts: Vec<Option<std::rc::Rc<str>>>,
+    proto_atom: Atom,
     pub(super) prototype: Atom,
     /// The atoms `undefined` and `null` name as keys.
     pub(super) nullish: [Atom; 2],
@@ -108,7 +110,7 @@ pub struct Objects {
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
     /// The atom `message`: the own field an Error record holds its message at (`abstract_errors`).
-    pub(super) message: u32,
+    pub(super) message: Atom,
     /// The sites that are Error records, by class: each holds its message at its record's `MESSAGE_WORD`.
     pub(super) errors: BTreeMap<Site, ErrorRecord>,
     /// The text of the empty string (`ProgramSet::empty_text`): the message of an Error record its construction gave none.
@@ -275,7 +277,7 @@ impl Abstract {
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
     /// shrunk its records, or code the solve does not see holds them.
-    pub(super) fn dense_at(&self, site: Site) -> Option<Atom> {
+    pub(super) fn dense_at(&self, site: Site) -> Option<u32> {
         let kept = !self.objects.holey.contains(&site) && !self.objects.released.contains(site as usize);
         kept.then(|| self.objects.lengths.get(&site).copied()).flatten()
     }

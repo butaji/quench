@@ -114,7 +114,7 @@ impl AbstractFrame {
                 return None;
             }
             let &[index] = stage.string_indices(&slot.value)? else { return None };
-            let atom = (*stage.objects.string_keys.get(index as usize)?)?;
+            let atom = stage.objects.string_key(index)?;
             stage.objects.names.get(atom.index())
         };
         let (a, b) = (text(binary.left)?, text(binary.right)?);

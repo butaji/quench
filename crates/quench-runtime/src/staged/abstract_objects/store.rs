@@ -2,8 +2,8 @@
 //! follow the same cells. A growing cell wakes its readers.
 use crate::bytecode::Atom;
 use super::*;
-use crate::staged::program_set::{ProgramSet};
-use quench_facts::ids::{TextId};
+use crate::staged::program_set::ProgramSet;
+use quench_facts::ids::TextId;
 
 impl Objects {
     /// Unknown-key reads and escape follow just this record's outgoing edges.
@@ -66,7 +66,7 @@ impl Objects {
     }
 
     /// The atom of the property a string key of global text id `text` names, where the key names one.
-    pub fn string_key(&self, text: TextId) -> Option<u32> {
+    pub fn string_key(&self, text: TextId) -> Option<Atom> {
         self.string_keys.get(text.index() as usize).copied().flatten()
     }
 }

@@ -32,6 +32,8 @@ pub(super) enum Parent {
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
     match position {
         Position::Intrinsic(Holder::ObjectPrototype) => Parent::End,
+        // The view and backing prototypes are outside the ordinary object chain.
+        Position::View(..) | Position::Backing(_) => Parent::Opaque,
         Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype) => Parent::Opaque,
         Position::Intrinsic(holder) if function_holder(holder) => Parent::Realm(Holder::FunctionPrototype),
         Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_) => {
@@ -66,6 +68,7 @@ fn function_site(allocation: Allocation, position: Position) -> bool {
         Position::Native(_) => true,
         Position::Intrinsic(holder) => function_holder(holder),
         Position::Allocation { .. } |
+        Position::View(..) | Position::Backing(_) |
         Position::Construction { .. } |
         Position::Chunk { .. } |
         Position::Prototype { .. } |
@@ -174,6 +177,7 @@ impl Abstract {
             Position::Native(native) => TypedArrayKind::of_constructor(native)?,
             Position::Intrinsic(holder) => return self.holder_own(holder, (prototype, name)),
             Position::Allocation { .. } |
+            Position::View(..) | Position::Backing(_) |
             Position::Construction { .. } |
             Position::Chunk { .. } |
             Position::Prototype { .. } |
@@ -189,6 +193,7 @@ impl Abstract {
         match position {
             Position::Intrinsic(holder) => self.holder_own(holder, (prototype, name)),
             Position::Allocation { .. } |
+            Position::View(..) | Position::Backing(_) |
             Position::Construction { .. } |
             Position::Chunk { .. } |
             Position::Prototype { .. } |
@@ -351,7 +356,7 @@ impl Abstract {
     }
 
     /// All field joins, including stores through unknown keys.
-    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
+    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (Atom, Slot)> + '_ {
         self.objects.cells_of(site)
     }
 
@@ -391,6 +396,7 @@ impl Abstract {
             .filter_map(|&site| match self.sites[site as usize].0 {
                 Position::Native(native) => Some(native),
                 Position::Allocation { .. } |
+                Position::View(..) | Position::Backing(_) |
                 Position::Construction { .. } |
                 Position::Chunk { .. } |
                 Position::Prototype { .. } |
@@ -418,6 +424,7 @@ impl Abstract {
                         Some(Global::Namespace { .. }) => None,
                     },
                     Position::Allocation { .. } |
+                    Position::View(..) | Position::Backing(_) |
                     Position::Construction { .. } |
                     Position::Chunk { .. } |
                     Position::Prototype { .. } |

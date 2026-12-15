@@ -184,6 +184,7 @@ impl Abstract {
         match self.sites.get(site as usize)?.0 {
             Position::Host(object) => Some(object),
             Position::Allocation { .. } |
+            Position::View(..) | Position::Backing(_) |
             Position::Construction { .. } |
             Position::Chunk { .. } |
             Position::Prototype { .. } |
@@ -394,7 +395,7 @@ impl Abstract {
     }
 
     /// The values installed on the host objects.
-    pub(super) fn host_own(&mut self, object: HostObject, atom: u32, name: &str) -> Option<Slot> {
+    pub(super) fn host_own(&mut self, object: HostObject, atom: Atom, name: &str) -> Option<Slot> {
         match object {
             HostObject::Arguments | HostObject::ArgumentSlice { .. } | HostObject::ScriptArguments if atom == ELEMENTS => {
                 Some(Slot::of_type(Type::language(ValueType::String)))
