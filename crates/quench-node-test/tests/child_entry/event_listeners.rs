@@ -30,12 +30,7 @@ const constructor=EventTarget;globalThis.EventTarget=function(){};
 result.push(listenerCount(new constructor(),'x'));
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 const EVENT_LISTENER_LIMITS_SHARE_DEFAULTS_AND_MATCH_TARGET_SYMBOLS_AND_ERRORS_SOURCE: &str = r#"
@@ -72,27 +67,7 @@ console.log(JSON.stringify(result));
 fn event_listener_limits_share_defaults_and_match_target_symbols_and_errors() {
     const SOURCE: &str =
         EVENT_LISTENER_LIMITS_SHARE_DEFAULTS_AND_MATCH_TARGET_SYMBOLS_AND_ERRORS_SOURCE;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    assert!(!compare_node_source_within(SOURCE, &[], Duration::from_secs(5))[0].stdout.is_empty());
 }
 
 #[test]
@@ -110,26 +85,10 @@ emitter.on(type,()=>{});emitter.on(type,()=>{});result.push(emitter._events[type
 emitter.on(type,()=>{});result.push(emitter._events[type].warned,warnings.length);
 setImmediate(()=>{result.push(warnings);console.log(JSON.stringify(result))});
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["--no-warnings", "-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
+    assert!(!compare_node_source_within(
+        SOURCE,
+        &["--no-warnings"],
+        Duration::from_secs(5))[0].stdout.is_empty(),
     );
 }
 
@@ -151,26 +110,10 @@ process.noDeprecation=true;process.emitWarning('ignored','DeprecationWarning',1)
 process.throwDeprecation=true;process.emitWarning(supplied);result.push(['sync',warnings.length]);
 setImmediate(()=>{result.push(warnings);console.log(JSON.stringify(result))});
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["--no-warnings", "-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
+    assert!(!compare_node_source_within(
+        SOURCE,
+        &["--no-warnings"],
+        Duration::from_secs(5))[0].stdout.is_empty(),
     );
 }
 
@@ -182,27 +125,7 @@ for(const name of ['NONE','CAPTURING_PHASE','AT_TARGET','BUBBLING_PHASE']){const
 const event=new Event('phase');result.push(event.NONE,event.CAPTURING_PHASE,event.AT_TARGET,event.BUBBLING_PHASE);
 console.log(JSON.stringify(result));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    assert!(!compare_node_source_within(SOURCE, &[], Duration::from_secs(5))[0].stdout.is_empty());
 }
 
 #[test]
@@ -224,12 +147,7 @@ for(const value of [undefined,null,false,0,'',42,'fortytwo',true,marker]){
 }
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -249,12 +167,7 @@ const calls=[],original={get listeners(){calls.push('get');return function(type)
 assert.strictEqual(getEventListeners(original,'custom'),42);
 console.log(JSON.stringify([getEventListeners.name,getEventListeners.length,calls]));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -272,12 +185,7 @@ const replaced=new EventEmitter();replaced.on(errorMonitor,()=>{replaced._events
 assert.throws(()=>replaced.emit('error',marker),error=>error===marker);
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]

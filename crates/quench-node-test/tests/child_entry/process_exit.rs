@@ -90,12 +90,7 @@ fn before_exit_restarts_referenced_work_and_precedes_exit() {
     const SOURCE: &str = r#"
 const result=[];let visits=0;process.on('beforeExit',code=>{result.push(['beforeExit',code]);if(visits++===0)setImmediate(()=>result.push(['immediate']));});process.on('exit',code=>{result.push(['exit',code]);console.log(JSON.stringify(result))});
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -106,12 +101,7 @@ process.on('beforeExit',()=>{result.push('before');if(calls++===0)throw marker})
 process.on('uncaughtException',error=>{result.push(error===marker);setImmediate(()=>result.push('immediate'))});
 process.on('exit',()=>console.log(JSON.stringify(result)));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]

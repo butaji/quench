@@ -100,12 +100,7 @@ const missing=net.connect(path);missing.on('error',error=>{assert.strictEqual(er
  const server=net.createServer(socket=>socket.end('ok'));server.listen({path},()=>{assert.strictEqual(server.address(),path);const socket=net.connect({path},()=>{assert.strictEqual(socket.connecting,false)});let output='';socket.setEncoding('utf8');socket.on('data',data=>output+=data);socket.on('end',()=>{assert.strictEqual(output,'ok');socket.end()});socket.on('close',()=>server.close(()=>{assert.strictEqual(fs.existsSync(path),false);console.log('local overload and actual ENOENT')}));});
 });
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[cfg(unix)]
@@ -119,12 +114,7 @@ const first=net.createServer();first.listen(path,()=>{
  });});second.listen(path);returned=true;
 });
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]

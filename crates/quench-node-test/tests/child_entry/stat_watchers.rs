@@ -73,12 +73,7 @@ const watcher=fs.watchFile(file,{interval:1,bigint:true},(current,previous)=>{
 process.once('uncaughtException',error=>{assert.strictEqual(error,marker);result.push('original');});
 watcher.once('stop',()=>{global.gc();fs.rmSync(dir,{recursive:true,force:true});result.push('stop');console.log(JSON.stringify(result));});global.gc();
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-gc", "-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &["--expose-gc"], Duration::from_secs(15));
 }
 
 #[test]

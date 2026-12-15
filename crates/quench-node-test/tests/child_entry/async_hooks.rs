@@ -46,27 +46,7 @@ const throwing={};Object.defineProperty(throwing,key,{value(){throw marker}});tr
 const saved=inspect.custom;inspect.custom=Symbol('replacement');result.push(inspect(object));inspect.custom=saved;
 console.log(JSON.stringify({result,calls}));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    assert!(!compare_node_source_within(SOURCE, &[], Duration::from_secs(5))[0].stdout.is_empty());
 }
 
 #[test]
@@ -85,12 +65,7 @@ assert.strictEqual(hooks.executionAsyncResource(),outerResource);assert.strictEq
 Promise.resolve().then(()=>result.push('promise'));
 setImmediate(()=>{result.push('immediate');hook.disable();console.log(JSON.stringify(result))});
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -106,12 +81,7 @@ Object.defineProperty(prototype,symbol,{configurable:true,set(value){copied++}})
 assert.throws(()=>createHook({promiseResolve(){},trackPromises:false}),{code:'ERR_INVALID_ARG_VALUE'});delete prototype[symbol];
 console.log(JSON.stringify([result,reads,copied]));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -199,10 +169,9 @@ const t=internal.setUnrefTimeout(function(){out.push(['internal',this===t,argume
 require('timers/promises').setTimeout(1,'value',{ref:false}).then(value=>out.push(['promise',value]));
 setTimeout(()=>{hook.disable();out.push(phases);console.log(JSON.stringify(out));},30);
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-internals", "--no-warnings", "-e", source]);
-        },
+    compare_node_source_within(
+        source,
+        &["--expose-internals", "--no-warnings"],
         Duration::from_secs(5),
     );
 }

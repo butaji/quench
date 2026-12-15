@@ -5,6 +5,10 @@
 // the suite runs on Linux; every item here is unused elsewhere.
 #![cfg(target_os = "linux")]
 
+#[path = "support/node_pair.rs"]
+mod node_pair;
+
+use node_pair::{compare_node_command, observe_node_pair};
 use std::{path::Path, process::Command, time::Duration};
 
 const CONTRACT_SOURCE: &str = concat!(
@@ -35,31 +39,11 @@ fn build_contract(directory: &Path) -> std::path::PathBuf {
 fn native_addon_contract_matches_node() {
     let directory = tempfile::tempdir().unwrap();
     let addon = build_contract(directory.path());
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.arg(CONTRACT_DRIVER).arg(&addon);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, CONTRACT_TIMEOUT).unwrap()
-    });
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(
-            observation.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
+    compare_node_command(
+        |command| {
+            command.arg(CONTRACT_DRIVER).arg(&addon);
+        },
+        CONTRACT_TIMEOUT,
     );
 }
 
@@ -85,14 +69,12 @@ fn missing_and_unregistered_addons_fail_like_node() {
         invalid.display(),
         directory.path().join("missing.node").display(),
     );
-    let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
-        command.args(["-e", &source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
-        quench_node_test::case_process::observe_command(command, CONTRACT_TIMEOUT).unwrap()
-    });
+    let observations = observe_node_pair(
+        |command| {
+            command.args(["-e", &source]);
+        },
+        CONTRACT_TIMEOUT,
+    );
     assert_eq!(observations[0].exit_code, Some(0));
     assert_eq!(
         String::from_utf8_lossy(&observations[0].stdout),

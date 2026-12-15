@@ -43,12 +43,7 @@ console.log(JSON.stringify(result));
 fn net_lookup_callbacks_preserve_original_errors_order_metadata_and_preconnect_bytes() {
     const SOURCE: &str =
         NET_LOOKUP_CALLBACKS_PRESERVE_ORIGINAL_ERRORS_ORDER_METADATA_AND_PRECONNECT_BYTES_SOURCE;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(20),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(20));
 }
 
 #[test]

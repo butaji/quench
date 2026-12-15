@@ -63,7 +63,7 @@ const ERROR_CONSTRUCTORS_CAPTURE_STACK_AT_THE_NODE_OBSERVABLE_PHASE_SOURCE: &str
 #[test]
 fn error_constructors_capture_stack_at_the_node_observable_phase() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
+    compare_node_command(
         |command| {
             command.current_dir(directory.path()).args([
                 "-e",
@@ -71,20 +71,6 @@ fn error_constructors_capture_stack_at_the_node_observable_phase() {
             ]);
         },
         Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
     );
 }
 
@@ -98,26 +84,7 @@ for(const value of [0,1,1.5,-1.5,NaN,-Infinity,undefined,'x',-0,-900719925474099
 }
 console.log(JSON.stringify(result));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -132,26 +99,7 @@ fn handled_exceptions_do_not_read_stack_or_coerce_thrown_values() {
       process.on('uncaughtException',value=>console.log(value===error,reads,coercions));
       process.nextTick(()=>{throw error});
     "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -165,12 +113,7 @@ const server=net.createServer(socket=>socket.destroy()).listen(0,()=>{
  socket.destroy(marker);server.close();
 });process.on('exit',()=>console.log(JSON.stringify(result.map(value=>JSON.stringify(value)).sort())));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -190,12 +133,7 @@ result.push(first.toString.call({name:'Custom',message:'marker',get code(){throw
 const marker={};assert.throws(()=>first.toString.call({get name(){throw marker}}),error=>error===marker);
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]

@@ -97,12 +97,7 @@ assert.strictEqual(internal.toPathIfFileURL(new URL('file:///tmp/a%20b')),'/tmp/
 try{internal.toPathIfFileURL(new URL('https://example.com/'));assert.fail('expected error');}catch(error){console.log(error.code);}
 console.log('internal-url');
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-internals", "-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &["--expose-internals"], Duration::from_secs(15));
 }
 
 #[test]
@@ -176,10 +171,5 @@ const fs=require('fs'),path=require('path'),os=require('os'),assert=require('ass
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-recwatch-iterator-')),file=path.join(dir,'file');fs.writeFileSync(file,'before');
 (async()=>{const watcher=fs.watch(dir,{recursive:true});const iterator=watcher[Symbol.asyncIterator]();assert.strictEqual(iterator[Symbol.asyncIterator](),iterator);const pending=iterator.next();global.gc();fs.writeFileSync(file,'after');const value=await pending;assert.strictEqual(Object.getPrototypeOf(value),null);assert.strictEqual(value.value.eventType,'change');assert.strictEqual(value.value.filename,'file');assert.strictEqual(Object.hasOwn(value,'done'),false);const done=iterator.return();assert.strictEqual(done.done,true);assert.strictEqual(Object.getPrototypeOf(done),null);assert.strictEqual(iterator.next().done,true);global.gc();fs.rmSync(dir,{recursive:true,force:true});console.log('iterator-gc');})();
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-gc", "-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &["--expose-gc"], Duration::from_secs(15));
 }
