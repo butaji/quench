@@ -31,8 +31,6 @@ mod locals;
 pub use locals::Locals;
 mod numeric;
 mod plans;
-#[cfg(test)]
-mod encoding;
 mod representation;
 pub use representation::{closure, convert, join, optional};
 mod storage;
@@ -57,16 +55,10 @@ pub use step::{Stepped, step};
 /// `ValueLayout::UNDEFINED_NUMBER`, which a read as a Number turns into NaN), an object's address (or 0 for `null`) as
 /// a word, a boolean as a byte; a value the build knows, or one no single word holds, is no register word at all
 /// (`Static`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rep {
-    Int32,
-    Float64,
-    Optional,
-    MaybeNumber,
-    Word,
-    Byte,
-    Static,
-}
+///
+/// The one enum is the solver's (`RepProof`): the closed layer names it, and its words (`RepProof::encode`,
+/// `RepProof::decode`) are defined beside the runtime `Value`.
+pub use quench_runtime::staged::proofs::RepProof as Rep;
 
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
@@ -237,8 +229,8 @@ pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Opt
     if let Some(real) = value.as_number() {
         return Some((number(builder, real), Rep::Float64));
     }
-    if let Some(boolean) = value.as_bool() {
-        return Some((constant(builder, types::I8, i64::from(boolean)), Rep::Byte));
+    if let Some(word) = Rep::Byte.encode(value.to_bits()) {
+        return Some((constant(builder, types::I8, word as i64), Rep::Byte));
     }
     use staged::closed_numbers::Absent;
     let absent = match value {

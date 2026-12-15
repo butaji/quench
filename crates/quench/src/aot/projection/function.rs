@@ -194,7 +194,7 @@ impl Signature {
     fn parameters(&mut self, module: &Unit<'_>, index: u32, source: u32) -> Result<(), Missing> {
         let function = module.set.record(source);
         let homes = proven(module, |proofs| proofs.parameter_homes(function, source)).map_err(Missing::Parameters)?;
-        let this = proven(module, |proofs| proofs.rep_of_this(index)).ok().flatten().map(Rep::from);
+        let this = proven(module, |proofs| proofs.rep_of_this(index)).ok().flatten();
         if this == Some(Rep::Word) {
             self.this = true;
             self.params.push(types::I64);

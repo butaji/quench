@@ -13,9 +13,9 @@ use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
 
 /// The closed layer's representation of the solver's proof of a value (`Proofs::rep_at` and its siblings), or the
-/// refusal the solver gave it. Every proof class maps to its word by the closed layer's total `From`.
+/// refusal the solver gave it. The closed layer's `Rep` is the solver's `RepProof`, so the proof is the representation.
 pub(super) fn proven_rep(proof: RepResult) -> Result<Option<Rep>, Missing> {
-    proof.map(|proof| proof.map(Rep::from)).map_err(|why| Missing::Representation(why.to_string()))
+    proof.map_err(|why| Missing::Representation(why.to_string()))
 }
 
 /// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, a
