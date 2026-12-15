@@ -463,6 +463,8 @@ fn unknown_calls_can_retain_arguments_and_receivers() {
 
 #[path = "projected_calls/repeated.rs"]
 mod repeated;
+#[path = "projected_calls/payload.rs"]
+mod payload;
 
 #[test]
 fn replay_of_nested_field_updates_can_reference_an_outer_allocation() {
