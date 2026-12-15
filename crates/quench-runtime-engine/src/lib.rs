@@ -195,7 +195,4 @@ pub mod api {
         emit_native_object, lower_native_js_module, lower_native_js_module_for,
     };
     pub use crate::native_program::NativeJsProgramOps1;
-    /// The native search of a residual image's hot regexp programs (`regexp_native::enable_measured`).
-    #[cfg(feature = "jit")]
-    pub use crate::regexp_native::enable_measured as enable_native_regexp;
 }

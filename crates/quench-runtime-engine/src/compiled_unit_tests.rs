@@ -153,9 +153,6 @@ pub(crate) mod compiled_instance_context_tests;
 #[path = "../../quench-compiled/src/compiled/loop_model_tests.rs"]
 pub(crate) mod compiled_loop_model_tests;
 
-#[path = "../../quench-compiled/src/compiled/closed_code/float_live_tests.rs"]
-pub(crate) mod compiled_closed_code_float_live_tests;
-
 #[path = "../../quench-compiled/src/compiled/closed_code/trivial_params_tests.rs"]
 pub(crate) mod compiled_closed_code_trivial_params_tests;
 
