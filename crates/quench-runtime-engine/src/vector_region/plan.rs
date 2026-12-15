@@ -114,7 +114,7 @@ impl Builder<'_> {
         let (comparison, right) = loop_comparison(jump)?;
         let left = jump.a();
         let in_bank = |register: Register| {
-            usize::from(register) < BANK_REGISTERS && register_in(self.bank, usize::from(register))
+            register.index() < BANK_REGISTERS && register_in(self.bank, register.index())
         };
         let right_in_bank = matches!(right, I32Right::Register(register) if in_bank(register));
         if jump.jump_target() as usize != start

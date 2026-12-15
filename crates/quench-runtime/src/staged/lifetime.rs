@@ -25,7 +25,6 @@ pub use ticket::{ProofTable, Ticket};
 
 use crate::bytecode::Atom;
 use super::Allocation;
-use crate::bytecode::Atom;
 use quench_facts::held::HeldLifetime;
 use super::abstract_flow::Solved;
 use super::abstract_objects::Position;

@@ -32,12 +32,12 @@ fn entry_types(
         .collect();
     let len = entries
         .iter()
-        .map(|(register, _)| usize::from(*register) + 1)
+        .map(|(register, _)| register.index() + 1)
         .max()
         .unwrap_or(0);
     let mut types = vec![quench_runtime::typed_ir::Type::ANY; len];
     for (register, ty) in entries {
-        types[usize::from(register)] = ty;
+        types[register.index()] = ty;
     }
     types
 }

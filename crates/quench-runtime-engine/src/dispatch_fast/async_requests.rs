@@ -86,7 +86,7 @@ pub(crate) fn async_generator_throw_in_lane(
     vm.lane
         .completion
         .raise(JsError::thrown(thrown, "async generator throw".into()));
-    vm.lane.raise_site = crate::compiled::raise_site(function.raw(), suspended as u32);
+    vm.lane.raise_site = crate::compiled::raise_site(function, suspended as u32);
     // SAFETY: the resumed function's view is the running one, whose records start at `base`.
     Some(Resumed::Exit(raised_exit_in_lane(cx, unsafe {
         (*cx).base.add(suspended)

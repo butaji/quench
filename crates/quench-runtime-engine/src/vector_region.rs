@@ -157,7 +157,7 @@ impl staged::WasmFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         register: Register,
     ) -> Option<[u8; quench_runtime::wasm::V128_BYTES]> {
         // SAFETY: the builder enters every register a row reads as a vector before the row runs.
-        Some(unsafe { self.bank[usize::from(register)].assume_init() }.to_le_bytes())
+        Some(unsafe { self.bank[register.index()].assume_init() }.to_le_bytes())
     }
 
     /// The 16 bytes of the v128 constant `constant` names.
@@ -177,7 +177,7 @@ impl staged::WasmFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         register: Register,
         bytes: [u8; quench_runtime::wasm::V128_BYTES],
     ) -> Option<u64> {
-        self.bank[usize::from(register)].write(u128::from_le_bytes(bytes));
+        self.bank[register.index()].write(u128::from_le_bytes(bytes));
         Some(0)
     }
 
