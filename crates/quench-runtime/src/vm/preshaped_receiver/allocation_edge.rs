@@ -59,26 +59,13 @@ impl Vm {
         let headers = self.template_headers(this);
         // Marked a prototype, the constructor's writes and layout changes empty the edges on its
         // exact shape, which the mark may have changed (as `Vm::prove_instanceof` holds it).
-        if headers.is_some() {
+        let edge = headers.and_then(|(template, header)| {
             self.heap.mark_prototype(constructor);
-        }
-        let held = headers.is_some()
-            && self
-                .heap
-                .object(constructor)
-                .is_some_and(|data| {
-                    crate::code_dependencies::subscribe_stamps(
-                        &[crate::heap::record_prototype_values(data.exact_shape())],
-                        &code,
-                    )
-                });
-        match headers.filter(|_| held) {
-            Some((template, header)) => {
-                let entry = &mut self.call.learned_receivers[index];
-                (entry.template, entry.header) = (template, header);
-            }
-            None => watch.retire(),
-        }
+            let held = self.hold_receiver_edge(constructor)?;
+            let entry = &mut self.call.learned_receivers[index];
+            (entry.template, entry.header) = (template, header);
+            Some(held)
+        });
         self.call.receiver_edges[index] = Some(edge.unwrap_or_else(HeldCache::empty));
         self.call.learned_receivers[index]
     }

@@ -162,7 +162,7 @@ view_handler! {
                 // last answered); at the other site, of any receiver's object part.
                 let machine = unsafe { vm(script) };
                 let others = const { crate::dispatch_fast::inherited_other_site(FLAG) };
-                let Some((guard, value)) = machine.inherited_hint_operands(i.call_link.get(), i.imm(), others) else { property_miss!() };
+                let Some((guard, value)) = machine.inherited_hint_operands(i.call_link.get(), Atom::from_raw(i.imm()), others) else { property_miss!() };
                 if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) { frame.this = r.this(); }
                 let other = if others { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
                 frame.plan = Some(RecordPlan::held(guard, value, machine.heap_reads().live_object_records() as u64, other));

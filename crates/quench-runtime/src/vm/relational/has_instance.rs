@@ -1,6 +1,6 @@
 //! `instanceof` against a constructor's `Symbol.hasInstance`: the holder cache, the native `@@hasInstance` check, and the ordinary `OrdinaryHasInstance` walk.
 
-use crate::vm::cache_dependents::{ClearOnRetire, HeldCache};
+use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 use quench_rows::SlotIndex;
 
 use super::*;
@@ -311,11 +311,11 @@ impl Vm {
                 .heap
                 .function(constructor)
                 .map_or(shape, |function| function.object.exact_shape());
-            // The constructor's own values and layout retire the watch; the chain it inherits
-            // `@@hasInstance` through retires the cell. Another prototype's change leaves both.
-            if crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_values(shape)], &code) {
-                self.proof.instanceof[instanceof_holder_index(constructor)] =
-                    (constructor, target, Some((watch, chain)));
+            // Publish only after both the constructor and its inherited chain are held.
+            if let Some(cache) = HeldCache::hold(target, |dependent| {
+                hold_values(dependent, shape) && self.hold_inheriting_chain(chain, dependent)
+            }) {
+                self.proof.instanceof[instanceof_holder_index(constructor)] = Some((constructor, cache));
             }
         }
         Some(holds)
@@ -342,7 +342,7 @@ impl Vm {
     fn hold_inheriting_chain(&mut self, (holder, depth): (Value, u8), dependent: &std::rc::Rc<ClearOnRetire>) -> bool {
         if depth == 0 {
             let code: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = dependent.clone();
-            return crate::heap::subscribe_prototype_layouts(&code);
+            return crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_layouts()], &code);
         }
         self.hold_chain(holder, depth, dependent)
     }

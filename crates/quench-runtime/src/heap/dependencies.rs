@@ -39,14 +39,12 @@ pub(crate) use inherited::InternedChains;
 pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
 
 /// An `InheritedFieldCache::layout` no layout id reaches.
-pub(crate) const NO_INHERITED_LAYOUT: u32 = u32::MAX;
+pub(crate) const NO_INHERITED_LAYOUT: quench_edge::LayoutId = quench_edge::LayoutId::from_raw(u32::MAX);
 
-/// What a table reader (`TableReader`) clears when a subject it rests on changes: a proof, an inherited entry's
-/// proof, or a fact-table entry.
+/// The proof or fact a table reader clears when a subject changes.
 #[derive(Clone, Copy)]
 enum Holds {
     Proof(ProofKind),
-    Inherited(u32),
     Fact(u32),
 }
 
@@ -92,10 +90,53 @@ fn reader_at(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InheritedFieldAnswer {
     /// The last recorded prototype holds the data property at this slot.
-    Slot(u16),
+    Slot {
+        slot: u16,
+        holder: Value,
+        shape: quench_edge::ShapeId,
+        value: Value,
+    },
     /// No recorded shape has the name and the last prototype's prototype is null: the load
     /// is `undefined`.
     Absent,
+}
+
+impl InheritedFieldAnswer {
+    /// A present property holding undefined still depends on its holder's values.
+    pub(crate) fn holder_shape(self) -> Option<quench_edge::ShapeId> {
+        match self {
+            Self::Slot { shape, .. } => Some(shape),
+            Self::Absent => None,
+        }
+    }
+
+    pub(crate) fn value(self) -> Value {
+        match self {
+            Self::Slot { value, .. } => value,
+            Self::Absent => Value::UNDEFINED,
+        }
+    }
+}
+
+#[cfg(test)]
+mod inherited_answer_tests {
+    use super::{InheritedFieldAnswer, Value};
+    use quench_edge::ShapeId;
+
+    #[test]
+    fn undefined_slot_and_absence_differ_in_what_can_invalidate_them() {
+        let shape = ShapeId::from_raw(7);
+        let present = InheritedFieldAnswer::Slot {
+            slot: 0,
+            shape,
+            holder: Value::NULL,
+            value: Value::UNDEFINED,
+        };
+        let missing = InheritedFieldAnswer::Absent;
+        assert_eq!(missing.value().to_bits(), present.value().to_bits());
+        assert_eq!(missing.holder_shape(), None);
+        assert_eq!(present.holder_shape(), Some(shape));
+    }
 }
 
 /// A kind of cached proof. The table holds one reader per kind (`Holds::Proof`), which each subject it read names.
@@ -153,12 +194,6 @@ struct Table {
     proofs: Proofs,
     /// The reader each proof kind holds, by kind, made at its first proof (`Dependencies::prove`).
     proof_readers: Vec<Option<Rc<dyn DependentCode>>>,
-    /// The inherited field cache's entries (`Vm::inherited_field_indices`), each of whose
-    /// chain proofs the table retires, and the reader of each (`Holds::Inherited`).
-    inherited: Vec<InheritedFieldCache>,
-    inherited_readers: Vec<Rc<dyn DependentCode>>,
-    /// The prototype-shape chains inherited entries name (`InheritedFieldCache::chain`).
-    inherited_chains: InternedChains,
     /// The fact table whose entries a retirement clears, and the reader of each entry (`Holds::Fact`).
     fact_store: Option<FactStore>,
     fact_readers: Vec<Option<Rc<dyn DependentCode>>>,
@@ -180,7 +215,6 @@ impl Drop for Table {
     /// every cell the table made, whose words return to the slab, and what held a layout.
     fn drop(&mut self) {
         self.proof_readers.clear();
-        self.inherited_readers.clear();
         self.fact_readers.clear();
         self.retire_cells().retire();
     }
@@ -230,11 +264,6 @@ impl Table {
     fn retire_holds(&mut self, holds: Holds) {
         match holds {
             Holds::Proof(kind) => self.retire_kind(kind),
-            Holds::Inherited(entry) => {
-                if let Some(cache) = self.inherited.get_mut(entry as usize) {
-                    cache.proved = false;
-                }
-            }
             Holds::Fact(entry) => {
                 if let Some(store) = self.fact_store {
                     store.clear(entry);

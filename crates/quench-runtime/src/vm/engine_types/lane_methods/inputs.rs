@@ -33,11 +33,11 @@ impl StableFacts {
     fn record_prototypes(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
         self.holders
             .iter()
-            .for_each(|holder| stamps.push(heap::record_prototype_values(*holder)));
+            .for_each(|holder| stamps.push(heap::record_prototype_values(quench_edge::ShapeId::from_raw(*holder))));
         self.instanceofs.iter().all(|fact| {
             let holds = stamps.admit(facts.record_slot_observation(fact.slot_dependency()))
                 && stamps.admit(facts.record_shape(fact.shape));
-            stamps.push(heap::record_prototype_values(fact.holder));
+            stamps.push(heap::record_prototype_values(quench_edge::ShapeId::from_raw(fact.holder)));
             holds
         })
     }

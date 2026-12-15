@@ -1,7 +1,5 @@
-//! The inherited field caches: a field load answered by a prototype above its receiver, and the
-//! interned prototype-shape chains they name (`Dependencies::push_inherited`).
+//! Inherited field records and shared prototype chain storage.
 use super::*;
-use crate::Value;
 use crate::heap::ProtoLink;
 use quench_edge::{ShapeId, LayoutId};
 
@@ -12,7 +10,7 @@ use quench_edge::{ShapeId, LayoutId};
 /// stay uncached.
 pub const INHERITED_FIELD_CACHE_MAX_DEPTH: usize = 16;
 /// A field load answered `depth` prototypes above a receiver of shape `receiver` and prototype link `prototype`.
-/// `answer` says what the chain holds: a data slot of `holder`, whose value `constant` is read at the fill, or an
+/// `answer` says what the chain holds: a data slot with its holder, shape and value as read at the fill, or an
 /// absent name answered `undefined`. The entry rests on its fact (`FieldKey`): the chain's layouts, and for a data
 /// answer the holder shape's values. Its clear sets `receiver` to `NO_FIELD_RECEIVER`, and it then answers nothing.
 #[derive(Clone)]
@@ -31,25 +29,8 @@ pub struct InheritedFieldCache {
     /// atom's class never changes, so it is decided once when the entry is recorded.
     pub builtin_answers: bool,
     pub answer: InheritedFieldAnswer,
-    /// Whether a walk proved the chain from `proved_prototype` up to `proved_holder`, its
-    /// last recorded prototype: the table clears it when any prototype the walk read
-    /// changes or dies (`Dependencies::prove_inherited`), so it never outlives the record
-    /// it names, and a use needs no walk while it holds.
-    pub proved: bool,
-    /// The receiver's prototype link the proof holds for, compared undecoded.
-    pub proved_prototype: ProtoLink,
-    /// The layout id (`heap::layouts`) of a receiver the proof last answered, or
-    /// `NO_PROVED_LAYOUT`: its header word holds the receiver shape and the prototype link,
-    /// so a receiver of that layout matches both on one compare. Reset with each new proof.
-    pub proved_layout: LayoutId,
-    pub proved_holder: Value,
-    /// The value a `Slot` answer read under the current proof, held while `constant_watch`
-    /// is published (`heap::watch_prototype_values` of the holder): a use then reads it
-    /// without the holder. `None` before a read and once a walk proves the chain again.
-    pub constant: Value,
-    /// The exact shape of the holder of a `Slot` answer: the holder shape of the entry's fact, and the dependency
-    /// (`Dep::prototype`) an inherited hint's site rests on.
-    pub constant_shape: ShapeId,
+    /// Adopted after checking the receiver shape and prototype.
+    pub layout: LayoutId,
     /// The site's next older entry, or `NO_INHERITED_FIELD`: a site keeps up to
     /// `INHERITED_FIELD_CACHE_WAYS` receiver shapes, newest first.
     pub next: u32,
@@ -124,77 +105,6 @@ impl InternedChains {
 }
 
 impl Dependencies {
-    /// Inherited field cache entry `entry`.
-    ///
-    /// # Safety
-    /// `entry` is an index `push_inherited` returned since the last `clear_inherited`.
-    #[inline(always)]
-    pub(crate) unsafe fn inherited_unchecked(&self, entry: u32) -> &InheritedFieldCache {
-        // SAFETY: as the caller promises.
-        unsafe { self.table().inherited.get_unchecked(entry as usize) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn inherited(&self, entry: u32) -> &InheritedFieldCache {
-        &self.table().inherited[entry as usize]
-    }
-
-    /// Inherited field cache entry `entry`, where the cache holds one.
-    #[inline(always)]
-    pub(crate) fn inherited_get(&self, entry: u32) -> Option<&InheritedFieldCache> {
-        self.table().inherited.get(entry as usize)
-    }
-
-    pub(crate) fn inherited_mut(&mut self, entry: u32) -> &mut InheritedFieldCache {
-        &mut self.table_mut().inherited[entry as usize]
-    }
-
-    /// How many inherited entries the cache holds.
-    #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn inherited_count(&self) -> usize {
-        self.table().inherited.len()
-    }
-
-    /// The offset of `shapes` among the interned chains, interned first where no entry named
-    /// it yet; an empty chain names none. Chains repeat across sites and receiver shapes
-    /// (one class hierarchy's), so the table grows by the distinct chains only, however
-    /// often a site records.
-    pub(crate) fn intern_inherited_chain(&mut self, shapes: &[ShapeId]) -> u32 {
-        self.table_mut().inherited_chains.intern(shapes)
-    }
-
-    /// The prototype shapes `cache`'s chain names, nearest first.
-    #[inline(always)]
-    pub(crate) fn inherited_chain(&self, cache: &InheritedFieldCache) -> &[u32] {
-        self.table()
-            .inherited_chains
-            .get(cache.chain, usize::from(cache.depth))
-    }
-
-    /// Adds `cache` as a new inherited entry, and its index.
-    pub(crate) fn push_inherited(&mut self, cache: InheritedFieldCache) -> u32 {
-        let entry = self.table().inherited.len() as u32;
-        let reader = table_reader(&self.0, Holds::Inherited(entry));
-        let table = self.table_mut();
-        table.inherited.push(cache);
-        table.inherited_readers.push(reader);
-        entry
-    }
-
-    /// Holds inherited field cache entry `entry`'s chain proof, as read from `subjects`: a change to any of them
-    /// clears it. Unheld where the readers memo has no room.
-    pub(crate) fn prove_inherited(&mut self, entry: u32, subjects: &[u32]) {
-        let table = self.table_mut();
-        let reader = Rc::clone(&table.inherited_readers[entry as usize]);
-        if subjects
-            .iter()
-            .all(|subject| deps::subscribe(space::LAYOUT, *subject, &reader))
-        {
-            table.inherited[entry as usize].proved = true;
-        }
-    }
-
     /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of them clears it
     /// (`Holds::Fact`). An entry the readers memo cannot hold is cleared at once.
     pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
@@ -210,13 +120,5 @@ impl Dependencies {
         {
             store.clear(entry);
         }
-    }
-
-    /// Drops every inherited entry's proof: the caches were cleared.
-    pub(crate) fn clear_inherited(&mut self) {
-        let table = self.table_mut();
-        table.inherited.clear();
-        table.inherited_readers.clear();
-        table.inherited_chains.clear();
     }
 }

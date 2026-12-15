@@ -201,9 +201,9 @@ impl InheritedFieldCache {
     /// The fact the entry rests on: the chain of `depth` prototypes from `prototype`, and for a data answer the
     /// holder shape's values as well.
     pub(in crate::vm) fn fact(&self) -> FieldKey {
-        match self.answer {
-            InheritedFieldAnswer::Slot(_) => FieldKey::holder(self.constant_shape, self.prototype, self.depth),
-            InheritedFieldAnswer::Absent => FieldKey::chain(self.prototype, self.depth),
+        match self.answer.holder_shape() {
+            Some(shape) => FieldKey::holder(shape, self.prototype, self.depth),
+            None => FieldKey::chain(self.prototype, self.depth),
         }
     }
 

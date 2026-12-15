@@ -92,7 +92,7 @@ impl Vm {
     /// constants: a receiver of the entry's shape whose prototype link is the proved one, while
     /// the value stays (`heap::record_prototype_values`) and so do the `depth` prototypes the
     /// proof read (`Heap::record_prototype_chain`), reads what the proved holder held when the
-    /// code was compiled, `undefined` for an absent name.
+    /// code was compiled. An absent name has no holder to specialize.
     fn inherited_native_loads(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = Vec::new();
         let mut index = self
@@ -107,18 +107,19 @@ impl Vm {
             if cache.receiver == NO_FIELD_RECEIVER {
                 continue;
             }
-            let Some(holder) = self.heap.object_record(cache.holder) else {
+            // Only a data answer has a holder. Its fact keeps both shape and value live.
+            let InheritedFieldAnswer::Slot { slot, shape, value, holder } = cache.answer else {
                 continue;
             };
-            let Some((slot, value)) = self.inherited_load_answer(&cache, holder) else {
+            if value.is_deleted() || self.heap.object_record(holder).is_none() {
                 continue;
-            };
-            let Some(specialization) = self.field_shape_specialization(site, cache.receiver) else {
+            }
+            let Some(specialization) = self.field_shape_specialization(site, ShapeId::from_raw(cache.receiver)) else {
                 continue;
             };
             loads.push(Self::inherited_native_load(
                 &cache,
-                holder,
+                shape,
                 slot,
                 value,
                 specialization,
@@ -128,30 +129,11 @@ impl Vm {
         loads
     }
 
-    /// The slot and value an inherited entry's native load reads from its proved `holder`: the
-    /// holder's slot, or `undefined` for an absent name. `None` where that slot holds a deleted
-    /// value, which the load leaves out.
-    fn inherited_load_answer(
-        &self,
-        cache: &InheritedFieldCache,
-        holder: &Object,
-    ) -> Option<(u16, Value)> {
-        match cache.answer {
-            InheritedFieldAnswer::Slot(slot) => {
-                match self.heap.property_get(holder, usize::from(slot)) {
-                    Some(value) if !value.is_deleted() => Some((slot, value)),
-                    _ => None,
-                }
-            }
-            InheritedFieldAnswer::Absent => Some((0, Value::UNDEFINED)),
-        }
-    }
-
     /// The native load of inherited entry `cache` at `slot` of its proved `holder`, answering `value`, with the
     /// holder's exact shape and the prototype value the proof read, under the entry's `specialization`.
     fn inherited_native_load(
         cache: &InheritedFieldCache,
-        holder: &Object,
+        holder: ShapeId,
         slot: u16,
         value: Value,
         specialization: Specialization,
@@ -160,7 +142,7 @@ impl Vm {
         crate::vm::engine_types::NativeFieldLoad {
             specialization,
             cache: site_cache,
-            holder: Some(holder.exact_shape()),
+            holder: Some(holder.raw()),
             slot,
             storage_len: usize::from(slot) + 1,
             storage: None,
@@ -174,7 +156,7 @@ impl Vm {
             function_shape: false,
             formed: None,
             holder_id: None,
-            absent: matches!(cache.answer, InheritedFieldAnswer::Absent),
+            absent: false,
         }
     }
 
@@ -257,7 +239,7 @@ impl Vm {
         if usize::from(entry.slot) >= storage_len {
             return None;
         }
-        let specialization = self.field_shape_specialization(site, entry.receiver)?;
+        let specialization = self.field_shape_specialization(site, ShapeId::from_raw(entry.receiver))?;
         let observed = self.heap.slot_facts(owner, entry.slot.index());
         let layout = Self::entry_layout_id(entry);
         Some(crate::vm::engine_types::NativeFieldLoad {

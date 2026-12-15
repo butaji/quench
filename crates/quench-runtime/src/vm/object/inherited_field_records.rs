@@ -9,14 +9,13 @@ impl Vm {
     /// Records `cache` as the site's newest inherited entry. An entry for its receiver shape and
     /// prototype is replaced in place; a site holding `INHERITED_FIELD_CACHE_WAYS` entries reuses its
     /// oldest one's storage, so a site's entries stay bounded however many shapes reach it.
-    /// `shapes` are the entry's chain, which the cache interns (`Dependencies::intern_inherited_chain`).
-    pub(super) fn record_inherited_field(
-        &mut self,
-        site: usize,
-        mut cache: InheritedFieldCache,
-        shapes: &[ShapeId],
-    ) {
-        cache.chain = self.heap.dependencies_mut().intern_inherited_chain(shapes);
+    pub(super) fn record_inherited_field(&mut self, site: usize, cache: InheritedFieldCache) {
+        let fact = cache.fact();
+        let key = MruEntry::key(&cache);
+        if self.field_fact_dependent(fact).is_none() {
+            return;
+        }
+        self.note_field_cache_write(site);
         let head = self.field.inherited_indices.get(site);
         let recorded = {
             let mut tables = self.field.tables.borrow_mut();
@@ -58,7 +57,7 @@ impl Vm {
             return None;
         }
         let (index, cache) = self.inherited_entry_for(site, receiver)?;
-        (!function_receiver || cache.function_links).then_some((cache.constant, index))
+        (!function_receiver || cache.function_links).then_some((cache.answer.value(), index))
     }
 
     /// The live entry of the inherited field cache site `site` recorded for `receiver`'s shape and prototype, with its
@@ -71,7 +70,7 @@ impl Vm {
         let mut index = unsafe { self.field.inherited_indices.get_unchecked(site) };
         while index != NO_INHERITED_FIELD {
             let cache = tables.inherited.get(index as usize)?;
-            if cache.receiver == shape && cache.prototype == prototype {
+            if cache.receiver == shape.raw() && cache.prototype == prototype {
                 return Some((index, cache.clone()));
             }
             index = cache.next;
@@ -116,16 +115,20 @@ impl Vm {
     /// an accessor or an out-of-range slot is not a data field a cache entry names.
     fn inherited_slot_answer(
         &self,
-        cache: &mut InheritedFieldCache,
+        holder: Value,
         depth: usize,
         data: &Object,
         slot: SlotIndex,
-    ) -> Option<Value> {
+    ) -> Option<InheritedFieldAnswer> {
         if depth == 0 || slot.index() >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
             return None;
         }
-        cache.answer = InheritedFieldAnswer::Slot(slot.word() as u16);
-        self.heap.property_get(data, slot.index())
+        Some(InheritedFieldAnswer::Slot {
+            slot: u16::try_from(slot.word()).ok()?,
+            holder,
+            shape: data.exact_shape(),
+            value: self.heap.property_get(data, slot.index())?,
+        })
     }
 
     /// Whether an absence of `atom` down the chain of `object` may be cached: shapes alone prove a
@@ -150,7 +153,7 @@ impl Vm {
         builtin_answers: bool,
     ) -> InheritedFieldCache {
         InheritedFieldCache {
-            receiver: receiver.shape(),
+            receiver: receiver.shape().raw(),
             prototype: receiver.proto_link(),
             atom,
             depth: 0,
@@ -158,9 +161,6 @@ impl Vm {
             builtin_answers,
             answer: InheritedFieldAnswer::Absent,
             layout: crate::heap::NO_INHERITED_LAYOUT,
-            holder: Value::UNDEFINED,
-            constant: Value::UNDEFINED,
-            constant_shape: 0,
             next: NO_INHERITED_FIELD,
         }
     }
@@ -213,8 +213,8 @@ impl Vm {
             }
             cache.depth = (depth + 1) as u8;
             if let Some(slot) = self.shape_slot(shape, atom) {
-                let value = self.inherited_slot_answer(&mut cache, depth, data, slot)?;
-                (cache.holder, cache.constant, cache.constant_shape) = (prototype, value, shape);
+                cache.answer = self.inherited_slot_answer(prototype, depth, data, slot)?;
+                let value = cache.answer.value();
                 return Some((cache, value));
             }
             if self.needs_meta_index_fallback(data) {
@@ -240,7 +240,7 @@ impl Vm {
         }
         let shape = record.shape();
         // A dictionary's slots move as it changes: its shape word names no layout to read by.
-        if shape & crate::value_vec::DICTIONARY_STORAGE != 0 {
+        if shape.raw() & crate::value_vec::DICTIONARY_STORAGE != 0 {
             return None;
         }
         let slot = self.shape_slot(shape, atom)?;

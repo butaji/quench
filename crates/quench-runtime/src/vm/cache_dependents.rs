@@ -54,7 +54,7 @@ impl DependentCode for ClearOnRetire {
 }
 
 fn subscribe_values(shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
-    crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_values(shape.raw())], code)
+    crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_values(shape)], code)
 }
 
 /// Holds `dependent` on the values of the prototypes of exact shape `shape`: it retires when one of them changes a
