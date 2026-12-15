@@ -45,7 +45,7 @@ pub struct ConstructPlan {
     pub callee: Value,
     /// The callee's own layout that fixes where its `prototype` lives
     /// (`Vm::function_prototype_layout`), which a construct reads it through.
-    pub callee_layout: (ShapeId, SlotIndex),
+    pub callee_layout: (ShapeId, usize),
     pub prototype: Value,
     pub shape: ShapeId,
     /// The receiver's header (`ConstructPlan::derive_header`): of inline storage when its
@@ -201,7 +201,7 @@ pub struct OwnConstant {
     pub value: Value,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeFieldLoad {
     /// The receiver shape the site's cache proved, as the cache site's specialization (`SiteFact::Shape`), resting on
     /// that shape (`Dep::shape`).
@@ -250,7 +250,7 @@ impl NativeFieldLoad {
     /// The receiver shape the load reads: the payload of its `SiteFact::Shape`; `None` for any other fact.
     pub fn shape(&self) -> Option<ShapeId> {
         match self.specialization.fact() {
-            SiteFact::Shape(shape) => Some(ShapeId::from_raw(shape)),
+            SiteFact::Shape(shape) => Some(shape),
             SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) | SiteFact::Args(_) | SiteFact::Decoded => None,
         }
     }
@@ -306,7 +306,7 @@ pub struct PreparedShape {
 
 pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
     callee: Value::UNDEFINED,
-    callee_layout: (ShapeId::from_raw(0), SlotIndex::from_word(0)),
+    callee_layout: (ShapeId::from_raw(0), 0),
     prototype: Value::UNDEFINED,
     shape: ShapeId::from_raw(0),
     header: InlineObjectHeader::EMPTY,

@@ -1,7 +1,6 @@
 //! The plain listing path: Object.keys, Object.values and Object.entries of an object whose shape answers them.
 
 use super::*;
-use quench_rows::SlotIndex;
 
 impl Vm {
     /// EnumerableOwnProperties of an object whose shape answers it: `Object.keys` takes the key
@@ -47,7 +46,6 @@ impl Vm {
         slots
             .iter()
             .map(|&(atom, slot)| {
-                let slot = SlotIndex::from_word(slot);
                 if self.slot_attributes(data, slot)?.accessor {
                     return None;
                 }
@@ -103,7 +101,6 @@ impl Vm {
         slots
             .iter()
             .map(|&(_, slot)| {
-                let slot = SlotIndex::from_word(slot);
                 (data_only
                     || self
                         .slot_attributes(data, slot)

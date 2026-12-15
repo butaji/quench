@@ -215,14 +215,12 @@ impl Vm {
 
     /// Whether arrays of layout `shape` iterate by their elements: the shape lacks an own
     /// `@@iterator`, and both the array iterator and its `next` are intact. The answer for a shape
-    /// is kept under those two fuses (`HeldCache`), so a use reads the memo and no fuse.
+    /// is memoized, so a use reads the memo and no fuse proof.
     fn shape_iteration_intact(&mut self, shape: ShapeId) -> bool {
-        let memoized = self
-            .shape
-            .array_iteration
-            .as_ref()
-            .and_then(|memo| memo.with(|memo| *memo));
-        memoized == Some(shape.raw()) || self.prove_shape_iteration(shape)
+        if self.shape.array_iteration == Some(shape) {
+            return self.fresh_array_iteration_intact();
+        }
+        self.prove_shape_iteration(shape)
     }
 
     /// `shape_iteration_intact` past its memo: the proof, memoized where the shape keeps its
@@ -235,7 +233,7 @@ impl Vm {
             return false;
         }
         if !self.shape_is_dictionary(shape) && FUSES.into_iter().all(|fuse| self.fuse_recorded_intact(fuse)) {
-            self.shape.array_iteration = HeldCache::fuses(shape.raw(), &FUSES);
+            self.shape.array_iteration = Some(shape);
         }
         true
     }

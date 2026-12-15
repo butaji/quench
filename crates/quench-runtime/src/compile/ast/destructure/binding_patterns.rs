@@ -1,7 +1,7 @@
 //! Destructuring compilation: binding patterns.
 
 use super::*;
-use crate::bytecode::{Emit as _, Operations as _};
+use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn bind_pattern(
@@ -22,8 +22,11 @@ impl FunctionCompiler<'_, '_> {
             BindingPattern::BindingIdentifier(id) => {
                 let atom = self.owner.atom(id.name.as_str());
                 if let Some(reference) = reference {
-                    let store =
-                        self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);
+                    let store = if self.strict {
+                        Op::StoreResolvedNameStrict
+                    } else {
+                        Op::StoreResolvedName
+                    };
                     self.emit(store, value, reference, Register::from_raw(0), atom.raw());
                 } else {
                     self.initialize_atom(atom, value);

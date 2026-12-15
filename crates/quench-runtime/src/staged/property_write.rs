@@ -5,6 +5,7 @@
 
 use crate::staged::{AllocKind, CallKind};
 use super::{ArenaStage, Stage};
+use super::optic::Lens;
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };

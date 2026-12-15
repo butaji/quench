@@ -59,7 +59,6 @@ pub fn fixed_leaf_form<W, P>(operation: &super::Operation<W, P>) -> Option<LeafF
         Operation::Move { .. }
         | Operation::Jump
         | Operation::JumpIf { .. }
-        | Operation::CountedLoop { .. }
         | Operation::Return { .. }
         | Operation::Nop
         | Operation::Number(NumberOperation::IncDec(crate::staged::numeric::IncDecOperation {

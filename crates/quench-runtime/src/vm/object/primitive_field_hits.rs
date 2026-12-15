@@ -199,7 +199,7 @@ impl Vm {
             };
             return Some(FieldCacheHit { value });
         }
-        if let Some(cache) = self.megamorphic_field_cache(site, receiver_shape.raw(), NO_FIELD_HOLDER) {
+        if let Some(cache) = self.megamorphic_field_cache(site, receiver_shape, None) {
             // SAFETY: the table is keyed by the immutable receiver shape.
             let value = unsafe {
                 self.heap
@@ -272,7 +272,7 @@ impl Vm {
         let cache = if cache.receiver == receiver.shape().raw() && cache.holder == holder.shape().raw() {
             cache
         } else {
-            self.megamorphic_field_cache(site, receiver.shape().raw(), holder.shape().raw())?
+            self.megamorphic_field_cache(site, receiver.shape(), Some(holder.shape()))?
         };
         let value = unsafe {
             // SAFETY: both immutable shapes and the property slot were recorded

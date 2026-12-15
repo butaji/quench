@@ -178,7 +178,7 @@ impl Vm {
         self.native.table = Snap::unsnap(reader)?;
         Vec::<(Atom, Value)>::unsnap(reader)?
             .into_iter()
-            .for_each(|(atom, string)| self.heap.register_string_atom(string, atom.raw(), true));
+            .for_each(|(atom, string)| self.heap.register_string_atom(string, atom, true));
         self.startup_intrinsics = startup_intrinsics::StartupIntrinsics::read_snapshot(reader)?;
         self.scope.with_entered = reader.bool()?;
         self.refresh_call_refusal();
@@ -190,10 +190,10 @@ impl Vm {
     fn read_symbols_and_descriptors(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.atom.symbol_registry = Snap::unsnap(reader)?;
         self.well_known_symbols = Snap::unsnap(reader)?;
-        self.atom.length = Atom::from_raw(reader.u32()?);
-        self.atom.prototype = Atom::from_raw(reader.u32()?);
-        self.atom.to_fixed = Atom::from_raw(reader.u32()?);
-        self.atom.to_precision = Atom::from_raw(reader.u32()?);
+        self.atom.length = Atom::unsnap(reader)?;
+        self.atom.prototype = Atom::unsnap(reader)?;
+        self.atom.to_fixed = Atom::unsnap(reader)?;
+        self.atom.to_precision = Atom::unsnap(reader)?;
         self.atom.runtime = Snap::unsnap(reader)?;
         self.descriptors = Snap::unsnap(reader)?;
         Ok(())

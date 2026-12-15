@@ -1,7 +1,6 @@
 //! Module locals: a module body evaluated for its exported bindings, and the source imports it binds.
 
 use super::*;
-use crate::bytecode::Atom;
 
 impl Vm {
     /// The program a module evaluates: the one it was stored under, else one compiled now.
@@ -94,7 +93,7 @@ impl Vm {
             .function(0)
             .local_atoms
             .iter()
-            .position(|candidate| *candidate == Atom::from_raw(atom))
+            .position(|candidate| *candidate == atom)
             .and_then(|slot| u16::try_from(slot).ok())
             .ok_or_else(|| self.expected_error(p, Expected::SourceImportSlotIsUnavailable))?;
         imports
@@ -182,7 +181,7 @@ impl Vm {
             .function(0)
             .local_atoms
             .iter()
-            .position(|candidate| *candidate == Atom::from_raw(atom))
+            .position(|candidate| *candidate == atom)
             .and_then(|slot| u16::try_from(slot).ok())
             .ok_or_else(|| self.expected_error(p, Expected::ModuleExportSlotIsUnavailable))?;
         let value = self.export_slot_value(p, program_id, slot, hoisted_function)?;

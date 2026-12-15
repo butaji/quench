@@ -44,7 +44,7 @@ impl ParallelObjectRootTrace<'_> {
         if !prototype && self.adds_nothing(kind, shape) {
             return;
         }
-        (self.trace)(kind, owner, shape.raw(), prototype, roots);
+        (self.trace)(kind, owner, shape, prototype, roots);
     }
 
     /// Whether the trace would add nothing for a holder of `shape` that is no prototype.

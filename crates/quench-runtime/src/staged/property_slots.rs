@@ -25,7 +25,6 @@ pub(super) fn formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
     (slot, rep, storage_len): (u16, Rep, usize),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let shape = ShapeId::from_raw(shape);
     let shaped = ic::guard_shape_formed(stage, at, shape, miss)?;
     frame.prove_shape(stage, owner, (shape, shaped), direct);
     let layout = keep_arena_layout(stage, frame, owner, (shape, shaped), at.record, storage_len);
@@ -52,7 +51,7 @@ fn keep_arena_layout<S: ArenaStage, F: PropertyFrame<S>>(
         slots: super::super::object::Slots::Flat(super::super::object::arena_run(stage, payload)),
         storage_len,
     };
-    frame.keep_layout(owner, (key.raw(), shaped), layout);
+    frame.keep_layout(owner, (key, shaped), layout);
     layout
 }
 
@@ -77,7 +76,7 @@ pub(super) fn kept_slot<S: ArenaStage, F: PropertyFrame<S>>(
             frame.keep_layout(
                 owner,
                 (
-                    shape.raw(),
+                    shape,
                     at.shaped.expect("a slot read follows the guard of its shape"),
                 ),
                 layout,
@@ -127,7 +126,7 @@ pub(super) fn word_formed_slot<S: ArenaStage, F: PropertyFrame<S>>(
         storage_len,
         miss,
     )?;
-    frame.keep_layout(owner, (shape.raw(), shaped), layout);
+    frame.keep_layout(owner, (shape, shaped), layout);
     Some(read_slot_value(stage, layout, slot, rep))
 }
 

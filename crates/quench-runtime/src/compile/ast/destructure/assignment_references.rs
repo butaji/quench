@@ -294,7 +294,11 @@ impl FunctionCompiler<'_, '_> {
     ) {
         match environment {
             Some(environment) => {
-                let store = self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);
+                let store = if self.strict {
+                    Op::StoreResolvedNameStrict
+                } else {
+                    Op::StoreResolvedName
+                };
                 self.emit(store, value, environment, Register::from_raw(0), atom.raw());
             }
             None => self.store_atom(atom, value),

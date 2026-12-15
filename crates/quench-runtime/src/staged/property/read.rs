@@ -172,7 +172,7 @@ pub(super) fn nested_read<S: ArenaStage, F: PropertyFrame<S>>(
             stage,
             owner,
             object,
-            (atom.raw(), site),
+            (atom, site),
             miss,
             #[inline(always)]
             |stage, frame, miss| read_nested(stage, frame, (owner, readable), object, *fast, miss),

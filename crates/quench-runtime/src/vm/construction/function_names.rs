@@ -56,7 +56,7 @@ impl Vm {
     /// (`closure_in_realm`), `DELETED` before any exists, which no name slot holds.
     pub fn empty_string_word(&self) -> Value {
         self.heap
-            .atom_string(self.atom.runtime.empty.raw(), true)
+            .atom_string(self.atom.runtime.empty, true)
             .unwrap_or(Value::DELETED)
     }
 
@@ -72,11 +72,11 @@ impl Vm {
     /// dynamic atom only where its kind bounds how many there can be, as a function's name
     /// is. Any other atom's string lives as long as something else holds it.
     pub(super) fn atom_string_kept(&mut self, atom: Atom, keep: bool) -> Value {
-        if let Some(value) = self.heap.atom_string(atom.raw(), keep) {
+        if let Some(value) = self.heap.atom_string(atom, keep) {
             return value;
         }
         let value = self.heap.alloc_string(self.atom_value(atom));
-        self.heap.register_string_atom(value, atom.raw(), keep);
+        self.heap.register_string_atom(value, atom, keep);
         value
     }
 

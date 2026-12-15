@@ -76,17 +76,17 @@ impl Vm {
         read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let (first_register, second_register) = op.bindings(i);
-        let first = read(self, Register::from_raw(first_register.unwrap_or(0)));
-        let source = second_register.map_or(Value::UNDEFINED, |register| read(self, Register::from_raw(register)));
+        let first = first_register.map_or(Value::UNDEFINED, |register| read(self, register));
+        let source = second_register.map_or(Value::UNDEFINED, |register| read(self, register));
         let (first, source) = if op == TableOp::MemoryInit {
-            (read(self, Register::from_raw(i.a())), first)
+            (read(self, i.register_a()), first)
         } else {
             (first, source)
         };
         let [w0, w1, w2] = op.words(i).map(|word| word.map(|word| read(self, word)));
         let value = op
             .value(i)
-            .map_or(Value::UNDEFINED, |register| read(self, Register::from_raw(register)));
+            .map_or(Value::UNDEFINED, |register| read(self, register));
         let words = self.table_op_words(op, first, source, [w0, w1, w2])?;
         let word = self.wasm_table_op(op, [first, source], words, value)?;
         self.table_result(op, first, word)

@@ -175,7 +175,7 @@ fn shape_guarded_run<S: ArenaStage, F: PropertyFrame<S>>(
         return formed_slot(
             stage,
             frame,
-            (owner, direct, shape.raw()),
+            (owner, direct, shape),
             &at,
             (slot, rep, storage_len),
             miss,

@@ -6,7 +6,6 @@ use crate::code_dependencies;
 use crate::tier_surface as heap;
 use crate::vm::program_store::ProgramId;
 use crate::vm::tier_queries::FactWatch;
-use quench_edge::ShapeId;
 use quench_rows::Stamps;
 
 impl StableFacts {
@@ -23,7 +22,7 @@ impl StableFacts {
     /// Records the facts a body folds, after every chain walk; whether all of them hold.
     fn record_rest(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
         self.record_prototypes(facts, stamps)
-            && self.shapes.iter().all(|shape| stamps.admit(facts.record_shape(ShapeId::from_raw(*shape))))
+            && self.shapes.iter().all(|shape| stamps.admit(facts.record_shape(quench_edge::ShapeId::from_raw(*shape))))
             && self.globals.iter().all(|global| stamps.admit(heap::record_global_value(*global)))
             && self.layouts.iter().all(|layout| stamps.admit(heap::record_global_layout(*layout)))
             && self.slots.iter().all(|slot| stamps.admit(facts.record_slot_observation(*slot)))

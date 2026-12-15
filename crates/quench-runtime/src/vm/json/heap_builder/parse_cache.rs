@@ -1,7 +1,7 @@
 //! What JSON parses learn and reuse: the layouts their objects took, and their keys' atoms and strings.
 
 use super::*;
-use quench_edge::{LayoutId, ShapeId};
+use quench_edge::ShapeId;
 
 #[derive(Default)]
 pub(crate) struct JsonParseCache(pub(super) Option<Box<JsonParseState>>);
@@ -18,7 +18,7 @@ pub(in crate::vm::json) struct JsonParseState {
     pub(super) layouts: Vec<JsonLayout>,
     pub(super) edges: Vec<JsonLayoutEdge>,
     /// The edge of each (layout, key) add, for a key other than the one expected.
-    pub(super) edge_index: rustc_hash::FxHashMap<(LayoutId, Atom), u32>,
+    pub(super) edge_index: rustc_hash::FxHashMap<(PathId, Atom), EdgeId>,
     /// The ASCII text of each edge's key.
     pub(super) key_bytes: Vec<u8>,
     /// The atom of each ASCII key parses met outside the expected edges: a JSON text
@@ -75,8 +75,6 @@ impl JsonParseState {
             expected: NO_EDGE,
         });
         self.edges.clear();
-        self.first_keys.clear();
-        self.first_keys.push(JSON_NO_EDGE);
         self.edge_index.clear();
         self.key_bytes.clear();
         self.strings.clear();

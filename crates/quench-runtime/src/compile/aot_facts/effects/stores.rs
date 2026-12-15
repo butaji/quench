@@ -73,7 +73,7 @@ fn binding_store(ctx: &Ctx<'_>, pc: usize, operation: Operation<(), ()>, state: 
     match operation {
         // A captured or global binding is no parameter: a store of it stays as the flow proves
         // it even in the prologue, where a register store may be overwritten by an argument.
-        Some(Operation::StoreEnvLocal { source, slot, .. }) => write(
+        Operation::StoreEnvLocal { source, slot, .. } => write(
             ctx,
             pc,
             true,
@@ -81,7 +81,7 @@ fn binding_store(ctx: &Ctx<'_>, pc: usize, operation: Operation<(), ()>, state: 
             ctx.scope.binding(ctx.id, slot),
             state[source.index()],
         ),
-        Some(Operation::StoreLocalPlain { source, slot, .. }) => write(
+        Operation::StoreLocalPlain { source, slot, .. } => write(
             ctx,
             pc,
             false,
@@ -89,12 +89,12 @@ fn binding_store(ctx: &Ctx<'_>, pc: usize, operation: Operation<(), ()>, state: 
             ctx.scope.binding(ctx.id, slot),
             state[source.index()],
         ),
-        Some(Operation::StoreCapture {
+        Operation::StoreCapture {
             source,
             depth,
             slot,
-        }) => capture_store(ctx, pc, (source, depth, slot), state, events),
-        Some(Operation::IncDecLocal { local, .. }) => write(
+        } => capture_store(ctx, pc, (source, depth, slot), state, events),
+        Operation::IncDecLocal { local, .. } => write(
             ctx,
             pc,
             true,

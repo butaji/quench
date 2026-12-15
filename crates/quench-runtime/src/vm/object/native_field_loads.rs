@@ -144,7 +144,7 @@ impl Vm {
         crate::vm::engine_types::NativeFieldLoad {
             specialization,
             cache: site_cache,
-            holder: Some(holder.exact_shape().raw()),
+            holder: Some(holder.raw()),
             slot,
             storage_len: usize::from(slot) + 1,
             storage: None,
@@ -207,7 +207,7 @@ impl Vm {
         slot: u16,
     ) -> Option<crate::vm::engine_types::InheritedConstant> {
         let mut holders = Vec::new();
-        for prototype in self.heap.prototypes_of_shape(ShapeId::from_raw(holder)) {
+        for prototype in self.heap.prototypes_of_shape(holder) {
             let value = self
                 .heap
                 .property_get(self.heap.object(prototype)?, usize::from(slot))?;
@@ -271,7 +271,7 @@ impl Vm {
             .observe(
                 Site::cache(self.active.program.raw(), u32::from(site)),
                 Dep::shape(shape),
-                (SiteFact::Shape(shape.raw()), Observed::Shape(shape.raw())),
+                (SiteFact::Shape(shape), Observed::Shape(shape)),
             )
             .map(Observation::into_specialization)
     }

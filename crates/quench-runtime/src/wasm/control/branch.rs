@@ -141,7 +141,7 @@ impl Lowering<'_> {
                 wasm_emit::compare_immediate_and_jump(
                     oriented_comparison(comparison, when),
                     left,
-                    Register::from_raw(constant as u16),
+                    constant as u16,
                 )
             }
             Condition::Zero(value) if when => wasm_emit::jump_if_zero_i32(value),
@@ -154,7 +154,7 @@ impl Lowering<'_> {
 
     /// A counted loop's step `value = source ± k`, emitted last, that the
     /// branch on `value` can absorb: its position, source and addend.
-    fn take_counter_step(&mut self, value: Register) -> Option<(usize, Register, Register)> {
+    fn take_counter_step(&mut self, value: Register) -> Option<(usize, Register, u16)> {
         let (pc, step) = self.fusable_last()?;
         if step.register_a() != value {
             return None;
@@ -168,7 +168,7 @@ impl Lowering<'_> {
         };
         let addend = i16::try_from(addend).ok()?;
         self.code.pop();
-        Some((pc, step.register_b(), Register::from_raw(addend as u16)))
+        Some((pc, step.register_b(), addend as u16))
     }
 
     fn branch_target(&self, relative_depth: u32) -> Result<BranchTarget, Diagnostic> {

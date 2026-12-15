@@ -309,10 +309,7 @@ fn write_root_record(
 fn write_site_tables(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
     out.u16(program.cache_sites.get());
     write_method_sites(out, program);
-    out.u32(program.method_arguments.len() as u32);
-    for register in program.method_arguments.iter() {
-        out.u16(register.raw());
-    }
+    out.registers(&program.method_arguments);
     write_field_sites(out, program);
     write_object_sites(out, program);
     write_regexp_literal_sites(out, program);
@@ -414,7 +411,7 @@ fn write_chunk_room(out: &mut BinaryWriter, program: &crate::bytecode::ResidualP
             out.u32(room.name_shared.len() as u32);
             for (store, atom, site) in room.name_shared {
                 out.bool(store);
-                out.atom(Atom::from_raw(atom));
+                out.atom(atom);
                 out.u16(site);
             }
         }

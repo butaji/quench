@@ -1,7 +1,6 @@
 //! GC operations use the common heap and activation registers.
 use crate::staged::wasm_gc::{Aggregate, GcStep};
 use wasmparser::{FieldType, StorageType};
-use crate::bytecode::NO_OPTIONAL_REGISTER;
 
 mod field;
 pub(crate) mod layout;
@@ -176,7 +175,7 @@ impl Lowering<'_> {
         if self.path == Reachability::Live {
             let source = self.pop()?;
             let result = self.push()?;
-            self.emit(GcStep::GetDescriptor.op(), result, source, NO_OPTIONAL_REGISTER, type_index)?;
+            self.emit_emission(wasm_emit::two_registers(GcStep::GetDescriptor.op(), result, source, type_index))?;
         }
         Ok(())
     }
@@ -296,13 +295,9 @@ impl Lowering<'_> {
                 descriptor: mode.described(),
             }
             .op(),
-            result,
-            if mode == StructConstruction::Default {
-                NO_OPTIONAL_REGISTER
-            } else {
-                base
-            },
-            Register::from_raw(inputs),
+            result.raw(),
+            if mode == StructConstruction::Default { 0 } else { base.raw() },
+            inputs,
             index,
         ))
     }
@@ -378,9 +373,9 @@ impl Lowering<'_> {
             .ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
         self.emit_emission(WideInstruction::new(
             GcStep::field_step(Aggregate::Struct, access).op(),
-            a,
-            b,
-            Register::from_raw(offset),
+            a.raw(),
+            b.raw(),
+            offset,
             field.tag(),
         ))?;
         Ok(())

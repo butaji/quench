@@ -1,4 +1,4 @@
-//! `requicken`: the chain's record rewrite (`=> requicken ROW, RULE`), one staged family with a body per
+//! `requicken`: the chain's record rewrite (`=> requicken ROW`), one staged family with a body per
 //! stage. The interpreter switches the lane record (`vm::rewrite::live`). A compiled stage never rewrites
 //! words: its body leaves through its miss edge, and the interpreter performs the switch on the way back.
 //! A stage that rewrites names its `Record` and chooses its body; there is no default body.
@@ -11,7 +11,7 @@ use crate::staged::{ Concrete};
 use crate::vm::engine_types::{
     ACC_B, ACC_C, ACC_NONE, Ip, LaneRow, RowKind, loop_header_site, record_row,
 };
-use crate::vm::rewrite::{self, Rule};
+use crate::vm::rewrite::{self, Switch, UNCONDITIONAL, Widen};
 
 pub use super::requicken_trait::Requicken;
 
@@ -48,9 +48,9 @@ impl<Bases: Copy> Requicken for Concrete<Bases> {
     type Row = LaneRow;
 
     #[inline(always)]
-    fn requicken<T: Copy>(&mut self, record: LaneRecord, to: LaneRow, _assumed: T, _miss: ()) -> Option<()> {
+    fn requicken<A: Copy>(&mut self, record: LaneRecord, to: LaneRow, _assumed: A, _miss: ()) -> Option<()> {
         // SAFETY: the `LaneRecord` contract, which the lane that built `record` holds.
-        unsafe { switch(record, to, Rule::Quicken) };
+        unsafe { switch(record, to) };
         Some(())
     }
 }
@@ -135,18 +135,20 @@ fn trusted_form(row: LaneRow, trusted: &[(LaneRow, LaneRow)]) -> LaneRow {
 ///
 /// # Safety
 /// `record` is a `LaneRecord`: `base` holds `ip`, and no reference to the record's handler is live.
-unsafe fn switch(record: LaneRecord, to: LaneRow, rule: Rule) {
+unsafe fn switch(record: LaneRecord, to: LaneRow) {
     // SAFETY: the function's contract.
     unsafe {
         let current = record_row(record.base, record.ip).kind();
         match outcome(facts(record, current, to.kind())) {
-            Outcome::HoldAtSite => rewrite::loop_header(&*loop_header_site(record.ip), to, rule),
+            Outcome::HoldAtSite => {
+                rewrite::loop_header::<Switch>(&*loop_header_site(record.ip), to, UNCONDITIONAL)
+            }
             Outcome::Keep => {}
             Outcome::WidenToGeneral => {
-                rewrite::live(record.base, record.ip, record.general, Rule::Widen)
+                rewrite::live::<Widen>(record.base, record.ip, record.general, UNCONDITIONAL)
             }
             Outcome::Plain => {
-                rewrite::live(record.base, record.ip, trusted_form(to, record.trusted), rule)
+                rewrite::live::<Switch>(record.base, record.ip, trusted_form(to, record.trusted), UNCONDITIONAL)
             }
         }
     }

@@ -1,7 +1,6 @@
 //! iterator protocol: spread collection.
 
 use super::*;
-use quench_edge::ShapeId;
 
 impl Vm {
     /// ArrayAccumulation of a spread: each value `source` iterates is appended to literal `array`.
@@ -164,13 +163,13 @@ impl Vm {
     /// shape as the one checked when it is not a dictionary (`collection_iteration_shape`).
     fn collection_shape_intact(&mut self, source: Value) -> Option<()> {
         let shape = self.object_data(source)?.shape();
-        if self.shape.collection_iteration.map(ShapeId::from_raw) != Some(shape) {
+        if self.shape.collection_iteration != Some(shape) {
             let symbol = self.iterator_symbol_key()?;
             if self.property_shape_slot(shape, symbol).is_some() {
                 return None;
             }
             if !self.shape_is_dictionary(shape) {
-                self.shape.collection_iteration = Some(shape.raw());
+                self.shape.collection_iteration = Some(shape);
             }
         }
         Some(())

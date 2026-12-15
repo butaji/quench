@@ -114,11 +114,7 @@ impl super::Lowering<'_> {
         if self.path == super::Reachability::Dead {
             return Ok(());
         }
-        let right = if op.right_type().is_some() {
-            self.pop()?
-        } else {
-            Register::from_raw(0)
-        };
+        let right = op.right_type().map(|_| self.pop()).transpose()?;
         let left = self.pop()?;
         let result = self.push()?;
         self.emit_simd(op, lane, result, left, right)?;
@@ -185,7 +181,7 @@ impl super::Lowering<'_> {
                 add,
             } => {
                 let input = if let Some(negate) = negate {
-                    self.emit_simd(negate, 0, first, left, Register::from_raw(0))?;
+                    self.emit_simd(negate, 0, first, left, None)?;
                     first
                 } else {
                     left
@@ -201,8 +197,8 @@ impl super::Lowering<'_> {
                     left,
                     Some(right),
                 )?;
-                self.emit_simd(SimdOperator::I32x4ExtAddPairwiseI16x8S, 0, first, first, Register::from_raw(0))?;
-                self.emit_simd(SimdOperator::I32x4Add, 0, left, first, third)?;
+                self.emit_simd(SimdOperator::I32x4ExtAddPairwiseI16x8S, 0, first, first, None)?;
+                self.emit_simd(SimdOperator::I32x4Add, 0, left, first, Some(third))?;
             }
         }
         Ok(())

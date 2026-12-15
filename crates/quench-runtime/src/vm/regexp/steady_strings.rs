@@ -166,7 +166,7 @@ impl Vm {
                 layout.matches(realm, proto, receiver_shape)
                     && layout.prototype == prototype_shape
             })?
-            .exec_slot;
+            .slot;
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
             self.regexp.symbol_layouts[position].method.steady =

@@ -2,7 +2,6 @@
 //! lowering emits by selector.
 
 use crate::bytecode::{Op, Register, WideInstruction};
-use super::three_registers;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::{I32BinaryOperator, I32UnaryOperator, I64BinaryOperator};
 
@@ -12,7 +11,7 @@ pub(crate) fn i32_unary(
     source: Register,
     operator: I32UnaryOperator,
 ) -> WideInstruction {
-    three_registers(Op::WasmI32Unary, destination, source, Register::from_raw(0), operator as u32)
+    super::two_registers(Op::WasmI32Unary, destination, source, operator as u32)
 }
 
 /// `destination = left operator right` for an i64 operator.
@@ -35,8 +34,8 @@ pub(crate) fn scalar_convert(
         Op::WasmScalarConvert,
         destination,
         source,
-        Register::from_raw(0),
-        operator as u32)
+        operator as u32,
+    )
 }
 
 /// `destination = left operator right` for an i32 operator in its register form.
@@ -58,7 +57,7 @@ pub(crate) fn i32_binary_immediate(
     left: Register,
     constant: u32,
 ) -> WideInstruction {
-    three_registers(operator.immediate_op(), destination, left, Register::from_raw(0), constant)
+    super::two_registers(operator.immediate_op(), destination, left, constant)
 }
 
 /// `destination = (source >>> amount) & mask`, the bit-field extract a logical shift and a mask
@@ -74,7 +73,8 @@ pub(crate) fn bit_field_extract(
         destination.raw(),
         source.raw(),
         amount,
-        mask)
+        mask,
+    )
 }
 
 /// `destination = left operator constant` on i64, the constant a signed 16-bit value and the
@@ -87,10 +87,11 @@ pub(crate) fn i64_binary_immediate(
 ) -> WideInstruction {
     WideInstruction::new(
         Op::WasmI64BinaryImmediate,
-        destination,
-        left,
-        Register::from_raw(constant as u16),
-        selector)
+        destination.raw(),
+        left.raw(),
+        constant as u16,
+        selector,
+    )
 }
 
 /// The families the lowering emits by selector: each names one opcode, and the operator is the

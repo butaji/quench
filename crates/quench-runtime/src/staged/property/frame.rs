@@ -191,7 +191,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
     ) -> Option<S::Word> {
         match fast(stage, self, miss) {
             Some(word) => Some(word),
-            None => self.field_probe(stage, owner, object, Atom::from_raw(atom), site, miss),
+            None => self.field_probe(stage, owner, object, atom, site, miss),
         }
     }
 

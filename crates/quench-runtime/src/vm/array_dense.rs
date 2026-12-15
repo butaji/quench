@@ -2,7 +2,7 @@
 //! and the present own elements a result is made of, read straight from the backing.
 use super::*;
 use quench_edge::ShapeId;
-use crate::vm::cache_dependents::HeldCache;
+use crate::vm::cache_dependents::ClearOnRetire;
 
 /// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
 const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;
@@ -289,9 +289,13 @@ impl Vm {
         }
         // The finding rests on the layouts of `Array.prototype` and `Object.prototype`, its
         // prototype: the dependent clears the proof when one of them changes.
-        self.proof.concat_spreadable = HeldCache::hold(shape, |dependent| {
-            self.hold_chain(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH, dependent)
+        let dependent = ClearOnRetire::clearing(&self.proof.concat_spreadable, |proof| {
+            proof.take();
         });
+        if !self.hold_chain(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH, &dependent) {
+            return false;
+        }
+        *self.proof.concat_spreadable.borrow_mut() = Some((shape, dependent));
         true
     }
 

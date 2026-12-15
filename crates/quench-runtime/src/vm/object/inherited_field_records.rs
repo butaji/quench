@@ -161,7 +161,7 @@ impl Vm {
             function_links,
             builtin_answers,
             answer: InheritedFieldAnswer::Absent,
-            layout: crate::heap::NO_INHERITED_LAYOUT,
+            layout: crate::heap::NO_INHERITED_LAYOUT.raw(),
             holder: Value::UNDEFINED,
             constant: Value::UNDEFINED,
             constant_shape: ShapeId::from_raw(0),
@@ -248,7 +248,7 @@ impl Vm {
             return None;
         }
         let slot = self.shape_slot(shape, atom)?;
-        (!self.slot_holds_accessor(record, slot)).then_some((shape, slot.index()))
+        (!self.slot_holds_accessor(record, slot)).then_some((shape, slot))
     }
 
     pub(super) fn immediate_prototype_data_field(
@@ -272,8 +272,8 @@ impl Vm {
         }
         let holder_id = holder_layout_id(holder, holder_shape);
         Some((
-            holder_shape.raw(),
-            holder_id.raw(),
+            holder_shape,
+            holder_id,
             slot,
             self.heap.property_get(holder, slot.index())?,
         ))

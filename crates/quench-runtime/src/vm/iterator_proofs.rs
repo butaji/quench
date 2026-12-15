@@ -49,7 +49,7 @@ impl Vm {
     /// whole chain's layouts: marking a link that was no prototype yet changes no layout, so the
     /// finding holds under the hold made after it.
     fn prove_iterator_absence(&mut self, proto: Value, atom: Atom) {
-        let held = HeldCache::hold((proto, atom.raw()), |dependent| {
+        let held = HeldCache::hold((proto, atom), |dependent| {
             self.hold_chain_to_end(proto, dependent)
         });
         *self.proof.iterator_absence.borrow_mut() = held;

@@ -355,5 +355,4 @@ fn unrouted<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>()
     } else {
         unreachable!()
     }
-    Step::Unresolved
 }

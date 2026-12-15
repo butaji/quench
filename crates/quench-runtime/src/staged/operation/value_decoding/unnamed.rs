@@ -28,7 +28,6 @@ macro_rules! unnamed_ops {
          Op::SetField { .. } | Op::SetFieldStrict { .. } | Op::SetFunctionDebugName { .. } |
          Op::SetFunctionName { .. } | Op::SetFunctionNameKey { .. } | Op::SetIndex { .. } |
          Op::SetThisField { .. } | Op::SetThisFieldStrict { .. } | Op::StoreEnvLocal { .. } |
-         Op::StoreResolvedNameStrict { .. } | Op::SetIndexStrict { .. } | Op::DeleteStrict { .. } | Op::IteratorCall { .. } | Op::CloseScope { .. } | Op::CountedLoopPrep { .. } | Op::CountedLoopStep { .. } |
          Op::StoreGlobalLexical { .. } | Op::StoreName { .. } | Op::StoreResolvedName { .. } |
          Op::StoreVarBinding { .. } | Op::StringCaseIndex { .. } | Op::StringConcat { .. } |
          Op::SuperCallCheck { .. } | Op::SuperConstArrayObject2 { .. } | Op::Throw { .. } |

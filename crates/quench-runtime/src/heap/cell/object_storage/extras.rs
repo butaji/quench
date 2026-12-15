@@ -71,10 +71,10 @@ impl Object {
     pub(super) fn install_extras(
         &mut self,
         arena: &mut ExtrasArena,
-        elements_arena: &mut ElementArena,
+        elements: &mut ElementArena,
     ) -> ArenaId<ExtrasRecord> {
         // Inline-elements arrays pack elements inside `payload`; materialize before taking extras.
-        self.materialize_inline_array_elements(elements_arena);
+        self.materialize_inline_array_elements(elements);
         // Extras hold a wide run's start only: a narrow run's owner widens first
         // (`access::widen_narrow_run`).
         assert!(
@@ -87,7 +87,7 @@ impl Object {
         *arena.record_mut(id) = ExtrasRecord {
             inline_properties: inline,
             arena_start,
-            elements: elements.run().raw(),
+            elements,
             element_facts: 0,
             pad: [0; 3],
             rare: NO_PART,

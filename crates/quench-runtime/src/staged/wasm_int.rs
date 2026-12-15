@@ -118,9 +118,9 @@ fn computed_binary<F: WasmFrame<Concrete<Arenas>>>(
     form: Form,
 ) -> Option<Computed> {
     let operand = rep_of(width, raw);
-    let left = wasm_operand(stage, frame, Register::from_raw(form.left(instruction)), operand)?;
+    let left = wasm_operand(stage, frame, form.left(instruction), operand)?;
     let right = match form.right(instruction) {
-        Operand::Register(register) => wasm_operand(stage, frame, Register::from_raw(register), operand)?,
+        Operand::Register(register) => wasm_operand(stage, frame, register, operand)?,
         Operand::Constant(value) => ConcreteWasm.constant(width, value),
     };
     let word = integer_binary(&mut ConcreteWasm, operator, width, left, right).ok()?;

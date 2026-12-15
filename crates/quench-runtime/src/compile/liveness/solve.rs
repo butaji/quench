@@ -10,69 +10,7 @@ use crate::bytecode::{
 };
 use crate::compile::CompileScratch;
 use quench_rows::Lattice;
-use std::ops::Not;
-
-/// A set of registers, one bit each, at a width that holds every register of the function.
-pub(crate) trait LiveMask: Copy + Lattice + Not<Output = Self> + Into<RegisterSet> {
-    /// `set` at this width; a function whose registers fit it has no wider register.
-    fn narrow(set: RegisterSet) -> Self;
-}
-
-/// A set of registers at the width of one word or two: the low words of a `RegisterSet`, as a
-/// lattice of their own.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Narrow<T>(T);
-
-macro_rules! narrow_word {
-    ($($bits:ty),*) => {$(
-        impl Lattice for Narrow<$bits> {
-            const TOP: Self = Self(<$bits>::MAX);
-            const BOTTOM: Self = Self(0);
-
-            fn join(self, other: Self) -> Self {
-                Self(self.0 | other.0)
-            }
-
-            fn meet(self, other: Self) -> Self {
-                Self(self.0 & other.0)
-            }
-        }
-
-        impl Not for Narrow<$bits> {
-            type Output = Self;
-
-            fn not(self) -> Self {
-                Self(!self.0)
-            }
-        }
-
-        impl From<Narrow<$bits>> for RegisterSet {
-            fn from(mask: Narrow<$bits>) -> Self {
-                RegisterSet::from(mask.0)
-            }
-        }
-    )*};
-}
-
-narrow_word!(u64, u128);
-
-impl LiveMask for Narrow<u64> {
-    fn narrow(set: RegisterSet) -> Self {
-        Self(u64::try_from(set & RegisterSet::from(u64::MAX)).unwrap_or_default())
-    }
-}
-
-impl LiveMask for Narrow<u128> {
-    fn narrow(set: RegisterSet) -> Self {
-        Self((set & RegisterSet::from(u128::MAX)).as_u128().unwrap_or_default())
-    }
-}
-
-impl LiveMask for RegisterSet {
-    fn narrow(set: RegisterSet) -> Self {
-        set
-    }
-}
+use super::{LiveMask, Narrow};
 
 /// An instruction index in a successor table.
 pub(crate) trait Pc: Copy {

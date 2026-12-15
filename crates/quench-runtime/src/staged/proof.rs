@@ -55,11 +55,6 @@ impl<W: Copy> Int32<W> {
     pub(crate) fn of_row(word: W) -> Self {
         Proved::new_proved(word)
     }
-    /// The same proof over the word `f` makes of this one: the fact still holds of the word it names.
-    #[inline]
-    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Int32<U> {
-        Proved::new_proved(f(self.0))
-    }
     /// The single int32 guard: `tagged` is an int-tagged word, else leave at `miss`; its low half.
     #[inline(always)]
     pub fn guard<S: NumericStage<Word = W>>(
@@ -104,11 +99,6 @@ impl<W: Copy> Float64<W> {
     #[inline(always)]
     pub(crate) fn into_word(self) -> W {
         self.0
-    }
-    /// The same proof over the word `f` makes of this one (see `Int32::map`).
-    #[inline]
-    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Float64<U> {
-        Proved::new_proved(f(self.0))
     }
     /// The single Number guard: a double word is its own bits, an int-tagged word widens, and any
     /// other word leaves at `miss`. The double test comes first, as `Value::as_number` orders it:
@@ -266,7 +256,7 @@ impl HeldShapes {
         let edge::SiteFact::Shape(shape) = *proof.fact() else {
             return None;
         };
-        self.record(shape);
+        self.record(shape.raw());
         Some(edge::Held::from_dependency(record, proof))
     }
 }
@@ -292,11 +282,6 @@ impl<W: Copy> Shaped<W> {
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::DirectObject, W>) -> Self {
         Proved::new_proved(fact.into_word())
-    }
-    /// The same proof over the record `f` makes of this one (see `Int32::map`).
-    #[inline]
-    pub(super) fn map<U: Copy>(self, f: impl FnOnce(W) -> U) -> Shaped<U> {
-        Proved::new_proved(f(self.0))
     }
     /// A record a staged guard in this module tree just tested.
     #[inline]

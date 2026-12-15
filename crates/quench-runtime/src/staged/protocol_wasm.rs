@@ -5,37 +5,6 @@
 use super::Protocol;
 use crate::bytecode::{Op, ProtocolWasmRoute, Register, Traits, WasmOperandRoute, WideInstruction};
 
-/// The fields of the instruction a host step runs: its opcode, its three register fields and its
-/// immediate. The host rebuilds the instruction from them, so its helper reads what the
-/// interpreter's handler reads.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct WasmHostFields {
-    op: Op,
-    a: Register,
-    b: Register,
-    c: Register,
-    imm: u32,
-}
-
-impl WasmHostFields {
-    #[inline(always)]
-    fn of(instruction: WideInstruction) -> Self {
-        Self {
-            op: instruction.op(),
-            a: instruction.register_a(),
-            b: instruction.register_b(),
-            c: instruction.register_c(),
-            imm: instruction.imm(),
-        }
-    }
-
-    /// The instruction these fields are.
-    #[inline(always)]
-    pub(crate) fn instruction(self) -> WideInstruction {
-        WideInstruction::new(self.op, self.a.raw(), self.b.raw(), self.c.raw(), self.imm)
-    }
-}
-
 macro_rules! host_steps {
     ($($op:ident),* $(,)?) => {
         /// A Wasm heap, table, memory, atomic or exception step the host makes by the interpreter's
@@ -87,7 +56,6 @@ host_steps! {
 /// reads, it reads from the running frame.
 #[inline(always)]
 pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
-    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
     match instruction.op().wasm_operand_route() {
         WasmOperandRoute::WriteAB => [Some(instruction.register_a()), Some(instruction.register_b())],
         WasmOperandRoute::ReadBC => [Some(instruction.register_b()), Some(instruction.register_c())],

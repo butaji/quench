@@ -51,7 +51,7 @@ impl<W, P> Operation<W, P> {
             Decoder::Flow if unobserved_count => Self::flow(instruction, context),
             Decoder::CountedLoop | Decoder::Flow { .. } | Decoder::Local { .. } | Decoder::Generic { .. } |
             Decoder::Value { .. } | Decoder::Property { .. } | Decoder::Element { .. } |
-            Decoder::Call { .. } | Decoder::Names { .. } | Decoder::CountedLoop { .. } | Decoder::WasmInt { .. } |
+            Decoder::Call { .. } | Decoder::Names { .. } | Decoder::WasmInt { .. } |
             Decoder::WasmFloat { .. } | Decoder::WasmJump { .. } | Decoder::WasmState { .. } |
             Decoder::WasmMemory { .. } | Decoder::WasmVector { .. } | Decoder::Lane { .. } => Self::decode(instruction, context),
         }

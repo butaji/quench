@@ -34,14 +34,14 @@ impl ArrayObject {
             Object {
                 head: ObjectHead {
                     payload: u64::from(EMPTY_POSITION),
-                    layout: layout.raw(),
+                    layout,
                 },
             }
         } else {
             let mut object = Object::from_header(meta, 0, 0);
             object.initialize_properties(ValueVec::new(), extras, arena);
             // SAFETY: as above.
-            unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (meta, object.layout_id()) };
+            unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (meta, object.layout) };
             object
         };
         let mut object = object;
@@ -78,7 +78,7 @@ impl ArrayObject {
         // alone (its payload ends as the empty position): the last ones are kept.
         #[thread_local]
         static mut LAST: [(u32, LayoutId); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, LayoutId::from_raw(0)); LAYOUT_MEMO_ENTRIES];
-        let input = object.layout_id();
+        let input = object.layout;
         let at = crate::fibonacci::slot32(input.raw(), LAYOUT_MEMO_ENTRIES.trailing_zeros());
         let plain = !object.has_extras();
         // SAFETY: this thread's own memo; no reference to it outlives the read.
@@ -93,7 +93,7 @@ impl ArrayObject {
                 object.inline_properties(extras).is_some()
                     || object.payload == u64::from(EMPTY_POSITION)
             );
-            object.layout = layout.raw();
+            object.layout = layout;
             object.payload = u64::from(EMPTY_POSITION);
             return Self::attach(object, elements, extras);
         }
@@ -101,7 +101,7 @@ impl ArrayObject {
         if plain && !object.has_extras() {
             debug_assert_eq!({ object.payload }, u64::from(EMPTY_POSITION));
             // SAFETY: as above.
-            unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (input.raw(), object.layout_id()) };
+            unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (input.raw(), object.layout) };
         }
         Self::attach(object, elements, extras)
     }
@@ -244,6 +244,20 @@ impl ArrayObject {
         }
     }
 
+    /// Replaces the present element at `index` in place where this array alone owns its
+    /// backing (`ArrayElements::replace_in_place`); `false` changes nothing. A replacement
+    /// changes no backing, so no array storage proof retires; a prototype's dependents do.
+    #[inline(always)]
+    pub(crate) fn replace_in_place(
+        &mut self,
+        index: usize,
+        value: Value,
+        extras: &mut ExtrasArena,
+        arena: &mut ElementArena,
+    ) -> bool {
+        self.object
+            .replace_element_in_place_where(true, index, value, extras, arena)
+    }
 }
 
 impl ArrayObject {

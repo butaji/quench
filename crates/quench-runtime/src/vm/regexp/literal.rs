@@ -239,7 +239,7 @@ impl Vm {
         };
         let receiver = self
             .object_data(object)
-            .map(|data| (data.shape().raw(), data.proto()));
+            .map(|data| (data.shape(), data.proto()));
         let Some(((constructor, holder_shape), receiver)) = proof.zip(receiver) else {
             return self
                 .programs
@@ -321,7 +321,7 @@ impl Vm {
             })?;
         let layout = self
             .object_data(object)
-            .map(|data| (data.shape().raw(), data.proto()));
+            .map(|data| (data.shape(), data.proto()));
         let holds = layout == Some(receiver) && realm == self.realm.globals;
         let (_, last_index) = self.regexp_last_index_value(object).filter(|_| holds)?;
         (last_index.as_number() == Some(0.0)).then_some((constructor, holder_shape))

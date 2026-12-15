@@ -441,14 +441,14 @@ impl Memory {
             Self::Fill => {
                 let (destination, _) = instruction.register_pair();
                 [
-                    Some(instruction.b()),
-                    Some(instruction.c()),
-                    Some(destination.raw()),
+                    Some(instruction.register_b()),
+                    Some(instruction.register_c()),
+                    Some(destination),
                 ]
             }
             Self::Copy => {
                 let (destination, source) = instruction.register_pair();
-                [Some(destination.raw()), Some(source.raw()), Some(instruction.c())]
+                [Some(destination), Some(source), Some(instruction.register_c())]
             }
         }
     }

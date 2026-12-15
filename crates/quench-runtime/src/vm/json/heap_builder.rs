@@ -1,11 +1,10 @@
 //! The heap side of JSON.parse: values built as the parse goes, objects taking the layout
 //! their keys lead to, and the cache of layouts and strings later parses reuse.
 
-
 pub(super) mod parse_cache;
 use parse_cache::{JSON_CACHE_STRING_BYTES, JsonParseCache, JsonParseState};
 use quench_edge::id::{JsonEdge, JsonPath};
-use quench_edge::{Id, LayoutId, ShapeId};
+use quench_edge::{Id, ShapeId};
 
 type PathId = Id<JsonPath>;
 type EdgeId = Id<JsonEdge>;
@@ -32,7 +31,8 @@ struct JsonLayout {
 struct JsonLayoutEdge {
     key: Range<u32>,
     atom: Atom,
-    to: LayoutId,
+    to: PathId,
+    /// First key expected in an object nested directly or through arrays under this member.
     first: EdgeId,
 }
 
@@ -46,17 +46,19 @@ pub(super) struct JsonObjectLayout {
     context: EdgeId,
 }
 
-/// The layout of an object whose keys repeat one, which therefore needs a property store
-/// per key rather than one shape (`JsonHeapBuilder::object`); and an edge not taken yet.
-const JSON_UNPLANNED: LayoutId = LayoutId::from_raw(u32::MAX);
-/// The layout of an object before its first key.
-const JSON_EMPTY_LAYOUT: LayoutId = LayoutId::from_raw(0);
-/// The edge a layout or context expects next, or the last edge an object took, before any.
-const JSON_NO_EDGE: u32 = u32::MAX;
-/// `JSON_NO_EDGE` as an edge.
-const NO_EDGE: EdgeId = EdgeId::from_raw(JSON_NO_EDGE);
-/// The context of an object that is no member's value, nor within one.
-const JSON_ROOT_CONTEXT: u32 = 0;
+/// Repeated keys, indices and dictionaries require individual property stores.
+const JSON_UNPLANNED: PathId = PathId::from_raw(u32::MAX);
+const JSON_EMPTY_LAYOUT: PathId = PathId::from_raw(0);
+/// No member edge, including the context of a top-level object.
+const NO_EDGE: EdgeId = EdgeId::from_raw(u32::MAX);
+
+impl JsonObjectLayout {
+    #[inline]
+    fn follow(&mut self, edge: EdgeId, to: PathId) {
+        self.layout = to;
+        self.last = edge;
+    }
+}
 
 /// Builds heap values as the parse goes. The heap does not collect inside a native call, so
 /// values gathered for an array or object stay valid until their container holds them, and
@@ -201,8 +203,7 @@ impl<'v> JsonHeapBuilder<'v> {
         let to = self.layout_after_add(next);
         let key = self.key_source_range(atom);
         self.cache.edges.push(JsonLayoutEdge { key, atom, to, first: NO_EDGE });
-        self.cache.first_keys.push(JSON_NO_EDGE);
-        let edge = (self.cache.edges.len() - 1) as u32;
+        let edge = EdgeId::from_raw((self.cache.edges.len() - 1) as u32);
         self.cache.edge_index.insert((layout, atom), edge);
         self.learn(object, edge);
     }
@@ -216,7 +217,7 @@ impl<'v> JsonHeapBuilder<'v> {
             shape,
             expected: NO_EDGE,
         });
-        LayoutId::from_raw((self.cache.layouts.len() - 1) as u32)
+        PathId::from_raw((self.cache.layouts.len() - 1) as u32)
     }
 
     /// The range of the key's text in `key_bytes`, which the source of the key is matched
@@ -335,14 +336,10 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
         }
     }
     fn layout(&mut self, parent: Option<&JsonObjectLayout>) -> JsonObjectLayout {
-        let context = match parent {
-            Some(parent) if parent.last != NO_EDGE => parent.last + 1,
-            _ => JSON_ROOT_CONTEXT,
-        };
         JsonObjectLayout {
             layout: JSON_EMPTY_LAYOUT,
             last: NO_EDGE,
-            context,
+            context: parent.map_or(NO_EDGE, |parent| parent.last),
         }
     }
     #[inline(always)]

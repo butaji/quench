@@ -167,7 +167,7 @@ pub(super) fn promote<'a>(
     exclude_named_slots(function, superinstructions, &mut eligible);
     exclude_unpromotable_slots(function, superinstructions, &mut eligible, scratch);
     let mut registers = std::mem::take(&mut scratch.registers);
-    let next = number_promoted_slots(function, &eligible, scratch, &mut registers).raw();
+    let next = number_promoted_slots(function, &eligible, scratch, &mut registers);
     if next == function.registers {
         scratch.registers = registers;
         return;
@@ -220,7 +220,7 @@ fn exclude_unpromotable_slots(
             continue;
         }
         if names_binding(instruction.op()) {
-            by_name.push(instruction.atom_index().raw());
+            by_name.push(instruction.atom_index());
         }
         if let Some(target) = instruction.numeric_local_target() {
             exclude(usize::from(target));
@@ -249,7 +249,7 @@ fn exclude_resolved_locals(
         .local_atoms
         .iter()
         .enumerate()
-        .filter(|(_, local)| by_name.binary_search(&local.raw()).is_ok())
+        .filter(|(_, local)| by_name.binary_search(local).is_ok())
         .for_each(|(slot, _)| eligible.remove(slot));
 }
 
@@ -294,13 +294,13 @@ fn number_promoted_slots(
     let mut accessed = std::mem::take(&mut scratch.accessed);
     accessed.reset(eligible.len());
     mark_accessed_slots(function, &mut accessed);
-    let mut next = Register::from_raw(function.registers);
+    let mut next = function.registers;
     registers.clear();
     registers.resize(eligible.len(), None);
     for (slot, register) in registers.iter_mut().enumerate() {
         if eligible.contains(slot) && accessed.contains(slot) && register_fits(next, uncovered) {
-            *register = Some(next);
-            next = next.offset(1);
+            *register = Some(Register::from_raw(next));
+            next += 1;
         }
     }
     scratch.accessed = accessed;
@@ -326,10 +326,10 @@ fn mark_accessed_slots(function: &Function, accessed: &mut crate::bitset::BitSet
 
 /// Whether a promoted slot may take the register `next`: past the root map's width only when
 /// `uncovered`, and always within what an operand can name.
-fn register_fits(next: Register, uncovered: bool) -> bool {
-    (uncovered || next.raw() < ROOT_MAP_REGISTERS)
-        && next.raw() <= Operand::PAYLOAD_MASK
-        && next.raw() <= REGISTER_MASK
+fn register_fits(next: u16, uncovered: bool) -> bool {
+    (uncovered || next < ROOT_MAP_REGISTERS)
+        && next <= Operand::PAYLOAD_MASK
+        && next <= REGISTER_MASK
 }
 
 /// Rewrites `function`'s code with its promoted slots in `registers`: the entry loads of

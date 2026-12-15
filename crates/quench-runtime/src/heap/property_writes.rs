@@ -294,9 +294,9 @@ impl Heap {
         if self.object_store_logs(record_id, value) {
             return false;
         }
-        if crate::staged::ic::layout_form(hint.raw()) == 0
+        if crate::staged::ic::layout_form(hint) == 0
             // SAFETY: the matched layout's shape holds `slot`, in the arena form; the barrier admitted the store.
-            && unsafe { self.held_arena_store(record_id, crate::staged::ic::layout_shape(hint.raw()), slot, value) }
+            && unsafe { self.held_arena_store(record_id, crate::staged::ic::layout_shape(hint), slot, value) }
         {
             return true;
         }
@@ -324,15 +324,15 @@ impl Heap {
         // widens nothing, so it is the value's narrow form into its half of the payload word
         // (`store_exact_slot`'s packed arm, without the join). A widening or
         // unnarrowable store, or a marked object, takes the joining store below.
-        if crate::staged::ic::layout_form(hint.raw()) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
+        if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
             && unsafe {
                 self.properties.held_slot_word(
-                    crate::staged::ic::layout_shape(hint.raw()),
+                    crate::staged::ic::layout_shape(hint),
                     usize::from(slot),
                     value,
                     self.stored_referent_at(
-                        crate::staged::ic::layout_shape(hint.raw()),
+                        crate::staged::ic::layout_shape(hint),
                         usize::from(slot),
                         value,
                     ),

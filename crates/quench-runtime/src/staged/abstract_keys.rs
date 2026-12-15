@@ -5,17 +5,14 @@
 //! realm holds there.
 
 use crate::staged::abstract_half::AbstractHalf;
-use crate::staged::ArenaStage;
-use super::abstract_word::AbstractCond;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
-use super::abstract_objects::{ELEMENTS, records, undefined};
+use super::abstract_objects::{ELEMENTS, Position, records, undefined};
 use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
 use crate::bytecode::{Atom, Operand, Register};
-use crate::typed_ir::Type;
-use quench_edge::Lattice;
+use crate::typed_ir::{Lattice, Type};
 
 /// The cell key of what stores of keys the solve does not know wrote: every read of the site
 /// joins it.
@@ -50,8 +47,8 @@ pub(super) fn string_keys(
             names.push(text.clone());
             (names.len() - 1) as u32
         });
-        keys.resize(id + 1, None);
-        keys[id] = Some(Atom::from_raw(*atom));
+        keys.resize(index + 1, None);
+        keys[index] = Some(Atom::from_raw(*atom));
     }
     keys
 }
@@ -64,7 +61,7 @@ impl Abstract {
         if !key.ty.is_subtype(Type::language(crate::ValueType::String)) {
             return None;
         }
-        let mut atoms: smallvec::SmallVec<[Atom; 1]> = smallvec::SmallVec::new();
+        let mut atoms = smallvec::SmallVec::new();
         for &index in self.string_indices(&key.value)? {
             let atom = self.objects.string_key(index)?;
             if atoms.last() != Some(&atom) {
@@ -221,7 +218,7 @@ fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     }
 }
 
-impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + ArenaStage> super::ElementFrame<T> for AbstractFrame {
+impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }
@@ -279,8 +276,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + Are
 impl Abstract {
     /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<(u32, u32)> {
-        use super::abstract_objects::Position;
+    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<u32> {
         // The implicit prototype is created exactly once with its closure.
         // Releasing the closure exposes this object even without a field store.
         let origin = match self.sites[site as usize].0 {
@@ -295,8 +291,6 @@ impl Abstract {
             Position::View { .. } |
             Position::Backing { .. } |
             Position::Construction { .. } |
-            Position::View(..) |
-            Position::Backing(_) |
             Position::Chunk { .. } |
             Position::Intrinsic { .. } |
             Position::Native { .. } |
@@ -310,8 +304,7 @@ impl Abstract {
         };
         (self.allocated_once(owner, pc)
             && !self.objects.released.contains(site as usize)
-            && self.data_field(site, atom))
-        .then_some((owner, pc))
+            && self.data_field(site, atom)).then_some(owner)
     }
 
     /// Whether a store of the program may have replaced `closure`'s prototype object: a store of
@@ -374,7 +367,7 @@ impl Abstract {
             return None;
         }
         let own = self.own(site, atom);
-        (!Type::language(crate::ValueType::Undefined).is_subtype(own.ty)).then_some(own)
+        (!Type::UNDEFINED.is_subtype(own.ty)).then_some(own)
     }
 }
 
@@ -397,7 +390,7 @@ impl AbstractFrame {
             && let Some(owner) = stage.field_owner(site, atom)
         {
             self.remember(Stored::Field(site, atom));
-            if stage.bindings().once.contains(owner.0 as usize) {
+            if stage.bindings().once.contains(owner as usize) {
                 return;
             }
         }

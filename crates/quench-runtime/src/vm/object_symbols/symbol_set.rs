@@ -149,7 +149,7 @@ impl Vm {
             }
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
                 let before = self.prototype_mutations_before_add();
-                self.heap.property_add(object, value, quench_edge::ShapeId::from_raw(target));
+                self.heap.property_add(object, value, target);
                 self.sync_prototype_nil_invalidation(PropertyKey::symbol(key), before);
             }
             _ => return false,
@@ -206,7 +206,7 @@ impl Vm {
             }
             return Some(SymbolWriteStep::Add {
                 prototype,
-                target: after.raw(),
+                target: after,
             });
         }
         let slot = self.property_shape_slot(before, PropertyKey::symbol(key))?;

@@ -127,7 +127,7 @@ impl Clone for ExecProofs {
 impl ExecProofs {
     pub(super) fn empty() -> Self {
         Self {
-            entries: std::cell::RefCell::new([const { None }; EXEC_PROOFS]),
+            entries: [const { std::cell::RefCell::new(None) }; EXEC_PROOFS],
             next: std::cell::Cell::new(0),
         }
     }
@@ -264,11 +264,8 @@ impl<M> RegExpLayout<M> {
 /// A symbol method can additionally hold both the method and exec values.
 pub(super) struct SymbolMethod {
     symbol: Value,
-    receiver: ShapeId,
-    prototype: ShapeId,
-    slot: SlotIndex,
     /// Held while the method and `exec` read at these shapes are the builtins' (`steady_layouts_proven`): emptied at
-    /// a write to the prototype's values of `prototype`'s shape.
+    /// a write to the prototype's values of its layout's prototype shape.
     steady: Option<HeldCache<()>>,
 }
 

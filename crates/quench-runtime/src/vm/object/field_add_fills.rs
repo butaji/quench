@@ -32,7 +32,7 @@ impl Vm {
         }
         let site = self.field_cache_index(site);
         if let Some((_, cache)) = self.field_add_entry(site, shape, atom) {
-            let (target_shape, slot) = (cache.target_shape, cache.slot_index());
+            let (target_shape, slot) = (cache.target_shape, SlotIndex::from_word(u32::from(cache.slot)));
             debug_assert!(self.class_field_is_plain_add(object, key));
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
@@ -63,11 +63,8 @@ impl Vm {
         let layout = self.object_data(object).map_or(LayoutId::from_raw(0), Object::layout_id);
         self.define_class_field(p, object, key, value)?;
         let target_shape = self.object_data(object).map_or(shape, Object::shape);
-        if plain
-            && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom)
-            && let Some(transition) = Transition::append(shape, layout, target_shape, slot)
-        {
-            self.record_class_field_add(p, function, site, atom, value, transition);
+        if plain && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
+            self.record_class_field_add(p, function, site, atom, value, (shape, layout, target_shape, slot));
         }
         Ok(())
     }
@@ -189,9 +186,9 @@ impl Vm {
         site: usize,
     ) -> bool {
         let cache = self.field.caches.get(site);
-        let cache = if cache.receiver == shape.raw() && cache.holder == NO_FIELD_HOLDER {
+        let cache = if cache.receiver_shape() == shape && cache.holder == NO_FIELD_HOLDER {
             cache
-        } else if let Some(cache) = self.megamorphic_field_cache(site, shape.raw(), NO_FIELD_HOLDER) {
+        } else if let Some(cache) = self.megamorphic_field_cache(site, shape, None) {
             cache
         } else {
             return false;

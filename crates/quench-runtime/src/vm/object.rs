@@ -1,5 +1,4 @@
-use quench_rows::SlotIndex;
-use quench_edge::{Lattice, ShapeId};
+use quench_rows::{ShapeId, SlotIndex};
 use super::dispatch_frame::this_is_fixed;
 use quench_edge::LayoutId;
 pub use super::field_cache::FieldCacheProbe;
@@ -410,7 +409,7 @@ impl Vm {
                     continue;
                 }
                 let class = SlotType::of(value);
-                let joined = classes.entry((shape.raw(), SlotIndex::from_usize(slot))).or_insert(class);
+                let joined = classes.entry((shape, SlotIndex::from_usize(slot))).or_insert(class);
                 *joined = joined.join(class);
             }
         });

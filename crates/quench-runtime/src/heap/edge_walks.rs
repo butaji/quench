@@ -58,7 +58,7 @@ impl Heap {
             if parts.last_proto.first_link(link) {
                 Self::push_fresh_prototype(parts.last_proto, link.prototype(), parts.work);
             }
-            (parts.object_roots)(parts.trace_kind, owner, object.shape().raw(), false, parts.work);
+            (parts.object_roots)(parts.trace_kind, owner, object.shape(), false, parts.work);
             Some(narrows.map(|narrow| {
                 if Value::narrow_is_heap(narrow) {
                     Value::from_narrow(narrow)
@@ -90,7 +90,7 @@ impl Heap {
         (parts.object_roots)(
             parts.trace_kind,
             owner,
-            object.shape().raw(),
+            object.shape(),
             object.was_used_as_prototype(extras),
             parts.work,
         );

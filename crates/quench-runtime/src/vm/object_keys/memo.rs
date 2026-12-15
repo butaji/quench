@@ -1,7 +1,6 @@
 //! Shape-memoized enumerable keys: the keys and slots an object's shape answers, and the eligibility tests.
 
 use super::*;
-use quench_rows::SlotIndex;
 
 impl Vm {
     /// EnumerableOwnProperties(O, key) for an object whose string keys all live in its shape
@@ -83,8 +82,7 @@ impl Vm {
             .own_named_slots(object)
             .into_iter()
             .filter(|&(atom, slot)| self.own_slot_enumerable(object, atom, slot))
-            .map(|(atom, slot)| (atom, slot.word()))
-            .collect::<Vec<(Atom, u32)>>();
+            .collect::<Vec<_>>();
         let storage_len = self.shapes[shape.index()].storage_len();
         let slots = super::super::enumerable_key_memo::EnumerableSlots::new(entries.into(), storage_len);
         self.shape.enumerable_keys.record(shape, slots.clone());
@@ -108,7 +106,7 @@ impl Vm {
     /// The enumerable own string keys of `object` with their slots, in OrdinaryOwnPropertyKeys
     /// order, each slot read once (`own_named_slots`) and its enumerability from that slot's
     /// attributes (`own_slot_enumerable`), which no second resolve of the key repeats.
-    pub(super) fn shape_enumerable_key_walk(&self, object: Value) -> Option<Vec<(Atom, SlotIndex)>> {
+    pub(super) fn shape_enumerable_key_walk(&self, object: Value) -> Option<Vec<(Atom, quench_rows::SlotIndex)>> {
         if !self.shape_lists_enumerable_keys(object) {
             return None;
         }

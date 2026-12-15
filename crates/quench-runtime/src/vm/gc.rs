@@ -1,4 +1,3 @@
-
 mod collection_boundary;
 use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};
@@ -137,10 +136,10 @@ fn collect_traced_heap(
 ) -> (Vec<(Value, Value)>, Vec<ShapeId>) {
     let parallel_trace = |trace_kind: GcTraceKind,
                           owner: Value,
-                          shape: u32,
+                          shape: ShapeId,
                           prototype: bool,
                           roots: &mut Vec<Value>| {
-        shape_trace.append(trace_kind, owner, ShapeId::from_raw(shape), prototype, roots);
+        shape_trace.append(trace_kind, owner, shape, prototype, roots);
     };
     let parallel_object_roots = crate::heap::ParallelObjectRootTrace {
         trace: &parallel_trace,
@@ -157,7 +156,7 @@ fn collect_traced_heap(
     let finalization_jobs = heap.collect_with_object_roots(
         roots,
         |trace_kind, owner, shape, prototype, roots| {
-            shape_trace.append(trace_kind, owner, ShapeId::from_raw(shape), prototype, roots);
+            shape_trace.append(trace_kind, owner, shape, prototype, roots);
         },
         Some(&parallel_object_roots),
         Some(&closure_reads),

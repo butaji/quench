@@ -207,7 +207,7 @@ impl Vm {
         if array.has_side_descriptors(&self.heap.extras_arena) || self.array_search_elements(value).is_none() {
             return Some(false);
         }
-        let key = (array.shape().raw(), array.proto());
+        let key = (array.shape(), array.proto());
         if w.array_lacks_to_json
             .as_ref()
             .is_some_and(|(proved, held)| *proved == key && held.is_held())

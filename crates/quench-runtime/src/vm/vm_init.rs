@@ -1,5 +1,4 @@
 use super::*;
-use crate::bytecode::Atom;
 use crate::ExecutionInterrupt;
 use crate::host::HostStatics;
 
@@ -74,7 +73,6 @@ impl Vm {
 
     fn with_statics<T: Host>(host: T, interrupt: ExecutionInterrupt, statics: HostStatics) -> Self {
         let (shapes, shape_ids) = Shape::table_and_ids();
-        let profile = host.profile();
         Self {
             native: NativeState::new(),
             job: JobState::new(),
@@ -130,10 +128,10 @@ impl Vm {
             dynamic_strings: None,
             typeof_names: [Value::UNDEFINED; TYPEOF_NAMES],
             symbol_registry: FxHashMap::default(),
-            length: Atom::from_raw(u32::MAX),
+            length: builtins::NO_CACHED_ATOM,
             prototype: builtins::NO_CACHED_ATOM,
-            to_fixed: Atom::from_raw(u32::MAX),
-            to_precision: Atom::from_raw(u32::MAX),
+            to_fixed: builtins::NO_CACHED_ATOM,
+            to_precision: builtins::NO_CACHED_ATOM,
             runtime: RuntimeAtoms::default(),
             meta_hooks: meta_hooks::MetaHookState::default(),
         }

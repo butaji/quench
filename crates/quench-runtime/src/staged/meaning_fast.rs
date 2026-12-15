@@ -104,7 +104,6 @@ pub fn direct_feedback<W, P>(
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } => {
             Some(DirectFeedback::Unconditional)
         }
-        Operation::GetField { lookup: FieldLookup::Site(_), .. } => None,
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
@@ -199,7 +198,6 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
             destination,
             source,
         } => arms.typeof_index(*destination, *source),
-        Operation::GetField { lookup: FieldLookup::Site(_), .. } => false,
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |

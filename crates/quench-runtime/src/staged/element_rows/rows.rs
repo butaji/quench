@@ -31,7 +31,6 @@ macro_rules! non_element_ops {
          Op::SetFunctionNameKey { .. } | Op::SetThisField { .. } | Op::SetThisFieldStrict { .. } |
          Op::StoreCapture { .. } | Op::StoreEnvLocal { .. } | Op::StoreGlobalLexical { .. } |
          Op::StoreLocal { .. } | Op::StoreLocalPlain { .. } | Op::StoreName { .. } |
-         Op::StoreResolvedNameStrict { .. } | Op::DeleteStrict { .. } | Op::IteratorCall { .. } | Op::CloseScope { .. } | Op::CountedLoopPrep { .. } | Op::CountedLoopStep { .. } |
          Op::StoreResolvedName { .. } | Op::StoreVarBinding { .. } | Op::StringCaseIndex { .. } |
          Op::StringConcat { .. } | Op::SuperCallCheck { .. } | Op::SuperConstArrayObject2 { .. } |
          Op::Throw { .. } | Op::TierPrologue { .. } | Op::ToNumeric { .. } | Op::ToPropertyKey { .. } |

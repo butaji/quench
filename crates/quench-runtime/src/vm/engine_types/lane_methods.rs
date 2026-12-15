@@ -365,7 +365,6 @@ impl Default for LaneTier {
             body_stats: LaneBodyStats::default(),
             retired: std::cell::RefCell::default(),
             callers: std::cell::RefCell::default(),
-            refused_jumps: std::cell::RefCell::default(),
         }
     }
 }

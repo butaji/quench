@@ -193,7 +193,7 @@ impl Vm {
         let cache = tables.inherited.get(usize::from(index))?;
         match cache.answer {
             InheritedFieldAnswer::Absent => None,
-            InheritedFieldAnswer::Slot(_) => Some(quench_rows::Dep::prototype(cache.constant_shape.raw())),
+            InheritedFieldAnswer::Slot { .. } => Some(quench_rows::Dep::prototype(cache.constant_shape.raw())),
         }
     }
 
@@ -212,7 +212,7 @@ impl Vm {
         // The layout the entry proved reads its constant through the staged holder row's guard.
         let proved = crate::staged::holder::concrete_holder_read(
             receiver,
-            u64::from(cache.layout.raw()),
+            u64::from(cache.layout),
             cache.answer.value(),
         );
         if let Some(value) = proved {

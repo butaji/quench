@@ -4,6 +4,8 @@
 //! a row is the memo's entry for `guard(fact, leaf)` under the site's stamp, admitted by the cost model and
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
+use quench_edge::ArgFactBits;
+use std::ops::RangeInclusive;
 use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
 use crate::vm::{Atom, FieldCache, Vm};
@@ -14,13 +16,10 @@ use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
 use quench_rows::residual::Certificate;
 use quench_rows::snapshot::Snapshot;
-use quench_edge::ArgFactBits;
 use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
 use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
 use quench_edge::SiteId;
-use std::collections::HashMap;
-use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -63,11 +62,10 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 #[derive(Default)]
 pub struct Specializations {
     installed: Memo<Key<GuardedLeaf>, Zero, LaneRow>,
-    /// The non-row facts the sites proved (a store site's shape, a call site's argument kinds), one per site, stamped in
-    /// the same registry. The residual names its site, so a retirement reports which sites it evicted.
-    facts: Memo<Site, Zero, Observation>,
-    /// The dense owner of each call site's argument observation (`call_site_dependency`), in first-observed order.
-    call_owners: HashMap<Site, u32>,
+    /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry. The
+    /// residual names its site, so a retirement reports which sites it evicted.
+    facts: Memo<Site, Zero, Specialization>,
+    call_owners: rustc_hash::FxHashMap<Site, u32>,
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
     /// operand feedback, so a retired feedback misses.
     regions: Memo<Key, Full, Rc<LoopRegion>>,
@@ -104,7 +102,6 @@ impl Specializations {
         leaf: RowRef,
         build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        self.sweep_retired();
         let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
@@ -123,12 +120,11 @@ impl Specializations {
     /// Publishes `specialization`'s fact as its site's entry of the facts memo, resting on its stamp and on the meta
     /// assumptions (`META_ASSUMPTIONS`), replacing the site's previous fact (whose frame is freed). `false` where the
     /// stamp is already stale.
-    pub fn publish_fact(&mut self, observation: Observation) -> bool {
-        self.sweep_retired();
-        let site = observation.specialization().site();
+    pub fn publish_fact(&mut self, specialization: &Specialization) -> bool {
+        let site = specialization.site();
         registry(|registry| {
-            let stamps = fact_stamps(observation.specialization(), &*registry);
-            let Ok(entry) = publish(observation, Certificate::exact(), &stamps, registry) else {
+            let stamps = fact_stamps(specialization, &*registry);
+            let Ok(entry) = publish(*specialization, Certificate::exact(), &stamps, registry) else {
                 return false;
             };
             if let Some(old) = self.facts.remove(&site) {
@@ -153,16 +149,13 @@ impl Specializations {
 
     /// The argument observation of the call site `site`, if it has one: the kinds its calls were seen to hold, widened
     /// over them (`observe_call_arguments`), resting on the site's own dependency.
-    pub fn observed_call(&self, site: Site) -> Option<&Specialization> {
-        self.facts
-            .get(&site)
-            .map(Observation::specialization)
-            .filter(|spec| args_of(spec).is_some())
+    pub fn observed_call(&self, site: Site) -> Option<Specialization> {
+        self.facts.get(&site).copied().filter(|spec| args_of(*spec).is_some())
     }
 
     /// The argument observations of the call sites among `pcs` of `function`, by PC: what a body's plan keys its
     /// callees by (`ArgFacts::with_seen`), and what it subscribes to.
-    pub fn observed_calls(&self, function: u32, pcs: RangeInclusive<usize>) -> Vec<(u32, &Specialization)> {
+    pub fn observed_calls(&self, function: u32, pcs: RangeInclusive<usize>) -> Vec<(u32, Specialization)> {
         pcs.filter_map(|pc| {
             let site = Site::Instr(instr_site(function, pc)?);
             Some((u32::try_from(pc).ok()?, self.observed_call(site)?))
@@ -234,7 +227,7 @@ fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> [St
 }
 
 /// The argument kinds a specialization of a call site holds, if it is one.
-fn args_of(spec: &Specialization) -> Option<ArgFactBits> {
+fn args_of(spec: Specialization) -> Option<ArgFactBits> {
     match spec.fact() {
         SiteFact::Args(bits) => Some(bits),
         _ => None,
@@ -265,7 +258,7 @@ impl Vm {
             .borrow()
             .observe(site, dependency, (SiteFact::Args(next), Observed::Args(next)));
         if let Some(observed) = observed {
-            self.specializations().borrow_mut().publish_fact(observed);
+            self.specializations().borrow_mut().publish_fact(&observed.specialization());
         }
         previous.is_some()
     }

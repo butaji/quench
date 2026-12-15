@@ -132,7 +132,7 @@ impl Lowering<'_> {
         if self.path == Reachability::Live {
             let input = self.pop()?;
             let result = self.push()?;
-            self.emit(GcStep::ArrayLen.op(), result, input, Register::from_raw(0), 0)?;
+            self.emit_emission(wasm_emit::two_registers(GcStep::ArrayLen.op(), result, input, 0))?;
         }
         Ok(())
     }
@@ -307,9 +307,9 @@ impl Lowering<'_> {
         let result = self.push()?;
         self.emit_emission(WideInstruction::new(
             GcStep::ArraySegment { kind, init: false }.op(),
-            result,
-            input,
-            Register::from_raw(ArraySegmentInput::COUNT),
+            result.raw(),
+            input.raw(),
+            ArraySegmentInput::COUNT,
             index,
         ))
     }

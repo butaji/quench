@@ -135,7 +135,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
                         | Op::StoreName
                 ))
         {
-            self.record_name_binding_site(at, Atom::from_raw(imm));
+            self.record_name_binding_site(at, crate::bytecode::Atom::from_raw(imm));
         }
     }
 

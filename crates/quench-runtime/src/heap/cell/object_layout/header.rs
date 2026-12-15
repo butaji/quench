@@ -7,7 +7,7 @@ impl Object {
     /// object's pair depends only on its prototype, so generated allocation copies it
     /// (`JsStepDispatch::empty_object_layout`).
     pub fn stored_words(&self) -> (u64, u32) {
-        (self.head.payload, self.head.layout)
+        (self.head.payload, self.head.layout.raw())
     }
 
     /// An object of header words `meta` and `auxiliary` (`layout`) and `payload`.
@@ -16,7 +16,7 @@ impl Object {
         Self {
             head: ObjectHead {
                 payload,
-                layout: super::super::layouts::intern(header_word(meta, auxiliary)).raw(),
+                layout: super::super::layouts::intern(header_word(meta, auxiliary)),
             },
         }
     }
@@ -25,7 +25,7 @@ impl Object {
     /// `meta` high (`header_word`).
     #[inline(always)]
     pub(in crate::heap::cell) fn header(&self) -> u64 {
-        super::super::layouts::word(self.layout_id())
+        super::super::layouts::word(self.layout)
     }
 
     #[inline(always)]
@@ -42,7 +42,7 @@ impl Object {
     /// shapes and storage forms, so one compare proves what comparing each would.
     #[inline]
     pub fn layout_id(&self) -> LayoutId {
-        LayoutId::from_raw(self.layout)
+        self.layout
     }
 
     /// Sets both header words: the layout of the pair.
@@ -50,7 +50,7 @@ impl Object {
     pub(in crate::heap::cell) fn set_header(&mut self, meta: u32, auxiliary: u32) {
         let word = header_word(meta, auxiliary);
         if word != self.header() {
-            self.layout = super::super::layouts::intern(word).raw();
+            self.layout = super::super::layouts::intern(word);
         }
     }
 
@@ -71,8 +71,7 @@ impl Object {
     pub(crate) fn new(proto: Value) -> Self {
         // `with_property_storage` of empty inline storage, written out as `with_inline_values`
         // does: one header word, one intern.
-        let object = Self::with_inline_values(proto, ShapeId::from_raw(0), &[])
-            .expect("undefined is narrow");
+        let object = Self::with_inline_values(proto, quench_edge::ShapeId::from_raw(0), &[]).expect("undefined is narrow");
         object
     }
 

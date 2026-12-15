@@ -1,22 +1,21 @@
 //! Emit functions for control flow, locals, calls, arrays, returns, exceptions and register moves.
 
-use super::three_registers;
-use crate::bytecode::{ImmediateLayout, Op, Register, WideInstruction};
+use crate::bytecode::{ImmediateLayout, Op, Operand, Register, WideInstruction};
 use crate::wasm::integer::I32BinaryOperator;
 
 /// An unconditional jump whose target is patched when its label is bound.
 pub(crate) fn jump() -> WideInstruction {
-    three_registers(Op::Jump, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), 0)
+    WideInstruction::new(Op::Jump, 0, 0, 0, 0)
 }
 
 /// A jump taken when the i32 register `value` is zero.
 pub(crate) fn jump_if_zero_i32(value: Register) -> WideInstruction {
-    three_registers(Op::WasmJumpI32Zero, value, Register::from_raw(0), Register::from_raw(0), 0)
+    super::one_register(Op::WasmJumpI32Zero, value, 0)
 }
 
 /// A jump taken when the i32 register `value` is nonzero.
 pub(crate) fn jump_if_nonzero_i32(value: Register) -> WideInstruction {
-    three_registers(Op::WasmJumpI32NonZero, value, Register::from_raw(0), Register::from_raw(0), 0)
+    super::one_register(Op::WasmJumpI32NonZero, value, 0)
 }
 
 /// A fused comparison of two registers that jumps when it holds.
@@ -27,7 +26,7 @@ pub(crate) fn compare_and_jump(
     right: Register,
 ) -> WideInstruction {
     let op = comparison.jump_op().expect("fusable comparison has a jump");
-    three_registers(op, left, right, Register::from_raw(0), 0)
+    super::two_registers(op, left, right, 0)
 }
 
 /// A fused comparison of a register with a constant that jumps when it holds.
@@ -40,7 +39,7 @@ pub(crate) fn compare_immediate_and_jump(
     let op = comparison
         .immediate_jump_op()
         .expect("fusable comparison has a constant jump");
-    three_registers(op, left, constant, Register::from_raw(0), 0)
+    WideInstruction::new(op, left.raw(), constant, 0, 0)
 }
 
 /// A counted loop's step `value = source + addend`, absorbed into its back edge.
@@ -54,17 +53,17 @@ pub(crate) fn add_immediate_jump_if_nonzero(
 
 /// A jump table over `cases` entries, followed by one jump per entry and the default.
 pub(crate) fn branch_table(index: Register, cases: u32) -> WideInstruction {
-    three_registers(Op::WasmBranchTable, index, Register::from_raw(0), Register::from_raw(0), cases)
+    super::one_register(Op::WasmBranchTable, index, cases)
 }
 
 /// Throws the exception object held in `reference`.
 pub(crate) fn throw_ref(reference: Register) -> WideInstruction {
-    three_registers(Op::WasmThrowRef, reference, Register::from_raw(0), Register::from_raw(0), 0)
+    super::one_register(Op::WasmThrowRef, reference, 0)
 }
 
 /// Traps: the lowered code is unreachable.
 pub(crate) fn unreachable() -> WideInstruction {
-    three_registers(Op::WasmUnreachable, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), 0)
+    WideInstruction::new(Op::WasmUnreachable, 0, 0, 0, 0)
 }
 
 /// `result = condition ? left : right`.
@@ -74,47 +73,48 @@ pub fn select(result: Register, left: Register, right: Register, condition: Regi
         result,
         left,
         right,
-        ImmediateLayout::register_pair_immediate(condition, condition))
+        ImmediateLayout::register_pair_immediate(condition, condition),
+    )
 }
 
 /// `destination = local[slot]`.
 pub(crate) fn load_local(destination: Register, slot: u16) -> WideInstruction {
-    three_registers(Op::LoadLocal, destination, Register::from_raw(0), Register::from_raw(0), u32::from(slot))
+    super::one_register(Op::LoadLocal, destination, u32::from(slot))
 }
 
 /// `local[slot] = value`.
 pub(crate) fn store_local(value: Register, slot: u16) -> WideInstruction {
-    three_registers(Op::StoreLocal, value, Register::from_raw(0), Register::from_raw(0), u32::from(slot))
+    super::one_register(Op::StoreLocal, value, u32::from(slot))
 }
 
 /// `destination = source`.
 pub(crate) fn move_register(destination: Register, source: Register) -> WideInstruction {
-    three_registers(Op::Move, destination, source, Register::from_raw(0), 0)
+    super::two_registers(Op::Move, destination, source, 0)
 }
 
 /// `destination = constants[constant]`.
 pub(crate) fn load_constant(destination: Register, constant: u32) -> WideInstruction {
-    three_registers(Op::LoadConst, destination, Register::from_raw(0), Register::from_raw(0), constant)
+    super::one_register(Op::LoadConst, destination, constant)
 }
 
 /// `destination = array` of `count` elements, filled by `define_array_element`.
 pub(crate) fn make_array(destination: Register, count: u16) -> WideInstruction {
-    three_registers(Op::MakeArray, destination, Register::from_raw(0), Register::from_raw(0), u32::from(count))
+    super::one_register(Op::MakeArray, destination, u32::from(count))
 }
 
 /// `array[index] = element`.
 pub(crate) fn define_array_element(element: Register, array: Register, index: u16) -> WideInstruction {
-    three_registers(Op::DefineArrayElement, element, array, Register::from_raw(0), u32::from(index))
+    super::two_registers(Op::DefineArrayElement, element, array, u32::from(index))
 }
 
 /// Returns `value` from the function.
 pub(crate) fn return_value(value: Register) -> WideInstruction {
-    three_registers(Op::Return, value, Register::from_raw(0), Register::from_raw(0), 0)
+    super::one_register(Op::Return, value, 0)
 }
 
 /// Builds an exception object at `base` from the `count` values after the tag.
 pub(crate) fn exception_new(base: Register, count: u16) -> WideInstruction {
-    three_registers(Op::WasmExceptionNew, base, base, Register::from_raw(count), 0)
+    WideInstruction::new(Op::WasmExceptionNew, base.raw(), base.raw(), count, 0)
 }
 
 /// `condition = exception matches tag`.
@@ -132,20 +132,21 @@ pub(crate) fn exception_payload(
 ) -> WideInstruction {
     WideInstruction::new(
         Op::WasmExceptionPayload,
-        destination,
-        exception,
-        Register::from_raw(ty.code()),
-        u32::from(offset))
+        destination.raw(),
+        exception.raw(),
+        ty.code(),
+        u32::from(offset),
+    )
 }
 
 /// Fills `count` registers from `start` with the default value constant `value`.
-pub(crate) fn fill_registers(start: Register, count: Register, value: u32) -> WideInstruction {
-    three_registers(Op::WasmFillRegisters, Register::from_raw(0), start, count, value)
+pub(crate) fn fill_registers(start: Register, count: u16, value: u32) -> WideInstruction {
+    WideInstruction::new(Op::WasmFillRegisters, 0, start.raw(), count, value)
 }
 
 /// `destination = call of the known function callee`, its argument window `immediate`.
-pub(crate) fn call_known(destination: Register, callee: Register, immediate: u32) -> WideInstruction {
-    three_registers(Op::CallKnown, destination, callee, Register::from_raw(0), immediate)
+pub(crate) fn call_known(destination: Register, callee: u16, immediate: u32) -> WideInstruction {
+    WideInstruction::new(Op::CallKnown, destination.raw(), callee, 0, immediate)
 }
 
 /// `destination = call of the function reference`, its receiver the void result in `receiver`.
@@ -160,5 +161,11 @@ pub(crate) fn call_through(
 
 /// `destination = array[index]`, the element of the bundle `array` at the index register `index`.
 pub(crate) fn get_index(destination: Register, array: Register, index: Register) -> WideInstruction {
-    three_registers(Op::GetIndex, destination, array, index, 0)
+    WideInstruction::new(
+        Op::GetIndex,
+        destination.raw(),
+        Operand::register(array).0,
+        Operand::register(index).0,
+        0,
+    )
 }

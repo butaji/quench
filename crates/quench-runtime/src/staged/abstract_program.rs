@@ -242,13 +242,15 @@ impl Calls {
     /// Only constructors need this proof. Decode each reached constructor
     /// once and intersect the guarantees of all its possible targets.
     #[cold]
-    pub(super) fn common_fields(&mut self, set: &ProgramSet<'_>, callees: &[u32]) -> Vec<Atom> {
+    pub(super) fn common_fields(
+        &mut self,
+        set: &ProgramSet<'_>,
+        callees: &[u32],
+    ) -> Vec<Atom> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
-            let fields = self.prefix[callee as usize].get_or_insert_with(|| {
-                let (program, local) = set.function(callee);
-                super::abstract_prefix::receiver_prefix(program, local as usize, set.context(callee))
-            });
+            let fields = self.prefix[callee as usize]
+                .get_or_insert_with(|| super::abstract_prefix::receiver_prefix(set, callee));
             if index == 0 {
                 common.clone_from(fields);
             } else {
