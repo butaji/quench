@@ -158,8 +158,10 @@ pub(super) unsafe fn write_generated(
         std::slice::from_raw_parts_mut(target.cast::<std::mem::MaybeUninit<Value>>(), len)
     };
     let mut counted = 0;
-    for (index, slot) in slots.iter_mut().enumerate() {
-        counted += other(*slot.write(value(index)));
+    for index in 0..len {
+        let written = value(index);
+        slots[index].write(written);
+        counted += other(written);
     }
     counted
 }
