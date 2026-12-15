@@ -378,7 +378,8 @@ fn import_stores(stage: &Abstract) -> Result<(), ProgramRefusal> {
     }
 }
 
-/// `main` of several files: each root's body in initialization order, returning the first non-zero status, else zero.
+/// `main` of several files: each root's body in initialization order, then status zero. A root's body returns status
+/// zero on every run (`Definer::ret` returns the constant of a root), so `main` reads no status and tests none.
 fn main_definition(image: &Image, number: u32, bodies: &[u32]) -> NativeFunction {
     let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, number);
     let mut function = ir::Function::with_name_signature(name, image.status_abi());
@@ -386,16 +387,11 @@ fn main_definition(image: &Image, number: u32, bodies: &[u32]) -> NativeFunction
     let mut builder = Builder::new(&mut function, &mut context);
     let entry = builder.create_block();
     builder.switch_to_block(entry);
-    // The shared status exit: a body's non-zero status is the rare path, so the exit is cold.
-    let exit = code::cold_block(&mut builder);
-    let status = builder.append_block_param(exit, types::I32);
     for &body in bodies {
-        run_body(&mut builder, image, body, exit);
+        run_body(&mut builder, image, body);
     }
     let zero = code::constant(&mut builder, types::I32, STATUS_OK);
-    code::jump(&mut builder, exit, &[zero]);
-    builder.switch_to_block(exit);
-    code::ret(&mut builder, &[status]);
+    code::ret(&mut builder, &[zero]);
     builder.seal_all_blocks();
     builder.finalize(image.frontend);
     NativeFunction::Definition {
@@ -405,13 +401,10 @@ fn main_definition(image: &Image, number: u32, bodies: &[u32]) -> NativeFunction
     }
 }
 
-/// Calls the body declared as `number`, and leaves `main` at `exit` with its status where that is non-zero.
-fn run_body(builder: &mut Builder<'_>, image: &Image, number: u32, exit: ir::Block) {
+/// Calls the root body declared as `number`. Its status is zero on every run, so the call's result is not read.
+fn run_body(builder: &mut Builder<'_>, image: &Image, number: u32) {
     let reference = import(builder, number, image.status_abi());
-    let status = code::call(builder, reference, &[])[0];
-    let next = builder.create_block();
-    code::branch_with(builder, status, (exit, &[status]), next);
-    builder.switch_to_block(next);
+    code::call(builder, reference, &[]);
 }
 
 /// A reached function's symbol: `main` for the only file's root, `quench_body` of its file for a root of several files,

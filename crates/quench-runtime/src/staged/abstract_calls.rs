@@ -3,7 +3,7 @@
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
-use super::abstract_program::{Calls, parameter_entry};
+use super::abstract_program::Calls;
 use super::abstract_stage::Abstract;
 use super::{Allocation, Frame, Invocation};
 
@@ -105,7 +105,7 @@ fn enter(
     for callee in callees {
         let source = calls.source(callee);
         stage.observe_call(source, call.entry_edge);
-        let mut entry = entered(stage, set, (this, passed), source, true);
+        let mut entry = entered(stage, set, (this, passed), source);
         entry.stored.extend_from_slice(&call.stored);
         calls.enter(stage, set, callee, entry);
         calls.pass_extras(stage, set, callee, passed);
@@ -382,15 +382,14 @@ fn parameter_home(homes: &[(u16, Register)], parameter: u16) -> Option<Register>
 
 /// The frame `callee` is entered with: each parameter the value `passed` at its position, in its
 /// home register or else its local slot, its `this` the call's receiver, and every other register
-/// any word. `known_callers` is false for a released closure, whose callers are anything: its declared
-/// parameter types seed nothing then (`parameter_entry`).
+/// any word. A TypeScript parameter type is no fact here: a caller may pass any value through a cast,
+/// so the entry keeps exactly what the call passes.
 #[cold]
 pub(super) fn entered(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
     (this, passed): (Slot, &Passed),
     callee: u32,
-    known_callers: bool,
 ) -> AbstractFrame {
     let function = set.record(callee);
     let mut entry = AbstractFrame::new(usize::from(function.registers), this);
@@ -399,11 +398,7 @@ pub(super) fn entered(
     for parameter in 0..function.params {
         let index = usize::from(parameter);
         let value = if index < function.fixed_parameters() {
-            let argument = passed.at(index);
-            match known_callers {
-                true => parameter_entry(stage, set, callee, index, argument),
-                false => argument,
-            }
+            passed.at(index)
         } else if function.rest_view() {
             super::abstract_objects::undefined()
         } else {

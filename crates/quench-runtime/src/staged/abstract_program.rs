@@ -5,13 +5,11 @@
 //! names. Closed projection separates calls by a proven static argument. The
 //! context-insensitive view joins the same transfers into one summary per source.
 
-mod declared;
 mod module_roots;
 mod readers;
 mod scalarize;
 mod views;
 mod worklist;
-pub(super) use declared::parameter_entry;
 pub(super) use readers::{Location, Readers};
 
 use super::DecodeContext;
