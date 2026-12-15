@@ -28,6 +28,7 @@
 use super::RegisterSet;
 use crate::WasmType;
 use crate::bitset::BitSet;
+use crate::bytecode::{Algebra, fold};
 use crate::bytecode::{Function, Op, Successors, Traits, WideInstruction};
 use crate::compile::liveness::MethodSite;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
@@ -208,8 +209,7 @@ fn webs(
     returns_wide: bool,
     rewritten: bool,
 ) -> RawWebs {
-    let instructions: Vec<WideInstruction> = function.instructions().collect();
-    let count = instructions.len();
+    let count = function.code.len();
     let registers = usize::from(function.registers);
     if !function.handlers.is_empty() || live.len() < count || transfers.len() < count {
         return RawWebs::default();
@@ -222,17 +222,21 @@ fn webs(
         return RawWebs::default();
     };
     box_entry_values(&mut classes, &live_in);
-    let wide_group = wide_groups(
-        successors,
-        &instructions,
-        transfers,
-        live,
-        &live_in,
-        &mut classes,
-        constant_neutral,
-        returns_wide,
-        rewritten,
-        registers,
+    let wide_group = fold(
+        function,
+        WideGroups {
+            classes: &mut classes,
+            live_in: &live_in,
+            live,
+            successors,
+            transfers,
+            constant_neutral,
+            returns_wide,
+            rewritten,
+            registers,
+            defined: vec![None; registers],
+            wide_group: vec![None; count],
+        },
     );
     raw_results(&wide_group, &live_in, live, &mut classes, registers)
 }
@@ -247,42 +251,49 @@ fn box_entry_values(classes: &mut Classes, live_in: &[Vec<Option<u32>>]) {
 }
 
 /// The wide group of each instruction that has one, by pc, after every instruction's share of the
-/// webs.
-fn wide_groups(
-    successors: &Successors,
-    instructions: &[WideInstruction],
-    transfers: &[(RegisterSet, RegisterSet)],
-    live: &[RegisterSet],
-    live_in: &[Vec<Option<u32>>],
-    classes: &mut Classes,
-    constant_neutral: &dyn Fn(usize) -> bool,
+/// webs: `web_step` as a fold algebra over the instructions in pc order.
+struct WideGroups<'a> {
+    classes: &'a mut Classes,
+    live_in: &'a [Vec<Option<u32>>],
+    live: &'a [RegisterSet],
+    successors: &'a Successors,
+    transfers: &'a [(RegisterSet, RegisterSet)],
+    constant_neutral: &'a dyn Fn(usize) -> bool,
     returns_wide: bool,
     rewritten: bool,
     registers: usize,
-) -> Vec<Option<u32>> {
-    let mut wide_group: Vec<Option<u32>> = vec![None; instructions.len()];
-    // Each definition's node by register, for the instruction at hand: cleared after it, so a pc costs its members alone.
-    let mut defined: Vec<Option<u32>> = vec![None; registers];
-    for (pc, instruction) in instructions.iter().enumerate() {
+    /// Each definition's node by register, for the instruction at hand: cleared after it, so a pc
+    /// costs its members alone.
+    defined: Vec<Option<u32>>,
+    wide_group: Vec<Option<u32>>,
+}
+
+impl Algebra for WideGroups<'_> {
+    type Out = Vec<Option<u32>>;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
         let group = web_step(
-            classes,
-            &mut defined,
-            live_in,
-            live,
-            successors,
+            self.classes,
+            &mut self.defined,
+            self.live_in,
+            self.live,
+            self.successors,
             pc,
-            *instruction,
-            transfers[pc],
-            constant_neutral,
-            returns_wide,
-            rewritten,
-            registers,
+            instruction,
+            self.transfers[pc],
+            self.constant_neutral,
+            self.returns_wide,
+            self.rewritten,
+            self.registers,
         );
         if let Some(group) = group {
-            wide_group[pc] = Some(group);
+            self.wide_group[pc] = Some(group);
         }
     }
-    wide_group
+
+    fn finish(self) -> Vec<Option<u32>> {
+        self.wide_group
+    }
 }
 
 /// One instruction's share of the webs, returning its wide group if it has one.

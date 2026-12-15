@@ -14,6 +14,7 @@
 // Read through `Vm::root_slot_written_once`, whose caller is the u-jit's root constant fold
 // (`FactTables::root_constants`); the interpreter's root-constant load is not part of it.
 
+use super::control_flow::{Algebra, fold};
 use super::{Effects, Function, ImmediateRole, Op, ResidualProgram, WideInstruction, may_repeat};
 use crate::bitset::BitSet;
 
@@ -48,7 +49,8 @@ impl RootSlotWrites {
 /// enters a handler placed past a store, whose code may run guest code before that store runs.
 fn runs_guest_code(instruction: WideInstruction) -> bool {
     let effect = instruction.op().effect();
-    effect.contains(Effects::CALLS_JS) || effect.contains(Effects::MAY_THROW.union(Effects::CONTROL))
+    effect.contains(Effects::CALLS_JS)
+        || effect.contains(Effects::MAY_THROW.union(Effects::CONTROL))
 }
 
 /// Whether `op`, which addresses a local slot, only reads it.
@@ -114,23 +116,17 @@ impl ResidualProgram {
         if !root.own_names_resolve_statically(self) {
             return once;
         }
-        let code: Vec<WideInstruction> = root.instructions().collect();
         let backward = root.backward_transfers();
-        let first_guest_code = code
-            .iter()
-            .position(|&instruction| runs_guest_code(instruction))
-            .unwrap_or(code.len());
-        let mut writes = vec![RootSlotWrites::default(); locals];
-        for (pc, &instruction) in code.iter().enumerate() {
-            note_root_write(
+        let first_guest_code = fold(root, FirstGuestCode::default());
+        let writes = fold(
+            root,
+            RootWrites {
                 root,
-                &mut writes,
-                pc,
-                instruction,
+                writes: vec![RootSlotWrites::default(); locals],
                 first_guest_code,
-                &backward,
-            );
-        }
+                backward: &backward,
+            },
+        );
         for (slot, slot_writes) in writes.iter().enumerate() {
             if slot_writes.once(first_guest_code, &backward) {
                 once.insert(slot);
@@ -179,11 +175,7 @@ impl ResidualProgram {
         if !function.own_names_resolve_statically(self) {
             return false;
         }
-        for store in function.instructions_of(|op| op == Op::StoreCapture) {
-            if u32::from(store.capture_depth()) + 1 >= level {
-                once.remove(usize::from(store.capture_slot()));
-            }
-        }
+        fold(function, KeepBuiltStores { level, once });
         true
     }
 
@@ -240,6 +232,72 @@ fn nesting_level(parents: &[Option<u32>], index: usize) -> Option<u32> {
         }
     }
     Some(level)
+}
+
+/// The pc of the first instruction that may run guest code, or `usize::MAX` where none does: a
+/// pc compares below it exactly when no guest code runs at or before that pc.
+#[derive(Default)]
+struct FirstGuestCode(Option<usize>);
+
+impl Algebra for FirstGuestCode {
+    type Out = usize;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        if self.0.is_none() && runs_guest_code(instruction) {
+            self.0 = Some(pc);
+        }
+    }
+
+    fn finish(self) -> usize {
+        self.0.unwrap_or(usize::MAX)
+    }
+}
+
+/// The root body's per-slot writes, the fold algebra of `root_written_once_slots`.
+struct RootWrites<'a> {
+    root: &'a Function,
+    writes: Vec<RootSlotWrites>,
+    first_guest_code: usize,
+    backward: &'a [(usize, usize)],
+}
+
+impl Algebra for RootWrites<'_> {
+    type Out = Vec<RootSlotWrites>;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        note_root_write(
+            self.root,
+            &mut self.writes,
+            pc,
+            instruction,
+            self.first_guest_code,
+            self.backward,
+        );
+    }
+
+    fn finish(self) -> Vec<RootSlotWrites> {
+        self.writes
+    }
+}
+
+/// Removes the slots a built nested function's `StoreCapture`s reach at or above `level`.
+struct KeepBuiltStores<'a> {
+    level: u32,
+    once: &'a mut BitSet,
+}
+
+impl Algebra for KeepBuiltStores<'_> {
+    type Out = ();
+
+    fn instr(&mut self, _pc: usize, instruction: WideInstruction) {
+        if instruction.op() == Op::StoreCapture
+            && u32::from(instruction.capture_depth()) + 1 >= self.level
+        {
+            self.once.remove(usize::from(instruction.capture_slot()));
+        }
+    }
+
+    fn finish(self) {}
 }
 
 /// Notes in `writes` what the root's `instruction` at `pc` writes.

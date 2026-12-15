@@ -4,6 +4,7 @@
 //! and native execution see the same registers and need no virtual-object cache.
 use super::CompileScratch;
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
+use crate::bytecode::{Algebra, fold};
 use crate::bytecode::{
     Atom, FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Superinstruction,
     Traits, WideInstruction,
@@ -96,35 +97,56 @@ fn propagate_aliases(
     make: Instr,
     scratch: &mut CompileScratch,
 ) {
-    loop {
-        let mut changed = false;
-        for (pc, instruction) in function.instructions().enumerate() {
-            let Some(before) = scratch.incoming[pc] else {
-                continue;
-            };
-            let definitions = scratch.transfers[pc].1;
-            let mut after = Aliases {
-                may: before.may & !definitions,
-                must: before.must & !definitions,
-            };
-            if pc == allocation {
-                after.may |= register_bit(make.result_register());
-                after.must |= register_bit(make.result_register());
-            } else if instruction.op() == REGISTER_MOVE {
-                let source = register_bit(instruction.b());
-                let destination = register_bit(instruction.result_register());
-                if before.may & source != 0 {
-                    after.may |= destination;
-                }
-                if before.must & source != 0 {
-                    after.must |= destination;
-                }
+    while fold(
+        function,
+        AliasStep {
+            allocation,
+            make,
+            scratch: &mut *scratch,
+            changed: false,
+        },
+    ) {}
+}
+
+/// One round of the alias fixed point, as a fold algebra: the aliases after each instruction are
+/// joined into its successors, and the round reports whether any successor changed.
+struct AliasStep<'a> {
+    allocation: usize,
+    make: Instr,
+    scratch: &'a mut CompileScratch,
+    changed: bool,
+}
+
+impl Algebra for AliasStep<'_> {
+    type Out = bool;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        let Some(before) = self.scratch.incoming[pc] else {
+            return;
+        };
+        let definitions = self.scratch.transfers[pc].1;
+        let mut after = Aliases {
+            may: before.may & !definitions,
+            must: before.must & !definitions,
+        };
+        if pc == self.allocation {
+            after.may |= register_bit(self.make.result_register());
+            after.must |= register_bit(self.make.result_register());
+        } else if instruction.op() == REGISTER_MOVE {
+            let source = register_bit(instruction.b());
+            let destination = register_bit(instruction.result_register());
+            if before.may & source != 0 {
+                after.may |= destination;
             }
-            changed |= join_successors(scratch, pc, after);
+            if before.must & source != 0 {
+                after.must |= destination;
+            }
         }
-        if !changed {
-            break;
-        }
+        self.changed |= join_successors(&mut *self.scratch, pc, after);
+    }
+
+    fn finish(self) -> bool {
+        self.changed
     }
 }
 
@@ -156,7 +178,8 @@ struct Promotion<'a> {
     observable: RegisterSet,
 }
 
-type Replacements = Vec<Option<smallvec::SmallVec<[Instr; 2]>>>;
+type Replacement = smallvec::SmallVec<[Instr; 2]>;
+type Replacements = Vec<Option<Replacement>>;
 
 fn replacement(
     function: &Function,
@@ -247,6 +270,60 @@ fn allocation_reentry_is_exact(
     (escaping & live[allocation] == 0).then_some(())
 }
 
+/// The replacements of a promotion's instructions, as a fold algebra: `failed` once one observes
+/// the promoted object.
+struct Plan<'a, 'p> {
+    promotion: &'a Promotion<'p>,
+    scratch: &'a CompileScratch,
+    replacements: Replacements,
+    failed: bool,
+}
+
+impl Plan<'_, '_> {
+    /// The replacement of the instruction at `pc`: `Some(None)` when it keeps it, `None` when it
+    /// observes the promoted object.
+    fn replacement_at(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Option<Option<Replacement>> {
+        let Some(aliases) = self.scratch.incoming[pc] else {
+            return Some(None);
+        };
+        if aliases.may & self.promotion.observable != 0 {
+            return None;
+        }
+        let uses = self.scratch.transfers[pc].0 & aliases.may;
+        if pc == self.promotion.allocation {
+            self.promotion.materialize(uses).map(Some)
+        } else if uses != 0 {
+            self.promotion
+                .forward_use(instruction, aliases, uses)
+                .map(Some)
+        } else {
+            Some(None)
+        }
+    }
+}
+
+impl Algebra for Plan<'_, '_> {
+    type Out = Option<Replacements>;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        if self.failed {
+            return;
+        }
+        match self.replacement_at(pc, instruction) {
+            Some(replacement) => self.replacements[pc] = replacement,
+            None => self.failed = true,
+        }
+    }
+
+    fn finish(self) -> Option<Replacements> {
+        (!self.failed).then_some(self.replacements)
+    }
+}
+
 impl Promotion<'_> {
     fn scalar_register(&self, atom: Atom) -> Option<u16> {
         self.atoms
@@ -258,24 +335,15 @@ impl Promotion<'_> {
     /// The replacement of every instruction the promoted object reaches, or `None` when one of
     /// them observes it.
     fn plan(&self, function: &Function, scratch: &CompileScratch) -> Option<Replacements> {
-        let mut replacements = vec![None; function.code.len()];
-        for (pc, instruction) in function.instructions().enumerate() {
-            let Some(aliases) = scratch.incoming[pc] else {
-                continue;
-            };
-            if aliases.may & self.observable != 0 {
-                return None;
-            }
-            let uses = scratch.transfers[pc].0 & aliases.may;
-            replacements[pc] = if pc == self.allocation {
-                Some(self.materialize(uses)?)
-            } else if uses != 0 {
-                Some(self.forward_use(instruction, aliases, uses)?)
-            } else {
-                None
-            };
-        }
-        Some(replacements)
+        fold(
+            function,
+            Plan {
+                promotion: self,
+                scratch,
+                replacements: vec![None; function.code.len()],
+                failed: false,
+            },
+        )
     }
 
     /// The allocation becomes one register move per value into its scalar registers.

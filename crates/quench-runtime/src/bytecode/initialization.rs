@@ -5,9 +5,10 @@
 
 use crate::bitset::BitSet;
 
+use super::control_flow::{Algebra, fold};
 use super::{
-    ControlEdge, Function, ImmediateRole, InstructionField, Operand, Superinstruction,
-    Traits, WideInstruction,
+    ControlEdge, Function, ImmediateRole, InstructionField, Operand, Superinstruction, Traits,
+    WideInstruction,
 };
 
 /// How one instruction member touches a local slot.
@@ -50,18 +51,63 @@ impl InitializedSlot {
     }
 }
 
+/// The frame slots a plain store writes, the candidates `written_frame_slots` proves initialized.
+struct PlainFrameStores<'a> {
+    function: &'a Function,
+    program: &'a super::ResidualProgram,
+    candidates: BitSet,
+}
+
+impl Algebra for PlainFrameStores<'_> {
+    type Out = BitSet;
+
+    fn instr(&mut self, _pc: usize, instruction: WideInstruction) {
+        if !instruction.op().traits().has(Traits::FRAME_LOCAL_STORE) {
+            return;
+        }
+        let slot = instruction.local_slot();
+        if self.function.plain_local(self.program, slot)
+            && !self.function.local_slot_uses_environment(slot)
+        {
+            self.candidates.insert(slot);
+        }
+    }
+
+    fn finish(self) -> BitSet {
+        self.candidates
+    }
+}
+
+/// The slots a `InitializeTdz` opens, the dead zone `initialized_locals` starts from.
+struct DeadZoneSlots(BitSet);
+
+impl Algebra for DeadZoneSlots {
+    type Out = BitSet;
+
+    fn instr(&mut self, _pc: usize, instruction: WideInstruction) {
+        if instruction.op().traits().has(Traits::TDZ_INITIALIZE) {
+            self.0.insert(instruction.local_slot());
+        }
+    }
+
+    fn finish(self) -> BitSet {
+        self.0
+    }
+}
+
 impl Function {
     /// Frame slots that can start without a value in SSA. The same analysis
     /// used for register promotion must prove a store before every read,
     /// including reads fused into a field access or a handler.
     pub fn written_frame_slots(&self, program: &super::ResidualProgram) -> Initialized {
-        let mut candidates = BitSet::new(usize::from(self.locals));
-        for row in self.instructions_of(|op| op.traits().has(Traits::FRAME_LOCAL_STORE)) {
-            let slot = row.local_slot();
-            if self.plain_local(program, slot) && !self.local_slot_uses_environment(slot) {
-                candidates.insert(slot);
-            }
-        }
+        let candidates = fold(
+            self,
+            PlainFrameStores {
+                function: self,
+                program,
+                candidates: BitSet::new(usize::from(self.locals)),
+            },
+        );
         Initialized(initialized_before_reads(
             self,
             &program.superinstructions,
@@ -75,10 +121,7 @@ impl Function {
     /// `InitializeTdz` names starts initialized (`undefined`) and stays so; a slot one names is initialized
     /// where no read can reach it while maybe-uninitialized (`initialized_before_reads`).
     pub fn initialized_locals(&self, superinstructions: &[Superinstruction]) -> Initialized {
-        let mut dead_zone = BitSet::new(usize::from(self.locals));
-        for instruction in self.instructions_of(|op| op.traits().has(Traits::TDZ_INITIALIZE)) {
-            dead_zone.insert(instruction.local_slot());
-        }
+        let dead_zone = fold(self, DeadZoneSlots(BitSet::new(usize::from(self.locals))));
         let initialized = initialized_before_reads(
             self,
             superinstructions,
