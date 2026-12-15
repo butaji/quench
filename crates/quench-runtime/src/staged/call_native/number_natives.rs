@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::staged::builtins;
+use crate::staged::concrete_projection::concrete_projection;
 
 /// A Math function of Number arguments: the one table of them (`vm::number::math_call`), from which
 /// each tier derives its dispatch.
@@ -76,11 +77,17 @@ pub enum NumberNative {
     /// SameValue of its two Number arguments (`Object.is`): NaN is itself, `+0` is not `-0`.
     SameValue,
 }
+concrete_projection!(
+    /// `math_call` of `call` on the interpreter's values, for the interpreter's Math calls.
+    #[inline(always)]
+    pub fn concrete_math_call(call: MathCall, args: &[Value]) -> Option<Value> => math_call_of, direct
+);
+
 /// `math_call` of `call` on the interpreter's values, and the bodies no stage runs: a libm function
 /// of one Number, or a two-Number function, whose missing argument is `undefined`, a NaN.
 /// `None` for any argument or count the row leaves at its miss.
 #[inline(always)]
-pub fn concrete_math_call(call: MathCall, args: &[Value]) -> Option<Value> {
+fn math_call_of(call: MathCall, args: &[Value]) -> Option<Value> {
     match (call, args) {
         (MathCall::Libm(operation), &[only]) => Some(Value::number(operation(only.as_number()?))),
         (MathCall::Binary(operation), _) if args.len() <= MATH_BINARY_ARITY as usize => {

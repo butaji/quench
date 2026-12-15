@@ -3,6 +3,7 @@
 //! the runtime's builtins share on the same stage.
 
 use super::super::Concrete;
+use super::super::concrete_projection::concrete_projection;
 use super::super::spans::concrete_span;
 use super::*;
 use crate::Value;
@@ -51,11 +52,17 @@ impl ConcreteString<'_> {
     }
 }
 
+concrete_projection!(
+    /// The interpreter's `string_char_code_at` of `string` at `index`; `None` where the row leaves,
+    /// which the caller answers through the native.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    pub fn concrete_char_code_at(string: ConcreteString<'_>, index: Value) -> Option<Value> => char_code_at_of, direct
+);
+
 #[cfg(not(stencil_build))]
-/// The interpreter's `string_char_code_at` of `string` at `index`; `None` where the row leaves,
-/// which the caller answers through the native.
 #[inline(always)]
-pub fn concrete_char_code_at(string: ConcreteString<'_>, index: Value) -> Option<Value> {
+fn char_code_at_of(string: ConcreteString<'_>, index: Value) -> Option<Value> {
     let string = string.flat()?;
     let mut stage = Concrete::new();
     step_string_native_of(
@@ -69,15 +76,21 @@ pub fn concrete_char_code_at(string: ConcreteString<'_>, index: Value) -> Option
     .map(Value::from_bits)
 }
 
+concrete_projection!(
+    /// The interpreter's `string_char_at` of `string` at `index`, from the table of one-unit strings
+    /// at `table`; `None` where the row leaves.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    pub fn concrete_char_at(
+        string: ConcreteString<'_>,
+        table: *const Value,
+        index: Value,
+    ) -> Option<Value> => char_at_of, direct
+);
+
 #[cfg(not(stencil_build))]
-/// The interpreter's `string_char_at` of `string` at `index`, from the table of one-unit strings
-/// at `table`; `None` where the row leaves.
 #[inline(always)]
-pub fn concrete_char_at(
-    string: ConcreteString<'_>,
-    table: *const Value,
-    index: Value,
-) -> Option<Value> {
+fn char_at_of(string: ConcreteString<'_>, table: *const Value, index: Value) -> Option<Value> {
     let string = string.flat()?;
     let mut stage = Concrete::new();
     step_string_native_of(

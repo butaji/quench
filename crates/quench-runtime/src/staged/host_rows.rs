@@ -11,6 +11,7 @@ pub(crate) mod spelling;
 pub use grammar::{Grammar, NumberGrammar, NumberOr};
 
 use super::Stage;
+use super::concrete_projection::concrete_projection;
 use super::value::{Kind, is_kind};
 use crate::Value;
 #[cfg(not(stencil_build))]
@@ -295,10 +296,16 @@ pub fn admit_plain_text<S: Stage>(
     Some(())
 }
 
-/// The host operation a call declaring `row` makes first with `arguments`, when the row admits
-/// them: it answers `false` for a call it leaves to the declaring operation's own steps.
+concrete_projection!(
+    /// The host operation a call declaring `row` makes first with `arguments`, when the row admits
+    /// them: it answers `false` for a call it leaves to the declaring operation's own steps.
+    #[inline]
+    pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> => plain_text_of, direct
+);
+
+/// `HostRow::PlainText` admitted on `arguments` past its bound: its plain operation, on `Concrete`.
 #[inline]
-pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> {
+fn plain_text_of(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> {
     let Some(HostRow::PlainText { bound, plain }) = row else {
         return None;
     };
