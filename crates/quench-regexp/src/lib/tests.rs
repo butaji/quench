@@ -1,6 +1,6 @@
 use super::{
     code_unit_bytes, contains_code_unit_bytes, literal_finder, normalize_new_unicode_scripts,
-    Flags, Regex, Subject, NEW_UNICODE_SCRIPTS,
+    RegExpFlags, Regex, Subject, NEW_UNICODE_SCRIPTS,
 };
 
 /// The wide search's required-literal check: an empty literal occurs everywhere, one with a
@@ -26,7 +26,7 @@ fn code_unit_literals_match_whole_units() {
 
 #[test]
 fn multiline_end_anchor_accepts_crlf_and_other_ecmascript_terminators() {
-    let regex = Regex::with_flags(r"^Connection: close\r\n$", Flags::from("m")).unwrap();
+    let regex = Regex::with_flags(r"^Connection: close\r\n$", RegExpFlags::parse("m").unwrap()).unwrap();
     for subject in [
         "A\r\nConnection: close\r\n\r\n",
         "A\nConnection: close\r\n\n",
@@ -53,14 +53,14 @@ fn new_unicode_script_aliases_keep_their_ranges() {
         let character = char::from_u32(script.ranges[0].0).unwrap().to_string();
         for alias in script.aliases {
             let positive =
-                Regex::with_flags(&format!(r"\p{{Script={alias}}}"), Flags::from("u")).unwrap();
+                Regex::with_flags(&format!(r"\p{{Script={alias}}}"), RegExpFlags::parse("u").unwrap()).unwrap();
             assert!(
                 positive.find_from(&character, 0).next().is_some(),
                 "positive property did not match {alias}"
             );
 
             let negative =
-                Regex::with_flags(&format!(r"\P{{Script={alias}}}"), Flags::from("u")).unwrap();
+                Regex::with_flags(&format!(r"\P{{Script={alias}}}"), RegExpFlags::parse("u").unwrap()).unwrap();
             assert!(
                 negative.find_from(&character, 0).next().is_none(),
                 "negative property matched {alias}"
@@ -74,7 +74,7 @@ fn case_insensitive_ranges_match_members_not_folded_endpoints() {
     // U+03CE folds to U+038F, below the range's start: folding the endpoints empties
     // the range, while its members (all Greek lowercase letters here) still match.
     for flags in ["i", "iu"] {
-        let regex = Regex::with_flags(r"^[\u0391-\u03ce]+$", Flags::from(flags)).unwrap();
+        let regex = Regex::with_flags(r"^[\u0391-\u03ce]+$", RegExpFlags::parse(flags).unwrap()).unwrap();
         assert!(
             regex
                 .find_from("αβγδεζηθικλμνξοπρςστυφχψω", 0)
@@ -82,14 +82,14 @@ fn case_insensitive_ranges_match_members_not_folded_endpoints() {
                 .is_some(),
             "{flags}"
         );
-        let ascii = Regex::with_flags(r"^[a-z]+$", Flags::from(flags)).unwrap();
+        let ascii = Regex::with_flags(r"^[a-z]+$", RegExpFlags::parse(flags).unwrap()).unwrap();
         assert!(ascii.find_from("QUENCH", 0).next().is_some(), "{flags}");
     }
 }
 
 #[test]
 fn sticky_matches_only_at_the_start_position() {
-    let regex = Regex::with_flags(r"y|\d+", Flags::default()).unwrap();
+    let regex = Regex::with_flags(r"y|\d+", RegExpFlags::default()).unwrap();
     let subject = super::Subject::from_ascii("ab12y".into(), 0.."ab12y".len());
     assert!(regex.find_sticky_in_subject(&subject, 0).next().is_none());
     let digits = regex.find_sticky_in_subject(&subject, 2).next().unwrap();
@@ -107,7 +107,7 @@ fn sticky_matches_only_at_the_start_position() {
 
 #[test]
 fn captures_partition_a_greedy_run() {
-    let regex = Regex::with_flags("(b+)(b+)(b+)", Flags::default()).unwrap();
+    let regex = Regex::with_flags("(b+)(b+)(b+)", RegExpFlags::default()).unwrap();
     let matched = regex.find_from("abbbbbbbc", 0).next().unwrap();
     assert_eq!(matched.range, 1..8);
     assert_eq!(matched.captures, vec![Some(1..6), Some(6..7), Some(7..8)]);
@@ -115,7 +115,7 @@ fn captures_partition_a_greedy_run() {
 
 #[test]
 fn automata_backend_preserves_ascii_capture_ranges() {
-    let regex = Regex::with_flags("(ab+)", Flags::default()).unwrap();
+    let regex = Regex::with_flags("(ab+)", RegExpFlags::default()).unwrap();
     let matched = regex.find_from("zzabbb", 0).next().unwrap();
     assert_eq!(matched.range, 2..6);
     assert_eq!(matched.captures, vec![Some(2..6)]);
@@ -125,7 +125,7 @@ fn automata_backend_preserves_ascii_capture_ranges() {
 fn unicode_string_class_matches() {
     for (pattern, input) in [("[[0-9]&&\\q{0|2|4|9️⃣}]", "0"), ("[\\q{0|2|4|9️⃣}]", "9️⃣")]
     {
-        let regex = Regex::with_flags(pattern, Flags::from("v")).unwrap();
+        let regex = Regex::with_flags(pattern, RegExpFlags::parse("v").unwrap()).unwrap();
         assert!(
             regex.find_from(input, 0).next().is_some(),
             "{pattern} {input}"
@@ -134,14 +134,14 @@ fn unicode_string_class_matches() {
 }
 #[test]
 fn lookbehind_sticky_prefix() {
-    let regex = Regex::with_flags("(?<=^(\\w+))def", Flags::from("g")).unwrap();
+    let regex = Regex::with_flags("(?<=^(\\w+))def", RegExpFlags::parse("g").unwrap()).unwrap();
     let input = "abcdefdef".encode_utf16().collect::<Vec<_>>();
     assert!(regex.find_from_utf16(&input, 0).next().is_some());
 }
 
 #[test]
 fn empty_match_search_past_input_end_terminates() {
-    let regex = Regex::with_flags("(?:)", Flags::default()).unwrap();
+    let regex = Regex::with_flags("(?:)", RegExpFlags::default()).unwrap();
     let input = "A😀B".encode_utf16().collect::<Vec<_>>();
     assert!(regex
         .find_from_utf16(&input, input.len() + 1)
@@ -151,7 +151,7 @@ fn empty_match_search_past_input_end_terminates() {
 }
 #[test]
 fn lookahead_capture_preserves_extent() {
-    let regex = Regex::with_flags("(?:(?=(abc)))a", Flags::default()).unwrap();
+    let regex = Regex::with_flags("(?:(?=(abc)))a", RegExpFlags::default()).unwrap();
     let matched = regex.find_from("abc", 0).next().unwrap();
     assert_eq!(matched.range, 0..1);
     assert_eq!(matched.captures, vec![Some(0..3)]);
@@ -160,7 +160,7 @@ fn lookahead_capture_preserves_extent() {
 fn duplicate_group_properties_pattern_matches() {
     let regex = Regex::with_flags(
         "(?:(?<x>a)|(?<y>a)(?<x>b))(?:(?<z>c)|(?<z>d))",
-        Flags::default(),
+        RegExpFlags::default(),
     )
     .unwrap();
     assert!(regex.find_from("abc", 0).next().is_some());
@@ -207,7 +207,7 @@ fn find_both(
     Option<std::ops::Range<usize>>,
     Option<std::ops::Range<usize>>,
 ) {
-    let regex = Regex::with_flags(pattern, Flags::from(flags)).unwrap();
+    let regex = Regex::with_flags(pattern, RegExpFlags::parse(flags).unwrap()).unwrap();
     let units: std::rc::Rc<[u16]> = text.encode_utf16().collect::<Vec<_>>().into();
     let subject = Subject::new(units);
     let found = regex

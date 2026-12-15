@@ -185,8 +185,8 @@ fn read_regexp(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     let object = read_boxed_object(reader)?;
     let source = JsString::read_snapshot(reader)?;
     let flag_text = reader.string()?;
-    let flags = crate::vm::RegExpFlags::of(&flag_text)
-        .ok_or_else(|| SnapshotError("invalid snapshot regexp flags".into()))?;
+    let flags = crate::vm::RegExpFlags::parse(&flag_text)
+        .map_err(|_| SnapshotError("invalid snapshot regexp flags".into()))?;
     let legacy_constructor = match reader.u8()? {
         0 => RegExpLegacyOwner::Enabled(reader.value()?),
         1 => RegExpLegacyOwner::Disabled(reader.value()?),

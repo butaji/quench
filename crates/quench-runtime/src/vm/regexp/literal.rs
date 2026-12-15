@@ -145,7 +145,7 @@ impl Vm {
         // (tr46's 34 Unicode classes were 3.3% of the whatwg-url npm scenario).
         let meta = Rc::new(crate::heap::RegExpMeta {
             source,
-            flags: RegExpFlags::validated(flags),
+            flags: validated_flags(flags),
             legacy_constructor: owner,
             matcher: crate::heap::RegExpMatcher::default(),
         });

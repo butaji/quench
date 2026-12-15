@@ -297,7 +297,7 @@ fn write_regexp(
         matcher: _,
     } = meta;
     source.write_snapshot(writer);
-    writer.str(&flags.text());
+    writer.str(&flags.to_source_string());
     match legacy_constructor {
         RegExpLegacyOwner::Enabled(value) => {
             writer.u8(0);

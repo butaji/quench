@@ -394,7 +394,7 @@ fn regexp_clone_metadata(meta: &crate::heap::RegExpMeta) -> Metadata<Value> {
     let units = meta.source.units();
     Metadata::RegExp(
         (0..units.len()).map(|i| units.at(i)).collect(),
-        meta.flags.text(),
+        meta.flags.to_source_string(),
     )
 }
 
