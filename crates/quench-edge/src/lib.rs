@@ -42,7 +42,7 @@ pub use held::{
 pub use id::{FrameId, FrameMint, FunctionId, Id, IdFamily, IdMint, LayoutId, ShapeId, ShapeMint, SiteId, SpaceId};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
-pub use lattice::Lattice;
+pub use lattice::{Lattice, TryJoin};
 pub use proof::{Fact, Proven};
 pub use prove::{prove_closed_world, prove_site};
 pub use read::{as_bool, is_double};
