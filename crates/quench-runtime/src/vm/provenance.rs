@@ -205,7 +205,7 @@ impl Vm {
     /// and the word of the name's string, which the interpreter's own run found (`atom_string`). `None`
     /// where the site recorded none.
     pub fn native_function_name(&self, site: u16, name: Atom) -> Option<(Transition, u64)> {
-        let word = self.heap.atom_string(name.raw(), true)?;
+        let word = self.heap.atom_string(name, true)?;
         let edge = self.native_field_add(site, name, false)?;
         Some((edge.transition, word.to_bits()))
     }

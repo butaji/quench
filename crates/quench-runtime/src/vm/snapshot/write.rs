@@ -121,7 +121,7 @@ impl Vm {
             atom.to_fixed,
             atom.to_precision,
         ] {
-            writer.u32(fixed);
+            fixed.snap(writer)?;
         }
         atom.runtime.snap(writer)?;
         descriptors.snap(writer)?;

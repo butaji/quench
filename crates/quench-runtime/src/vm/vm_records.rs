@@ -82,8 +82,8 @@ pub(in crate::vm) const EMPTY_METHOD_FACT: MethodFact = MethodFact {
 
 #[quench_macros::test_visible]
 pub(in crate::vm) const EMPTY_METHOD_CACHE: MethodCache = MethodCache {
-    shape: ShapeId::MAX,
-    atom: u32::MAX,
+    shape: ShapeId::from_raw(u32::MAX),
+    atom: super::builtins::NO_CACHED_ATOM,
     proto: Value::UNDEFINED,
     callee: Value::NULL,
     fact: EMPTY_METHOD_FACT,

@@ -9,6 +9,7 @@
 //! function's name is. Each record's text hash is kept beside its atom (`hashes`).
 
 use std::cell::RefCell;
+use crate::bytecode::Atom;
 
 mod hashes;
 
@@ -16,24 +17,25 @@ use super::{Heap, HeapReference, Value};
 
 /// No atom recorded for a record, or no record for an atom.
 const UNKNOWN: u32 = u32::MAX;
+const NO_ATOM: Atom = Atom::from_raw(UNKNOWN);
 /// The high bit of an atom's record entry: its string is a root.
 const KEPT: u32 = 1 << (u32::BITS - 1);
 
 #[derive(Default)]
 pub(super) struct StringAtoms {
     /// Indexed by string record id: the atom the record spells.
-    atoms: RefCell<Vec<u32>>,
+    atoms: RefCell<Vec<Atom>>,
     /// Indexed by atom: the record id spelling it, with `KEPT` in the high bit.
     records: RefCell<Vec<u32>>,
     /// The atoms whose kept string may still be young: a minor collection roots only these,
     /// as an old string outlives it anyway.
-    young_kept: RefCell<Vec<u32>>,
+    young_kept: RefCell<Vec<Atom>>,
     /// Indexed by string record id: the record's text hash, once made.
     hashes: hashes::StringHashes,
 }
 
 /// Writes `entry` at `index` of a table indexed by record id, filling new rows with `vacant`.
-pub(super) fn set(table: &mut Vec<u32>, index: u32, entry: u32, vacant: u32) {
+pub(super) fn set<T: Copy>(table: &mut Vec<T>, index: u32, entry: T, vacant: T) {
     let index = index as usize;
     if index >= table.len() {
         table.resize(index + 1, vacant);
@@ -49,11 +51,11 @@ impl StringAtoms {
             .atoms
             .get_mut()
             .get_mut(record_id as usize)
-            .map(|atom| std::mem::replace(atom, UNKNOWN))
+            .map(|atom| std::mem::replace(atom, NO_ATOM))
         else {
             return;
         };
-        if let Some(record) = self.records.get_mut().get_mut(atom as usize)
+        if let Some(record) = self.records.get_mut().get_mut(atom.index())
             && *record & !KEPT == record_id
         {
             *record = UNKNOWN;
@@ -64,20 +66,20 @@ impl StringAtoms {
 impl Heap {
     /// The atom recorded for the string record `string`; `None` for any other value.
     #[inline(always)]
-    pub(crate) fn string_atom(&self, string: Value) -> Option<u32> {
+    pub(crate) fn string_atom(&self, string: Value) -> Option<Atom> {
         let Some(HeapReference::StringRecord(record_id)) = string.heap_reference() else {
             return None;
         };
         let atom = *self.string_atoms.atoms.borrow().get(record_id as usize)?;
-        (atom != UNKNOWN).then_some(atom)
+        (atom != NO_ATOM).then_some(atom)
     }
 
     /// The live string recorded as spelling `atom`, if any; a root from now on when `keep`.
     #[inline(always)]
-    pub(crate) fn atom_string(&self, atom: u32, keep: bool) -> Option<Value> {
+    pub(crate) fn atom_string(&self, atom: Atom, keep: bool) -> Option<Value> {
         let mut records = self.string_atoms.records.borrow_mut();
         let record = records
-            .get_mut(atom as usize)
+            .get_mut(atom.index())
             .filter(|record| **record != UNKNOWN)?;
         if keep && *record & KEPT == 0 {
             *record |= KEPT;
@@ -89,13 +91,13 @@ impl Heap {
 
     /// Records that the string `string`, a record or not, names `atom`; it becomes the atom's
     /// string when the atom has none.
-    pub(crate) fn record_string_atom(&self, string: Value, atom: u32) {
+    pub(crate) fn record_string_atom(&self, string: Value, atom: Atom) {
         self.register_string_atom(string, atom, false);
     }
 
     /// Records that the string record `string` spells `atom`, and makes it the atom's string:
     /// a root when `kept`, which a later weak registration does not undo.
-    pub(crate) fn register_string_atom(&self, string: Value, atom: u32, kept: bool) {
+    pub(crate) fn register_string_atom(&self, string: Value, atom: Atom, kept: bool) {
         let Some(HeapReference::StringRecord(record_id)) = string.heap_reference() else {
             return;
         };
@@ -111,14 +113,14 @@ impl Heap {
             &mut self.string_atoms.atoms.borrow_mut(),
             record_id,
             atom,
-            UNKNOWN,
+            NO_ATOM,
         );
         let mut records = self.string_atoms.records.borrow_mut();
-        let current = records.get(atom as usize).copied().unwrap_or(UNKNOWN);
+        let current = records.get(atom.index()).copied().unwrap_or(UNKNOWN);
         if current == UNKNOWN || (kept && current & KEPT == 0) {
             set(
                 &mut records,
-                atom,
+                atom.raw(),
                 record_id | if kept { KEPT } else { 0 },
                 UNKNOWN,
             );
@@ -129,12 +131,12 @@ impl Heap {
     }
 
     /// The kept atoms and their strings: collection roots, and what a snapshot restores.
-    pub(crate) fn kept_atom_strings(&self) -> impl Iterator<Item = (u32, Value)> + '_ {
+    pub(crate) fn kept_atom_strings(&self) -> impl Iterator<Item = (Atom, Value)> + '_ {
         let records = self.string_atoms.records.borrow();
         (0..records.len() as u32).filter_map(move |atom| {
             let record = records[atom as usize];
             (record != UNKNOWN && record & KEPT != 0)
-                .then(|| (atom, Value::direct_string(record & !KEPT)))
+                .then(|| (Atom::from_raw(atom), Value::direct_string(record & !KEPT)))
         })
     }
 
@@ -147,8 +149,8 @@ impl Heap {
             return self.kept_atom_strings().map(|(_, string)| string).collect();
         }
         let records = self.string_atoms.records.borrow();
-        let kept = |atom: &u32| {
-            let record = records.get(*atom as usize).copied().unwrap_or(UNKNOWN);
+        let kept = |atom: &Atom| {
+            let record = records.get(atom.index()).copied().unwrap_or(UNKNOWN);
             (record != UNKNOWN && record & KEPT != 0).then(|| Value::direct_string(record & !KEPT))
         };
         young.retain(|atom| kept(atom).is_some_and(|string| !self.is_old(string)));
@@ -161,5 +163,45 @@ impl Heap {
         self.string_atoms.records.borrow_mut().clear();
         self.string_atoms.young_kept.borrow_mut().clear();
         self.string_atoms.hashes.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vm::wtf16::JsString;
+
+    #[test]
+    fn forgetting_a_weak_spelling_preserves_its_kept_replacement() {
+        let mut heap = Heap::new();
+        let atom = Atom::from_raw(31);
+        let weak = heap.alloc_string(JsString::from_text("shared name"));
+        let kept = heap.alloc_string(JsString::from_text("shared name"));
+        heap.record_string_atom(weak, atom);
+        assert_eq!(heap.atom_string(atom, false), Some(weak));
+        heap.register_string_atom(kept, atom, true);
+        heap.record_string_atom(weak, atom);
+        heap.string_atoms.forget(weak.direct_string_index().unwrap());
+        assert_eq!(heap.string_atom(weak), None);
+        assert_eq!(heap.string_atom(kept), Some(atom));
+        assert_eq!(heap.atom_string(atom, false), Some(kept));
+        assert_eq!(heap.kept_atom_strings().collect::<Vec<_>>(), [(atom, kept)]);
+    }
+
+    #[test]
+    fn promotion_is_idempotent_and_reset_clears_both_directions() {
+        let mut heap = Heap::new();
+        let atom = Atom::from_raw(0);
+        let value = heap.alloc_string(JsString::from_text("first name"));
+        heap.record_string_atom(value, atom);
+        assert!(heap.kept_atom_strings().next().is_none());
+        for _ in 0..2 {
+            assert_eq!(heap.atom_string(atom, true), Some(value));
+        }
+        assert_eq!(heap.string_atoms.young_kept.borrow().as_slice(), &[atom]);
+        heap.clear_string_atoms();
+        assert!(heap.string_atoms.young_kept.borrow().is_empty());
+        assert_eq!(heap.string_atom(value), None);
+        assert_eq!(heap.atom_string(atom, false), None);
     }
 }

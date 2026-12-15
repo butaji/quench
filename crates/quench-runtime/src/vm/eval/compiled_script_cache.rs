@@ -88,7 +88,7 @@ impl Vm {
         let read = bytes.clone();
         let mut program = crate::ResidualProgram::decode_compact(
             bytes,
-            &mut |name| self.intern_atom(name),
+            &mut |name| self.intern_atom(name).raw(),
             text,
         )?;
         // The decode read the body to check and decode it; the program reads the bytes again

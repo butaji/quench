@@ -42,7 +42,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn insert_dynamic_atom(&mut self, name: JsString, hash: u64) -> Atom {
-        let atom = self.atom.sequence.len() as Atom;
+        let atom = Atom::from_raw(u32::try_from(self.atom.sequence.len()).expect("atom sequence exceeds u32"));
         self.record_array_index_atom(name.host_string(), atom);
         self.atom.sequence.append(name);
         self.atom.classes.push(Default::default());

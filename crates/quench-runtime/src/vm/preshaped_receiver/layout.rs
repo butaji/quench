@@ -25,7 +25,7 @@ impl Vm {
     pub(super) fn derive_preshaped_receiver(
         &mut self,
         constructor: Value,
-        start: u32,
+        start: ShapeId,
     ) -> PreshapedReceiver {
         let none = PreshapedReceiver::none(constructor, start);
         let Some(FunctionKind::User(program_id, id)) =
@@ -33,7 +33,6 @@ impl Vm {
         else {
             return none;
         };
-        let (program_id, id) = (*program_id, *id);
         if self.shape_is_dictionary(start) || self.shapes[start.index()].storage_len() != 0 {
             return none;
         }
@@ -130,7 +129,7 @@ fn constant_field_layout(
         // A program's atom ids are the VM's: the defines name these very atoms.
         let name = program.atoms.get(field.atom.index())?;
         if let FieldConstant::String(text) = field.value
-            && program.atoms.get(text as usize).is_none()
+            && program.atoms.get(text.index()).is_none()
         {
             return None;
         }

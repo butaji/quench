@@ -25,11 +25,11 @@ impl Snap for WellKnownSymbols {
 
 impl Snap for ShapeId {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.u32(self.word());
+        writer.u32(self.raw());
         Ok(())
     }
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self::from_word(reader.u32()?))
+        Ok(Self::from_raw(reader.u32()?))
     }
 }
 
