@@ -156,7 +156,9 @@ impl Vm {
             &caller.registers[arguments_base..arguments_base + usize::from(arguments.count)];
         let env = caller.env;
         // SAFETY: the caller's registers stay in place while the callee's frame is filled.
+        // The pending call the caller records mints the callee's handle from the stack (`live_frame`).
         self.push_wasm_frame_over(p, id, env, unsafe { &*arguments })
+            .map(|(_callee, call_guard)| call_guard)
     }
 
     /// Activate Wasm function `id` of the active program `p` over instance environment
@@ -170,7 +172,7 @@ impl Vm {
         id: u32,
         env: Value,
         arguments: &[Value],
-    ) -> Result<crate::stack::GuestCallGuard, JsError> {
+    ) -> Result<(FrameHandle<Live>, crate::stack::GuestCallGuard), JsError> {
         // An in-loop activation grows the frame stack, not the native stack, so it counts
         // against the live guest-call budget.
         let function = &p.function(id as usize);
@@ -187,7 +189,7 @@ impl Vm {
         frame.context = CallContext::Internal;
         frame.fixed_this = false;
         self.frames.push(frame);
-        Ok(call_guard)
+        Ok((self.innermost_live(), call_guard))
     }
 
     /// Activate a Wasm function whose registers and locals already hold `registers` and `locals`:
@@ -349,7 +351,7 @@ impl Vm {
         result: Result<FrameOutcome, JsError>,
         capture_constructor_this: bool,
     ) -> Result<FrameOutcome, JsError> {
-        let live = FrameHandle::top_of(self.frames.len());
+        let live = self.innermost_live();
         self.retire_user_frame(live, result, capture_constructor_this)
     }
 
@@ -362,7 +364,7 @@ impl Vm {
         capture_constructor_this: bool,
     ) -> Result<FrameOutcome, JsError> {
         let index = live.index();
-        let _retired = live.retire();
+        live.retire();
         let mut frame = self.frames.pop().unwrap();
         debug_assert_eq!(self.frames.len(), index);
         self.deactivate_frame(&mut frame, &result);

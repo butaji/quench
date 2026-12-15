@@ -377,14 +377,17 @@ impl WasmActivation for LaneCall<'_> {
         let vm = unsafe { vm(self.cx) };
         resume_at_call_site(&mut vm.frames[caller], call_pc);
         unsafe { &mut *(*self.cx).pending }.push(PendingGeneralCall {
-            caller,
-            caller_cursor: None,
-            call_pc: call_pc as u32,
-            destination: self.i.a,
-            completion: CallCompletion::Value,
-            returns: false,
-            call_guard: Some(guard),
-            caller_program: None,
+            callee: vm.live_frame(caller + 1),
+            record: CallRecord {
+                caller,
+                caller_cursor: None,
+                call_pc: call_pc as u32,
+                destination: self.i.a,
+                completion: CallCompletion::Value,
+                returns: false,
+                call_guard: Some(guard),
+                caller_program: None,
+            },
         });
     }
 

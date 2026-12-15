@@ -1,57 +1,46 @@
-//! Interpreter frames: a frame's lifecycle as a type. An activation mints a `FrameHandle<Live>` for the frame it
-//! pushes; a retire consumes that handle, so a retired frame's handle cannot be used or retired again.
+//! Interpreter frames: a frame on the frame stack is proven live by a `FrameHandle<Live>`. An activation mints the
+//! handle for the frame it pushes, and a retire consumes it by value, so a retired frame's handle cannot be used or
+//! retired again. `Live` is the only state a frame has here: a frame leaves the stack by consuming its handle.
 
 use std::marker::PhantomData;
 
-mod sealed {
-    pub trait Sealed {}
-}
+/// The state of a frame on the frame stack. A handle of this state is the proof that the frame is live.
+pub struct Live;
 
-/// A frame's life: `Live` while it is on the frame stack, `Retired` once it left it.
-pub(in crate::vm) trait Life: sealed::Sealed {}
-
-/// The frame is on the frame stack and may be run, read or retired.
-pub(in crate::vm) struct Live;
-
-/// The frame left the frame stack and went back to the pool.
-pub(in crate::vm) struct Retired;
-
-impl sealed::Sealed for Live {}
-impl sealed::Sealed for Retired {}
-impl Life for Live {}
-impl Life for Retired {}
-
-/// The stack position of a frame, in life `L`. Only an activation (`pushed`) and the frame on top of the stack
-/// (`top_of`) mint a `Live` handle, and only `retire` makes a `Retired` one.
-pub(in crate::vm) struct FrameHandle<L: Life> {
+/// The stack position of a live frame. It is neither `Clone` nor `Copy`: retiring the frame consumes it.
+pub struct FrameHandle<L> {
     index: usize,
     life: PhantomData<L>,
 }
 
 impl FrameHandle<Live> {
     /// The handle of the frame an activation pushed at `index`.
-    pub(super) fn pushed(index: usize) -> Self {
+    pub(in crate::vm) fn pushed(index: usize) -> Self {
         Self {
             index,
             life: PhantomData,
         }
     }
 
-    /// The handle of the frame on top of a stack of `frames` frames, which must not be empty.
-    pub(super) fn top_of(frames: usize) -> Self {
-        Self::pushed(frames - 1)
-    }
-
     /// The frame's index on the stack, read while it is live.
-    pub(in crate::vm) fn index(&self) -> usize {
+    pub fn index(&self) -> usize {
         self.index
     }
 
     /// The frame leaves the stack: its live handle is consumed.
-    pub(super) fn retire(self) -> FrameHandle<Retired> {
-        FrameHandle {
-            index: self.index,
-            life: PhantomData,
-        }
+    pub fn retire(self) {}
+}
+
+impl crate::vm::Vm {
+    /// The live handle of the innermost frame, which must be on the stack.
+    pub fn innermost_live(&self) -> FrameHandle<Live> {
+        assert!(!self.frames.is_empty(), "an innermost frame is on the stack");
+        FrameHandle::pushed(self.frames.len() - 1)
+    }
+
+    /// The live handle of the frame at `index`, which must be on the stack. A frame a call pended or pushed is on it.
+    pub fn live_frame(&self, index: usize) -> FrameHandle<Live> {
+        assert!(index < self.frames.len(), "frame {index} is on the stack");
+        FrameHandle::pushed(index)
     }
 }

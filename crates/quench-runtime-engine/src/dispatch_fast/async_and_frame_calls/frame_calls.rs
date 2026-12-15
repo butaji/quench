@@ -288,14 +288,17 @@ fn pushed_frame_in_lane(
             let caller_program = crossed_program_in_lane(cx, vm, frame + 1);
             // SAFETY: the general loop's pending calls outlive the lane run.
             unsafe { &mut *(*cx).pending }.push(PendingGeneralCall {
-                caller: frame,
-                caller_cursor: None,
-                call_pc: call_pc as u32,
-                destination,
-                completion,
-                returns,
-                call_guard: Some(call_guard),
-                caller_program,
+                callee: vm.live_frame(frame + 1),
+                record: CallRecord {
+                    caller: frame,
+                    caller_cursor: None,
+                    call_pc: call_pc as u32,
+                    destination,
+                    completion,
+                    returns,
+                    call_guard: Some(call_guard),
+                    caller_program,
+                },
             });
             enter_pushed_frame_in_lane(cx, vm, frame)
         }

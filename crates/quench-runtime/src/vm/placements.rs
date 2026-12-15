@@ -5,10 +5,12 @@ use crate::Value;
 use crate::staged::lifetime::Placement;
 use crate::vm::{ProgramId, Vm};
 
-/// A record's lifetime as a type: each marker is one `Placement`, and its `place` is the one effect that placement
-/// has on an allocated object.
-pub trait Lifetime {
-    /// Applies this lifetime to `value`, the object a site just allocated.
+/// A placement as a type: each marker is one `Placement` (its `PLACEMENT` is that enum value, the one fact), and its
+/// `place` is the one effect that placement has on an allocated object.
+pub trait PlacementOf {
+    /// The placement the marker stands for.
+    const PLACEMENT: Placement;
+    /// Applies this placement to `value`, the object a site just allocated.
     fn place(vm: &mut Vm, value: Value);
 }
 
@@ -21,19 +23,25 @@ pub struct Static;
 /// A record of the running activation's region: recorded for the activation to free on return.
 pub struct Region;
 
-impl Lifetime for Collector {
+impl PlacementOf for Collector {
+    const PLACEMENT: Placement = Placement::Collector;
+
     #[inline(always)]
     fn place(_vm: &mut Vm, _value: Value) {}
 }
 
-impl Lifetime for Static {
+impl PlacementOf for Static {
+    const PLACEMENT: Placement = Placement::StaticData;
+
     #[inline(always)]
     fn place(vm: &mut Vm, value: Value) {
         vm.heap.pin_static(value);
     }
 }
 
-impl Lifetime for Region {
+impl PlacementOf for Region {
+    const PLACEMENT: Placement = Placement::ActivationFrame;
+
     #[inline(always)]
     fn place(vm: &mut Vm, value: Value) {
         vm.record_region(value);
@@ -61,8 +69,8 @@ impl Vm {
 
     /// Applies the lifetime `L` to `value`, the object a site just allocated. The site's form chooses `L` once, at
     /// the placement edge (`allocation_forms`), so no runtime match remains here.
-    pub fn place_allocated<L: Lifetime>(&mut self, value: Value) -> Value {
-        L::place(self, value);
+    pub fn place_allocated<P: PlacementOf>(&mut self, value: Value) -> Value {
+        P::place(self, value);
         value
     }
 
