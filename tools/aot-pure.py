@@ -2,25 +2,21 @@
 """Compile-status and Ir gate: every bench of quench-bench/aot-pure.txt compiles as a pure residual image, its image
 prints a score with no error, and its Ir per run does not rise above the number its line records.
 
-The stock program is the one tools/bench-board.py builds (its SUITE and RUNNER). Ir per run is measured as
+The stock program is the one tools/bench-board.py builds (lib/board.py's SUITE and STOCK_RUNNER). Ir per run is measured as
 tools/aot-c-breakdown.py measures it: the image of base.js + bench + that tool's K runner, under callgrind with ASLR off,
 (Ir(K=6) - Ir(K=2)) / 4, so startup and setup cancel. The recorded numbers only shrink: a lower measurement prints the
 line to write.
 
 Usage: tools/aot-pure.py QUENCH_BINARY"""
-import importlib.util, os, subprocess, sys, tempfile
+import os, subprocess, sys, tempfile
 
-sys.dont_write_bytecode = True  # loading bench-board.py leaves no __pycache__ in the tree
+sys.dont_write_bytecode = True
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from board import CLEAN_ENV, STOCK_RUNNER, SUITE, fresh_copy, js_program, profile_run
 import callgrind
-spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
-board = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(board)
-spec = importlib.util.spec_from_file_location("aot_c_breakdown", os.path.join(ROOT, "tools", "aot-c-breakdown.py"))
-breakdown = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(breakdown)
+from callgrind import CallgrindError
 LO, HI = 2, 6
 
 
@@ -41,27 +37,28 @@ def ir_per_run(quench, bench, work):
     """The image's Ir per run (module docstring), or a problem string."""
     source = os.path.join(work, bench + "-k.js")
     with open(source, "w") as f:
-        f.write(breakdown.js_program(bench))
+        f.write(js_program(bench))
     image = os.path.join(work, bench + "-k.aot")
-    env = dict(board.CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
+    env = dict(CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
     built = subprocess.run([quench, "compile", source, "-o", image], env=env, capture_output=True, text=True, timeout=600)
     if built.returncode != 0 or not os.path.exists(image):
         return "K runner refused: " + first_line(built)
-    runs = {}
-    for k in (LO, HI):
-        job = (f"{bench}-{k}", [board.fresh_copy(image, work), str(k)], os.path.join(work, f"{bench}-{k}.cg"),
-               f"done {k}")
-        runs[k] = breakdown.profile_one(work, job)[1].collected
-    return int(callgrind.per_iter(runs[HI], runs[LO], HI - LO))
+    def collected(k):
+        argv = [fresh_copy(image, work), str(k)]
+        return profile_run(f"{bench}-{k}", argv, work, os.path.join(work, f"{bench}-{k}.cg"), f"done {k}").collected
+    try:
+        return int(callgrind.two_size(collected, LO, HI))
+    except CallgrindError as error:
+        return str(error)
 
 
 def check(quench, bench, work):
     source = os.path.join(work, bench + ".js")
     with open(source, "w") as f:
-        f.write(open(os.path.join(board.SUITE, "base.js")).read() + open(os.path.join(board.SUITE, bench + ".js")).read()
-                + board.RUNNER + "\n")
+        f.write(open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read()
+                + STOCK_RUNNER + "\n")
     image = os.path.join(work, bench + ".aot")
-    env = dict(board.CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
+    env = dict(CLEAN_ENV, XDG_CACHE_HOME=tempfile.mkdtemp(dir=work), QUENCH_STARTUP_SNAPSHOT="off")
     built = subprocess.run([quench, "compile", source, "-o", image], env=env, capture_output=True, text=True, timeout=600)
     if built.returncode != 0 or not os.path.exists(image):
         return "refused: " + first_line(built)

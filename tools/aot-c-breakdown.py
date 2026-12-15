@@ -7,60 +7,21 @@ Ir per run = (Ir(hi) - Ir(lo)) / (hi - lo) for the image (K runs), and / ((hi - 
 (iterations, each with its inner loop), so setup and startup cancel. Writes WORK/BENCH-breakdown.md and prints it.
 It ends with the typed Jones verdict; --strict exits 3 when that verdict fails (the exit is 0 otherwise).
 """
-import argparse, importlib.util, os, re, subprocess, sys, tempfile, time
+import argparse, os, re, subprocess, sys, tempfile, time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
-C_DIR = os.path.join(ROOT, "quench-bench", "c-analogues")
 sys.dont_write_bytecode = True
-spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
-board = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(board)
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import callgrind
+from board import C_DIR, CLEAN_ENV, fresh_copy, js_program, profile_run
+import census
 from callgrind import CallgrindError
-CLEAN_ENV = board.CLEAN_ENV
 PROFILE_JOBS = 2
-OTHER = "other"
-Profile = namedtuple("Profile", "collected cg")
 Verdict = namedtuple("Verdict", "residue typing j failures")
 JONES_BUCKETS = ("residue", "typing")  # the buckets that must be specialized away
 
-# Runs every benchmark of every suite K times; K is the last argv element (as the primitives fixtures read N), 1 if absent.
-RUNNER = """
-var __quenchK = +process.argv[process.argv.length - 1];
-if (!(__quenchK >= 1)) __quenchK = 1;
-var __quenchSuites = BenchmarkSuite.suites;
-for (var __quenchS = 0; __quenchS < __quenchSuites.length; __quenchS++) {
-  var __quenchBenches = __quenchSuites[__quenchS].benchmarks;
-  for (var __quenchB = 0; __quenchB < __quenchBenches.length; __quenchB++) {
-    var __quenchBench = __quenchBenches[__quenchB];
-    __quenchBench.Setup();
-    for (var __quenchI = 0; __quenchI < __quenchK; __quenchI++) __quenchBench.run();
-    __quenchBench.TearDown();
-  }
-}
-console.log("done " + __quenchK);
-"""
-
-# Ordered: the first matching bucket wins (case-insensitive).
-BUCKETS = [
-    ("residue", r"dispatch_fast|interpret|lane_|bjit|base_region|osr_|stencil|run_nested|enter_published|bytecode"),
-    ("typing", r"box|unbox|tag|nan_box|to_number|to_numeric|to_int32|to_uint32|to_primitive|to_string|to_boolean|is_number|is_int|is_double|is_smi|is_object|is_string|typeof|coerce|value_kind|kind_of|untag|check_type|guard"),
-    ("gc", r"collect|mark|sweep|gc|barrier|remember|card|evacuat"),
-    ("alloc", r"alloc|malloc|free|realloc|bump|slab|arena"),
-    ("property/shape", r"shape|field|property|prototype|inline_cache|ic_|atom|lookup"),
-    ("call/frame", r"call|frame|activation|invoke|apply|closure|return"),
-    ("array/elements", r"array|element|dense|holes|typed"),
-    ("string", r"string|str_|utf|rope|concat|char"),
-    ("regexp", r"regex|regexp|matcher"),
-    ("number/math", r"number|double|f64|int32|math|fmod|sqrt|pow|to_int|to_number"),
-    ("libc", r"memcpy|memmove|memset|__libc|_dl_|strlen"),
-    ("program", r"aot_|jsfn|js_fn|residual|image_fn|unit_"),
-]
-BUCKET_RES = [(bucket, re.compile(rx, re.I)) for bucket, rx in BUCKETS]
 CALL_LOOP = re.compile(r"for \(int j = 0; j < ([0-9]+); j\+\+\)")
 
 
@@ -91,11 +52,7 @@ def parse_args():
 
 
 def bucket_of(name):
-    return next((bucket for bucket, rx in BUCKET_RES if rx.search(name)), OTHER)
-
-
-def js_program(bench):
-    return read(os.path.join(SUITE, "base.js")) + read(os.path.join(SUITE, bench + ".js")) + RUNNER
+    return census.family_of("buckets", name)
 
 
 def c_inner(text):
@@ -127,22 +84,17 @@ def profile_jobs(work, image, exe, lo, hi):
     """(label, argv, callgrind file, stdout line a clean run prints or None) for the four runs."""
     jobs = []
     for k in (lo, hi):
-        jobs.append((f"aot-{k}", [board.fresh_copy(image, work), str(k)], os.path.join(work, f"aot-{k}.cg"), f"done {k}"))
+        jobs.append((f"aot-{k}", [fresh_copy(image, work), str(k)], os.path.join(work, f"aot-{k}.cg"), f"done {k}"))
         jobs.append((f"c-{k}", [exe, str(k)], os.path.join(work, f"c-{k}.cg"), None))
     return jobs
 
 
 def profile_one(work, job):
     label, argv, cg, expect = job
-    env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/"), "QUENCH_STARTUP_SNAPSHOT": "off",
-           "XDG_CACHE_HOME": tempfile.mkdtemp(dir=work)}
     try:
-        done = callgrind.profile(argv, env=env, cg_out=cg)
+        return label, profile_run(label, argv, work, cg, expect)
     except CallgrindError as error:
-        fail(f"{label} run not clean", str(error))
-    if done.returncode or (expect and expect not in done.stdout.splitlines()):
-        fail(f"{label} run not clean (exit {done.returncode})", done.stdout + done.stderr)
-    return label, Profile(done.ir, cg)
+        fail(str(error))
 
 
 def run_profiles(work, jobs):
@@ -150,16 +102,17 @@ def run_profiles(work, jobs):
         return dict(pool.map(lambda job: profile_one(work, job), jobs))
 
 
-def per_run(hi, lo, runs):
-    """(self Ir per function, total Ir) per run: the difference of two profiles over `runs` runs."""
-    fn_hi, fn_lo = callgrind.function_table(callgrind.annotate(hi.cg)), callgrind.function_table(callgrind.annotate(lo.cg))
-    funcs = {n: callgrind.per_iter(fn_hi.get(n, 0), fn_lo.get(n, 0), runs) for n in fn_hi.keys() | fn_lo.keys()}
-    return funcs, callgrind.per_iter(hi.collected, lo.collected, runs)
+def per_run(profile_at, lo, hi, inner=1):
+    """(self Ir per function, total Ir) per run: the profiles at sizes lo and hi, differenced over (hi - lo) * inner."""
+    tables = {k: callgrind.function_table(callgrind.annotate(profile_at(k).cg)) for k in (lo, hi)}
+    funcs = {n: callgrind.per_iter(tables[hi].get(n, 0), tables[lo].get(n, 0), (hi - lo) * inner)
+             for n in tables[hi].keys() | tables[lo].keys()}
+    return funcs, callgrind.two_size(lambda k: profile_at(k).collected, lo, hi, inner)
 
 
 def bucket_totals(funcs):
-    totals = {bucket: 0.0 for bucket, _ in BUCKETS}
-    totals[OTHER] = 0.0
+    totals = {bucket: 0.0 for bucket in census.names("buckets")}
+    totals[census.OTHER] = 0.0
     for name, ir in funcs.items():
         totals[bucket_of(name)] += ir
     return sorted(totals.items(), key=lambda kv: -kv[1])
@@ -248,8 +201,8 @@ def main():
     quench_s = compile_quench(os.path.abspath(a.quench), prog, image, work)
     cc_s = build_c(source, exe)
     profiles = run_profiles(work, profile_jobs(work, image, exe, a.lo, a.hi))
-    aot = per_run(profiles[f"aot-{a.hi}"], profiles[f"aot-{a.lo}"], a.hi - a.lo)
-    c = per_run(profiles[f"c-{a.hi}"], profiles[f"c-{a.lo}"], (a.hi - a.lo) * inner)
+    aot = per_run(lambda k: profiles[f"aot-{k}"], a.lo, a.hi)
+    c = per_run(lambda k: profiles[f"c-{k}"], a.lo, a.hi, inner)
     verdict = verdict_of(aot[0], aot[1], c[1])
     meta = {"build": build_id(), "inner": inner, "quench_s": quench_s, "cc_s": cc_s}
     text = render(a, meta, aot, c, verdict)
